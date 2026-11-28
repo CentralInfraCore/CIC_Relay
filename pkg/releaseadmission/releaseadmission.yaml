@@ -21,8 +21,9 @@ description: 'Package releaseadmission is the common release-admission semantics
   byte form and the real signing are review-bound and signing is HOLD. The digests
   use the reference''s placeholder canonical form (CanonicalDigest), not a normative
   one. Deviations from the reference, all fail closed: a malformed head timestamp
-  is a refusal instead of an exception, and a spec containing floats, timestamps or
-  non-string keys has no determinable content digest.'
+  is a refusal instead of an exception, and the content digest follows the strict
+  YAML profile CICYAMLv1 (strictyaml.go): whatever the profile calls ambiguous has
+  no determinable content digest.'
 tags:
 - parser
 category: []
@@ -60,9 +61,10 @@ objects:
   references: []
 - name: Signature
   kind: struct
-  description: Signature is one signature on an artifact. Verified is the caller's
-    cryptographic verdict (the signature value verifies under the signer's key over
-    Signs); this package does not verify signatures.
+  description: 'Signature is one signature on an artifact. The cryptographic verdict
+    is NOT a field the caller supplies: Admit asks the Input''s SignatureVerifier
+    (CryptoVerifier in production) whether Value verifies under SPKI over the domain
+    bytes of this role and artifact. A claim that "it verified" cannot be passed in.'
   implements: []
   references: []
 - name: Artifact
@@ -80,6 +82,19 @@ objects:
   description: Result is the admission verdict.
   implements: []
   references: []
+- name: Rotation
+  kind: struct
+  description: 'Rotation is a proposal to replace the trust bundle: who authorises
+    it and the signature over the NEW bundle''s digest.'
+  implements: []
+  references: []
+- name: SignatureVerifier
+  kind: interface
+  description: SignatureVerifier decides whether a signature is cryptographically
+    valid for an artifact digest. Production uses CryptoVerifier.
+  references: []
+  methods:
+  - Verify
 - name: doc
   kind: type
   description: doc is a decoded JSON object.
@@ -209,22 +224,14 @@ objects:
   calls:
   - After
   - ParseTS
-- name: toCanonicalValue
-  kind: func
-  description: 'toCanonicalValue converts a YAML-decoded value into the canonical-form
-    domain; ok=false when a value has no exact counterpart (floats, timestamps, non-string
-    keys): the content digest is then undetermined, never guessed.'
-  references: []
-  calls: []
+  - SignatureVerifier.Verify
 - name: identityClaim
   kind: func
   description: 'identityClaim is A2: the content digest (of the parsed spec) and the
     artifact digest (of the exact bytes).'
-  references:
-  - yaml.Unmarshal
+  references: []
   calls:
-  - CanonicalDigest
-  - yaml.Unmarshal
+  - ContentDigest
 - name: Admit
   kind: func
   description: 'Admit evaluates every claim independently and derives the verdict:
@@ -236,12 +243,13 @@ objects:
 - name: AcceptRotation
   kind: func
   description: 'AcceptRotation accepts a new bundle only through the CURRENT bundle''s
-    rotation policy: an authorised key, a valid signature over the new bundle''s digest,
-    no downgrade, and at least one anchor. signs is what the rotation signature covers
-    and verified the caller''s cryptographic verdict on it.'
+    rotation policy: an authorised key, a signature over the new bundle''s digest
+    that the verifier accepts (role trust-rotation, the same domain separation as
+    a release signature), no downgrade, and at least one anchor. A nil verifier refuses.'
   references: []
   calls:
   - Bundle.Digest
+  - SignatureVerifier.Verify
 - name: ClaimOrder
   kind: var
   description: ClaimOrder is the logical priority of the claims (not the call order).

@@ -25,6 +25,11 @@ objects:
   description: writePyString writes s the way json.dumps(ensure_ascii=False) does.
   references: []
   calls: []
+- name: jsonNumber
+  kind: func
+  description: jsonNumber is an integer literal in the canonical domain.
+  references: []
+  calls: []
 - name: shortEscapes
   kind: var
   description: shortEscapes are the escapes json.dumps writes for control characters

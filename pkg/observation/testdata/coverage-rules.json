@@ -1,0 +1,343 @@
+{
+ "kind": "CICCoverageRules",
+ "kinds": [
+  {
+   "kind": "cic:compute:instance",
+   "fields": [
+    {
+     "name": "agentConfig",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "availabilityConfig",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "availabilityDomain",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "capacityReservationId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "clusterPlacementGroupId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "compartmentId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "computeClusterId",
+     "json_type": "string",
+     "input_only": true
+    },
+    {
+     "name": "createVnicDetails",
+     "json_type": "object",
+     "input_only": true
+    },
+    {
+     "name": "dedicatedVmHostId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "definedTags",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "displayName",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "extendedMetadata",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "faultDomain",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "freeformTags",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "hostnameLabel",
+     "json_type": "string",
+     "input_only": true
+    },
+    {
+     "name": "imageId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "instanceConfigurationId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "instanceOptions",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "ipxeScript",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "isAIEnterpriseEnabled",
+     "json_type": "boolean",
+     "input_only": false
+    },
+    {
+     "name": "isPvEncryptionInTransitEnabled",
+     "json_type": "boolean",
+     "input_only": true
+    },
+    {
+     "name": "launchOptions",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "launchVolumeAttachments",
+     "json_type": "array",
+     "input_only": true
+    },
+    {
+     "name": "licensingConfigs",
+     "json_type": "array",
+     "input_only": false
+    },
+    {
+     "name": "metadata",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "placementConstraintDetails",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "platformConfig",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "preemptibleInstanceConfig",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "securityAttributes",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "shape",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "shapeConfig",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "sourceDetails",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "subnetId",
+     "json_type": "string",
+     "input_only": true
+    },
+    {
+     "name": "timeMaintenanceRebootDue",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "updateOperationConstraint",
+     "json_type": "string",
+     "input_only": false
+    }
+   ]
+  },
+  {
+   "kind": "cic:network:subnet",
+   "fields": [
+    {
+     "name": "availabilityDomain",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "cidrBlock",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "compartmentId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "definedTags",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "dhcpOptionsId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "displayName",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "dnsLabel",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "freeformTags",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "ipv4CidrBlocks",
+     "json_type": "array",
+     "input_only": false
+    },
+    {
+     "name": "ipv6CidrBlock",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "ipv6CidrBlocks",
+     "json_type": "array",
+     "input_only": false
+    },
+    {
+     "name": "prohibitInternetIngress",
+     "json_type": "boolean",
+     "input_only": false
+    },
+    {
+     "name": "prohibitPublicIpOnVnic",
+     "json_type": "boolean",
+     "input_only": false
+    },
+    {
+     "name": "routeTableId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "securityListIds",
+     "json_type": "array",
+     "input_only": false
+    },
+    {
+     "name": "vcnId",
+     "json_type": "string",
+     "input_only": false
+    }
+   ]
+  },
+  {
+   "kind": "cic:network:vcn",
+   "fields": [
+    {
+     "name": "byoipv6CidrDetails",
+     "json_type": "array",
+     "input_only": true
+    },
+    {
+     "name": "cidrBlock",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "cidrBlocks",
+     "json_type": "array",
+     "input_only": false
+    },
+    {
+     "name": "compartmentId",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "definedTags",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "displayName",
+     "json_type": "string",
+     "input_only": false
+    },
+    {
+     "name": "dnsLabel",
+     "json_type": "string",
+     "input_only": false,
+     "unset_when_omitted": true
+    },
+    {
+     "name": "freeformTags",
+     "json_type": "object",
+     "input_only": false
+    },
+    {
+     "name": "ipv6PrivateCidrBlocks",
+     "json_type": "array",
+     "input_only": false
+    },
+    {
+     "name": "isIpv6Enabled",
+     "json_type": "boolean",
+     "input_only": true,
+     "derived_from": "ipv6CidrBlocks"
+    },
+    {
+     "name": "isOracleGuaAllocationEnabled",
+     "json_type": "boolean",
+     "input_only": true
+    },
+    {
+     "name": "isZprOnly",
+     "json_type": "boolean",
+     "input_only": false
+    },
+    {
+     "name": "securityAttributes",
+     "json_type": "object",
+     "input_only": false
+    }
+   ]
+  }
+ ],
+ "version": 1
+}
