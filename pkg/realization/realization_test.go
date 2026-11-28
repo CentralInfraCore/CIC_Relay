@@ -66,3 +66,62 @@ func TestInvalidShapeAndValues(t *testing.T) {
 	}
 	assert.Contains(t, (&Error{Code: CodeInvalid, Message: "m"}).Error(), CodeInvalid)
 }
+
+const obsRes = "ocid1.vcn.oc1.eu-frankfurt-1.aaaa"
+
+func obsDoc(id, meta, compartment string) string {
+	state := `{"displayName":"x"`
+	if id != "-" {
+		state += `,"id":"` + id + `"`
+	}
+	if compartment != "-" {
+		state += `,"compartmentId":"` + compartment + `"`
+	}
+	state += `}`
+	metaDoc := `{"etag":"e1"}`
+	if meta != "-" {
+		metaDoc = `{"resource_id":"` + meta + `","etag":"e1"}`
+	}
+	return `{"state":` + state + `,"effective_config":{},"provider_metadata":` + metaDoc + `}`
+}
+
+func ctxOf(t *testing.T) Context {
+	a, err := Admit([]byte(good), Digest([]byte(good)))
+	require.NoError(t, err)
+	return a.Context
+}
+
+// the observed object is the requested one in the context's scope, or the observation is not acceptable
+func TestObservationIdentityIsCheckedBeforeItCanBecomeState(t *testing.T) {
+	c := ctxOf(t)
+	scope := c.ScopeID
+	require.NoError(t, c.CheckObservation(obsRes, []byte(obsDoc(obsRes, obsRes, scope))), "positive control")
+
+	for name, tc := range map[string]struct {
+		doc, want string
+		requested string
+	}{
+		"another object":                 {obsDoc("ocid1.vcn.oc1.eu-frankfurt-1.bbbb", obsRes, scope), CodeObservationResourceMismatch, obsRes},
+		"metadata names another object":  {obsDoc(obsRes, "ocid1.vcn.oc1.eu-frankfurt-1.bbbb", scope), CodeObservationResourceMismatch, obsRes},
+		"the requested object differs":   {obsDoc(obsRes, obsRes, scope), CodeObservationResourceMismatch, "ocid1.vcn.oc1.eu-frankfurt-1.cccc"},
+		"another compartment":            {obsDoc(obsRes, obsRes, "ocid1.compartment.oc1..other"), CodeObservationScopeMismatch, obsRes},
+		"no id in the state":             {obsDoc("-", obsRes, scope), CodeObservationIdentityMissing, obsRes},
+		"no resource id in the metadata": {obsDoc(obsRes, "-", scope), CodeObservationIdentityMissing, obsRes},
+		"no compartment in the state":    {obsDoc(obsRes, obsRes, "-"), CodeObservationIdentityMissing, obsRes},
+		"empty id":                       {obsDoc("", obsRes, scope), CodeObservationIdentityMissing, obsRes},
+		"id of the wrong type":           {strings.Replace(obsDoc(obsRes, obsRes, scope), `"id":"`+obsRes+`"`, `"id":7`, 1), CodeObservationIdentityMissing, obsRes},
+		"compartment of the wrong type":  {strings.Replace(obsDoc(obsRes, obsRes, scope), `"compartmentId":"`+scope+`"`, `"compartmentId":["x"]`, 1), CodeObservationIdentityMissing, obsRes},
+		"not json":                       {`nope`, CodeObservationIdentityMissing, obsRes},
+		"trailing data":                  {obsDoc(obsRes, obsRes, scope) + ` {}`, CodeObservationIdentityMissing, obsRes},
+		"nothing requested":              {obsDoc(obsRes, obsRes, scope), CodeObservationIdentityMissing, ""},
+		"state is not an object":         {`{"state":"x","provider_metadata":{"resource_id":"` + obsRes + `"}}`, CodeObservationIdentityMissing, obsRes},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := c.CheckObservation(tc.requested, []byte(tc.doc))
+			require.Error(t, err)
+			var e *Error
+			require.True(t, errors.As(err, &e))
+			assert.Equal(t, tc.want, e.Code)
+		})
+	}
+}
