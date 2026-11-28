@@ -105,3 +105,36 @@ objects:
   - Validate
   - assert.Error
   - assert.NoError
+- name: TestIfThenElse
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestConditionalsOutsideTheSupportedFormAreRefused
+  kind: func
+  description: ''
+  references:
+  - assert.Error
+  - assert.ErrorContains
+  - assert.NoError
+  calls:
+  - Compile
+  - assert.Error
+  - assert.ErrorContains
+  - assert.NoError
+- name: TestTheDepthBoundIsExactForEveryNestingKeyword
+  kind: func
+  description: 'every way of nesting a schema counts toward the depth bound, and the
+    bound is exact: 32 levels compile, 33 do not'
+  references:
+  - assert.NoError
+  - assert.ErrorContains
+  calls:
+  - Compile
+  - assert.ErrorContains
+  - assert.NoError

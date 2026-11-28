@@ -9,7 +9,10 @@ description: 'Package schemalite validates JSON payloads against a small, closed
   const, minLength, maxLength, minimum, maximum, minItems, maxItems, pattern (RE2);
   $schema, $id, title and description are annotations and have no effect. Everything
   else (for example $ref, oneOf, allOf, format, patternProperties) is unsupported
-  and rejected. A payload is exactly one JSON value; trailing data is refused. Numbers
+  and rejected. The one conditional supported is if/then/else: the instance is checked
+  against `if` without side effects; when it conforms `then` applies, otherwise `else`
+  (each optional, each a schema). `then` or `else` without `if` is refused rather
+  than ignored. A payload is exactly one JSON value; trailing data is refused. Numbers
   are read as json.Number, so an integer is recognised exactly and no precision is
   lost on the way in.'
 tags:
@@ -87,6 +90,13 @@ objects:
   calls:
   - Float64
   - MatchString
+- name: checkConditional
+  kind: method
+  receiver: Schema
+  description: 'checkConditional applies if/then/else: the branch chosen by whether
+    the instance conforms to `if`.'
+  references: []
+  calls: []
 - name: equal
   kind: func
   description: equal compares two decoded scalar JSON values (numbers by value).
@@ -100,4 +110,9 @@ objects:
 - name: types
   kind: var
   description: types is the closed set of supported type names.
+  references: []
+- name: maxDepth
+  kind: const
+  description: maxDepth bounds how deeply schemas may nest (a hostile schema must
+    not exhaust the stack at compile time).
   references: []

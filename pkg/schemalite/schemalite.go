@@ -5,7 +5,9 @@
 // Supported: type (object, array, string, integer, number, boolean, null), properties, required, additionalProperties
 // (boolean), items (one schema), enum, const, minLength, maxLength, minimum, maximum, minItems, maxItems, pattern (RE2);
 // $schema, $id, title and description are annotations and have no effect. Everything else (for example $ref, oneOf,
-// allOf, format, patternProperties) is unsupported and rejected.
+// allOf, format, patternProperties) is unsupported and rejected. The one conditional supported is if/then/else: the instance is
+// checked against `if` without side effects; when it conforms `then` applies, otherwise `else` (each optional, each a schema).
+// `then` or `else` without `if` is refused rather than ignored.
 //
 // A payload is exactly one JSON value; trailing data is refused. Numbers are read as json.Number, so an integer is
 // recognised exactly and no precision is lost on the way in.
@@ -40,7 +42,13 @@ type Schema struct {
 	minItems *int
 	maxItems *int
 	pattern  *regexp.Regexp
+	ifS      *Schema
+	thenS    *Schema
+	elseS    *Schema
 }
+
+// maxDepth bounds how deeply schemas may nest (a hostile schema must not exhaust the stack at compile time).
+const maxDepth = 32
 
 // annotations are accepted and ignored.
 var annotations = map[string]bool{"$schema": true, "$id": true, "title": true, "description": true}
@@ -68,11 +76,14 @@ func Compile(raw []byte) (*Schema, error) {
 	if err != nil {
 		return nil, fmt.Errorf("schema: %v", err)
 	}
-	return compile(v, "$")
+	return compile(v, "$", 0)
 }
 
 // compile compiles one schema object; path names it in errors.
-func compile(v any, path string) (*Schema, error) {
+func compile(v any, path string, depth int) (*Schema, error) {
+	if depth > maxDepth {
+		return nil, fmt.Errorf("schema %s: nested deeper than %d", path, maxDepth)
+	}
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil, fmt.Errorf("schema %s: a schema must be an object", path)
@@ -100,7 +111,7 @@ func compile(v any, path string) (*Schema, error) {
 			}
 			s.props = map[string]*Schema{}
 			for name, sub := range pm {
-				if s.props[name], err = compile(sub, path+".properties."+name); err != nil {
+				if s.props[name], err = compile(sub, path+".properties."+name, depth+1); err != nil {
 					return nil, err
 				}
 			}
@@ -123,7 +134,7 @@ func compile(v any, path string) (*Schema, error) {
 			}
 			s.noExtra = !b
 		case "items":
-			if s.items, err = compile(val, path+".items"); err != nil {
+			if s.items, err = compile(val, path+".items", depth+1); err != nil {
 				return nil, err
 			}
 		case "enum":
@@ -167,6 +178,18 @@ func compile(v any, path string) (*Schema, error) {
 			} else {
 				s.maximum = &f
 			}
+		case "if":
+			if s.ifS, err = compile(val, path+".if", depth+1); err != nil {
+				return nil, err
+			}
+		case "then":
+			if s.thenS, err = compile(val, path+".then", depth+1); err != nil {
+				return nil, err
+			}
+		case "else":
+			if s.elseS, err = compile(val, path+".else", depth+1); err != nil {
+				return nil, err
+			}
 		case "pattern":
 			src, ok := val.(string)
 			if !ok {
@@ -182,6 +205,9 @@ func compile(v any, path string) (*Schema, error) {
 				return nil, fmt.Errorf("schema %s: keyword %q is not supported (the subset is closed; it is refused rather than ignored)", path, k)
 			}
 		}
+	}
+	if s.ifS == nil && (s.thenS != nil || s.elseS != nil) {
+		return nil, fmt.Errorf("schema %s: then/else without if (refused rather than ignored)", path)
 	}
 	return s, nil
 }
@@ -334,6 +360,23 @@ func (s *Schema) check(v any, path string) error {
 				return err
 			}
 		}
+	}
+	return s.checkConditional(v, path)
+}
+
+// checkConditional applies if/then/else: the branch chosen by whether the instance conforms to `if`.
+func (s *Schema) checkConditional(v any, path string) error {
+	if s.ifS == nil {
+		return nil
+	}
+	if s.ifS.check(v, path) == nil {
+		if s.thenS != nil {
+			return s.thenS.check(v, path)
+		}
+		return nil
+	}
+	if s.elseS != nil {
+		return s.elseS.check(v, path)
 	}
 	return nil
 }
