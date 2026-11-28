@@ -40,6 +40,10 @@ const (
 	CodeKeyRefUnauthorized = "KEY_REF_UNAUTHORIZED"
 	// CodeEgressBlocked is a named denial or failure code of the cic-flow.send host capability (03 section 6, SS-01..05).
 	CodeEgressBlocked = "EGRESS_BLOCKED"
+	// CodeRealizationMismatch: the request's host or API base path is not the one of the operator's realization context.
+	CodeRealizationMismatch = "REALIZATION_MISMATCH"
+	// CodeRealizationRequired: the host enforces a realization context and none is configured: nothing may be sent.
+	CodeRealizationRequired = "REALIZATION_REQUIRED"
 )
 
 // Failure codes: the call was admitted but did not complete.

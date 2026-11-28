@@ -97,3 +97,17 @@ objects:
   - WithLog
   - assert.False
   - assert.Len
+- name: TestRealizationContextIsEnforcedAtTheHostBoundary
+  kind: func
+  description: 'the realization context is enforced at the host boundary: before signing,
+    with a denied record, whatever the policy allows'
+  references:
+  - assert.Equal
+  - require.NotNil
+  - require.Len
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - require.Len
+  - require.NotNil

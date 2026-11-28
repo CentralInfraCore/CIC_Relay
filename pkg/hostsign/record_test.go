@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -125,4 +126,56 @@ func TestANilScopedLogFallsBackToTheEngineLog(t *testing.T) {
 	assert.False(t, ok)
 	r.e.Handle(ctx, raw)
 	assert.Len(t, r.e.Log().Records(), 1)
+}
+
+// the realization context is enforced at the host boundary: before signing, with a denied record, whatever the policy allows
+func TestRealizationContextIsEnforcedAtTheHostBoundary(t *testing.T) {
+	rz := &Realization{Digest: "sha256:" + strings.Repeat("9", 64), Host: testHost, BasePath: "/20160918"}
+	req := func(mut func(r map[string]any)) map[string]any {
+		r := baseReq()
+		if mut != nil {
+			mut(r)
+		}
+		return r
+	}
+	// positive control: the context's host and base path
+	r := newRig(t, func(c *Config) { c.Realization = rz })
+	resp, _ := r.do(t, req(nil))
+	assert.Equal(t, "completed", resp.Outcome)
+	assert.Equal(t, 1, r.dc.calls)
+
+	for name, c := range map[string]struct {
+		mut  func(map[string]any)
+		code string
+		rz   *Realization
+	}{
+		"another host":      {func(m map[string]any) { sub(m, "request")["host"] = "iaas.eu-amsterdam-1.oraclecloud.com" }, CodeRealizationMismatch, rz},
+		"another base path": {func(m map[string]any) { sub(m, "request")["path"] = "/20180115/vcns/" + resA }, CodeRealizationMismatch, rz},
+		"base path as a prefix of a longer segment": {func(m map[string]any) { sub(m, "request")["path"] = "/20160918x/vcns/" + resA }, CodeRealizationMismatch, rz},
+		"dot segments":                        {func(m map[string]any) { sub(m, "request")["path"] = "/20160918/../20180115/vcns/" + resA }, CodeRealizationMismatch, rz},
+		"percent-encoding":                    {func(m map[string]any) { sub(m, "request")["path"] = "/20160918/%2e%2e/x" }, CodeRealizationMismatch, rz},
+		"doubled slash":                       {func(m map[string]any) { sub(m, "request")["path"] = "/20160918//vcns/" + resA }, CodeRealizationMismatch, rz},
+		"no context configured (fail closed)": {nil, CodeRealizationRequired, &Realization{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, func(cfg *Config) { cfg.Realization = c.rz })
+			resp, _ := r.do(t, req(c.mut))
+			assert.Equal(t, "denied", resp.Outcome)
+			require.NotNil(t, resp.Denial)
+			assert.Equal(t, c.code, resp.Denial.Code)
+			r.assertNothingLeft(t)
+			recs := r.e.Log().Records()
+			require.Len(t, recs, 1, "the denial is itself a host-interaction record")
+			assert.Equal(t, "denied", recs[0].Decision)
+			require.NotNil(t, recs[0].Code)
+			assert.Equal(t, c.code, *recs[0].Code)
+		})
+	}
+
+	// a base path ending in a slash and the exact base path itself
+	assert.Equal(t, "", (&Realization{Host: "h.example.com", BasePath: "/v1/"}).realizationDenial("h.example.com", "/v1/x"))
+	assert.Equal(t, "", (&Realization{Host: "h.example.com", BasePath: "/v1"}).realizationDenial("h.example.com", "/v1"))
+	assert.Equal(t, CodeRealizationMismatch, (&Realization{Host: "h.example.com", BasePath: "/v1"}).realizationDenial("h.example.com", "/v2"))
+	var none *Realization
+	assert.Equal(t, "", none.realizationDenial("anything", "/any"), "nil: not enforced (library default)")
 }

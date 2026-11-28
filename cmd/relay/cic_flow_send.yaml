@@ -1,0 +1,87 @@
+---
+package: main
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: sendConfig
+  kind: struct
+  description: sendConfig is the OPERATOR configuration of cic-flow.send. It is not
+    part of any module artifact and not guest-supplied; without it a module that imports
+    cic-flow.send is rejected at load.
+  implements: []
+  references:
+  - hostsign.Policy
+  - hostsign.Profile
+- name: loadSendConfig
+  kind: func
+  description: loadSendConfig reads the operator deployment policy (JSON, hostsign.Policy)
+    and validates it.
+  references:
+  - hostsign.Policy
+  - hostsign.Profile
+  - ociprofile.New
+  - hostsign.Policy.Validate
+  calls:
+  - hostsign.Policy.Validate
+  - ociprofile.New
+- name: sendConfigFromEnv
+  kind: func
+  description: sendConfigFromEnv returns nil (send not configured) when CIC_HOSTSIGN_POLICY
+    is unset.
+  references: []
+  calls: []
+- name: configureSend
+  kind: method
+  receiver: cicFlowRegistry
+  description: configureSend installs the operator configuration; call once at startup.
+  references: []
+  calls:
+  - Lock
+  - Unlock
+- name: handleMatches
+  kind: func
+  description: 'handleMatches: a manifest secret handle matches a key_ref exactly
+    or as "<prefix>/*".'
+  references: []
+  calls: []
+- name: bindSend
+  kind: method
+  receiver: cicFlowRegistry
+  description: bindSend builds the per-module send engine from the operator config
+    and the module's verified manifest. The module's manifest decides WHICH key refs
+    it may use and which egress it has; the operator policy decides what may be sent
+    where.
+  references:
+  - hostsign.Engine
+  - hostsign.Signer
+  - hostsign.Key
+  - hostsign.NewEngine
+  - hostsign.Config
+  calls:
+  - RLock
+  - RUnlock
+  - hostsign.NewEngine
+- name: makeSendFn
+  kind: func
+  description: 'makeSendFn is the cic-flow.send host function: the guest''s structured
+    JSON request is handled by the module''s engine; the answer is the guest-visible
+    response (never a signature or Authorization).'
+  references:
+  - api.Module
+  - api.Module.Memory
+  calls:
+  - Handle
+  - Read
+  - api.Module.Memory
+- name: engineRealization
+  kind: func
+  description: 'engineRealization is the realization binding of the send engines:
+    the admitted context''s host and API base path, or, with no context admitted,
+    the fail-closed marker that denies every request (REALIZATION_REQUIRED).'
+  references:
+  - hostsign.Realization
+  calls: []

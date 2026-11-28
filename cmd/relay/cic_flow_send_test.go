@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/realization"
 )
 
 const (
@@ -67,8 +68,20 @@ func loadSendConfigForTest(pol hostsign.Policy) (*sendConfig, error) {
 	return loadSendConfig(p, "ten/usr/fp")
 }
 
+// admitRealization makes the context with this host and base path the admitted one for the test (and removes it after).
+func admitRealization(t *testing.T, host, basePath string) {
+	t.Helper()
+	doc := `{"kind":"CICRealizationContext","version":1,"context_id":"send-test","provider":"oci","region":"eu-frankfurt-1","host":"` + host +
+		`","base_path":"` + basePath + `","scope_id":"ocid1.compartment.oc1..aaaa"}`
+	a, err := realization.Admit([]byte(doc), realization.Digest([]byte(doc)))
+	require.NoError(t, err)
+	admittedRealization = a
+	t.Cleanup(func() { admittedRealization = nil })
+}
+
 func sendRegistry(t *testing.T, sg signer, d httpDoer) *cicFlowRegistry {
 	t.Helper()
+	admitRealization(t, sendHost, "/20160918")
 	reg := newCICFlowRegistry(func(string) (signer, error) { return sg, nil }, d)
 	reg.configureSend(testSendConfig())
 	return reg
@@ -125,6 +138,39 @@ func TestSend_ThroughRegistryAndHostFunction(t *testing.T) {
 	assert.Contains(t, raw, "POLICY_METHOD")
 	assert.Nil(t, sg.gotData)
 	assert.Nil(t, doer.gotReq)
+}
+
+// The realization context is enforced on the production send path: the host the policy allows is still refused when the
+// operator's context names another one, and with no context admitted nothing is sent at all.
+func TestSend_RealizationContextIsEnforcedOnTheProductionPath(t *testing.T) {
+	for name, c := range map[string]struct {
+		host, base, code string
+		none             bool
+	}{
+		"another host than the context's":          {"iaas.eu-amsterdam-1.oraclecloud.com", "/20160918", "REALIZATION_MISMATCH", false},
+		"another API base path than the context's": {sendHost, "/20180115", "REALIZATION_MISMATCH", false},
+		"no context admitted: fail closed":         {"", "", "REALIZATION_REQUIRED", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			sg, doer := &stubSigner{sig: "S"}, &stubDoer{resp: okResponse(200, `{"id":"x"}`, nil)}
+			reg := sendRegistry(t, sg, doer)
+			if c.none {
+				admittedRealization = nil
+			} else {
+				admitRealization(t, c.host, c.base)
+			}
+			require.NoError(t, reg.publishVerified("oracle", []byte(sendModuleYAML), "art"))
+			deps, _ := reg.lookup("oracle")
+			_, out, raw := callSend(t, deps, sendReq("GET", "observe"))
+			assert.Equal(t, "denied", out["outcome"], raw)
+			assert.Contains(t, raw, c.code)
+			assert.Nil(t, sg.gotData, "nothing was signed")
+			assert.Nil(t, doer.gotReq, "nothing was sent")
+			recs := deps.send.Log().Records()
+			require.Len(t, recs, 1)
+			assert.Equal(t, "denied", recs[0].Decision, "the denial is a host-interaction record")
+		})
+	}
 }
 
 // A send module gets no raw primitives: even a wasm that imports sign/actuate beyond what its
