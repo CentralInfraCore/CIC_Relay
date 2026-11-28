@@ -1,0 +1,47 @@
+name: o1-cross-repo
+
+# O-1 cross-repository acceptance (INT-13 R-5), an ADDITIVE gate: the module's REAL release producer (cic-module-oracle-cloud,
+# pinned by commit), driven through the pinned wasmcanon command, makes two accepted and ten refused releases from the module's
+# committed wasm and manifest; this repository's REAL admission (cmd/relay verifyEnvelope) must accept exactly the two and refuse
+# the ten with their named codes. The test is skipped in the ordinary Go run because the bundle is another repository's output;
+# here the bundle is always produced, and scripts/o1_int04_acceptance.sh FAILS (never skips) if the test did not run, did not
+# pass, or ran fewer than the 12 cases. Everything runs in images pinned by digest; the module commit is pinned below; no key,
+# token or credential is used (both repositories are public; the test keys are public constants).
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+# Reads and checks only.
+permissions:
+  contents: read
+
+env:
+  # The module checkout this gate runs against. Moving it is a reviewed change to this file.
+  MODULE_REPOSITORY: CentralInfraCore/cic-module-oracle-cloud
+  MODULE_COMMIT: 6f59c5efa02f589cba5fb94655a4ab7352105d52
+
+jobs:
+  producer-to-admission:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: ${{ env.MODULE_REPOSITORY }}
+          ref: ${{ env.MODULE_COMMIT }}
+          path: module-repo
+          persist-credentials: false
+      - name: Both commits are the pinned ones
+        run: |
+          set -eu
+          echo "relay  $(git rev-parse HEAD)"
+          echo "module $(git -C module-repo rev-parse HEAD)"
+          [ "$(git -C module-repo rev-parse HEAD)" = "$MODULE_COMMIT" ]
+      - name: Producer to admission (builds the pinned tools twice and compares, then runs the bundle through the real admission)
+        env:
+          O1_MODULE_COMMIT: ${{ env.MODULE_COMMIT }}
+        run: scripts/o1_int04_acceptance.sh module-repo
