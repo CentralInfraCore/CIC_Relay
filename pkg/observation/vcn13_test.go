@@ -3,6 +3,7 @@ package observation
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,10 +66,21 @@ func TestAllThirteenVCNFieldsAgreeWithTheModuleOnTwelveAnswers(t *testing.T) {
 		got := deriveOf(t, rules, c)
 		require.Len(t, c.Coverage, 13, c.Case)
 		for _, f := range vcn13Fields {
+			if legacyDiffers[c.Case+"/"+f] {
+				// a recorded semantic correction: the module says observed, the normative contract says unknown
+				assert.Equal(t, Observed, c.Coverage["/"+f], "legacy %s %s", c.Case, f)
+				assert.Equal(t, Unknown, got["/"+f], "corrected %s %s", c.Case, f)
+				continue
+			}
 			assert.Equal(t, c.Coverage["/"+f], got["/"+f], "%s %s", c.Case, f)
 		}
 	}
 }
+
+// legacyDiffers are the (case, field) pairs where this derivation deliberately differs from the OCI module (finding B1-1): the module
+// derives isIpv6Enabled as observed from a source that is merely PRESENT, even null or of the wrong type. The listing is asserted in
+// both directions, so it can neither rot nor hide a new difference.
+var legacyDiffers = map[string]bool{"nulls/isIpv6Enabled": true, "wrong-types/isIpv6Enabled": true, "ipv6-source-null/isIpv6Enabled": true}
 
 func TestAllThirteenVCNFieldsExplicitly(t *testing.T) {
 	raw, err := os.ReadFile("testdata/vcn13/module-coverage.json")
@@ -114,15 +126,14 @@ func TestAllThirteenVCNFieldsExplicitly(t *testing.T) {
 		}
 		return Unknown
 	})
-	// every readable field null: null counts as omitted. NOTE the one subtle point: the derivation source ipv6CidrBlocks is present
-	// as a key (with null), so the derived isIpv6Enabled counts as observed; this is the module's behaviour, pinned here.
+	// every readable field null: null counts as omitted; the derivation source ipv6CidrBlocks is null, which says nothing: unknown
 	expect("nulls", func(f string) Coverage {
 		switch {
 		case isIn(f, inputOnly):
 			return Unobserved
 		case f == "dnsLabel":
 			return Absent
-		case f == "compartmentId", f == "isIpv6Enabled":
+		case f == "compartmentId":
 			return Observed
 		}
 		return Unknown
@@ -133,21 +144,17 @@ func TestAllThirteenVCNFieldsExplicitly(t *testing.T) {
 			return Unobserved
 		case f == "dnsLabel":
 			return Absent
-		case f == "compartmentId", f == "isIpv6Enabled":
+		case f == "compartmentId":
 			return Observed
 		}
 		return Unknown
 	})
 	// a wrong JSON type is never trusted, field by field
-	// FINDING (B4, legacy-differs candidate): the derived isIpv6Enabled counts as OBSERVED when its source ipv6CidrBlocks is present
-	// with a WRONG type (here a string). The module does the same, so the differential agrees; the normative contract would say
-	// unknown. Pinned deliberately so that fixing it is a visible, reviewed change; the rules carry no source type yet.
+	// CORRECTED (B1-1): a derivation source of the wrong type does not make the derived isIpv6Enabled observed (the module still
+	// says observed; see legacyDiffers)
 	expect("wrong-types", func(f string) Coverage {
-		switch {
-		case isIn(f, inputOnly):
+		if isIn(f, inputOnly) {
 			return Unobserved
-		case f == "isIpv6Enabled":
-			return Observed
 		}
 		return Unknown
 	})
@@ -188,4 +195,60 @@ func TestAllThirteenVCNFieldsExplicitly(t *testing.T) {
 	for _, f := range readable {
 		assert.NotEqual(t, Absent, byCase["http-404"]["/"+f])
 	}
+}
+
+// The derived isIpv6Enabled, source by source: the contract table of the owner's decision.
+func TestDerivedIsIpv6EnabledNeedsAValidSource(t *testing.T) {
+	rules := loadRules(t)
+	body := func(src string) string {
+		s := `{"id":"` + vcnID + `","compartmentId":"` + vcnScope + `"`
+		if src != "" {
+			s += `,"ipv6CidrBlocks":` + src
+		}
+		return s + `}`
+	}
+	cases := []struct {
+		name, src string
+		want      Coverage
+		basis     string
+	}{
+		{"valid non-empty list", `["2001:db8::/56"]`, Observed, basisSourcePresent},
+		{"several valid prefixes", `["2001:db8::/56","2001:db9::/56"]`, Observed, basisSourcePresent},
+		{"valid empty list", `[]`, Observed, basisSourcePresent},
+		{"missing", ``, Unobserved, basisSourceMissing},
+		{"null", `null`, Unknown, basisSourceInvalid},
+		{"string", `"invalid"`, Unknown, basisSourceInvalid},
+		{"object", `{}`, Unknown, basisSourceInvalid},
+		{"number", `7`, Unknown, basisSourceInvalid},
+		{"boolean", `true`, Unknown, basisSourceInvalid},
+		{"element not a string", `["2001:db8::/56", 5]`, Unknown, basisSourceInvalid},
+		{"element not a prefix", `["2001:db8::/56","not-a-cidr"]`, Unknown, basisSourceInvalid},
+		{"element an address without a length", `["2001:db8::1"]`, Unknown, basisSourceInvalid},
+		{"empty-string element", `[""]`, Unknown, basisSourceInvalid},
+		{"null element", `[null]`, Unknown, basisSourceInvalid},
+	}
+	for _, c := range cases {
+		acc, err := Accept(rules, vcnKind, vcnID, scope(), Outcome{Result: resultOf(body(c.src))})
+		require.NoError(t, err, c.name)
+		var got PathCoverage
+		for _, p := range acc.Paths {
+			if p.Path == "/isIpv6Enabled" {
+				got = p
+			}
+		}
+		assert.Equal(t, c.want, got.Coverage, c.name)
+		assert.Equal(t, c.basis, got.Basis, c.name)
+	}
+}
+
+func TestRulesThatDeriveMustNameTheSourceType(t *testing.T) {
+	base := `{"kind":"CICCoverageRules","version":1,"kinds":[{"kind":"k","fields":[{"name":"a","json_type":"boolean","input_only":true,"derived_from":"b"%s}]}]}`
+	for name, extra := range map[string]string{"no source type": ``, "unknown source type": `,"derived_source_type":"blob"`, "unknown items": `,"derived_source_type":"array","derived_source_items":"ip"`} {
+		raw := []byte(strings.Replace(base, "%s", extra, 1))
+		_, err := ParseRules(raw, sha(raw))
+		assert.ErrorContains(t, err, "RULES_INVALID", name)
+	}
+	raw := []byte(strings.Replace(base, "%s", `,"derived_source_type":"array","derived_source_items":"cidr"`, 1))
+	_, err := ParseRules(raw, sha(raw))
+	assert.NoError(t, err)
 }

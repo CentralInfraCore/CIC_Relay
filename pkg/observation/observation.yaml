@@ -102,6 +102,13 @@ objects:
     anything).
   references: []
   calls: []
+- name: sourceValid
+  kind: func
+  description: 'sourceValid reports whether a derivation source can be trusted: not
+    null, of the declared type and, for an array with declared items, made only of
+    valid elements. Presence alone is not evidence.'
+  references: []
+  calls: []
 - name: all
   kind: func
   description: all gives every field of a kind the same coverage and basis.
@@ -203,6 +210,11 @@ objects:
 - name: basisSourceMissing
   kind: const
   description: 'basisSourceMissing: derived, and its source is missing.'
+  references: []
+- name: basisSourceInvalid
+  kind: const
+  description: 'basisSourceInvalid: derived, but the source is null, of another type
+    or has an invalid element: nothing can be derived from it.'
   references: []
 - name: basisNoAnswer
   kind: const

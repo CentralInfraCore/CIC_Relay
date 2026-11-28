@@ -93,6 +93,7 @@ def structural(node):
 
 
 def scalar_value(node):
+    """Type one scalar node under the profile, or refuse it as ambiguous."""
     _, text, style, _, _ = node
     if style is not None:  # any quoted or block style: a string
         return text
@@ -108,6 +109,7 @@ def scalar_value(node):
 
 
 def value(node):
+    """The canonical value of a node: scalars typed by the profile, mappings with string keys only."""
     if node[0] == "scalar":
         return scalar_value(node)
     if node[0] == "seq":
@@ -125,6 +127,7 @@ def value(node):
 
 
 def canonical(obj):
+    """The placeholder canonical digest of a value: sorted compact JSON, sha256."""
     raw = json.dumps(
         obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")
     ).encode()
@@ -151,6 +154,7 @@ def content_digest(payload):
 
 
 def main(corpus_path, out_path):
+    """Run every case of a corpus file and write the outcomes."""
     cases = json.load(open(corpus_path, encoding="utf-8"))["cases"]
     out = []
     for c in cases:

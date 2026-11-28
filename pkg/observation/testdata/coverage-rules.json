@@ -319,7 +319,9 @@
      "name": "isIpv6Enabled",
      "json_type": "boolean",
      "input_only": true,
-     "derived_from": "ipv6CidrBlocks"
+     "derived_from": "ipv6CidrBlocks",
+     "derived_source_type": "array",
+     "derived_source_items": "cidr"
     },
     {
      "name": "isOracleGuaAllocationEnabled",
