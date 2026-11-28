@@ -50,7 +50,40 @@ objects:
   - Error
   - assert.Contains
   - assert.Equal
+- name: obsDoc
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: ctxOf
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Admit
+  - Digest
+  - require.NoError
+- name: TestObservationIdentityIsCheckedBeforeItCanBecomeState
+  kind: func
+  description: the observed object is the requested one in the context's scope, or
+    the observation is not acceptable
+  references:
+  - require.NoError
+  - require.Error
+  - require.True
+  - assert.Equal
+  calls:
+  - CheckObservation
+  - assert.Equal
+  - require.Error
+  - require.NoError
+  - require.True
 - name: good
+  kind: const
+  description: ''
+  references: []
+- name: obsRes
   kind: const
   description: ''
   references: []
