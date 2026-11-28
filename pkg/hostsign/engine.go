@@ -35,7 +35,42 @@ type Config struct {
 	// ProfileDigest is the digest of the module's verified ABI profile / project document that is
 	// recorded as profile_digest.
 	ProfileDigest string
-	Log           *Log
+	// Realization binds what the guest may address to the operator's authenticated realization context: the request's host and
+	// API base path must be the context's. nil: no realization is enforced (a library default). A non-nil Realization with an
+	// empty Host is the fail-closed marker "a context is required and none is configured": every request is denied
+	// (REALIZATION_REQUIRED). The guest never supplies it.
+	Realization *Realization
+	Log         *Log
+}
+
+// Realization is the part of the realization context the host boundary enforces on every request.
+type Realization struct {
+	// Digest is the content digest of the realization context (for diagnostics; the records carry it elsewhere).
+	Digest string
+	// Host is the only host a request may address.
+	Host string
+	// BasePath is the API base path every request path must lie under.
+	BasePath string
+}
+
+// realizationDenial returns the denial code for a request that does not fit the realization context, or "".
+func (rz *Realization) realizationDenial(host, path string) string {
+	if rz == nil {
+		return ""
+	}
+	if rz.Host == "" {
+		return CodeRealizationRequired
+	}
+	if host != rz.Host {
+		return CodeRealizationMismatch
+	}
+	if strings.Contains(path, "..") || strings.Contains(path, "%") || strings.Contains(path, "//") {
+		return CodeRealizationMismatch // a path that could climb out of, or hide, the base path is not under it
+	}
+	if path != rz.BasePath && !strings.HasPrefix(path, strings.TrimSuffix(rz.BasePath, "/")+"/") {
+		return CodeRealizationMismatch
+	}
+	return ""
 }
 
 // Engine runs the fixed sign+send step order for one module. Safe for concurrent use.
@@ -312,6 +347,11 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	}
 	if !ok || key.Signer == nil {
 		return deny(CodeKeyRefUnauthorized, "")
+	}
+	// 1d. the realization context: the guest may address only the host and API base path of the operator's authenticated
+	// context, whatever the policy would otherwise allow. Before any signing.
+	if code := e.cfg.Realization.realizationDenial(rq.Host, rq.Path); code != "" {
+		return deny(code, "the request is outside the realization context")
 	}
 	// 2. policy: operation, host, method, resource, binding digest, path (SS-03). Before any signing.
 	ti := TargetIntent{Operation: w.Intent.Operation, ResourceID: w.Intent.ResourceID, BindingDigest: w.Intent.BindingDigest}

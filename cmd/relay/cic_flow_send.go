@@ -122,6 +122,8 @@ func (r *cicFlowRegistry) bindSend(m capabilityManifest, projectYAML []byte) (*h
 			return m.Egress.allows(method, host, port, path)
 		},
 		Doer: r.doer,
+		// the host boundary enforces the operator's authenticated realization context; with none configured every send is denied
+		Realization: engineRealization(),
 		// INTERIM: the digest of the verified project.yaml stands in for the ABI profile digest until the
 		// WP-03 profile artifact exists (recorded as profile_digest).
 		ProfileDigest: "sha256:" + hex.EncodeToString(sum[:]),
@@ -143,4 +145,14 @@ func makeSendFn(deps cicFlowDeps) func(context.Context, api.Module, uint32, uint
 		out := deps.send.Handle(ctx, raw)
 		return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(out))
 	}
+}
+
+// engineRealization is the realization binding of the send engines: the admitted context's host and API base path, or, with no
+// context admitted, the fail-closed marker that denies every request (REALIZATION_REQUIRED).
+func engineRealization() *hostsign.Realization {
+	if admittedRealization == nil {
+		return &hostsign.Realization{}
+	}
+	c := admittedRealization.Context
+	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath}
 }

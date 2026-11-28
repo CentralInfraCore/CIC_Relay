@@ -13,6 +13,12 @@ objects:
   description: Config is everything one Engine needs. The guest supplies none of it.
   implements: []
   references: []
+- name: Realization
+  kind: struct
+  description: Realization is the part of the realization context the host boundary
+    enforces on every request.
+  implements: []
+  references: []
 - name: Engine
   kind: struct
   description: Engine runs the fixed sign+send step order for one module. Safe for
@@ -51,6 +57,13 @@ objects:
     v1 request.
   implements: []
   references: []
+- name: realizationDenial
+  kind: method
+  receiver: Realization
+  description: realizationDenial returns the denial code for a request that does not
+    fit the realization context, or "".
+  references: []
+  calls: []
 - name: NewEngine
   kind: func
   description: NewEngine validates the configuration (fail-closed) and returns an

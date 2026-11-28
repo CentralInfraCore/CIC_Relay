@@ -1,0 +1,195 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: testSendConfig
+  kind: func
+  description: ''
+  references:
+  - hostsign.Policy
+  - hostsign.OperationPolicy
+  - hostsign.Limits
+  calls: []
+- name: loadSendConfigForTest
+  kind: func
+  description: ''
+  references:
+  - hostsign.Policy
+  calls: []
+- name: admitRealization
+  kind: func
+  description: admitRealization makes the context with this host and base path the
+    admitted one for the test (and removes it after).
+  references:
+  - realization.Admit
+  - realization.Digest
+  - require.NoError
+  calls:
+  - realization.Admit
+  - realization.Digest
+  - require.NoError
+- name: sendRegistry
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: sendReq
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: callSend
+  kind: func
+  description: ''
+  references:
+  - require.Positive
+  - require.NoError
+  calls:
+  - require.NoError
+  - require.Positive
+- name: TestSend_ThroughRegistryAndHostFunction
+  kind: func
+  description: 'Through the production registry (publish -> lookup -> host function):
+    the guest''s structured request is signed and sent by the host; the guest answer
+    carries no signature or Authorization.'
+  references:
+  - require.NoError
+  - require.True
+  - assert.Equal
+  - assert.NotContains
+  - require.NotNil
+  - assert.Contains
+  - require.Len
+  - assert.Nil
+  calls:
+  - Get
+  - Log
+  - Records
+  - assert.Contains
+  - assert.Equal
+  - assert.Nil
+  - assert.NotContains
+  - require.Len
+  - require.NoError
+  - require.NotNil
+  - require.True
+- name: TestSend_RealizationContextIsEnforcedOnTheProductionPath
+  kind: func
+  description: 'The realization context is enforced on the production send path: the
+    host the policy allows is still refused when the operator''s context names another
+    one, and with no context admitted nothing is sent at all.'
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.Contains
+  - assert.Nil
+  - require.Len
+  calls:
+  - Log
+  - Records
+  - assert.Contains
+  - assert.Equal
+  - assert.Nil
+  - require.Len
+  - require.NoError
+- name: TestSend_ModuleHasNoRawSignOrActuate
+  kind: func
+  description: 'A send module gets no raw primitives: even a wasm that imports sign/actuate
+    beyond what its project.yaml declares is refused at call time.'
+  references:
+  - require.NoError
+  - assert.Nil
+  - assert.Empty
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.Empty
+  - assert.Nil
+  - require.NoError
+- name: TestSend_LoadTimeRules
+  kind: func
+  description: ''
+  references:
+  - require.Error
+  - assert.Contains
+  - assert.False
+  - assert.Error
+  calls:
+  - Error
+  - assert.Contains
+  - assert.Error
+  - assert.False
+  - require.Error
+- name: TestSend_KeyRefMustMatchManifestHandle
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.Contains
+  - assert.Nil
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - assert.Nil
+  - require.NoError
+- name: TestSend_NotGrantedAndBadMemory
+  kind: func
+  description: ''
+  references:
+  - require.Positive
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - require.Positive
+- name: TestHandleMatches
+  kind: func
+  description: ''
+  references:
+  - assert.True
+  - assert.False
+  calls:
+  - assert.False
+  - assert.True
+- name: TestLoadSendConfig
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Error
+  - hostsign.Policy
+  - hostsign.OperationPolicy
+  - hostsign.Limits
+  - assert.Equal
+  - assert.NoError
+  - assert.Nil
+  - assert.NotNil
+  calls:
+  - assert.Equal
+  - assert.Error
+  - assert.Nil
+  - assert.NoError
+  - assert.NotNil
+  - require.NoError
+- name: sendHost
+  kind: const
+  description: ''
+  references: []
+- name: sendRes
+  kind: const
+  description: ''
+  references: []
+- name: sendBind
+  kind: const
+  description: ''
+  references: []
+- name: sendModuleYAML
+  kind: const
+  description: ''
+  references: []
