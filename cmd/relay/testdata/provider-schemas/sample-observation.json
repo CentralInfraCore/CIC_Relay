@@ -1,0 +1,1 @@
+{"status":"ok","result":{"state":{"id":"ocid1.vcn.oc1.eu-frankfurt-1.aaaa"},"effective_config":{"cidr_block":"10.0.0.0/16"},"provider_metadata":{"resource_id":"ocid1.vcn.oc1.eu-frankfurt-1.aaaa","etag":"e1","opc_request_id":"req-1","observed_at":"Mon, 02 Jan 2006 15:04:05 GMT"}}}

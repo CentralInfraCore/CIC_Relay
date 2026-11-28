@@ -1,0 +1,93 @@
+---
+package: main
+description: ''
+tags:
+- schema
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: readProviderFile
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: providerSchema
+  kind: func
+  description: ''
+  references:
+  - schemalite.Schema
+  - schemalite.Compile
+  - require.NoError
+  calls:
+  - require.NoError
+  - schemalite.Compile
+- name: TestProviderSchemaDigestsAreTheFilesDigests
+  kind: func
+  description: 'the digest recorded for a schema is the sha256 of its file: the address
+    the profile pins'
+  references:
+  - require.NoError
+  - require.Len
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.Len
+  - require.NoError
+- name: TestRealModuleOutputsConformAndMalformedOnesDoNot
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: mutate
+  kind: func
+  description: mutate decodes a sample, lets f change it and returns the JSON again.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestObserveRequestNegatives
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Error
+  - assert.NoError
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+  - require.NoError
+- name: TestObservationAndManifestNegatives
+  kind: func
+  description: ''
+  references:
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+- name: TestKnownGapTheStatusArmConditionIsNotExpressible
+  kind: func
+  description: 'KNOWN GAP, held as a test so that closing it is a deliberate act:
+    "status ok requires result, status error requires error" is a conditional the
+    closed subset cannot express (it needs if/then or oneOf). The schemas pin every
+    field and the shape of each arm, but a document with status "ok" and no result
+    still passes. Brought to the owner with this example, as instructed.'
+  references:
+  - assert.NoError
+  calls:
+  - Validate
+  - assert.NoError
+- name: providerSchemaDir
+  kind: const
+  description: ''
+  references: []

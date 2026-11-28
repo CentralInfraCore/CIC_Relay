@@ -1,0 +1,56 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "cic:provider:observe-request",
+ "description": "observe reads one resource: its kind and the provider binding. The binding names no key material: the host owns the key.",
+ "type": "object",
+ "required": [
+  "kind",
+  "binding"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "kind": {
+   "type": "string",
+   "pattern": "^cic:[a-z0-9_]+:[a-z0-9_]+$"
+  },
+  "binding": {
+   "type": "object",
+   "required": [
+    "host",
+    "base_path",
+    "key_id",
+    "binding_digest",
+    "resource_id"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "host": {
+     "type": "string",
+     "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+    },
+    "base_path": {
+     "type": "string",
+     "pattern": "^/[0-9]{8}$"
+    },
+    "key_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512,
+     "pattern": "^[^\\s]+$"
+    },
+    "binding_digest": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "resource_id": {
+     "type": "string",
+     "pattern": "^ocid1\\.[a-z0-9_]+\\.[a-z0-9]+\\.[a-z0-9-]*\\.[a-z0-9]+$"
+    },
+    "revision": {
+     "type": "string",
+     "maxLength": 256
+    }
+   }
+  }
+ }
+}
