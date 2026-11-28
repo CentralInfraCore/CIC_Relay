@@ -340,7 +340,12 @@ type Bundle struct {
 	Authorities         map[string][]string
 	RequiredRoles       []string
 	MinimumHeadSequence int64
+	// Invalid is set when the authorities list repeats a key_id or one key holds two of the SeparatedRoles; such a bundle is never trusted.
+	Invalid bool
 }
+
+// SeparatedRoles are the authority roles no single key may hold two of: the signing and countersigning of a release are independent.
+var SeparatedRoles = []string{"module:sign", "profile:sign", "recorder:attest", "verifier:attest", "release-status:issue", "artifact:sign", "artifact:countersign"}
 
 // ParseBundle reads a decoded bundle; a malformed one is an error (and the admission refuses).
 func ParseBundle(v any) (*Bundle, error) {
@@ -373,16 +378,32 @@ func ParseBundle(v any) (*Bundle, error) {
 	for _, a := range anchors {
 		b.Anchors[a] = true
 	}
-	auth, ok := m["authorities"].(doc)
+	auth, ok := m["authorities"].([]any)
 	if !ok {
-		return nil, fmt.Errorf("the bundle has no authorities map")
+		return nil, fmt.Errorf("the bundle has no authorities list")
 	}
-	for k, v := range auth {
-		roles, ok := strList(v)
+	for i, e := range auth {
+		entry, ok := e.(doc)
 		if !ok {
-			return nil, fmt.Errorf("authorities[%q] is not a list of roles", k)
+			return nil, fmt.Errorf("authorities[%d] is not an object", i)
 		}
-		b.Authorities[k] = roles
+		id, ok := entry["key_id"].(string)
+		if !ok || id == "" {
+			return nil, fmt.Errorf("authorities[%d] has no key_id", i)
+		}
+		roles, ok := strList(entry["roles"])
+		if !ok {
+			return nil, fmt.Errorf("authorities[%d].roles is not a list of roles", i)
+		}
+		if _, repeated := b.Authorities[id]; repeated {
+			b.Invalid = true
+		}
+		b.Authorities[id] = append(b.Authorities[id], roles...)
+	}
+	for _, roles := range b.Authorities {
+		if separatedCount(roles) > 1 {
+			b.Invalid = true
+		}
 	}
 	if b.RequiredRoles, ok = strList(m["required_roles"]); !ok {
 		return nil, fmt.Errorf("the bundle has no required_roles")
@@ -391,6 +412,19 @@ func ParseBundle(v any) (*Bundle, error) {
 		return nil, fmt.Errorf("the bundle has no initial_checkpoint.min_head_sequence")
 	}
 	return b, nil
+}
+
+// separatedCount is how many of the SeparatedRoles a role list holds (a role listed twice counts twice).
+func separatedCount(roles []string) int {
+	n := 0
+	for _, r := range roles {
+		for _, s := range SeparatedRoles {
+			if r == s {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // Digest is the bundle's digest over everything except its own `digest` member.
@@ -481,6 +515,9 @@ func bundleClaim(b *Bundle, op Operator) string {
 	}
 	if b.Version < op.MinimumBundleVersion {
 		return "BUNDLE_STALE"
+	}
+	if b.Invalid {
+		return "BUNDLE_INVALID"
 	}
 	return "OK"
 }
@@ -606,6 +643,9 @@ func AcceptRotation(current, next *Bundle, rot Rotation, v SignatureVerifier) st
 	}
 	if len(next.Anchors) == 0 {
 		return "ROTATION_EMPTY_ANCHORS"
+	}
+	if next.Invalid {
+		return "ROTATION_INVALID_BUNDLE"
 	}
 	return "OK"
 }

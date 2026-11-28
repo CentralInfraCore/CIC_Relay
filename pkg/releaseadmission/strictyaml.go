@@ -13,7 +13,7 @@ import (
 //
 // The content digest decides a release's applicability, so two parsers that read the same bytes differently would take different
 // security decisions. The profile therefore does not inherit any YAML library's defaults (YAML 1.1 or 1.2 implicit typing,
-// timestamps, merge keys, aliases): it is a contract two independent implementations (this one and testdata/strict_yaml.py.txt)
+// timestamps, merge keys, aliases): it is a contract two independent implementations (this one and tools/releaseadmission_ref/strict_yaml.py)
 // follow, and they are compared on a corpus (yaml-corpus.json). Whatever is ambiguous is REFUSED, never guessed:
 //
 //   - document-wide: one document, a mapping at the root, no aliases, no anchors, no explicit tags, no duplicate keys;

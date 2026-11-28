@@ -90,7 +90,7 @@ objects:
   - require.NoError
 - name: TestAdmissionVectorsMatchTheReference
   kind: func
-  description: 'the 33 admission vectors: verdict, code, every claim, both digests
+  description: 'the 37 admission vectors: verdict, code, every claim, both digests
     and the advanced state against the reference'
   references:
   - require.Len

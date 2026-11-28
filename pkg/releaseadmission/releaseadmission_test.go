@@ -129,11 +129,11 @@ func inputOf(t *testing.T, c doc) Input {
 		State: stateOf(t, c["state"]), Policy: Policy{MaxAge: hours(t, c["policy"].(doc)["max_age_hours"])}, Now: ts(t, now), TimeEvidence: evidence}
 }
 
-// the 33 admission vectors: verdict, code, every claim, both digests and the advanced state against the reference
+// the 37 admission vectors: verdict, code, every claim, both digests and the advanced state against the reference
 func TestAdmissionVectorsMatchTheReference(t *testing.T) {
 	vectors := list(readDoc(t, "admission-vectors.json")["admission"])
 	ref := byID(t, "reference-results.json", "admission")
-	require.Len(t, vectors, 33)
+	require.Len(t, vectors, 37)
 	codes := map[string]bool{}
 	for _, v := range vectors {
 		c := v.(doc)
@@ -167,7 +167,7 @@ func TestAdmissionVectorsMatchTheReference(t *testing.T) {
 func TestRotationVectorsMatchTheReference(t *testing.T) {
 	vectors := list(readDoc(t, "admission-vectors.json")["rotation"])
 	ref := byID(t, "reference-results.json", "rotation")
-	require.Len(t, vectors, 7)
+	require.Len(t, vectors, 9)
 	for _, v := range vectors {
 		c := v.(doc)
 		id := c["id"].(string)
@@ -377,7 +377,7 @@ func TestChainRules(t *testing.T) {
 }
 
 func TestBundleParsingAndTheNilBundle(t *testing.T) {
-	good := `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":{"k":["artifact:sign"]},"required_roles":["artifact:sign"],"initial_checkpoint":{"min_head_sequence":5}}`
+	good := `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":[{"key_id":"k","roles":["artifact:sign"]}],"required_roles":["artifact:sign"],"initial_checkpoint":{"min_head_sequence":5}}`
 	b, err := ParseBundle(mustDecode(t, good))
 	require.NoError(t, err)
 	assert.EqualValues(t, 5, b.Version)
@@ -400,8 +400,8 @@ func TestBundleParsingAndTheNilBundle(t *testing.T) {
 		"no anchors":                 strings.Replace(good, `"anchors":["r"],`, ``, 1),
 		"anchors not strings":        strings.Replace(good, `["r"]`, `[1]`, 1),
 		"anchors not a list":         strings.Replace(good, `"anchors":["r"]`, `"anchors":"r"`, 1),
-		"no authorities":             strings.Replace(good, `"authorities":{"k":["artifact:sign"]},`, ``, 1),
-		"authority roles not a list": strings.Replace(good, `["artifact:sign"]},"required`, `"artifact:sign"},"required`, 1),
+		"no authorities":             strings.Replace(good, `"authorities":[{"key_id":"k","roles":["artifact:sign"]}],`, ``, 1),
+		"authority roles not a list": strings.Replace(good, `"roles":["artifact:sign"]}],"required`, `"roles":"artifact:sign"}],"required`, 1),
 		"no required roles":          strings.Replace(good, `"required_roles":["artifact:sign"],`, ``, 1),
 		"no checkpoint":              strings.Replace(good, `,"initial_checkpoint":{"min_head_sequence":5}`, ``, 1),
 	} {
@@ -458,7 +458,7 @@ func TestTheFirstOfEqualSequencesDecidesApplicability(t *testing.T) {
 }
 
 func TestBundleVersionBoundary(t *testing.T) {
-	raw := `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":{},"required_roles":[],"initial_checkpoint":{"min_head_sequence":0}}`
+	raw := `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":[],"required_roles":[],"initial_checkpoint":{"min_head_sequence":0}}`
 	b, err := ParseBundle(mustDecode(t, raw))
 	require.NoError(t, err)
 	pin, _ := b.Digest()

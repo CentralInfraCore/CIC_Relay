@@ -784,6 +784,78 @@
     "high_water_sequence": 9,
     "high_water_root": "sha256:826a719bb404d332fede221f13614106c0aefee0067aaf584bc4f0946180d95b"
    }
+  },
+  {
+   "id": "AD34",
+   "admitted": false,
+   "code": "BUNDLE_INVALID",
+   "claims": {
+    "bundle": "BUNDLE_INVALID",
+    "authenticity": "OK",
+    "identity": "OK",
+    "freshness": "OK",
+    "applicability": "OK"
+   },
+   "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca",
+   "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+   "state": {
+    "high_water_sequence": 9,
+    "high_water_root": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432"
+   }
+  },
+  {
+   "id": "AD35",
+   "admitted": false,
+   "code": "BUNDLE_INVALID",
+   "claims": {
+    "bundle": "BUNDLE_INVALID",
+    "authenticity": "OK",
+    "identity": "OK",
+    "freshness": "OK",
+    "applicability": "OK"
+   },
+   "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca",
+   "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+   "state": {
+    "high_water_sequence": 9,
+    "high_water_root": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432"
+   }
+  },
+  {
+   "id": "AD36",
+   "admitted": false,
+   "code": "BUNDLE_INVALID",
+   "claims": {
+    "bundle": "BUNDLE_INVALID",
+    "authenticity": "SIGNER_NOT_AUTHORIZED",
+    "identity": "OK",
+    "freshness": "OK",
+    "applicability": "OK"
+   },
+   "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca",
+   "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+   "state": {
+    "high_water_sequence": 9,
+    "high_water_root": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432"
+   }
+  },
+  {
+   "id": "AD37",
+   "admitted": false,
+   "code": "BUNDLE_INVALID",
+   "claims": {
+    "bundle": "BUNDLE_INVALID",
+    "authenticity": "OK",
+    "identity": "OK",
+    "freshness": "OK",
+    "applicability": "OK"
+   },
+   "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca",
+   "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+   "state": {
+    "high_water_sequence": 9,
+    "high_water_root": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432"
+   }
   }
  ],
  "rotation": [
@@ -814,6 +886,14 @@
   {
    "id": "RT07",
    "code": "ROTATION_EMPTY_ANCHORS"
+  },
+  {
+   "id": "RT08",
+   "code": "ROTATION_INVALID_BUNDLE"
+  },
+  {
+   "id": "RT09",
+   "code": "ROTATION_INVALID_BUNDLE"
   }
  ]
 }

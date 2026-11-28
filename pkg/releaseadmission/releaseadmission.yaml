@@ -190,6 +190,12 @@ objects:
     the admission refuses).
   references: []
   calls: []
+- name: separatedCount
+  kind: func
+  description: separatedCount is how many of the SeparatedRoles a role list holds
+    (a role listed twice counts twice).
+  references: []
+  calls: []
 - name: Digest
   kind: method
   receiver: Bundle
@@ -257,6 +263,11 @@ objects:
 - name: tsRE
   kind: var
   description: tsRE is the strict timestamp form.
+  references: []
+- name: SeparatedRoles
+  kind: var
+  description: 'SeparatedRoles are the authority roles no single key may hold two
+    of: the signing and countersigning of a release are independent.'
   references: []
 - name: RequiredCapability
   kind: const

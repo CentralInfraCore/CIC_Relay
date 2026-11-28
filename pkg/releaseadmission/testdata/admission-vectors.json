@@ -49,20 +49,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -76,10 +88,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -151,20 +163,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -178,10 +202,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -249,20 +273,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -276,10 +312,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -347,20 +383,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -374,10 +422,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -443,20 +491,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -470,10 +530,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -528,20 +588,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -555,10 +627,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -657,20 +729,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -684,10 +768,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -786,20 +870,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -813,10 +909,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -918,20 +1014,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -945,10 +1053,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1047,20 +1155,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1074,10 +1194,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1143,20 +1263,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1170,10 +1302,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1239,20 +1371,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1266,10 +1410,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1339,20 +1483,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1366,10 +1522,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:80b3d3c0fa9cd14f5ac6b87b03ac30140c7d01c2cc876dd1b26d8ee98064f8f8"
+    "digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:80b3d3c0fa9cd14f5ac6b87b03ac30140c7d01c2cc876dd1b26d8ee98064f8f8",
+    "pinned_bundle_digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1472,20 +1628,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1499,10 +1667,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1605,20 +1773,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1632,10 +1812,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1704,20 +1884,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1731,10 +1923,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1800,20 +1992,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1827,10 +2031,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1896,20 +2100,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -1923,10 +2139,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -1992,20 +2208,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2019,10 +2247,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2088,20 +2316,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2115,10 +2355,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2184,20 +2424,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2211,10 +2463,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2280,20 +2532,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2307,10 +2571,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2376,20 +2640,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2403,10 +2679,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2472,20 +2748,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2499,10 +2787,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2568,20 +2856,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2595,10 +2895,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2666,20 +2966,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2693,10 +3005,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2764,20 +3076,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2791,10 +3115,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:80b3d3c0fa9cd14f5ac6b87b03ac30140c7d01c2cc876dd1b26d8ee98064f8f8"
+    "digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:80b3d3c0fa9cd14f5ac6b87b03ac30140c7d01c2cc876dd1b26d8ee98064f8f8",
+    "pinned_bundle_digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2861,20 +3185,32 @@
      "root-CIC",
      "root-ATTACKER"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2888,10 +3224,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:6097d8f2b7331665bf5e7872cbab95c4cd66b0d9e217702e385aa466aee14870"
+    "digest": "sha256:7e5a8535f85c5871c2f5050022096cb670336deeaa4c50fa5c39dfe17062a89d"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -2957,20 +3293,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -2984,10 +3332,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -3053,20 +3401,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3080,10 +3440,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -3149,20 +3509,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3176,10 +3548,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -3300,20 +3672,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3327,10 +3711,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -3429,20 +3813,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3456,10 +3852,10 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "operator": {
-    "pinned_bundle_digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379",
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
     "minimum_bundle_version": 4
    },
    "state": {
@@ -3476,6 +3872,416 @@
     "code": "ADMIT",
     "claims": {}
    }
+  },
+  {
+   "id": "AD34",
+   "description": "BUNDLE: a bundle with a repeated key_id is invalid even when pinned (identity must be unique)",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     },
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:0e6c889094a53cbdd575cd794c7ba8bcef784352633f76c499c36812b1c4bc57"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:0e6c889094a53cbdd575cd794c7ba8bcef784352633f76c499c36812b1c4bc57",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD35",
+   "description": "BUNDLE: one key holding both artifact:sign and artifact:countersign is invalid, although it signed both roles correctly",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-one",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-one",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-one",
+      "roles": [
+       "artifact:sign",
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:d4ed53a7c29bb370c9bb8d170cf7b81f4b146c0bf43b7bf3e59d73b9884f7780"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:d4ed53a7c29bb370c9bb8d170cf7b81f4b146c0bf43b7bf3e59d73b9884f7780",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD36",
+   "description": "BUNDLE: the same key listed twice, once per role, is a repeated key_id and invalid",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-one",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-one",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:9bc3822ca08f6eba4d19314cfdb07d52c22db45809c8ce29394d6e5e5d4ce4f6"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:9bc3822ca08f6eba4d19314cfdb07d52c22db45809c8ce29394d6e5e5d4ce4f6",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD37",
+   "description": "BUNDLE: a key holding release-status:issue and artifact:sign breaks the separation and is invalid",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign",
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:9b3feaa0f8163a1f00d90422d3d6fabc0bfe7416c0e88060b5fa5aedb16b6124"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:9b3feaa0f8163a1f00d90422d3d6fabc0bfe7416c0e88060b5fa5aedb16b6124",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
   }
  ],
  "rotation": [
@@ -3488,20 +4294,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3515,7 +4333,7 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "rotation": {
     "new_bundle": {
@@ -3525,20 +4343,32 @@
       "root-CIC",
       "root-NEW"
      ],
-     "authorities": {
-      "key-author": [
-       "artifact:sign"
-      ],
-      "key-cs": [
-       "artifact:countersign"
-      ],
-      "key-status": [
-       "release-status:issue"
-      ],
-      "key-rot": [
-       "trust-rotation"
-      ]
-     },
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
      "required_roles": [
       "artifact:sign",
       "artifact:countersign"
@@ -3552,11 +4382,11 @@
      "rotation_policy": {
       "capability": "trust-rotation"
      },
-     "digest": "sha256:08285b77b92741af76186e8e16c1de012487b997eaad4b957126e23365e6a465"
+     "digest": "sha256:8f687080a391e8e517f90b3a4885f2f668fba327540c17051583a20e9d4dca19"
     },
     "authorized_by": "key-rot",
     "sig_ok": true,
-    "signs": "sha256:08285b77b92741af76186e8e16c1de012487b997eaad4b957126e23365e6a465"
+    "signs": "sha256:8f687080a391e8e517f90b3a4885f2f668fba327540c17051583a20e9d4dca19"
    },
    "expect": "OK"
   },
@@ -3569,20 +4399,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3596,7 +4438,7 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "rotation": {
     "new_bundle": {
@@ -3605,20 +4447,32 @@
      "anchors": [
       "root-ATTACKER"
      ],
-     "authorities": {
-      "key-author": [
-       "artifact:sign"
-      ],
-      "key-cs": [
-       "artifact:countersign"
-      ],
-      "key-status": [
-       "release-status:issue"
-      ],
-      "key-rot": [
-       "trust-rotation"
-      ]
-     },
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
      "required_roles": [
       "artifact:sign",
       "artifact:countersign"
@@ -3632,11 +4486,11 @@
      "rotation_policy": {
       "capability": "trust-rotation"
      },
-     "digest": "sha256:9bacfed4092d9cc44ad4e1a22747249d228b03e9efac663a3eb7887f8ac631f7"
+     "digest": "sha256:2484e056ebdfd201293bcd0d9b9c3b480491c40e4e6f455a867cbbb9f428d0fc"
     },
     "authorized_by": "key-author",
     "sig_ok": true,
-    "signs": "sha256:9bacfed4092d9cc44ad4e1a22747249d228b03e9efac663a3eb7887f8ac631f7"
+    "signs": "sha256:2484e056ebdfd201293bcd0d9b9c3b480491c40e4e6f455a867cbbb9f428d0fc"
    },
    "expect": "UNAUTHORIZED_ROTATION"
   },
@@ -3649,20 +4503,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3676,7 +4542,7 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "rotation": {
     "new_bundle": {
@@ -3685,20 +4551,32 @@
      "anchors": [
       "root-CIC"
      ],
-     "authorities": {
-      "key-author": [
-       "artifact:sign"
-      ],
-      "key-cs": [
-       "artifact:countersign"
-      ],
-      "key-status": [
-       "release-status:issue"
-      ],
-      "key-rot": [
-       "trust-rotation"
-      ]
-     },
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
      "required_roles": [
       "artifact:sign",
       "artifact:countersign"
@@ -3712,11 +4590,11 @@
      "rotation_policy": {
       "capability": "trust-rotation"
      },
-     "digest": "sha256:220bac5107376d3cf7ad63971abca857c600fb0c1d847ae48d8ea1cf9446c474"
+     "digest": "sha256:2bb9db5692ba97d2057624615ecd9c893c4fd965f8b3381309f67a62e017783c"
     },
     "authorized_by": "key-rot",
     "sig_ok": false,
-    "signs": "sha256:220bac5107376d3cf7ad63971abca857c600fb0c1d847ae48d8ea1cf9446c474"
+    "signs": "sha256:2bb9db5692ba97d2057624615ecd9c893c4fd965f8b3381309f67a62e017783c"
    },
    "expect": "UNAUTHORIZED_ROTATION"
   },
@@ -3729,20 +4607,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3756,7 +4646,7 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "rotation": {
     "new_bundle": {
@@ -3765,20 +4655,32 @@
      "anchors": [
       "root-CIC"
      ],
-     "authorities": {
-      "key-author": [
-       "artifact:sign"
-      ],
-      "key-cs": [
-       "artifact:countersign"
-      ],
-      "key-status": [
-       "release-status:issue"
-      ],
-      "key-rot": [
-       "trust-rotation"
-      ]
-     },
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
      "required_roles": [
       "artifact:sign",
       "artifact:countersign"
@@ -3792,7 +4694,7 @@
      "rotation_policy": {
       "capability": "trust-rotation"
      },
-     "digest": "sha256:220bac5107376d3cf7ad63971abca857c600fb0c1d847ae48d8ea1cf9446c474"
+     "digest": "sha256:2bb9db5692ba97d2057624615ecd9c893c4fd965f8b3381309f67a62e017783c"
     },
     "authorized_by": "key-rot",
     "sig_ok": true,
@@ -3809,20 +4711,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3836,7 +4750,7 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "rotation": {
     "new_bundle": {
@@ -3845,20 +4759,32 @@
      "anchors": [
       "root-CIC"
      ],
-     "authorities": {
-      "key-author": [
-       "artifact:sign"
-      ],
-      "key-cs": [
-       "artifact:countersign"
-      ],
-      "key-status": [
-       "release-status:issue"
-      ],
-      "key-rot": [
-       "trust-rotation"
-      ]
-     },
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
      "required_roles": [
       "artifact:sign",
       "artifact:countersign"
@@ -3872,11 +4798,11 @@
      "rotation_policy": {
       "capability": "trust-rotation"
      },
-     "digest": "sha256:7f52308a2aff398475d7540ed699469c4a05c6899143b6c5da0eaac0d4a466b1"
+     "digest": "sha256:0d2d450112b7d0d84d32bb481d825c3e23652a77266c20138c52d94596a59d7a"
     },
     "authorized_by": "key-rot",
     "sig_ok": true,
-    "signs": "sha256:7f52308a2aff398475d7540ed699469c4a05c6899143b6c5da0eaac0d4a466b1"
+    "signs": "sha256:0d2d450112b7d0d84d32bb481d825c3e23652a77266c20138c52d94596a59d7a"
    },
    "expect": "ROTATION_DOWNGRADE"
   },
@@ -3889,20 +4815,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3916,7 +4854,7 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "rotation": {
     "new_bundle": {
@@ -3926,20 +4864,32 @@
       "root-CIC",
       "root-X"
      ],
-     "authorities": {
-      "key-author": [
-       "artifact:sign"
-      ],
-      "key-cs": [
-       "artifact:countersign"
-      ],
-      "key-status": [
-       "release-status:issue"
-      ],
-      "key-rot": [
-       "trust-rotation"
-      ]
-     },
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
      "required_roles": [
       "artifact:sign",
       "artifact:countersign"
@@ -3953,11 +4903,11 @@
      "rotation_policy": {
       "capability": "trust-rotation"
      },
-     "digest": "sha256:53ba2152c00032e681d3fea56d5dd8c0d14f5bd6216b0cb3e86116d9de188622"
+     "digest": "sha256:8dbd745d4139e287fa92ab25026ddcf1d00de858c847f3afc624260b4ba67b2c"
     },
     "authorized_by": "key-rot",
     "sig_ok": true,
-    "signs": "sha256:53ba2152c00032e681d3fea56d5dd8c0d14f5bd6216b0cb3e86116d9de188622"
+    "signs": "sha256:8dbd745d4139e287fa92ab25026ddcf1d00de858c847f3afc624260b4ba67b2c"
    },
    "expect": "ROTATION_DOWNGRADE"
   },
@@ -3970,20 +4920,32 @@
     "anchors": [
      "root-CIC"
     ],
-    "authorities": {
-     "key-author": [
-      "artifact:sign"
-     ],
-     "key-cs": [
-      "artifact:countersign"
-     ],
-     "key-status": [
-      "release-status:issue"
-     ],
-     "key-rot": [
-      "trust-rotation"
-     ]
-    },
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
     "required_roles": [
      "artifact:sign",
      "artifact:countersign"
@@ -3997,27 +4959,39 @@
     "rotation_policy": {
      "capability": "trust-rotation"
     },
-    "digest": "sha256:41778497b003ebc586dfe97333eebb5058a8b30c0d4addafeacf6982f6ee5379"
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
    },
    "rotation": {
     "new_bundle": {
      "kind": "TrustBundle",
      "version": 6,
      "anchors": [],
-     "authorities": {
-      "key-author": [
-       "artifact:sign"
-      ],
-      "key-cs": [
-       "artifact:countersign"
-      ],
-      "key-status": [
-       "release-status:issue"
-      ],
-      "key-rot": [
-       "trust-rotation"
-      ]
-     },
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
      "required_roles": [
       "artifact:sign",
       "artifact:countersign"
@@ -4031,13 +5005,216 @@
      "rotation_policy": {
       "capability": "trust-rotation"
      },
-     "digest": "sha256:2a59fa3bd05e008bd1042f1660bd72e0d70a9bd4ad21da25a97cbb8d6637cf09"
+     "digest": "sha256:f2476368652eedb27d87015bf46291c2baef6850cd5ef37ea8751dcaf2e4003b"
     },
     "authorized_by": "key-rot",
     "sig_ok": true,
-    "signs": "sha256:2a59fa3bd05e008bd1042f1660bd72e0d70a9bd4ad21da25a97cbb8d6637cf09"
+    "signs": "sha256:f2476368652eedb27d87015bf46291c2baef6850cd5ef37ea8751dcaf2e4003b"
    },
    "expect": "ROTATION_EMPTY_ANCHORS"
+  },
+  {
+   "id": "RT08",
+   "description": "a rotation to a bundle with a repeated key_id is refused",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-CIC"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:835063edf7756505bec8ce38680ba96fb880b7b78295f5c4886918d0579f5930"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:835063edf7756505bec8ce38680ba96fb880b7b78295f5c4886918d0579f5930"
+   },
+   "expect": "ROTATION_INVALID_BUNDLE"
+  },
+  {
+   "id": "RT09",
+   "description": "a rotation to a bundle in which one key holds both signing roles is refused",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-CIC"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-one",
+       "roles": [
+        "artifact:sign",
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:5e4f556348e59b038ec31a7ff8b64c11fb0277fabd9aa0f068e8a135eeaf215c"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:5e4f556348e59b038ec31a7ff8b64c11fb0277fabd9aa0f068e8a135eeaf215c"
+   },
+   "expect": "ROTATION_INVALID_BUNDLE"
   }
  ]
 }

@@ -1,7 +1,7 @@
 """CICYAMLv1: the strict YAML profile of the content identity, as an INDEPENDENT Python implementation of the contract.
 
 Not PyYAML's defaults and not any Go library's: both implementations follow the contract and are compared on a corpus.
-Run:  python strict_yaml.py corpus.json results.json   (needs PyYAML for the event stream only; no implicit resolver is used)
+Run:  python -m tools.releaseadmission_ref.strict_yaml corpus.json results.json   (PyYAML supplies the event stream only; no implicit resolver is used)
 """
 
 import hashlib
@@ -125,7 +125,9 @@ def value(node):
 
 
 def canonical(obj):
-    raw = json.dumps(obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    raw = json.dumps(
+        obj, sort_keys=True, ensure_ascii=False, separators=(",", ":")
+    ).encode()
     return "sha256:" + hashlib.sha256(raw).hexdigest()
 
 
