@@ -52,17 +52,17 @@ func TestProfileSignIsAnIndependentRole(t *testing.T) {
 
 // the four roles need four different keys: every combination of two or more on one key is refused
 func TestAKeyHoldingTwoAuthorityRolesIsRefused(t *testing.T) {
-	roles := []string{"module:sign", "profile:sign", "recorder:attest", "verifier:attest"}
+	roles := []string{"module:sign", "profile:sign", "recorder:attest", "verifier:attest", "release-status:issue"}
 	for i := 0; i < len(roles); i++ {
 		for j := i + 1; j < len(roles); j++ {
 			raw := strings.Replace(good, `"roles":["module:sign"]`, `"roles":["`+roles[i]+`","`+roles[j]+`"]`, 1)
 			assert.Equal(t, CodeInvalid, code(t, raw, pol(raw), State{}), roles[i]+" + "+roles[j])
 		}
 	}
-	all := strings.Replace(good, `"roles":["module:sign"]`, `"roles":["module:sign","profile:sign","recorder:attest","verifier:attest"]`, 1)
+	all := strings.Replace(good, `"roles":["module:sign"]`, `"roles":["module:sign","profile:sign","recorder:attest","verifier:attest","release-status:issue"]`, 1)
 	assert.Equal(t, CodeInvalid, code(t, all, pol(all), State{}))
 	_, err := Admit([]byte(all), pol(all), State{}, now)
-	assert.ErrorContains(t, err, "four separate keys")
+	assert.ErrorContains(t, err, "need separate keys")
 	// the same role twice on one key is one role, not a conflict
 	dup := strings.Replace(good, `"roles":["module:sign"]`, `"roles":["module:sign","module:sign"]`, 1)
 	_, err = Admit([]byte(dup), pol(dup), State{}, now)
@@ -72,10 +72,16 @@ func TestAKeyHoldingTwoAuthorityRolesIsRefused(t *testing.T) {
 	k4 := "sha256:" + strings.Repeat("4", 64)
 	four := `{"kind":"CICTrustBundle","bundle_version":5,"issued_at":"2026-11-28T10:00:00Z","authorities":[` +
 		`{"key_id":"` + k1 + `","roles":["module:sign"]},{"key_id":"` + k2 + `","roles":["profile:sign"]},` +
-		`{"key_id":"` + k3 + `","roles":["recorder:attest"]},{"key_id":"` + k4 + `","roles":["verifier:attest"]}],"accepted_profiles":[]}`
+		`{"key_id":"` + k3 + `","roles":["recorder:attest"]},{"key_id":"` + k4 + `","roles":["verifier:attest"]},` +
+		`{"key_id":"sha256:` + strings.Repeat("5", 64) + `","roles":["release-status:issue"]}],"accepted_profiles":[]}`
 	a, err := Admit([]byte(four), pol(four), State{}, now)
 	require.NoError(t, err)
-	assert.True(t, a.ModuleSign[k1] && a.ProfileSign[k2] && a.RecorderAttest[k3] && a.VerifierAttest[k4])
+	k5 := "sha256:" + strings.Repeat("5", 64)
+	assert.True(t, a.ModuleSign[k1] && a.ProfileSign[k2] && a.RecorderAttest[k3] && a.VerifierAttest[k4] && a.ReleaseStatusIssue[k5])
+	assert.False(t, a.ModuleSign[k5] || a.ProfileSign[k5] || a.RecorderAttest[k5] || a.VerifierAttest[k5], "issuing release status is not signing or attesting anything")
+	for _, k := range []string{k1, k2, k3, k4} {
+		assert.False(t, a.ReleaseStatusIssue[k], "no other role implies release-status:issue")
+	}
 }
 
 func TestAttestRolesAreIndependent(t *testing.T) {

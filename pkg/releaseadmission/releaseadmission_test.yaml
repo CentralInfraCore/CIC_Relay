@@ -1,0 +1,249 @@
+---
+package: releaseadmission
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: readDoc
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Decode
+  - require.NoError
+- name: list
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: ts
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - ParseTS
+  - require.NoError
+- name: hours
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Float64
+  - require.NoError
+- name: stateOf
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: byID
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestStatusVectorsMatchTheReference
+  kind: func
+  description: the 21 ReleaseStatus / head vectors, with the reference's head code,
+    applicability and advanced state
+  references:
+  - require.Len
+  - assert.Equal
+  - assert.True
+  calls:
+  - Applicability
+  - CheckHead
+  - String
+  - assert.Equal
+  - assert.True
+  - require.Len
+- name: itoa
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: inputOf
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - ParseBundle
+  - require.NoError
+- name: TestAdmissionVectorsMatchTheReference
+  kind: func
+  description: 'the 33 admission vectors: verdict, code, every claim, both digests
+    and the advanced state against the reference'
+  references:
+  - require.Len
+  - assert.Equal
+  - assert.Empty
+  - assert.Greater
+  calls:
+  - Admit
+  - assert.Empty
+  - assert.Equal
+  - assert.Greater
+  - require.Len
+- name: TestRotationVectorsMatchTheReference
+  kind: func
+  description: ''
+  references:
+  - require.Len
+  - require.NoError
+  - assert.Equal
+  calls:
+  - AcceptRotation
+  - ParseBundle
+  - assert.Equal
+  - require.Len
+  - require.NoError
+- name: TestInvariants
+  kind: func
+  description: the invariants of the common semantics, over every admission vector
+  references:
+  - assert.Equal
+  - assert.Len
+  calls:
+  - Admit
+  - assert.Equal
+  - assert.Len
+- name: TestCanonicalFormIsPythonsSortedCompactJSON
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.Error
+  - assert.NotEqual
+  calls:
+  - CanonicalDigest
+  - assert.Equal
+  - assert.Error
+  - assert.NotEqual
+  - require.NoError
+- name: mustDecode
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Decode
+  - require.NoError
+- name: mustDigest
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - CanonicalDigest
+  - require.NoError
+- name: rec
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: issuerK
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestRecordValidationNamesItsFailure
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: TestStrictTimestamps
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - ParseTS
+  - assert.Error
+  - assert.NoError
+- name: goodHead
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - RootDigest
+  - require.NoError
+- name: TestHeadChecksAreFailClosed
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - CheckHead
+  - RootDigest
+  - assert.Equal
+- name: TestChainRules
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Applicability
+  - assert.Equal
+- name: TestBundleParsingAndTheNilBundle
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.EqualValues
+  - assert.True
+  - assert.False
+  - assert.Equal
+  - assert.Error
+  calls:
+  - Admit
+  - Digest
+  - ParseBundle
+  - assert.Equal
+  - assert.EqualValues
+  - assert.Error
+  - assert.False
+  - assert.True
+  - require.NoError
+- name: TestIdentityOfTheSpec
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Regexp
+  - assert.Empty
+  - assert.NotEqual
+  calls:
+  - assert.Empty
+  - assert.Equal
+  - assert.NotEqual
+  - assert.Regexp
+- name: TestTheFirstOfEqualSequencesDecidesApplicability
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Applicability
+  - assert.Equal
+- name: TestBundleVersionBoundary
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Digest
+  - ParseBundle
+  - assert.Equal
+  - require.NoError

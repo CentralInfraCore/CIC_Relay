@@ -347,6 +347,8 @@ type PKIAssets struct {
 	// recorder:attest grants (INT-10): what a verifier result or a persistence attestation is checked against.
 	VerifierAttestAuthorities map[string]bool
 	RecorderAttestAuthorities map[string]bool
+	// ReleaseStatusIssueAuthorities holds, per key_id, the bundle's release-status:issue grants (O-6).
+	ReleaseStatusIssueAuthorities map[string]bool
 	// TrustMode is the CIC_TRUST_MODE the assets were bootstrapped for (bootstrapTrust). Anything other than
 	// TrustModeDev, the empty value included, is treated as prod by the module admission (V6): fail-closed.
 	TrustMode string

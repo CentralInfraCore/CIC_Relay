@@ -1,0 +1,32 @@
+---
+package: releaseadmission
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: CanonicalDigest
+  kind: func
+  description: CanonicalDigest is sha256:<hex> of the placeholder canonical form of
+    v.
+  references: []
+  calls: []
+- name: writeCanonical
+  kind: func
+  description: writeCanonical writes v in the placeholder canonical form; a value
+    outside the JSON domain is an error.
+  references: []
+  calls:
+  - String
+- name: writePyString
+  kind: func
+  description: writePyString writes s the way json.dumps(ensure_ascii=False) does.
+  references: []
+  calls: []
+- name: shortEscapes
+  kind: var
+  description: shortEscapes are the escapes json.dumps writes for control characters
+    that have one.
+  references: []

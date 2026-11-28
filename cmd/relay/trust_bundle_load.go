@@ -87,6 +87,7 @@ func loadTrustBundle(pkiAssets *PKIAssets, logger *logrus.Logger, now time.Time)
 	pkiAssets.ProfileSignAuthorities = adm.ProfileSign
 	pkiAssets.VerifierAttestAuthorities = adm.VerifierAttest
 	pkiAssets.RecorderAttestAuthorities = adm.RecorderAttest
+	pkiAssets.ReleaseStatusIssueAuthorities = adm.ReleaseStatusIssue
 	logger.WithFields(logrus.Fields{"bundle_version": adm.Version, "digest": adm.Digest, "authorities": len(adm.ModuleSign), "profiles": len(adm.Profiles)}).
 		Info("trust bundle admitted (digest-pinned, anti-rollback)")
 	return nil
