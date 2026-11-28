@@ -1,0 +1,87 @@
+---
+package: releaseadmission
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: Refusal
+  kind: struct
+  description: Refusal is a violation of the profile.
+  implements: []
+  references: []
+- name: Error
+  kind: method
+  receiver: Refusal
+  description: Error renders the category.
+  references: []
+  calls: []
+- name: refuse
+  kind: func
+  description: refuse builds a profile refusal with its category.
+  references: []
+  calls: []
+- name: structuralPass
+  kind: func
+  description: structuralPass checks the document-wide rules in document order.
+  references:
+  - yaml.Node
+  - yaml.AliasNode
+  - yaml.TaggedStyle
+  - yaml.SequenceNode
+  - yaml.MappingNode
+  - yaml.ScalarNode
+  calls: []
+- name: scalarValue
+  kind: func
+  description: scalarValue types one scalar node under the profile.
+  references:
+  - yaml.Node
+  calls:
+  - MatchString
+- name: valueOf
+  kind: func
+  description: valueOf builds the canonical value of a node under the profile.
+  references:
+  - yaml.Node
+  - yaml.ScalarNode
+  - yaml.SequenceNode
+  - yaml.MappingNode
+  calls: []
+- name: ContentDigest
+  kind: func
+  description: ContentDigest is the content digest of the `spec` of a payload under
+    CICYAMLv1, or a *Refusal naming why there is none.
+  references:
+  - yaml.NewDecoder
+  - yaml.Node
+  - yaml.DocumentNode
+  - yaml.MappingNode
+  - yaml.ScalarNode
+  calls:
+  - CanonicalDigest
+  - Decode
+  - yaml.NewDecoder
+- name: plainNull
+  kind: var
+  description: 'plainNull is the canonical plain null: null, ~ or nothing.'
+  references: []
+- name: plainBool
+  kind: var
+  description: plainBool is the canonical plain boolean.
+  references: []
+- name: plainInt
+  kind: var
+  description: plainInt is the canonical plain integer.
+  references: []
+- name: ambiguousPlain
+  kind: var
+  description: ambiguousPlain are the plain forms some YAML parser types otherwise
+    (see the profile above).
+  references: []
+- name: quotedOrBlock
+  kind: const
+  description: quotedOrBlock are the scalar styles that are always strings.
+  references: []

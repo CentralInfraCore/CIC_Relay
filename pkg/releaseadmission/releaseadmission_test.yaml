@@ -8,6 +8,13 @@ used_in: []
 entrypoint: false
 related_nodes: []
 objects:
+- name: abstractVerifier
+  kind: struct
+  description: 'abstractVerifier is the reference model''s abstract signature: the
+    vector says whether the signature value verifies. It exists only to replay the
+    shared vectors; it is not a verifier anyone could use in production.'
+  implements: []
+  references: []
 - name: readDoc
   kind: func
   description: ''
@@ -16,6 +23,12 @@ objects:
   calls:
   - Decode
   - require.NoError
+- name: Verify
+  kind: method
+  receiver: abstractVerifier
+  description: ''
+  references: []
+  calls: []
 - name: list
   kind: func
   description: ''
@@ -246,4 +259,36 @@ objects:
   - Digest
   - ParseBundle
   - assert.Equal
+  - require.NoError
+- name: TestStrictYAMLProfileAgreesWithTheIndependentPythonImplementation
+  kind: func
+  description: 'The strict YAML profile CICYAMLv1: the independent Python implementation
+    and this one agree on every case of the corpus, in the category of each refusal
+    and in each accepted case''s digest. Neither library''s defaults decide anything.'
+  references:
+  - require.NoError
+  - require.Len
+  - require.ErrorAs
+  - assert.Equal
+  calls:
+  - ContentDigest
+  - Decode
+  - assert.Equal
+  - require.ErrorAs
+  - require.Len
+  - require.NoError
+- name: TestStrictYAMLProfileTheOwnersCorpus
+  kind: func
+  description: the owner's table, as explicit expectations (independent of the Python
+    results file)
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.NotEqual
+  - assert.ErrorAs
+  calls:
+  - ContentDigest
+  - assert.Equal
+  - assert.ErrorAs
+  - assert.NotEqual
   - require.NoError

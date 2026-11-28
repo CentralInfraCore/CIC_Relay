@@ -1,0 +1,122 @@
+---
+package: releaseadmission
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: testKey
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: edKey
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - KeyID
+  - require.NoError
+- name: ecKey
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - KeyID
+  - require.NoError
+- name: signature
+  kind: method
+  receiver: testKey
+  description: ''
+  references: []
+  calls:
+  - SignedBytes
+- name: scenario
+  kind: func
+  description: scenario builds a bundle in which the two keys hold artifact:sign and
+    artifact:countersign, a signed artifact and a fresh head
+  references:
+  - require.NoError
+  calls:
+  - Digest
+  - ParseBundle
+  - RootDigest
+  - require.NoError
+- name: TestRealSignaturesAreAdmittedAndEveryTamperingIsNamed
+  kind: func
+  description: ''
+  references:
+  - require.True
+  - assert.Equal
+  calls:
+  - Admit
+  - assert.Equal
+  - require.True
+- name: TestNoSignatureCanBeClaimedValidWithoutTheCryptography
+  kind: func
+  description: ''
+  references:
+  - assert.False
+  - assert.Equal
+  - assert.True
+  calls:
+  - Admit
+  - assert.Equal
+  - assert.False
+  - assert.True
+- name: TestTheAuthorityOfAKeyComesFromTheBundleNotFromTheKey
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.False
+  - assert.Equal
+  calls:
+  - Admit
+  - Digest
+  - ParseBundle
+  - Replace
+  - assert.Equal
+  - assert.False
+  - require.NoError
+- name: TestRotationNeedsARealSignatureOverTheNewBundle
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - AcceptRotation
+  - Digest
+  - ParseBundle
+  - assert.Equal
+  - require.NoError
+- name: TestSignedBytesAreDomainSeparatedAndKeyIdentityIsTheSPKIDigest
+  kind: func
+  description: ''
+  references:
+  - assert.True
+  - assert.NotEqual
+  - assert.Equal
+  - assert.Regexp
+  - require.NoError
+  - assert.False
+  calls:
+  - KeyID
+  - SignedBytes
+  - Verify
+  - assert.Equal
+  - assert.False
+  - assert.NotEqual
+  - assert.Regexp
+  - assert.True
+  - require.NoError
+- name: payload
+  kind: const
+  description: ''
+  references: []

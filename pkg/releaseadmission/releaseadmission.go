@@ -15,8 +15,8 @@
 // vectors. Signature verification is not performed here: a signature is taken as already verified by the caller's cryptography
 // (Signature.Verified), because the canonical byte form and the real signing are review-bound and signing is HOLD. The digests
 // use the reference's placeholder canonical form (CanonicalDigest), not a normative one. Deviations from the reference, all fail
-// closed: a malformed head timestamp is a refusal instead of an exception, and a spec containing floats, timestamps or non-string
-// keys has no determinable content digest.
+// closed: a malformed head timestamp is a refusal instead of an exception, and the content digest follows the strict YAML profile
+// CICYAMLv1 (strictyaml.go): whatever the profile calls ambiguous has no determinable content digest.
 package releaseadmission
 
 import (
@@ -29,8 +29,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // Roles and codes.
@@ -422,15 +420,24 @@ type Operator struct {
 	MinimumBundleVersion int64
 }
 
-// Signature is one signature on an artifact. Verified is the caller's cryptographic verdict (the signature value verifies under
-// the signer's key over Signs); this package does not verify signatures.
+// Signature is one signature on an artifact. The cryptographic verdict is NOT a field the caller supplies: Admit asks the
+// Input's SignatureVerifier (CryptoVerifier in production) whether Value verifies under SPKI over the domain bytes of this role
+// and artifact. A claim that "it verified" cannot be passed in.
 type Signature struct {
-	Role         string
-	Signer       string
-	Chain        []string
+	Role   string
+	Signer string // the signer's key id: sha256:<hex> of its DER SPKI (CryptoVerifier requires it to be exactly that)
+	Chain  []string
+	// Signs is the artifact digest the signer says it signed; it must be the digest of the exact payload bytes.
 	Signs        string
-	Verified     bool
+	Algorithm    string
+	SPKI         []byte
+	Value        []byte
 	CertNotAfter string
+}
+
+// SignatureVerifier decides whether a signature is cryptographically valid for an artifact digest. Production uses CryptoVerifier.
+type SignatureVerifier interface {
+	Verify(sig Signature, artifactDigest string) bool
 }
 
 // Artifact is the released bytes and its signatures.
@@ -442,6 +449,8 @@ type Artifact struct {
 // Input is everything one admission needs.
 type Input struct {
 	Artifact Artifact
+	// Verifier checks the signatures; nil refuses every signature (fail closed).
+	Verifier SignatureVerifier
 	Schema   string
 	Records  []any
 	Head     any
@@ -483,7 +492,7 @@ func sha(s string) string {
 }
 
 // authenticityClaim is A1: every required role is signed by an authorised signer chained to an anchor of the pinned bundle.
-func authenticityClaim(a Artifact, b *Bundle, now time.Time, evidence map[string]string) string {
+func authenticityClaim(a Artifact, b *Bundle, v SignatureVerifier, now time.Time, evidence map[string]string) string {
 	digest := sha(a.Payload)
 	for _, role := range b.RequiredRoles {
 		var s *Signature
@@ -502,7 +511,7 @@ func authenticityClaim(a Artifact, b *Bundle, now time.Time, evidence map[string
 		if len(s.Chain) == 0 || !b.Anchors[s.Chain[len(s.Chain)-1]] {
 			return "UNTRUSTED_ANCHOR" // a root embedded in the artifact is not enough
 		}
-		if s.Signs != digest || !s.Verified {
+		if s.Signs != digest || v == nil || !v.Verify(*s, digest) {
 			return "SIGNATURE_INVALID"
 		}
 		notAfter, err := ParseTS(s.CertNotAfter)
@@ -523,58 +532,10 @@ func authenticityClaim(a Artifact, b *Bundle, now time.Time, evidence map[string
 	return "OK"
 }
 
-// toCanonicalValue converts a YAML-decoded value into the canonical-form domain; ok=false when a value has no exact counterpart
-// (floats, timestamps, non-string keys): the content digest is then undetermined, never guessed.
-func toCanonicalValue(v any) (any, bool) {
-	switch t := v.(type) {
-	case nil, bool, string:
-		return t, true
-	case int:
-		return json.Number(fmt.Sprint(t)), true
-	case int64:
-		return json.Number(fmt.Sprint(t)), true
-	case uint64:
-		return json.Number(fmt.Sprint(t)), true
-	case []any:
-		out := make([]any, len(t))
-		for i, e := range t {
-			c, ok := toCanonicalValue(e)
-			if !ok {
-				return nil, false
-			}
-			out[i] = c
-		}
-		return out, true
-	case map[string]any:
-		out := doc{}
-		for k, e := range t {
-			c, ok := toCanonicalValue(e)
-			if !ok {
-				return nil, false
-			}
-			out[k] = c
-		}
-		return out, true
-	}
-	return nil, false
-}
-
 // identityClaim is A2: the content digest (of the parsed spec) and the artifact digest (of the exact bytes).
 func identityClaim(a Artifact) (content string, artifact string, code string) {
 	artifact = sha(a.Payload)
-	var root map[string]any
-	if err := yaml.Unmarshal([]byte(a.Payload), &root); err != nil {
-		return "", artifact, "CONTENT_DIGEST_UNDETERMINED"
-	}
-	spec, ok := root["spec"]
-	if !ok {
-		return "", artifact, "CONTENT_DIGEST_UNDETERMINED"
-	}
-	cv, ok := toCanonicalValue(spec)
-	if !ok {
-		return "", artifact, "CONTENT_DIGEST_UNDETERMINED"
-	}
-	d, err := CanonicalDigest(doc{"spec": cv})
+	d, err := ContentDigest(a.Payload)
 	if err != nil {
 		return "", artifact, "CONTENT_DIGEST_UNDETERMINED"
 	}
@@ -591,7 +552,7 @@ func Admit(in Input) Result {
 		return Result{Code: "BUNDLE_NOT_PINNED", Claims: claims, State: in.State}
 	}
 	claims["bundle"] = bundleClaim(in.Bundle, in.Operator)
-	claims["authenticity"] = authenticityClaim(in.Artifact, in.Bundle, in.Now, in.TimeEvidence)
+	claims["authenticity"] = authenticityClaim(in.Artifact, in.Bundle, in.Verifier, in.Now, in.TimeEvidence)
 	contentDigest, artifactDigest, idCode := identityClaim(in.Artifact)
 	claims["identity"] = idCode
 	issuerOK := func(rec any) bool {
@@ -621,15 +582,23 @@ func Admit(in Input) Result {
 	return res
 }
 
-// AcceptRotation accepts a new bundle only through the CURRENT bundle's rotation policy: an authorised key, a valid signature
-// over the new bundle's digest, no downgrade, and at least one anchor. signs is what the rotation signature covers and
-// verified the caller's cryptographic verdict on it.
-func AcceptRotation(current *Bundle, authorizedBy, signs string, verified bool, next *Bundle) string {
-	if !current.holds(authorizedBy, RotationCapability) {
+// Rotation is a proposal to replace the trust bundle: who authorises it and the signature over the NEW bundle's digest.
+type Rotation struct {
+	AuthorizedBy string
+	// Signs is the digest the authorising signature says it covers; it must be the digest of the new bundle.
+	Signs     string
+	Signature Signature
+}
+
+// AcceptRotation accepts a new bundle only through the CURRENT bundle's rotation policy: an authorised key, a signature over the
+// new bundle's digest that the verifier accepts (role trust-rotation, the same domain separation as a release signature), no
+// downgrade, and at least one anchor. A nil verifier refuses.
+func AcceptRotation(current, next *Bundle, rot Rotation, v SignatureVerifier) string {
+	if !current.holds(rot.AuthorizedBy, RotationCapability) {
 		return "UNAUTHORIZED_ROTATION"
 	}
 	d, err := next.Digest()
-	if err != nil || !verified || signs != d {
+	if err != nil || rot.Signs != d || v == nil || !v.Verify(rot.Signature, d) {
 		return "UNAUTHORIZED_ROTATION"
 	}
 	if next.Version <= current.Version {

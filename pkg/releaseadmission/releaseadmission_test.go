@@ -24,6 +24,12 @@ func readDoc(t *testing.T, name string) doc {
 	return v.(doc)
 }
 
+// abstractVerifier is the reference model's abstract signature: the vector says whether the signature value verifies. It exists
+// only to replay the shared vectors; it is not a verifier anyone could use in production.
+type abstractVerifier struct{}
+
+func (abstractVerifier) Verify(sig Signature, _ string) bool { return string(sig.Value) == "ok" }
+
 func list(v any) []any { l, _ := v.([]any); return l }
 
 func ts(t *testing.T, s string) time.Time {
@@ -99,8 +105,12 @@ func inputOf(t *testing.T, c doc) Input {
 			chain = append(chain, x.(string))
 		}
 		ok, _ := sg["sig_ok"].(bool)
+		value := []byte("bad")
+		if ok {
+			value = []byte("ok")
+		}
 		a.Signatures = append(a.Signatures, Signature{Role: sg["role"].(string), Signer: sg["signer"].(string), Chain: chain, Signs: sg["signs"].(string),
-			Verified: ok, CertNotAfter: sg["cert_not_after"].(string)})
+			Value: value, CertNotAfter: sg["cert_not_after"].(string)})
 	}
 	b, err := ParseBundle(c["bundle"])
 	require.NoError(t, err)
@@ -115,7 +125,7 @@ func inputOf(t *testing.T, c doc) Input {
 		}
 	}
 	schema, _ := getStr(c, "schema")
-	return Input{Artifact: a, Schema: schema, Records: list(c["records"]), Head: c["head"], Bundle: b, Operator: Operator{pin, minV},
+	return Input{Artifact: a, Verifier: abstractVerifier{}, Schema: schema, Records: list(c["records"]), Head: c["head"], Bundle: b, Operator: Operator{pin, minV},
 		State: stateOf(t, c["state"]), Policy: Policy{MaxAge: hours(t, c["policy"].(doc)["max_age_hours"])}, Now: ts(t, now), TimeEvidence: evidence}
 }
 
@@ -170,7 +180,11 @@ func TestRotationVectorsMatchTheReference(t *testing.T) {
 			ok, _ := rot["sig_ok"].(bool)
 			by, _ := getStr(rot, "authorized_by")
 			signs, _ := getStr(rot, "signs")
-			got := AcceptRotation(cur, by, signs, ok, next)
+			value := []byte("bad")
+			if ok {
+				value = []byte("ok")
+			}
+			got := AcceptRotation(cur, next, Rotation{AuthorizedBy: by, Signs: signs, Signature: Signature{Role: RotationCapability, Signer: by, Value: value}}, abstractVerifier{})
 			assert.Equal(t, ref[id]["code"], got)
 			assert.Equal(t, c["expect"], got)
 		})
@@ -404,7 +418,7 @@ func TestIdentityOfTheSpec(t *testing.T) {
 		payload string
 		ok      bool
 	}{
-		"plain":                {"spec:\n  a: 1\n  b: [x, y]\n", true},
+		"plain":                {"spec:\n  a: 1\n  b: [x, z]\n", true},
 		"no spec":              {"metadata:\n  version: v1\n", false},
 		"not yaml":             {"spec: [unclosed", false},
 		"root is a list":       {"- spec\n", false},
@@ -413,6 +427,7 @@ func TestIdentityOfTheSpec(t *testing.T) {
 		"a non-string key":     {"spec:\n  1: a\n", false},
 		"nested float in list": {"spec:\n  a: [1, 2.5]\n", false},
 		"null spec":            {"spec:\n", true},
+		"a yaml 1.1 bool word": {"spec:\n  a: yes\n", false},
 		"bools and nulls":      {"spec:\n  a: true\n  b: null\n", true},
 	}
 	for name, c := range cases {
@@ -427,10 +442,10 @@ func TestIdentityOfTheSpec(t *testing.T) {
 		}
 	}
 	// the same content in another representation has the same content identity and another artifact identity
-	a1, _, _ := identityClaim(Artifact{Payload: "spec:\n  a: 1\n  b: [x, y]\n"})
-	a2, art2, _ := identityClaim(Artifact{Payload: "spec: {b: [x, y], a: 1}\n"})
+	a1, _, _ := identityClaim(Artifact{Payload: "spec:\n  a: 1\n  b: [x, z]\n"})
+	a2, art2, _ := identityClaim(Artifact{Payload: "spec: {b: [x, z], a: 1}\n"})
 	assert.Equal(t, a1, a2)
-	assert.NotEqual(t, sha("spec:\n  a: 1\n  b: [x, y]\n"), art2)
+	assert.NotEqual(t, sha("spec:\n  a: 1\n  b: [x, z]\n"), art2)
 }
 
 func TestTheFirstOfEqualSequencesDecidesApplicability(t *testing.T) {
@@ -452,4 +467,84 @@ func TestBundleVersionBoundary(t *testing.T) {
 	assert.Equal(t, "BUNDLE_STALE", bundleClaim(b, Operator{PinnedBundleDigest: pin, MinimumBundleVersion: 6}))
 	assert.Equal(t, "BUNDLE_NOT_PINNED", bundleClaim(b, Operator{PinnedBundleDigest: "sha256:" + strings.Repeat("0", 64), MinimumBundleVersion: 1}), "not pinned wins over any version")
 	assert.Equal(t, "BUNDLE_NOT_PINNED", bundleClaim(b, Operator{}))
+}
+
+// The strict YAML profile CICYAMLv1: the independent Python implementation and this one agree on every case of the corpus, in
+// the category of each refusal and in each accepted case's digest. Neither library's defaults decide anything.
+func TestStrictYAMLProfileAgreesWithTheIndependentPythonImplementation(t *testing.T) {
+	corpus := list(readDoc(t, "yaml-corpus.json")["cases"])
+	raw, err := os.ReadFile("testdata/yaml-corpus-python-results.json")
+	require.NoError(t, err)
+	resDoc, err := Decode(raw)
+	require.NoError(t, err)
+	ref := map[string]doc{}
+	for _, r := range list(resDoc) {
+		ref[r.(doc)["id"].(string)] = r.(doc)
+	}
+	require.Len(t, corpus, 71)
+	accepted, refused := 0, 0
+	for _, c := range corpus {
+		cd := c.(doc)
+		id := cd["id"].(string)
+		got, err := ContentDigest(cd["yaml"].(string))
+		want := ref[id]
+		if code, isRef := want["refused"].(string); isRef {
+			var r *Refusal
+			require.ErrorAs(t, err, &r, "%s %s", id, cd["description"])
+			assert.Equal(t, code, r.Code, "%s %s", id, cd["description"])
+			refused++
+			continue
+		}
+		require.NoError(t, err, "%s %s", id, cd["description"])
+		assert.Equal(t, want["digest"], got, "%s %s", id, cd["description"])
+		accepted++
+	}
+	assert.Equal(t, 28, accepted)
+	assert.Equal(t, 43, refused)
+}
+
+// the owner's table, as explicit expectations (independent of the Python results file)
+func TestStrictYAMLProfileTheOwnersCorpus(t *testing.T) {
+	d := func(y string) (string, error) { return ContentDigest(y) }
+	same := func(a, b string) {
+		da, ea := d(a)
+		db, eb := d(b)
+		require.NoError(t, ea, a)
+		require.NoError(t, eb, b)
+		assert.Equal(t, da, db, "%q and %q are one identity", a, b)
+	}
+	differ := func(a, b string) {
+		da, _ := d(a)
+		db, _ := d(b)
+		assert.NotEqual(t, da, db, "%q and %q are not one identity", a, b)
+	}
+	code := func(y string) string {
+		_, err := d(y)
+		var r *Refusal
+		if assert.ErrorAs(t, err, &r, y) {
+			return r.Code
+		}
+		return ""
+	}
+	for _, w := range []string{"yes", "no", "on", "off", "Yes", "NO", "On", "OFF", "y", "n", "True", "FALSE", "Null", "NULL"} {
+		assert.Equal(t, "AMBIGUOUS_SCALAR", code("spec:\n  a: "+w+"\n"), w)
+	}
+	assert.Equal(t, "AMBIGUOUS_SCALAR", code("spec:\n  yes: 1\n"), "a key yes")
+	differ("spec:\n  a: \"yes\"\n", "spec:\n  a: true\n")
+	differ("spec:\n  a: \"1\"\n", "spec:\n  a: 1\n")
+	same("spec:\n  a: 1\n", "spec:\n  a: 1\n")
+	assert.Equal(t, "AMBIGUOUS_SCALAR", code("spec:\n  a: 01\n"))
+	assert.Equal(t, "AMBIGUOUS_SCALAR", code("spec:\n  a: 1.0\n"))
+	same("spec:\n  a: null\n", "spec:\n  a: ~\n")
+	same("spec:\n  a: ~\n", "spec:\n  a:\n")
+	differ("spec:\n  a: null\n", "spec:\n  a: \"null\"\n")
+	assert.Equal(t, "AMBIGUOUS_SCALAR", code("spec:\n  d: 2026-12-05\n"))
+	same("spec:\n  d: \"2026-12-05\"\n", "spec:\n  d: '2026-12-05'\n")
+	assert.Equal(t, "DUPLICATE_KEY", code("spec:\n  a: 1\n  a: 2\n"))
+	assert.Equal(t, "ANCHOR", code("spec:\n  a: &x 1\n"))
+	assert.Equal(t, "NON_STRING_KEY", code("spec:\n  1: a\n"))
+	assert.Equal(t, "NON_STRING_KEY", code("spec:\n  true: a\n"))
+	same("spec:\n  a: 1\n  b: 2\n", "spec:\n  b: 2\n  a: 1\n")
+	same("spec:\n  a: 1\n  b: [x, z]\n", "spec: {b: [x, z], a: 1}\n")
+	differ("spec:\n  a: 1\n", "spec:\n  a: 2\n")
 }

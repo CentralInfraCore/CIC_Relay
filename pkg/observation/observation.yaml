@@ -1,0 +1,226 @@
+---
+package: observation
+description: 'Package observation is the Relay''s observation admission (O-2 B1):
+  the step between a provider''s raw observe answer and a state the rest of the pipeline
+  may reason about. An observe answer is accepted only if (1) it is the object that
+  was asked for, in the scope the realization context names (realization.Context.CheckObservation:
+  a successful HTTP answer does not prove the right infrastructure object was observed),
+  and then (2) its COVERAGE is derived: per config field, whether it was observed,
+  authoritatively absent, unobserved or unknown. The coverage rules are the PROVIDER''s
+  semantics, supplied as data (Rules) that the operator pins by digest; the Relay
+  applies them generically and invents none. The module''s own normalizeObserved is
+  the reference these rules were taken from and the shared VCN fixture is the differential
+  check. The derivation follows one principle: the absence of a field is not proof
+  of its absence from the infrastructure. A field omitted from the answer is "absent"
+  only where the provider''s rules say omission means "not set"; everywhere else it
+  is "unknown". A value that could not be obtained is "unobserved", never a default.
+  An error answer is not authoritative about any field: a transport failure leaves
+  everything "unobserved", any other error leaves everything "unknown" (a 404 is the
+  same for a deleted and for a forbidden resource). Every derived path carries its
+  BASIS, so the derivation can be re-run independently from the answer and the rules
+  (Rederive).'
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: FieldRule
+  kind: struct
+  description: FieldRule is one config field's coverage rule.
+  implements: []
+  references: []
+- name: KindRules
+  kind: struct
+  description: KindRules are the rules of one resource kind.
+  implements: []
+  references: []
+- name: Rules
+  kind: struct
+  description: Rules is the provider's coverage rule set, pinned by the operator by
+    the digest of its exact bytes.
+  implements: []
+  references: []
+- name: Outcome
+  kind: struct
+  description: 'Outcome is what a read produced: an observe result (the module''s
+    `result` member as JSON), or a failure.'
+  implements: []
+  references: []
+- name: PathCoverage
+  kind: struct
+  description: PathCoverage is one path's coverage and the reason for it.
+  implements: []
+  references: []
+- name: Accepted
+  kind: struct
+  description: 'Accepted is an admitted observation: its coverage, the evidence the
+    derivation rests on, and what it is bound to.'
+  implements: []
+  references: []
+- name: Coverage
+  kind: type
+  description: Coverage is how much of one field a read actually observed.
+  references: []
+- name: ParseRules
+  kind: func
+  description: 'ParseRules reads rules strictly and checks them against the operator''s
+    pinned digest (first, on the raw bytes). The pin is required: rules that nobody
+    pinned are not the provider''s semantics.'
+  references:
+  - strictjson.Scan
+  calls:
+  - strictjson.Scan
+- name: Digest
+  kind: method
+  receiver: Rules
+  description: Digest is the digest of the rules the operator pinned.
+  references: []
+  calls: []
+- name: forKind
+  kind: method
+  receiver: Rules
+  description: forKind returns the rules of one kind.
+  references: []
+  calls: []
+- name: Coverage
+  kind: method
+  receiver: Accepted
+  description: Coverage returns the coverage map keyed by path, the form the Engine's
+    Observation takes.
+  references: []
+  calls: []
+- name: isNull
+  kind: func
+  description: isNull reports whether a raw JSON value is the literal null.
+  references: []
+  calls: []
+- name: typeMatches
+  kind: func
+  description: typeMatches is the coarse JSON-type check of the rules ("" matches
+    anything).
+  references: []
+  calls: []
+- name: all
+  kind: func
+  description: all gives every field of a kind the same coverage and basis.
+  references: []
+  calls: []
+- name: derive
+  kind: func
+  description: derive computes the coverage of every field of a kind from the read
+    outcome. It is pure.
+  references: []
+  calls: []
+- name: digestPaths
+  kind: func
+  description: digestPaths is the digest of the (path, coverage, basis) list.
+  references: []
+  calls: []
+- name: decodeState
+  kind: func
+  description: decodeState reads the `state` member of an observe result; ok=false
+    when there is none or it is not an object.
+  references: []
+  calls:
+  - Decode
+  - Token
+- name: Accept
+  kind: func
+  description: 'Accept admits an observation. For a successful read the identity check
+    comes FIRST and its failure refuses the observation outright (no coverage is produced
+    for an object that was not the one asked for, or that lies in another scope).
+    A failed read is not refused: it is admitted as "no state", with a coverage that
+    says nothing was authoritatively seen.'
+  references:
+  - realization.Context
+  - realization.Context.CheckObservation
+  calls:
+  - Rules.Digest
+  - realization.Context.CheckObservation
+- name: Rederive
+  kind: func
+  description: 'Rederive re-runs the derivation from the answer and the rules alone
+    and reports whether it reproduces a claimed observation: the check an independent
+    party makes of the Relay''s coverage.'
+  references: []
+  calls:
+  - Rules.Digest
+- name: rulesShape
+  kind: var
+  description: rulesShape is the exact wire shape of the rules file.
+  references: []
+- name: jsonTypes
+  kind: var
+  description: jsonTypes are the JSON types a rule may name ("" matches anything).
+  references: []
+- name: Observed
+  kind: const
+  description: 'Observed: the field is in the answer with the type the rules say.'
+  references: []
+- name: Absent
+  kind: const
+  description: 'Absent: the provider omitted the field and, for this field, omission
+    means "not set".'
+  references: []
+- name: Unobserved
+  kind: const
+  description: 'Unobserved: the value could not be obtained (no answer, an input-only
+    field, a missing derivation source).'
+  references: []
+- name: Unknown
+  kind: const
+  description: 'Unknown: something was read but cannot be trusted, or an omission
+    is not declared to mean "not set".'
+  references: []
+- name: basisPresentTyped
+  kind: const
+  description: 'basisPresentTyped: the field is in the answer with the declared type.'
+  references: []
+- name: basisWrongType
+  kind: const
+  description: 'basisWrongType: the field is in the answer with another type.'
+  references: []
+- name: basisOmittedUnset
+  kind: const
+  description: 'basisOmittedUnset: omitted, and the provider''s rules say omission
+    means not set.'
+  references: []
+- name: basisOmittedOther
+  kind: const
+  description: 'basisOmittedOther: omitted, and omission is not declared to mean not
+    set.'
+  references: []
+- name: basisInputOnly
+  kind: const
+  description: 'basisInputOnly: an input-only field is not returned by a read.'
+  references: []
+- name: basisSourcePresent
+  kind: const
+  description: 'basisSourcePresent: derived, and its source is present.'
+  references: []
+- name: basisSourceMissing
+  kind: const
+  description: 'basisSourceMissing: derived, and its source is missing.'
+  references: []
+- name: basisNoAnswer
+  kind: const
+  description: 'basisNoAnswer: the request got no answer.'
+  references: []
+- name: basisErrorAnswer
+  kind: const
+  description: 'basisErrorAnswer: an error answer is not authoritative.'
+  references: []
+- name: basisNotAnObjectBody
+  kind: const
+  description: 'basisNotAnObjectBody: the state is not an object.'
+  references: []
+- name: CodeKindUnknown
+  kind: const
+  description: 'CodeKindUnknown: the rules have no entry for the kind.'
+  references: []
+- name: CodeResultInvalid
+  kind: const
+  description: 'CodeResultInvalid: the observe result cannot be read at all.'
+  references: []

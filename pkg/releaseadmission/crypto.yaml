@@ -1,0 +1,48 @@
+---
+package: releaseadmission
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: CryptoVerifier
+  kind: struct
+  description: 'CryptoVerifier is the production SignatureVerifier. A signature is
+    valid only if the signer id IS the identity of the presented key, the algorithm
+    matches the key type, and the signature verifies over SignedBytes for exactly
+    this artifact and role. The key''s AUTHORITY is not decided here: that comes from
+    the pinned bundle (Bundle.holds), never from the key.'
+  implements: []
+  references: []
+- name: SignedBytes
+  kind: func
+  description: SignedBytes is the byte-exact input of a release signature. It names
+    the artifact, the role AND the signer's key and algorithm, so a signature made
+    for one role (artifact:sign) cannot be presented as another (artifact:countersign),
+    and a signature cannot be lifted to another artifact. CICRELSIGv1 artifact_sha256=sha256:<hex>
+    role=<role> signer_key_id=<sha256:<hex> of the DER SPKI> signer_alg=<algorithm>
+  references: []
+  calls: []
+- name: KeyID
+  kind: func
+  description: 'KeyID is the key identity: sha256:<hex> of the DER SubjectPublicKeyInfo.'
+  references: []
+  calls: []
+- name: Verify
+  kind: method
+  receiver: CryptoVerifier
+  description: Verify implements SignatureVerifier.
+  references: []
+  calls:
+  - KeyID
+  - SignedBytes
+- name: AlgECDSAP256
+  kind: const
+  description: AlgECDSAP256 is ecdsa over P-256 with sha256, ASN.1 DER signature.
+  references: []
+- name: AlgEd25519
+  kind: const
+  description: AlgEd25519 is ed25519.
+  references: []

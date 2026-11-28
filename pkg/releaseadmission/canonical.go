@@ -95,3 +95,6 @@ func writePyString(b *bytes.Buffer, s string) {
 	}
 	b.WriteByte('"')
 }
+
+// jsonNumber is an integer literal in the canonical domain.
+func jsonNumber(s string) json.Number { return json.Number(s) }

@@ -1,0 +1,360 @@
+{
+ "note": "CICYAMLv1 differential corpus: the same cases run through the independent Python and Go implementations of the contract",
+ "cases": [
+  {
+   "id": "Y01",
+   "description": "plain mapping and list",
+   "yaml": "spec:\n  a: 1\n  b: [x, z]\n  c: text\n"
+  },
+  {
+   "id": "Y02",
+   "description": "yes is refused (1.1 bool / 1.2 string)",
+   "yaml": "spec:\n  a: yes\n"
+  },
+  {
+   "id": "Y03",
+   "description": "no is refused",
+   "yaml": "spec:\n  a: no\n"
+  },
+  {
+   "id": "Y04",
+   "description": "on is refused",
+   "yaml": "spec:\n  a: on\n"
+  },
+  {
+   "id": "Y05",
+   "description": "off is refused",
+   "yaml": "spec:\n  a: off\n"
+  },
+  {
+   "id": "Y06",
+   "description": "y and n are refused",
+   "yaml": "spec:\n  a: y\n"
+  },
+  {
+   "id": "Y07",
+   "description": "quoted yes is a string",
+   "yaml": "spec:\n  a: \"yes\"\n"
+  },
+  {
+   "id": "Y08",
+   "description": "single-quoted no is a string",
+   "yaml": "spec:\n  a: 'no'\n"
+  },
+  {
+   "id": "Y09",
+   "description": "lowercase true is a boolean",
+   "yaml": "spec:\n  a: true\n  b: false\n"
+  },
+  {
+   "id": "Y10",
+   "description": "True is refused (capitalised)",
+   "yaml": "spec:\n  a: True\n"
+  },
+  {
+   "id": "Y11",
+   "description": "TRUE is refused",
+   "yaml": "spec:\n  a: TRUE\n"
+  },
+  {
+   "id": "Y12",
+   "description": "leading zero 01 is refused",
+   "yaml": "spec:\n  a: 01\n"
+  },
+  {
+   "id": "Y13",
+   "description": "1 is an integer",
+   "yaml": "spec:\n  a: 1\n"
+  },
+  {
+   "id": "Y14",
+   "description": "1.0 is refused (float)",
+   "yaml": "spec:\n  a: 1.0\n"
+  },
+  {
+   "id": "Y15",
+   "description": "negative integer",
+   "yaml": "spec:\n  a: -7\n"
+  },
+  {
+   "id": "Y16",
+   "description": "plus sign integer is refused",
+   "yaml": "spec:\n  a: +1\n"
+  },
+  {
+   "id": "Y17",
+   "description": "hex is refused",
+   "yaml": "spec:\n  a: 0x1F\n"
+  },
+  {
+   "id": "Y18",
+   "description": "octal 0o17 is refused",
+   "yaml": "spec:\n  a: 0o17\n"
+  },
+  {
+   "id": "Y19",
+   "description": "underscore integer is refused",
+   "yaml": "spec:\n  a: 1_000\n"
+  },
+  {
+   "id": "Y20",
+   "description": "exponent is refused",
+   "yaml": "spec:\n  a: 1e3\n"
+  },
+  {
+   "id": "Y21",
+   "description": "dot-inf is refused",
+   "yaml": "spec:\n  a: .inf\n"
+  },
+  {
+   "id": "Y22",
+   "description": "dot-nan is refused",
+   "yaml": "spec:\n  a: .NaN\n"
+  },
+  {
+   "id": "Y23",
+   "description": "sexagesimal 1:30 is refused",
+   "yaml": "spec:\n  a: 1:30\n"
+  },
+  {
+   "id": "Y24",
+   "description": "zero",
+   "yaml": "spec:\n  a: 0\n"
+  },
+  {
+   "id": "Y25",
+   "description": "minus zero is refused",
+   "yaml": "spec:\n  a: -0\n"
+  },
+  {
+   "id": "Y26",
+   "description": "null word",
+   "yaml": "spec:\n  a: null\n"
+  },
+  {
+   "id": "Y27",
+   "description": "tilde null",
+   "yaml": "spec:\n  a: ~\n"
+  },
+  {
+   "id": "Y28",
+   "description": "empty value is null",
+   "yaml": "spec:\n  a:\n"
+  },
+  {
+   "id": "Y29",
+   "description": "Null capitalised is refused",
+   "yaml": "spec:\n  a: Null\n"
+  },
+  {
+   "id": "Y30",
+   "description": "quoted null is a string",
+   "yaml": "spec:\n  a: \"null\"\n"
+  },
+  {
+   "id": "Y31",
+   "description": "ISO date is refused",
+   "yaml": "spec:\n  a: 2026-12-05\n"
+  },
+  {
+   "id": "Y32",
+   "description": "ISO datetime is refused",
+   "yaml": "spec:\n  a: 2026-12-05T12:00:00Z\n"
+  },
+  {
+   "id": "Y33",
+   "description": "quoted date is a string",
+   "yaml": "spec:\n  a: \"2026-12-05\"\n"
+  },
+  {
+   "id": "Y34",
+   "description": "duplicate key is refused",
+   "yaml": "spec:\n  a: 1\n  a: 2\n"
+  },
+  {
+   "id": "Y35",
+   "description": "duplicate key in a nested map is refused",
+   "yaml": "spec:\n  m:\n    k: 1\n    k: 2\n"
+  },
+  {
+   "id": "Y36",
+   "description": "anchor is refused",
+   "yaml": "spec:\n  a: &x 1\n  b: 2\n"
+  },
+  {
+   "id": "Y37",
+   "description": "alias is refused",
+   "yaml": "spec:\n  a: &x [1]\n  b: *x\n"
+  },
+  {
+   "id": "Y38",
+   "description": "merge key is refused",
+   "yaml": "base: &b\n  x: 1\nspec:\n  <<: *b\n  y: 2\n"
+  },
+  {
+   "id": "Y39",
+   "description": "integer map key is refused",
+   "yaml": "spec:\n  1: a\n"
+  },
+  {
+   "id": "Y40",
+   "description": "boolean map key is refused",
+   "yaml": "spec:\n  true: a\n"
+  },
+  {
+   "id": "Y41",
+   "description": "null map key is refused",
+   "yaml": "spec:\n  ~: a\n"
+  },
+  {
+   "id": "Y42",
+   "description": "quoted integer-like key is a string key",
+   "yaml": "spec:\n  \"1\": a\n"
+  },
+  {
+   "id": "Y43",
+   "description": "complex (sequence) key is refused",
+   "yaml": "spec:\n  ? [a, b]\n  : c\n"
+  },
+  {
+   "id": "Y44",
+   "description": "key order does not change the identity (a)",
+   "yaml": "spec:\n  a: 1\n  b: 2\n"
+  },
+  {
+   "id": "Y45",
+   "description": "key order does not change the identity (b)",
+   "yaml": "spec:\n  b: 2\n  a: 1\n"
+  },
+  {
+   "id": "Y46",
+   "description": "flow and block representations are one identity (block)",
+   "yaml": "spec:\n  a: 1\n  b: [x, z]\n"
+  },
+  {
+   "id": "Y47",
+   "description": "flow and block representations are one identity (flow)",
+   "yaml": "spec: {b: [x, z], a: 1}\n"
+  },
+  {
+   "id": "Y48",
+   "description": "cidr and version strings are plain strings",
+   "yaml": "spec:\n  cidr: 10.0.0.0/16\n  version: 1.2.3\n  ratio: 3/4\n"
+  },
+  {
+   "id": "Y49",
+   "description": "explicit tag is refused",
+   "yaml": "spec:\n  a: !!str 1\n"
+  },
+  {
+   "id": "Y50",
+   "description": "custom tag is refused",
+   "yaml": "spec:\n  a: !foo bar\n"
+  },
+  {
+   "id": "Y51",
+   "description": "multi-document is refused",
+   "yaml": "spec:\n  a: 1\n---\nspec:\n  a: 2\n"
+  },
+  {
+   "id": "Y52",
+   "description": "root is a list is refused",
+   "yaml": "- spec\n"
+  },
+  {
+   "id": "Y53",
+   "description": "no spec is refused",
+   "yaml": "metadata:\n  version: v1\n"
+  },
+  {
+   "id": "Y54",
+   "description": "unparseable is refused",
+   "yaml": "spec: [unclosed\n"
+  },
+  {
+   "id": "Y55",
+   "description": "spec is null",
+   "yaml": "spec:\n"
+  },
+  {
+   "id": "Y56",
+   "description": "literal block scalar is a string",
+   "yaml": "spec:\n  a: |\n    line one\n    line two\n"
+  },
+  {
+   "id": "Y57",
+   "description": "folded block scalar is a string",
+   "yaml": "spec:\n  a: >\n    folded text\n"
+  },
+  {
+   "id": "Y58",
+   "description": "unicode strings stay as they are",
+   "yaml": "spec:\n  name: éá\n  nm: \"x\\ty\"\n"
+  },
+  {
+   "id": "Y59",
+   "description": "empty list and map",
+   "yaml": "spec:\n  l: []\n  m: {}\n"
+  },
+  {
+   "id": "Y60",
+   "description": "a float outside spec does not matter",
+   "yaml": "metadata:\n  created: 2026-12-05\n  ratio: 1.5\nspec:\n  a: 1\n"
+  },
+  {
+   "id": "Y61",
+   "description": "an alias outside spec is refused (document-wide)",
+   "yaml": "other: &o 1\nmeta: *o\nspec:\n  a: 1\n"
+  },
+  {
+   "id": "Y62",
+   "description": "a duplicate key outside spec is refused (document-wide)",
+   "yaml": "a: 1\na: 2\nspec:\n  a: 1\n"
+  },
+  {
+   "id": "Y63",
+   "description": "spec given twice is refused",
+   "yaml": "spec:\n  a: 1\nspec:\n  a: 2\n"
+  },
+  {
+   "id": "Y64",
+   "description": "version-like float is refused (1.5)",
+   "yaml": "spec:\n  v: 1.5\n"
+  },
+  {
+   "id": "Y65",
+   "description": "a word that starts like a number is a string",
+   "yaml": "spec:\n  a: 1abc\n  b: 12-34\n"
+  },
+  {
+   "id": "Y66",
+   "description": "dash list of plain strings and numbers",
+   "yaml": "spec:\n  l:\n    - a\n    - 2\n    - true\n    - null\n"
+  },
+  {
+   "id": "Y67",
+   "description": "key with a colon in quotes",
+   "yaml": "spec:\n  \"a:b\": 1\n"
+  },
+  {
+   "id": "Y68",
+   "description": "plain string with hash inside",
+   "yaml": "spec:\n  a: x#y\n"
+  },
+  {
+   "id": "Y69",
+   "description": "an explicit tag inside a sequence is refused",
+   "yaml": "spec:\n  l: [!!str a]\n"
+  },
+  {
+   "id": "Y70",
+   "description": "an ambiguous scalar inside a sequence is refused",
+   "yaml": "spec:\n  l: [a, 1.5]\n"
+  },
+  {
+   "id": "Y71",
+   "description": "an alias inside a sequence is refused",
+   "yaml": "o: &o 1\nspec:\n  l: [*o]\n"
+  }
+ ]
+}
