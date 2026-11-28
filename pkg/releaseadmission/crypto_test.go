@@ -56,7 +56,7 @@ func (k testKey) signature(role, artifact string) Signature {
 // scenario builds a bundle in which the two keys hold artifact:sign and artifact:countersign, a signed artifact and a fresh head
 func scenario(t *testing.T, author, countersigner testKey) (Input, *Bundle) {
 	art := sha(payload)
-	bundleRaw := `{"kind":"TrustBundle","version":5,"anchors":["root-CIC"],"authorities":{"` + author.id + `":["artifact:sign"],"` + countersigner.id + `":["artifact:countersign"],"k-status":["release-status:issue"]},` +
+	bundleRaw := `{"kind":"TrustBundle","version":5,"anchors":["root-CIC"],"authorities":[{"key_id":"` + author.id + `","roles":["artifact:sign"]},{"key_id":"` + countersigner.id + `","roles":["artifact:countersign"]},{"key_id":"k-status","roles":["release-status:issue"]}],` +
 		`"required_roles":["artifact:sign","artifact:countersign"],"initial_checkpoint":{"min_head_sequence":5}}`
 	b, err := ParseBundle(mustDecode(t, bundleRaw))
 	require.NoError(t, err)
@@ -135,8 +135,7 @@ func TestTheAuthorityOfAKeyComesFromTheBundleNotFromTheKey(t *testing.T) {
 	author, counter := edKey(t), edKey(t)
 	in, _ := scenario(t, author, counter)
 	// swap the roles in the bundle: the same valid signatures now belong to keys holding the other role
-	swapped := strings.NewReplacer(`"`+author.id+`":["artifact:sign"]`, `"`+author.id+`":["artifact:countersign"]`, `"`+counter.id+`":["artifact:countersign"]`, `"`+counter.id+`":["artifact:sign"]`)
-	raw := mustDecode(t, swapped.Replace(`{"kind":"TrustBundle","version":5,"anchors":["root-CIC"],"authorities":{"`+author.id+`":["artifact:sign"],"`+counter.id+`":["artifact:countersign"],"k-status":["release-status:issue"]},"required_roles":["artifact:sign","artifact:countersign"],"initial_checkpoint":{"min_head_sequence":5}}`))
+	raw := mustDecode(t, `{"kind":"TrustBundle","version":5,"anchors":["root-CIC"],"authorities":[{"key_id":"`+author.id+`","roles":["artifact:countersign"]},{"key_id":"`+counter.id+`","roles":["artifact:sign"]},{"key_id":"k-status","roles":["release-status:issue"]}],"required_roles":["artifact:sign","artifact:countersign"],"initial_checkpoint":{"min_head_sequence":5}}`)
 	b, err := ParseBundle(raw)
 	require.NoError(t, err)
 	in.Bundle = b
@@ -148,8 +147,8 @@ func TestTheAuthorityOfAKeyComesFromTheBundleNotFromTheKey(t *testing.T) {
 
 func TestRotationNeedsARealSignatureOverTheNewBundle(t *testing.T) {
 	rotator := edKey(t)
-	curRaw := `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":{"` + rotator.id + `":["trust-rotation"]},"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`
-	nextRaw := `{"kind":"TrustBundle","version":6,"anchors":["r","r2"],"authorities":{"` + rotator.id + `":["trust-rotation"]},"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`
+	curRaw := `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":[{"key_id":"` + rotator.id + `","roles":["trust-rotation"]}],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`
+	nextRaw := `{"kind":"TrustBundle","version":6,"anchors":["r","r2"],"authorities":[{"key_id":"` + rotator.id + `","roles":["trust-rotation"]}],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`
 	cur, err := ParseBundle(mustDecode(t, curRaw))
 	require.NoError(t, err)
 	next, err := ParseBundle(mustDecode(t, nextRaw))
@@ -191,4 +190,54 @@ func TestSignedBytesAreDomainSeparatedAndKeyIdentityIsTheSPKIDigest(t *testing.T
 	d := sha256.Sum256(SignedBytes("sha256:x", "artifact:sign", KeyID(spki), AlgECDSAP256))
 	sig, _ := ecdsa.SignASN1(rand.Reader, p384, d[:])
 	assert.False(t, CryptoVerifier{}.Verify(Signature{Role: "artifact:sign", Signer: KeyID(spki), Algorithm: AlgECDSAP256, SPKI: spki, Value: sig}, "sha256:x"), "only P-256")
+}
+
+// One key can never be both author and countersigner, and a key_id is unique: such a bundle is refused as a bundle, even if it is
+// the pinned one and the key really signed both roles.
+func TestAKeyCannotHoldTwoSeparatedRolesAndAKeyIDIsUnique(t *testing.T) {
+	author, counter := edKey(t), edKey(t)
+	base, _ := scenario(t, author, counter)
+	admitWith := func(authorities string) Result {
+		in := base
+		raw := mustDecode(t, `{"kind":"TrustBundle","version":5,"anchors":["root-CIC"],"authorities":`+authorities+`,"required_roles":["artifact:sign","artifact:countersign"],"initial_checkpoint":{"min_head_sequence":5}}`)
+		b, err := ParseBundle(raw)
+		require.NoError(t, err)
+		in.Bundle = b
+		in.Operator.PinnedBundleDigest, _ = b.Digest()
+		return Admit(in)
+	}
+	one := `[{"key_id":"` + author.id + `","roles":["artifact:sign","artifact:countersign"]},{"key_id":"k-status","roles":["release-status:issue"]}]`
+	// the same key presents both signatures
+	in2 := base
+	in2.Artifact.Signatures = []Signature{author.signature("artifact:sign", sha(payload)), author.signature("artifact:countersign", sha(payload))}
+	rawOne := mustDecode(t, `{"kind":"TrustBundle","version":5,"anchors":["root-CIC"],"authorities":`+one+`,"required_roles":["artifact:sign","artifact:countersign"],"initial_checkpoint":{"min_head_sequence":5}}`)
+	bOne, err := ParseBundle(rawOne)
+	require.NoError(t, err)
+	in2.Bundle = bOne
+	in2.Operator.PinnedBundleDigest, _ = bOne.Digest()
+	res := Admit(in2)
+	assert.False(t, res.Admitted)
+	assert.Equal(t, "BUNDLE_INVALID", res.Code)
+	assert.True(t, Admit(base).Admitted, "control: the separated scenario is admitted")
+
+	dup := `[{"key_id":"` + author.id + `","roles":["artifact:sign"]},{"key_id":"` + author.id + `","roles":["release-status:issue"]},{"key_id":"` + counter.id + `","roles":["artifact:countersign"]}]`
+	assert.Equal(t, "BUNDLE_INVALID", admitWith(dup).Code, "a repeated key_id")
+	sep := `[{"key_id":"` + author.id + `","roles":["artifact:sign","release-status:issue"]},{"key_id":"` + counter.id + `","roles":["artifact:countersign"]}]`
+	assert.Equal(t, "BUNDLE_INVALID", admitWith(sep).Code, "a key holding sign and release-status:issue")
+	assert.True(t, admitWith(`[{"key_id":"`+author.id+`","roles":["artifact:sign"]},{"key_id":"`+counter.id+`","roles":["artifact:countersign"]},{"key_id":"k-status","roles":["release-status:issue"]}]`).Admitted, "control: separated keys")
+
+	// the same invalid bundle cannot be rotated in
+	cur, _ := ParseBundle(mustDecode(t, `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":[{"key_id":"`+author.id+`","roles":["trust-rotation"]}],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`))
+	bad, _ := ParseBundle(mustDecode(t, `{"kind":"TrustBundle","version":6,"anchors":["r"],"authorities":[{"key_id":"`+author.id+`","roles":["trust-rotation"]},{"key_id":"`+author.id+`","roles":["trust-rotation"]}],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`))
+	d, _ := bad.Digest()
+	assert.Equal(t, "ROTATION_INVALID_BUNDLE", AcceptRotation(cur, bad, Rotation{AuthorizedBy: author.id, Signs: d, Signature: author.signature(RotationCapability, d)}, CryptoVerifier{}))
+
+	for name, raw := range map[string]string{"authorities is the old map form": `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":{"k":["artifact:sign"]},"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`,
+		"entry without key_id":   `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":[{"roles":["artifact:sign"]}],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`,
+		"entry with an empty id": `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":[{"key_id":"","roles":[]}],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`,
+		"entry roles not a list": `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":[{"key_id":"k","roles":"artifact:sign"}],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`,
+		"entry is not an object": `{"kind":"TrustBundle","version":5,"anchors":["r"],"authorities":["k"],"required_roles":[],"initial_checkpoint":{"min_head_sequence":1}}`} {
+		_, err := ParseBundle(mustDecode(t, raw))
+		assert.Error(t, err, name)
+	}
 }

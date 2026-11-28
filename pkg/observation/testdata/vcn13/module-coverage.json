@@ -1,0 +1,269 @@
+{
+ "cases": [
+  {
+   "case": "full-typed",
+   "description": "every field present with its declared type",
+   "status": 200,
+   "transport": false,
+   "body": "{\"id\":\"ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample\",\"compartmentId\":\"ocid1.compartment.oc1..bbbbbbbbexample\",\"cidrBlock\":\"10.0.0.0/16\",\"cidrBlocks\":[\"10.0.0.0/16\"],\"definedTags\":{\"a\":{\"b\":\"c\"}},\"displayName\":\"v\",\"dnsLabel\":\"prod\",\"freeformTags\":{\"k\":\"v\"},\"ipv6CidrBlocks\":[\"2001:db8::/56\"],\"ipv6PrivateCidrBlocks\":[],\"isZprOnly\":false,\"securityAttributes\":{},\"lifecycleState\":\"AVAILABLE\"}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "observed",
+    "/cidrBlocks": "observed",
+    "/compartmentId": "observed",
+    "/definedTags": "observed",
+    "/displayName": "observed",
+    "/dnsLabel": "observed",
+    "/freeformTags": "observed",
+    "/ipv6PrivateCidrBlocks": "observed",
+    "/isIpv6Enabled": "observed",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "observed",
+    "/securityAttributes": "observed"
+   }
+  },
+  {
+   "case": "minimal",
+   "description": "only the identity members",
+   "status": 200,
+   "transport": false,
+   "body": "{\"id\":\"ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample\",\"compartmentId\":\"ocid1.compartment.oc1..bbbbbbbbexample\"}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "observed",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "absent",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "unobserved",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "nulls",
+   "description": "every field null",
+   "status": 200,
+   "transport": false,
+   "body": "{\"id\":\"ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample\",\"compartmentId\":\"ocid1.compartment.oc1..bbbbbbbbexample\",\"cidrBlock\":null,\"cidrBlocks\":null,\"definedTags\":null,\"displayName\":null,\"dnsLabel\":null,\"freeformTags\":null,\"ipv6CidrBlocks\":null,\"ipv6PrivateCidrBlocks\":null,\"isZprOnly\":null,\"securityAttributes\":null}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "observed",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "absent",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "observed",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "wrong-types",
+   "description": "every field with a wrong JSON type",
+   "status": 200,
+   "transport": false,
+   "body": "{\"id\":\"ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample\",\"compartmentId\":7,\"cidrBlock\":5,\"cidrBlocks\":\"x\",\"definedTags\":[],\"displayName\":{},\"dnsLabel\":1,\"freeformTags\":\"s\",\"ipv6CidrBlocks\":\"x\",\"ipv6PrivateCidrBlocks\":{},\"isZprOnly\":\"no\",\"securityAttributes\":[]}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "unknown",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "unknown",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "observed",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "input-only-present",
+   "description": "input-only members present in the answer are still not observable",
+   "status": 200,
+   "transport": false,
+   "body": "{\"id\":\"ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample\",\"compartmentId\":\"ocid1.compartment.oc1..bbbbbbbbexample\",\"byoipv6CidrDetails\":[],\"isOracleGuaAllocationEnabled\":true,\"isIpv6Enabled\":true}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "observed",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "absent",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "unobserved",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "ipv6-source-empty",
+   "description": "the derivation source present (empty list)",
+   "status": 200,
+   "transport": false,
+   "body": "{\"id\":\"ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample\",\"compartmentId\":\"ocid1.compartment.oc1..bbbbbbbbexample\",\"ipv6CidrBlocks\":[]}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "observed",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "absent",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "observed",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "ipv6-source-null",
+   "description": "the derivation source present as null",
+   "status": 200,
+   "transport": false,
+   "body": "{\"id\":\"ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample\",\"compartmentId\":\"ocid1.compartment.oc1..bbbbbbbbexample\",\"ipv6CidrBlocks\":null}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "observed",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "absent",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "observed",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "body-array",
+   "description": "a 2xx answer whose body is not an object",
+   "status": 200,
+   "transport": false,
+   "body": "[1,2]",
+   "coverage": {
+    "/byoipv6CidrDetails": "unknown",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "unknown",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "unknown",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "unknown",
+    "/isOracleGuaAllocationEnabled": "unknown",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "body-garbage",
+   "description": "a 2xx answer that is not JSON",
+   "status": 200,
+   "transport": false,
+   "body": "not json",
+   "coverage": {
+    "/byoipv6CidrDetails": "unknown",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "unknown",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "unknown",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "unknown",
+    "/isOracleGuaAllocationEnabled": "unknown",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "http-404",
+   "description": "not found",
+   "status": 404,
+   "transport": false,
+   "body": "{\"code\":\"NotAuthorizedOrNotFound\"}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unknown",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "unknown",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "unknown",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "unknown",
+    "/isOracleGuaAllocationEnabled": "unknown",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "http-500",
+   "description": "provider error",
+   "status": 500,
+   "transport": false,
+   "body": "{}",
+   "coverage": {
+    "/byoipv6CidrDetails": "unknown",
+    "/cidrBlock": "unknown",
+    "/cidrBlocks": "unknown",
+    "/compartmentId": "unknown",
+    "/definedTags": "unknown",
+    "/displayName": "unknown",
+    "/dnsLabel": "unknown",
+    "/freeformTags": "unknown",
+    "/ipv6PrivateCidrBlocks": "unknown",
+    "/isIpv6Enabled": "unknown",
+    "/isOracleGuaAllocationEnabled": "unknown",
+    "/isZprOnly": "unknown",
+    "/securityAttributes": "unknown"
+   }
+  },
+  {
+   "case": "transport",
+   "description": "no answer",
+   "status": 0,
+   "transport": true,
+   "body": "",
+   "coverage": {
+    "/byoipv6CidrDetails": "unobserved",
+    "/cidrBlock": "unobserved",
+    "/cidrBlocks": "unobserved",
+    "/compartmentId": "unobserved",
+    "/definedTags": "unobserved",
+    "/displayName": "unobserved",
+    "/dnsLabel": "unobserved",
+    "/freeformTags": "unobserved",
+    "/ipv6PrivateCidrBlocks": "unobserved",
+    "/isIpv6Enabled": "unobserved",
+    "/isOracleGuaAllocationEnabled": "unobserved",
+    "/isZprOnly": "unobserved",
+    "/securityAttributes": "unobserved"
+   }
+  }
+ ],
+ "kind": "cic:network:vcn"
+}
