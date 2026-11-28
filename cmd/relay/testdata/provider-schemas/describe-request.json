@@ -1,0 +1,7 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "cic:provider:describe-request",
+ "description": "describe takes no parameters.",
+ "type": "object",
+ "additionalProperties": false
+}
