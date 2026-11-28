@@ -46,6 +46,10 @@ const RoleVerifierAttest = "verifier:attest"
 // RoleRecorderAttest is the authority a key must hold to sign a ProofTrace V2 persistence attestation (INT-10).
 const RoleRecorderAttest = "recorder:attest"
 
+// RoleReleaseStatusIssue is the authority a key must hold to issue ReleaseStatus records and heads (O-6): the applicability of a
+// released artifact is a claim of its own, separate from the artifact's authenticity. It does not imply any signing authority.
+const RoleReleaseStatusIssue = "release-status:issue"
+
 // RoleProfileSign is the authority a signer key must hold to sign an ABI-profile artifact (INT-05). It extends the
 // closed role vocabulary of the bundle; the profile's signed domain is CICABIPROFv1 (ref 02 section 3).
 const RoleProfileSign = "profile:sign"
@@ -143,7 +147,9 @@ type Admitted struct {
 	VerifierAttest map[string]bool
 	// RecorderAttest holds, per signer key_id, whether recorder:attest is granted.
 	RecorderAttest map[string]bool
-	Profiles       []Profile
+	// ReleaseStatusIssue holds, per signer key_id, whether release-status:issue is granted.
+	ReleaseStatusIssue map[string]bool
+	Profiles           []Profile
 }
 
 // wire is the decoded bundle, read only after the strict scan.
@@ -190,7 +196,7 @@ func Admit(raw []byte, pol Policy, st State, now time.Time) (*Admitted, error) {
 	if err != nil {
 		return nil, fail(CodeInvalid, "issued_at is not RFC 3339: %v", err)
 	}
-	out := &Admitted{Digest: got, Version: w.Version, IssuedAt: issued, ModuleSign: map[string]bool{}, ProfileSign: map[string]bool{}, VerifierAttest: map[string]bool{}, RecorderAttest: map[string]bool{}}
+	out := &Admitted{Digest: got, Version: w.Version, IssuedAt: issued, ModuleSign: map[string]bool{}, ProfileSign: map[string]bool{}, VerifierAttest: map[string]bool{}, RecorderAttest: map[string]bool{}, ReleaseStatusIssue: map[string]bool{}}
 	for i, a := range w.Authorities {
 		if !digestRE.MatchString(a.KeyID) {
 			return nil, fail(CodeInvalid, "authorities[%d].key_id is not sha256:<64 lowercase hex>", i)
@@ -198,7 +204,7 @@ func Admit(raw []byte, pol Policy, st State, now time.Time) (*Admitted, error) {
 		if _, dup := out.ModuleSign[a.KeyID]; dup {
 			return nil, fail(CodeInvalid, "authorities[%d]: duplicate key_id", i)
 		}
-		var module, profile, verifier, recorder bool
+		var module, profile, verifier, recorder, issuer bool
 		for _, r := range a.Roles {
 			switch r {
 			case RoleModuleSign:
@@ -209,25 +215,28 @@ func Admit(raw []byte, pol Policy, st State, now time.Time) (*Admitted, error) {
 				verifier = true
 			case RoleRecorderAttest:
 				recorder = true
+			case RoleReleaseStatusIssue:
+				issuer = true
 			default:
 				return nil, fail(CodeInvalid, "authorities[%d]: unknown role %q", i, clip(r))
 			}
 		}
 		held := 0
-		for _, h := range []bool{module, profile, verifier, recorder} {
+		for _, h := range []bool{module, profile, verifier, recorder, issuer} {
 			if h {
 				held++
 			}
 		}
 		if held > 1 {
-			// the four authority roles attest four different claims; one key standing behind two of them collapses two
+			// the five authority roles attest five different claims; one key standing behind two of them collapses two
 			// responsibilities into one (O-1 key separation)
-			return nil, fail(CodeInvalid, "authorities[%d]: a key holds %d authority roles; module:sign, profile:sign, recorder:attest and verifier:attest need four separate keys", i, held)
+			return nil, fail(CodeInvalid, "authorities[%d]: a key holds %d authority roles; module:sign, profile:sign, recorder:attest, verifier:attest and release-status:issue need separate keys", i, held)
 		}
 		out.ModuleSign[a.KeyID] = module
 		out.ProfileSign[a.KeyID] = profile
 		out.VerifierAttest[a.KeyID] = verifier
 		out.RecorderAttest[a.KeyID] = recorder
+		out.ReleaseStatusIssue[a.KeyID] = issuer
 	}
 	seen := map[string]bool{}
 	for i, p := range w.Profiles {

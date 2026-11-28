@@ -59,10 +59,12 @@ objects:
   - assert.NoError
   - require.NoError
   - assert.True
+  - assert.False
   calls:
   - Admit
   - assert.Equal
   - assert.ErrorContains
+  - assert.False
   - assert.NoError
   - assert.True
   - require.NoError

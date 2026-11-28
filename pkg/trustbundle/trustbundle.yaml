@@ -178,6 +178,13 @@ objects:
   description: RoleRecorderAttest is the authority a key must hold to sign a ProofTrace
     V2 persistence attestation (INT-10).
   references: []
+- name: RoleReleaseStatusIssue
+  kind: const
+  description: 'RoleReleaseStatusIssue is the authority a key must hold to issue ReleaseStatus
+    records and heads (O-6): the applicability of a released artifact is a claim of
+    its own, separate from the artifact''s authenticity. It does not imply any signing
+    authority.'
+  references: []
 - name: RoleProfileSign
   kind: const
   description: RoleProfileSign is the authority a signer key must hold to sign an

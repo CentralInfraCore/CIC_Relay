@@ -1,0 +1,266 @@
+---
+package: releaseadmission
+description: 'Package releaseadmission is the common release-admission semantics (O-6;
+  contract: release-admission-contract-draft, A1..A4), as a Go package the Relay can
+  use. A release is admitted ONLY IF every mandatory claim holds: bundle the trust
+  bundle comes from the OPERATOR trust domain: pinned by digest there, not older than
+  the operator''s minimum authenticity A1: every required role is signed by an authorised
+  signer, chained to an anchor of that bundle, over the artifact identity A2: the
+  content identity (digest of the parsed spec) and the artifact identity (digest of
+  the exact bytes) freshness A3: a ReleaseStatusHead that is current, not replayed,
+  not forked, complete and anchored on first admission applicability A4: the latest
+  ReleaseStatus of THIS CONTENT allows it (status is scoped to content, not to one
+  artifact) Every claim is evaluated independently; the returned code is the diagnostic
+  of the highest-priority failing claim, never a replacement for the full requirement.
+  A bundle never authenticates itself with the roots it carries, and the authority
+  of a ReleaseStatus issuer comes from the bundle (release-status:issue), never from
+  what a record claims about itself. What this package does and does not do. It is
+  the SEMANTICS, ported from the reference model and checked against it on shared
+  vectors. Signature verification is not performed here: a signature is taken as already
+  verified by the caller''s cryptography (Signature.Verified), because the canonical
+  byte form and the real signing are review-bound and signing is HOLD. The digests
+  use the reference''s placeholder canonical form (CanonicalDigest), not a normative
+  one. Deviations from the reference, all fail closed: a malformed head timestamp
+  is a refusal instead of an exception, and a spec containing floats, timestamps or
+  non-string keys has no determinable content digest.'
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: State
+  kind: struct
+  description: 'State is what an admitting party persists: the highest head it accepted
+    (the anti-replay high-water mark).'
+  implements: []
+  references: []
+- name: Policy
+  kind: struct
+  description: Policy is the operator's head policy.
+  implements: []
+  references: []
+- name: HeadResult
+  kind: struct
+  description: HeadResult is the outcome of a head check; State is the (possibly advanced)
+    verifier state.
+  implements: []
+  references: []
+- name: Bundle
+  kind: struct
+  description: Bundle is the release-admission trust bundle (anchors, authorities
+    per key, required roles, the first-admission checkpoint).
+  implements: []
+  references: []
+- name: Operator
+  kind: struct
+  description: Operator is what the operator pins; none of it is read from the bundle.
+  implements: []
+  references: []
+- name: Signature
+  kind: struct
+  description: Signature is one signature on an artifact. Verified is the caller's
+    cryptographic verdict (the signature value verifies under the signer's key over
+    Signs); this package does not verify signatures.
+  implements: []
+  references: []
+- name: Artifact
+  kind: struct
+  description: Artifact is the released bytes and its signatures.
+  implements: []
+  references: []
+- name: Input
+  kind: struct
+  description: Input is everything one admission needs.
+  implements: []
+  references: []
+- name: Result
+  kind: struct
+  description: Result is the admission verdict.
+  implements: []
+  references: []
+- name: doc
+  kind: type
+  description: doc is a decoded JSON object.
+  references: []
+- name: ParseTS
+  kind: func
+  description: ParseTS parses the strict RFC 3339 UTC form `YYYY-MM-DDTHH:MM:SSZ`
+    (no fraction, no offset).
+  references: []
+  calls:
+  - MatchString
+- name: get
+  kind: func
+  description: get follows a path of object members; ok is false if any step is missing
+    or not an object.
+  references: []
+  calls: []
+- name: getStr
+  kind: func
+  description: getStr reads a string member at a path.
+  references: []
+  calls: []
+- name: getInt
+  kind: func
+  description: getInt reads an integer member at a path.
+  references: []
+  calls:
+  - Int64
+- name: Decode
+  kind: func
+  description: Decode decodes one JSON document with numbers kept as literals.
+  references: []
+  calls:
+  - Decode
+  - UseNumber
+- name: chainKey
+  kind: func
+  description: 'chainKey is the chain key of a record: (schema, content_digest). Status
+    is scoped to CONTENT, not to one artifact.'
+  references: []
+  calls: []
+- name: isDigest
+  kind: func
+  description: isDigest reports whether s has the sha256:<64 hex> length and prefix.
+  references: []
+  calls: []
+- name: validateRecord
+  kind: func
+  description: validateRecord returns "" when the record is structurally acceptable,
+    else the reason code. issuerOK decides issuer authority.
+  references: []
+  calls:
+  - ParseTS
+- name: isEmpty
+  kind: func
+  description: isEmpty is Python truthiness for the members the record check reads.
+  references: []
+  calls: []
+- name: checkChain
+  kind: func
+  description: 'checkChain: per (schema, content_digest) the sequence runs 1..n without
+    gaps and `supersedes` is the digest of the previous record. Returns "" or a code.'
+  references: []
+  calls:
+  - CanonicalDigest
+- name: RootDigest
+  kind: func
+  description: RootDigest is the head's root over the ordered record digests (placeholder
+    construction of the reference).
+  references: []
+  calls:
+  - CanonicalDigest
+- name: CheckHead
+  kind: func
+  description: CheckHead is freshness + anti-replay + anchoring + completeness of
+    a head. Code "OK" is the only success.
+  references: []
+  calls:
+  - After
+  - ParseTS
+  - RootDigest
+- name: Applicability
+  kind: func
+  description: 'Applicability is the admission decision for ANY artifact carrying
+    contentDigest (re-signed files included): admit only with a valid head; no record
+    under a valid, complete head means no restriction; otherwise the latest record
+    of this content decides.'
+  references: []
+  calls: []
+- name: ParseBundle
+  kind: func
+  description: ParseBundle reads a decoded bundle; a malformed one is an error (and
+    the admission refuses).
+  references: []
+  calls: []
+- name: Digest
+  kind: method
+  receiver: Bundle
+  description: Digest is the bundle's digest over everything except its own `digest`
+    member.
+  references: []
+  calls:
+  - CanonicalDigest
+- name: holds
+  kind: method
+  receiver: Bundle
+  description: holds reports whether the bundle grants key the role.
+  references: []
+  calls: []
+- name: bundleClaim
+  kind: func
+  description: 'bundleClaim: the bundle must be the one the operator pinned, and not
+    older than the operator''s minimum.'
+  references: []
+  calls:
+  - Bundle.Digest
+- name: sha
+  kind: func
+  description: sha is the sha256:<hex> of a string's bytes.
+  references: []
+  calls: []
+- name: authenticityClaim
+  kind: func
+  description: 'authenticityClaim is A1: every required role is signed by an authorised
+    signer chained to an anchor of the pinned bundle.'
+  references: []
+  calls:
+  - After
+  - ParseTS
+- name: toCanonicalValue
+  kind: func
+  description: 'toCanonicalValue converts a YAML-decoded value into the canonical-form
+    domain; ok=false when a value has no exact counterpart (floats, timestamps, non-string
+    keys): the content digest is then undetermined, never guessed.'
+  references: []
+  calls: []
+- name: identityClaim
+  kind: func
+  description: 'identityClaim is A2: the content digest (of the parsed spec) and the
+    artifact digest (of the exact bytes).'
+  references:
+  - yaml.Unmarshal
+  calls:
+  - CanonicalDigest
+  - yaml.Unmarshal
+- name: Admit
+  kind: func
+  description: 'Admit evaluates every claim independently and derives the verdict:
+    Admitted only if ALL claims are OK.'
+  references: []
+  calls:
+  - Applicability
+  - CheckHead
+- name: AcceptRotation
+  kind: func
+  description: 'AcceptRotation accepts a new bundle only through the CURRENT bundle''s
+    rotation policy: an authorised key, a valid signature over the new bundle''s digest,
+    no downgrade, and at least one anchor. signs is what the rotation signature covers
+    and verified the caller''s cryptographic verdict on it.'
+  references: []
+  calls:
+  - Bundle.Digest
+- name: ClaimOrder
+  kind: var
+  description: ClaimOrder is the logical priority of the claims (not the call order).
+  references: []
+- name: tsRE
+  kind: var
+  description: tsRE is the strict timestamp form.
+  references: []
+- name: RequiredCapability
+  kind: const
+  description: RequiredCapability is the authority a ReleaseStatus issuer must hold
+    in the bundle.
+  references: []
+- name: RotationCapability
+  kind: const
+  description: RotationCapability is the authority a key must hold to rotate the trust
+    bundle.
+  references: []
+- name: Skew
+  kind: const
+  description: Skew is how far in the future a head may be issued.
+  references: []
