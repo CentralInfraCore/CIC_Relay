@@ -1,0 +1,188 @@
+---
+package: enginecli
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: pinOf
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: script
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: client
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - New
+  - require.NoError
+- name: code
+  kind: func
+  description: ''
+  references:
+  - require.ErrorAs
+  calls:
+  - require.ErrorAs
+- name: TestAnEngineThatBindsItsAnswerIsAccepted
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+  - require.NoError
+- name: TestConfigurationIsNeverDefaulted
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - New
+  - assert.Equal
+  - require.NoError
+- name: TestOnlyThePinnedBytesRun
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+  - require.NoError
+- name: TestTheRequestIsBounded
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.NoError
+  calls:
+  - Evaluate
+  - assert.Equal
+  - assert.NoError
+- name: TestATimeoutKillsTheWholeProcessGroup
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Less
+  - assert.True
+  calls:
+  - Evaluate
+  - assert.Equal
+  - assert.Less
+  - assert.True
+- name: TestAnOversizedResponseIsCutOffAndRefused
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Less
+  calls:
+  - Evaluate
+  - assert.Equal
+  - assert.Less
+- name: TestExitCodesAndCrashes
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+- name: TestEveryBindingOfTheAnswerIsChecked
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+- name: TestTheResponseIsReadStrictly
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+- name: TestTheEngineGetsAnEmptyEnvironment
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.NotContains
+  calls:
+  - Evaluate
+  - assert.NotContains
+  - require.NoError
+- name: TestTheStagedCopyIsRemoved
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Empty
+  calls:
+  - Evaluate
+  - assert.Empty
+  - require.NoError
+- name: TestErrorRendering
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Error
+  - assert.Equal
+- name: TestLimitedBufferKeepsExactlyTheLimit
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.NoError
+  calls:
+  - String
+  - assert.Equal
+  - assert.NoError
+  - limitedBuffer.Write
+- name: TestADescendantThatOutlivesAnExitedEngineIsKilled
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.True
+  calls:
+  - Evaluate
+  - assert.True
+  - require.NoError
+- name: TestClipBoundary
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: prelude
+  kind: const
+  description: ''
+  references: []
+- name: goodBody
+  kind: const
+  description: 'goodBody is a compliant engine: the verdict bound to the request by
+    digest.'
+  references: []

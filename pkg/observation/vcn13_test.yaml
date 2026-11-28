@@ -43,7 +43,36 @@ objects:
   - assert.Equal
   - assert.NotEqual
   - require.NoError
+- name: TestDerivedIsIpv6EnabledNeedsAValidSource
+  kind: func
+  description: 'The derived isIpv6Enabled, source by source: the contract table of
+    the owner''s decision.'
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Accept
+  - assert.Equal
+  - require.NoError
+- name: TestRulesThatDeriveMustNameTheSourceType
+  kind: func
+  description: ''
+  references:
+  - assert.ErrorContains
+  - assert.NoError
+  calls:
+  - ParseRules
+  - assert.ErrorContains
+  - assert.NoError
 - name: vcn13Fields
   kind: var
   description: ''
+  references: []
+- name: legacyDiffers
+  kind: var
+  description: 'legacyDiffers are the (case, field) pairs where this derivation deliberately
+    differs from the OCI module (finding B1-1): the module derives isIpv6Enabled as
+    observed from a source that is merely PRESENT, even null or of the wrong type.
+    The listing is asserted in both directions, so it can neither rot nor hide a new
+    difference.'
   references: []

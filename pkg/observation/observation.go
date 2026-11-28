@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"sort"
 	"strings"
 
@@ -62,6 +63,8 @@ const (
 	basisSourcePresent = "derived-and-the-source-is-present"
 	// basisSourceMissing: derived, and its source is missing.
 	basisSourceMissing = "derived-and-the-source-is-missing"
+	// basisSourceInvalid: derived, but the source is null, of another type or has an invalid element: nothing can be derived from it.
+	basisSourceInvalid = "derived-but-the-source-is-null-or-invalid"
 	// basisNoAnswer: the request got no answer.
 	basisNoAnswer = "no-answer"
 	// basisErrorAnswer: an error answer is not authoritative.
@@ -77,6 +80,10 @@ type FieldRule struct {
 	InputOnly        bool   `json:"input_only"`
 	DerivedFrom      string `json:"derived_from,omitempty"`
 	UnsetWhenOmitted bool   `json:"unset_when_omitted,omitempty"`
+	// DerivedSourceType is the JSON type the derivation source must have (required when DerivedFrom is set).
+	DerivedSourceType string `json:"derived_source_type,omitempty"`
+	// DerivedSourceItems, "cidr" or "", is what every element of an array source must be.
+	DerivedSourceItems string `json:"derived_source_items,omitempty"`
 }
 
 // KindRules are the rules of one resource kind.
@@ -97,7 +104,7 @@ type Rules struct {
 var rulesShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{"kind": nil, "version": nil, "kinds": {Elem: &strictjson.Shape{
 		Keys: map[string]*strictjson.Shape{"kind": nil, "fields": {Elem: &strictjson.Shape{
-			Keys:     map[string]*strictjson.Shape{"name": nil, "json_type": nil, "input_only": nil, "derived_from": nil, "unset_when_omitted": nil},
+			Keys:     map[string]*strictjson.Shape{"name": nil, "json_type": nil, "input_only": nil, "derived_from": nil, "unset_when_omitted": nil, "derived_source_type": nil, "derived_source_items": nil},
 			Required: []string{"name", "json_type", "input_only"}}}},
 		Required: []string{"kind", "fields"}}}},
 	Required: []string{"kind", "version", "kinds"},
@@ -138,6 +145,12 @@ func ParseRules(raw []byte, pinnedDigest string) (*Rules, error) {
 			names[f.Name] = true
 		}
 		for _, f := range k.Fields {
+			if f.DerivedFrom != "" && (f.DerivedSourceType == "" || !jsonTypes[f.DerivedSourceType]) {
+				return nil, fmt.Errorf("RULES_INVALID: %s: derived field %q does not name a valid derived_source_type", k.Kind, f.Name)
+			}
+			if f.DerivedSourceItems != "" && f.DerivedSourceItems != "cidr" {
+				return nil, fmt.Errorf("RULES_INVALID: %s: field %q has an unknown derived_source_items", k.Kind, f.Name)
+			}
 			if f.DerivedFrom != "" && f.UnsetWhenOmitted {
 				return nil, fmt.Errorf("RULES_INVALID: %s: field %q is both derived and unset-when-omitted", k.Kind, f.Name)
 			}
@@ -242,6 +255,31 @@ func typeMatches(want string, raw json.RawMessage) bool {
 	return true
 }
 
+// sourceValid reports whether a derivation source can be trusted: not null, of the declared type and, for an array with declared
+// items, made only of valid elements. Presence alone is not evidence.
+func sourceValid(f FieldRule, raw json.RawMessage) bool {
+	if isNull(raw) || !typeMatches(f.DerivedSourceType, raw) {
+		return false
+	}
+	if f.DerivedSourceItems != "cidr" {
+		return true
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return false
+	}
+	for _, it := range items {
+		var s string
+		if err := json.Unmarshal(it, &s); err != nil {
+			return false
+		}
+		if _, err := netip.ParsePrefix(s); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // all gives every field of a kind the same coverage and basis.
 func all(k KindRules, c Coverage, basis string) []PathCoverage {
 	out := make([]PathCoverage, 0, len(k.Fields))
@@ -266,10 +304,14 @@ func derive(k KindRules, o Outcome, state map[string]json.RawMessage, stateOK bo
 	for _, f := range k.Fields {
 		path := "/" + f.Name
 		if f.DerivedFrom != "" {
-			if _, has := state[f.DerivedFrom]; has {
-				out = append(out, PathCoverage{path, Observed, basisSourcePresent})
-			} else {
+			src, has := state[f.DerivedFrom]
+			switch {
+			case !has:
 				out = append(out, PathCoverage{path, Unobserved, basisSourceMissing})
+			case sourceValid(f, src):
+				out = append(out, PathCoverage{path, Observed, basisSourcePresent})
+			default:
+				out = append(out, PathCoverage{path, Unknown, basisSourceInvalid})
 			}
 			continue
 		}
