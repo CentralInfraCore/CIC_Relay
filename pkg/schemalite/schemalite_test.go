@@ -77,7 +77,7 @@ func TestBoundariesAreInclusive(t *testing.T) {
 func TestTheSubsetIsClosed(t *testing.T) {
 	for _, bad := range []string{
 		`{"$ref":"#/x"}`, `{"oneOf":[]}`, `{"allOf":[]}`, `{"anyOf":[]}`, `{"not":{}}`, `{"format":"date"}`, `{"patternProperties":{}}`,
-		`{"if":{}}`, `{"uniqueItems":true}`, `{"multipleOf":2}`, `{"exclusiveMinimum":1}`, `{"definitions":{}}`,
+		`{"uniqueItems":true}`, `{"multipleOf":2}`, `{"exclusiveMinimum":1}`, `{"definitions":{}}`,
 		`{"properties":{"a":{"$ref":"x"}}}`, `{"items":{"unknown":1}}`,
 	} {
 		_, err := Compile([]byte(bad))
@@ -153,4 +153,75 @@ func TestSizeKeywordBoundsAreInclusive(t *testing.T) {
 	assert.Error(t, err)
 	assert.Error(t, mustCompile(t, `{"maxItems":0}`).Validate([]byte(`[1]`)))
 	assert.NoError(t, mustCompile(t, `{"maxItems":0}`).Validate([]byte(`[]`)))
+}
+
+func TestIfThenElse(t *testing.T) {
+	sc := mustCompile(t, `{"type":"object","if":{"required":["k"],"properties":{"k":{"const":"a"}}},"then":{"required":["x"]},"else":{"required":["y"]}}`)
+	assert.NoError(t, sc.Validate([]byte(`{"k":"a","x":1}`)), "if holds: then applies")
+	assert.Error(t, sc.Validate([]byte(`{"k":"a"}`)), "if holds: then is violated")
+	assert.NoError(t, sc.Validate([]byte(`{"k":"b","y":1}`)), "if fails: else applies")
+	assert.Error(t, sc.Validate([]byte(`{"k":"b"}`)), "if fails: else is violated")
+
+	onlyThen := mustCompile(t, `{"if":{"const":1},"then":{"minimum":5}}`)
+	assert.Error(t, onlyThen.Validate([]byte(`1`)), "then applies and 1 is below 5")
+	assert.NoError(t, onlyThen.Validate([]byte(`2`)), "if fails and there is no else")
+	onlyElse := mustCompile(t, `{"if":{"const":1},"else":{"type":"string"}}`)
+	assert.NoError(t, onlyElse.Validate([]byte(`1`)), "if holds and there is no then")
+	assert.Error(t, onlyElse.Validate([]byte(`2`)))
+	assert.NoError(t, onlyElse.Validate([]byte(`"s"`)))
+
+	nested := mustCompile(t, `{"if":{"const":"a"},"then":{"type":"string"},"else":{"if":{"const":"b"},"then":{"type":"string","maxLength":1},"else":{"type":"integer"}}}`)
+	assert.NoError(t, nested.Validate([]byte(`"a"`)))
+	assert.NoError(t, nested.Validate([]byte(`"b"`)))
+	assert.NoError(t, nested.Validate([]byte(`7`)))
+	assert.Error(t, nested.Validate([]byte(`"c"`)), "neither a nor b: must be an integer")
+}
+
+func TestConditionalsOutsideTheSupportedFormAreRefused(t *testing.T) {
+	for _, bad := range []string{
+		`{"then":{"type":"string"}}`, `{"else":{"type":"string"}}`, `{"if":{"type":"string"},"then":1}`, `{"if":"x"}`, `{"if":{"$ref":"#"},"then":{}}`,
+		`{"if":{},"else":{"anyOf":[]}}`,
+	} {
+		_, err := Compile([]byte(bad))
+		assert.Error(t, err, bad)
+	}
+	_, err := Compile([]byte(`{"then":{}}`))
+	assert.ErrorContains(t, err, "without if")
+	// a schema nested beyond the bound is refused, not recursed into
+	deep := `{}`
+	for i := 0; i < 40; i++ {
+		deep = `{"if":{},"then":` + deep + `}`
+	}
+	_, err = Compile([]byte(deep))
+	assert.ErrorContains(t, err, "nested deeper")
+	ok := `{}`
+	for i := 0; i < 30; i++ {
+		ok = `{"if":{},"then":` + ok + `}`
+	}
+	_, err = Compile([]byte(ok))
+	assert.NoError(t, err, "within the bound")
+}
+
+// every way of nesting a schema counts toward the depth bound, and the bound is exact: 32 levels compile, 33 do not
+func TestTheDepthBoundIsExactForEveryNestingKeyword(t *testing.T) {
+	wrap := map[string]func(inner string) string{
+		"properties": func(in string) string { return `{"properties":{"a":` + in + `}}` },
+		"items":      func(in string) string { return `{"items":` + in + `}` },
+		"if":         func(in string) string { return `{"if":` + in + `}` },
+		"then":       func(in string) string { return `{"if":{},"then":` + in + `}` },
+		"else":       func(in string) string { return `{"if":{},"else":` + in + `}` },
+	}
+	for name, w := range wrap {
+		build := func(n int) string {
+			doc := `{}`
+			for i := 0; i < n; i++ {
+				doc = w(doc)
+			}
+			return doc
+		}
+		_, err := Compile([]byte(build(32)))
+		assert.NoError(t, err, name+": 32 levels")
+		_, err = Compile([]byte(build(33)))
+		assert.ErrorContains(t, err, "nested deeper", name+": 33 levels")
+	}
 }

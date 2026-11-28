@@ -1,7 +1,7 @@
 {
  "$schema": "http://json-schema.org/draft-07/schema#",
  "title": "cic:provider:module-manifest",
- "description": "The providerResult of describe: status ok with the module manifest, or status error.",
+ "description": "The providerResult of describe: status ok with the module manifest, or status error. status ok requires result (and no error); status error requires error (and no result).",
  "type": "object",
  "required": [
   "status"
@@ -154,6 +154,48 @@
     "message": {
      "type": "string",
      "maxLength": 4096
+    }
+   }
+  }
+ },
+ "if": {
+  "required": [
+   "status"
+  ],
+  "properties": {
+   "status": {
+    "const": "ok"
+   }
+  }
+ },
+ "then": {
+  "required": [
+   "result"
+  ],
+  "properties": {
+   "error": {
+    "type": "null"
+   }
+  }
+ },
+ "else": {
+  "if": {
+   "required": [
+    "status"
+   ],
+   "properties": {
+    "status": {
+     "const": "error"
+    }
+   }
+  },
+  "then": {
+   "required": [
+    "error"
+   ],
+   "properties": {
+    "result": {
+     "type": "null"
     }
    }
   }

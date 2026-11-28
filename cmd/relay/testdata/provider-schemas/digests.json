@@ -1,6 +1,6 @@
 {
  "describe-request": "sha256:5bb566f270277f1eb09761e050b044685f4158e3dbc4f7ea63d90633a7d05170",
- "module-manifest": "sha256:0b70aca03025910c699c2201bf027862318fb564dbe0a0cbec63638550c99d50",
+ "module-manifest": "sha256:a02315d6a1d3790c0747ff5d93ab662ad8a8349ce7347f4a6fa2d3866f08109e",
  "observe-request": "sha256:ee1cc266b72a68d3f9a01a9245cf35362c5998bcf00d7ddbb6a270f3448f3e80",
- "observation": "sha256:92bfed6cf496bca0b859e2933dab2b1465e467e60ee70e60801ca90b49c2cb81"
+ "observation": "sha256:9a12df3a8f8185ded89e523505caad4789ff13310edad69a52cb413facbe8c9f"
 }

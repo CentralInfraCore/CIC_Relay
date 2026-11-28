@@ -144,11 +144,42 @@ func TestObservationAndManifestNegatives(t *testing.T) {
 	}
 }
 
-// KNOWN GAP, held as a test so that closing it is a deliberate act: "status ok requires result, status error requires error" is a
-// conditional the closed subset cannot express (it needs if/then or oneOf). The schemas pin every field and the shape of each arm,
-// but a document with status "ok" and no result still passes. Brought to the owner with this example, as instructed.
-func TestKnownGapTheStatusArmConditionIsNotExpressible(t *testing.T) {
-	assert.NoError(t, providerSchema(t, "observation").Validate([]byte(`{"status":"ok"}`)), "status ok without a result passes today")
-	assert.NoError(t, providerSchema(t, "observation").Validate([]byte(`{"status":"error"}`)), "status error without an error passes today")
-	assert.NoError(t, providerSchema(t, "observation").Validate([]byte(`{"status":"ok","error":{"class":"internal","retryable":false,"message":"m"}}`)), "and so does a status that contradicts its arm")
+// The status-arm condition (owner's six cases, and the counterexample that used to pass): status ok needs a conforming result,
+// status error needs a conforming error, an unknown status or a wrongly typed arm is refused, and an arm that contradicts its
+// status is refused. Both response schemas (describe and observe) carry it.
+func TestProviderResultArmsAreEnforced(t *testing.T) {
+	for _, c := range []struct {
+		schema, okSample string
+	}{{"module-manifest", "sample-describe.json"}, {"observation", "sample-observation.json"}} {
+		s := providerSchema(t, c.schema)
+		check := func(name, doc string, wantOK bool) {
+			err := s.Validate([]byte(doc))
+			if wantOK {
+				assert.NoError(t, err, c.schema+": "+name)
+			} else {
+				assert.Error(t, err, c.schema+": "+name)
+			}
+		}
+		okDoc := string(readProviderFile(t, c.okSample))
+		errDoc := string(readProviderFile(t, "sample-error.json"))
+		check("status ok, a valid result", okDoc, true)
+		check("status ok, no result (the old counterexample)", `{"status":"ok"}`, false)
+		check("status error, a valid error", errDoc, true)
+		check("status error, no error", `{"status":"error"}`, false)
+		check("unknown status", `{"status":"maybe"}`, false)
+		check("no status", `{}`, false)
+		check("status ok, a result of the wrong type", `{"status":"ok","result":"x"}`, false)
+		check("status ok, a null result", `{"status":"ok","result":null}`, false)
+		check("status error, an error of the wrong type", `{"status":"error","error":"boom"}`, false)
+		check("status error, an error missing its message", `{"status":"error","error":{"class":"internal","retryable":false}}`, false)
+		check("status ok that also carries an error", `{"status":"ok","result":`+resultOf(t, okDoc)+`,"error":{"class":"internal","retryable":false,"message":"m"}}`, false)
+		check("status error that also carries a result", `{"status":"error","error":{"class":"internal","retryable":false,"message":"m"},"result":`+resultOf(t, okDoc)+`}`, false)
+	}
+}
+
+// resultOf extracts the result member of an ok document as JSON.
+func resultOf(t *testing.T, doc string) string {
+	var m map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(doc), &m))
+	return string(m["result"])
 }
