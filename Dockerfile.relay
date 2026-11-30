@@ -12,7 +12,7 @@
 #   | jq '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest'
 
 # --- build ------------------------------------------------------------------
-FROM golang:1.26.11@sha256:6327cb290853a5d13091c436b88259b4f35ff70e49b1f8d9e5d1dd1757e9c6ba AS build
+FROM golang:1.26.11@sha256:e38b9d87c900de416a12351135e18daa9e477a79faa60fcb108f9b8279b85f8c AS build
 
 WORKDIR /src
 
