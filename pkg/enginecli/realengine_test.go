@@ -82,3 +82,16 @@ func TestTheRealEngineRefusalsReachTheClientWithTheirCodes(t *testing.T) {
 		assert.Equal(t, tc.eng, eng, name)
 	}
 }
+
+// two different integers beyond 2^53 must not be reported as equal (the evaluator once rounded numbers through float64)
+func TestTheRealEngineDoesNotConflateLargeIntegers(t *testing.T) {
+	c, _ := realEngine(t)
+	req := `{"protocol":1,"intent":{"a":9007199254740992},"observed":{"a":9007199254740993},"observation":[{"path":"/a","coverage":"observed"}],"plan":{"scalars":[{"path":"/a","compare":"exact"}],"collections":[]}}`
+	res, err := c.Evaluate(context.Background(), []byte(req))
+	require.NoError(t, err)
+	var v struct {
+		Fields map[string]string `json:"fields"`
+	}
+	require.NoError(t, json.Unmarshal(res.Verdict, &v))
+	assert.Equal(t, "DRIFT", v.Fields["/a"])
+}

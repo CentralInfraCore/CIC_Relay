@@ -16,7 +16,7 @@ permissions:
 env:
   # The Engine checkout this gate runs against. Moving it is a reviewed change to this file.
   ENGINE_REPOSITORY: CentralInfraCore/cic-primitive-engine
-  ENGINE_COMMIT: f1cd407bc537c045891e99ca833f1d1d2b3999ef
+  ENGINE_COMMIT: 1501043eb15921de6fdf9c7d9a15d493e5fb1531
 
 jobs:
   evaluator-boundary:
