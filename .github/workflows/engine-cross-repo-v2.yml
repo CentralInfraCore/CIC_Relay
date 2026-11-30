@@ -1,0 +1,45 @@
+name: engine-cross-repo-v2
+
+# Cross-repository acceptance of PROTOCOL 2 of the evaluator process boundary, an ADDITIVE gate next to engine-cross-repo (protocol 1, which
+# keeps its own older Engine pin and is untouched): the REAL evaluator is built from the Engine repository at the pinned commit and this
+# repository's client (pkg/enginecli) is run against that binary: the Engine's asymmetric verdict pairs under both orders, the profile, the
+# legacy-protocol refusal, and the response-binding refusals (every answer comes from the real evaluator; a test-only interceptor rewrites
+# exactly one member, and the client must refuse it). scripts/engine_cross_repo_v2.sh FAILS (never skips) if the acceptance tests did not
+# run. The build image is pinned by digest; no key, token or credential is used (the Engine repository is public).
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The Engine checkout this gate runs against: the head of CentralInfraCore/cic-primitive-engine PR #70 (feature/wp3b-paths, protocol 2).
+  # It is a commit on an UNMERGED branch by owner decision: integration acceptance is a precondition of the merge, not its consequence.
+  # Moving it is a reviewed change to this file, followed by a fresh run of this gate.
+  ENGINE_REPOSITORY: CentralInfraCore/cic-primitive-engine
+  ENGINE_COMMIT: ba41861884c3efe37643ae68e2c49e57ce401979
+
+jobs:
+  evaluator-boundary-v2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: ${{ env.ENGINE_REPOSITORY }}
+          ref: ${{ env.ENGINE_COMMIT }}
+          path: engine-repo
+          persist-credentials: false
+      - name: Both commits are the pinned ones
+        run: |
+          set -eu
+          echo "relay  $(git rev-parse HEAD)"
+          echo "engine $(git -C engine-repo rev-parse HEAD)"
+          [ "$(git -C engine-repo rev-parse HEAD)" = "$ENGINE_COMMIT" ]
+      - name: Real evaluator binary (protocol 2), real client
+        run: scripts/engine_cross_repo_v2.sh engine-repo "$ENGINE_COMMIT"
