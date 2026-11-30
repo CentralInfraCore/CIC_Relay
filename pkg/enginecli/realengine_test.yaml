@@ -41,3 +41,14 @@ objects:
   calls:
   - Evaluate
   - assert.Equal
+- name: TestTheRealEngineDoesNotConflateLargeIntegers
+  kind: func
+  description: two different integers beyond 2^53 must not be reported as equal (the
+    evaluator once rounded numbers through float64)
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+  - require.NoError

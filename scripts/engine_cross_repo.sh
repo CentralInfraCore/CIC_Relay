@@ -18,5 +18,5 @@ OUT=$(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOFLAGS=-buildvcs=f
       -v "$WORK:/e:ro" -v "$REPO:/src" -w /src "$IMAGE" go test -count=1 -v -run 'TestTheRealEngine' ./pkg/enginecli/ 2>&1) || { echo "$OUT"; exit 1; }
 echo "$OUT"
 if echo "$OUT" | grep -q -- '--- SKIP'; then echo "FAIL: the acceptance tests were skipped" >&2; exit 1; fi
-[ "$(echo "$OUT" | grep -c -- '--- PASS: TestTheRealEngine')" -ge 2 ] || { echo "FAIL: fewer acceptance tests passed than expected" >&2; exit 1; }
+[ "$(echo "$OUT" | grep -c -- '--- PASS: TestTheRealEngine')" -ge 3 ] || { echo "FAIL: fewer acceptance tests passed than expected" >&2; exit 1; }
 echo "ENGINE CROSS-REPO ACCEPTANCE: PASS"
