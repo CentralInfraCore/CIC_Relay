@@ -1,0 +1,76 @@
+---
+package: enginecli
+description: ''
+tags:
+- metrics
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: pairV2
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: realEngineV2
+  kind: func
+  description: 'Cross-repository acceptance of PROTOCOL 2: the REAL evaluator built
+    from the Engine repository at a commit that has protocol 2 (scripts/engine_cross_repo_v2.sh),
+    the Engine''s own asymmetric verdict-pair fixtures, and a client that speaks protocol
+    2 only. These tests are deliberately not named TestTheRealEngine...: the protocol
+    1 gate pins an older Engine commit and must not run them.'
+  references:
+  - require.NoError
+  calls:
+  - New
+  - require.NoError
+- name: v2Request
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: rev
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestRealEngineV2TheAsymmetricPairsUnderBothOrders
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - require.Len
+  - require.ErrorAs
+  - assert.Equal
+  - assert.NotEqual
+  calls:
+  - Evaluate
+  - assert.Equal
+  - assert.NotEqual
+  - require.ErrorAs
+  - require.Len
+  - require.NoError
+- name: TestRealEngineV2AConformantKeyedListAndTheProfile
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Contains
+  - require.ErrorAs
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Contains
+  - assert.Equal
+  - require.ErrorAs
+  - require.NoError
+- name: TestRealEngineV2TheLegacyProtocolIsRefusedBeforeTheEngineStarts
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal

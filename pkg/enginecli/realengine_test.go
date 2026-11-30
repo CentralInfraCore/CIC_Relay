@@ -23,7 +23,7 @@ func realEngine(t *testing.T) (*Client, string) {
 	}
 	raw, err := os.ReadFile(bin)
 	require.NoError(t, err)
-	c, err := New(Config{Path: bin, PinnedSHA256: pinOf(raw), ExpectedName: "cic-primitive-eval", Timeout: 20 * time.Second, MaxRequestBytes: 4 << 20, MaxResponseBytes: 4 << 20})
+	c, err := New(Config{Path: bin, PinnedSHA256: pinOf(raw), ExpectedName: "cic-primitive-eval", Protocol: ProtocolLegacy, AllowLegacy: true, Timeout: 20 * time.Second, MaxRequestBytes: 4 << 20, MaxResponseBytes: 4 << 20})
 	require.NoError(t, err)
 	return c, corpus
 }
@@ -70,10 +70,10 @@ func TestTheRealEngineGivesThePinnedVerdictOfEveryDifferentialVector(t *testing.
 func TestTheRealEngineRefusalsReachTheClientWithTheirCodes(t *testing.T) {
 	c, _ := realEngine(t)
 	for name, tc := range map[string]struct{ req, code, eng string }{
-		"malformed plan":   {`{"protocol":1,"intent":{"a":1},"observed":{"a":1},"observation":[{"path":"/a","coverage":"observed"}],"plan":{"scalars":[{"path":"/a","compare":"bogus"}],"collections":[]}}`, CodeRejected, "E_PLAN_INVALID"},
-		"unknown field":    {`{"protocol":1,"extra":1}`, CodeRejected, "E_REQUEST_INVALID"},
-		"other protocol":   {`{"protocol":2,"intent":{},"observed":{}}`, CodeProtocol, ""},
-		"not json":         {`nope`, CodeRejected, "E_REQUEST_INVALID"},
+		"malformed plan": {`{"protocol":1,"intent":{"a":1},"observed":{"a":1},"observation":[{"path":"/a","coverage":"observed"}],"plan":{"scalars":[{"path":"/a","compare":"bogus"}],"collections":[]}}`, CodeRejected, "E_PLAN_INVALID"},
+		"unknown field":  {`{"protocol":1,"extra":1}`, CodeRejected, "E_REQUEST_INVALID"},
+		"other protocol": {`{"protocol":2,"intent":{},"observed":{}}`, CodeProtocol, ""},
+		"not json (refused by the client, before the engine starts)": {`nope`, CodeProtocol, ""},
 		"missing observed": {`{"protocol":1,"intent":{}}`, CodeRejected, "E_REQUEST_INVALID"},
 	} {
 		_, err := c.Evaluate(context.Background(), []byte(tc.req))
