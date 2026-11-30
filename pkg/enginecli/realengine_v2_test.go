@@ -30,12 +30,19 @@ func realEngineV2(t *testing.T) (*Client, string) {
 	return c, fx
 }
 
+// keyDecl is a key declaration as the protocol 2 wire spells it: member names are case-exact (the Engine refuses "Name"), so the tags are
+// part of the request, not decoration.
+type keyDecl struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
 type pairV2 struct {
-	ID     string                        `json:"id"`
-	Keys   []struct{ Name, Type string } `json:"keys"`
-	Intent []interface{}                 `json:"intent"`
-	Obs    []interface{}                 `json:"observed"`
-	Paths  []string                      `json:"protocol2_observation_paths"`
+	ID     string        `json:"id"`
+	Keys   []keyDecl     `json:"keys"`
+	Intent []interface{} `json:"intent"`
+	Obs    []interface{} `json:"observed"`
+	Paths  []string      `json:"protocol2_observation_paths"`
 	Expect struct {
 		Refusal *struct{ Code, Side string } `json:"refusal"`
 		NotConf bool                         `json:"not_conformant"`
@@ -99,7 +106,7 @@ func TestRealEngineV2TheAsymmetricPairsUnderBothOrders(t *testing.T) {
 func TestRealEngineV2AConformantKeyedListAndTheProfile(t *testing.T) {
 	c, _ := realEngineV2(t)
 	l := []interface{}{map[string]interface{}{"key": "env", "value": "prod"}, map[string]interface{}{"key": "owner", "value": "net"}}
-	p := pairV2{Keys: []struct{ Name, Type string }{{"key", "string"}}, Paths: []string{`$.tags[{key="env"}].value`, `$.tags[{key="owner"}].value`}}
+	p := pairV2{Keys: []keyDecl{{"key", "string"}}, Paths: []string{`$.tags[{key="env"}].value`, `$.tags[{key="owner"}].value`}}
 	res, err := c.Evaluate(context.Background(), v2Request(p, l, rev(l)))
 	require.NoError(t, err)
 	assert.Contains(t, string(res.Verdict), `"object":"CONFORMANT"`)

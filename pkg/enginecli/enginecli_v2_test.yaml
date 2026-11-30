@@ -93,3 +93,23 @@ objects:
   kind: const
   description: ''
   references: []
+- name: v2Raw
+  kind: func
+  description: v2Raw is a protocol 2 engine whose answer members the test spells out,
+    so that any single binding of the answer can be broken alone; $d is the digest
+    of the request actually received and $vd the digest of the verdict delivered,
+    both expanded by the shell by name.
+  references: []
+  calls: []
+- name: TestEveryBindingOfAProtocol2AnswerIsChecked
+  kind: func
+  description: Every binding of a protocol 2 answer is checked, one at a time (another
+    request, a verdict digest that does not cover the verdict, another engine, a mandatory
+    member removed), each refused without a verdict; the protocol 2 peer of TestEveryBindingOfTheAnswerIsChecked.
+  references:
+  - require.Error
+  - assert.Contains
+  calls:
+  - Evaluate
+  - clientV2
+  - v2Raw
