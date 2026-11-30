@@ -20,8 +20,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/big"
 	"regexp"
 	"sort"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -37,8 +40,8 @@ type Schema struct {
 	constVal any
 	minLen   *int
 	maxLen   *int
-	minimum  *float64
-	maximum  *float64
+	minimum  *big.Rat
+	maximum  *big.Rat
 	minItems *int
 	maxItems *int
 	pattern  *regexp.Regexp
@@ -174,9 +177,9 @@ func compile(v any, path string, depth int) (*Schema, error) {
 				return nil, fmt.Errorf("schema %s: %s must be a number", path, k)
 			}
 			if k == "minimum" {
-				s.minimum = &f
+				s.minimum = f
 			} else {
-				s.maximum = &f
+				s.maximum = f
 			}
 		case "if":
 			if s.ifS, err = compile(val, path+".if", depth+1); err != nil {
@@ -221,14 +224,36 @@ func scalar(v any) bool {
 	return false
 }
 
-// number reads a JSON number as a finite float64.
-func number(v any) (float64, bool) {
+// maxNumberText and maxExponent bound the numbers this package is willing to compute with: an absurd exponent is refused, not expanded.
+const (
+	maxNumberText = 200
+	maxExponent   = 400
+)
+
+// exact reads a JSON number as the exact rational it denotes (1, 1.0 and 1e0 are one value; 9007199254740993 is not 9007199254740992).
+// A number that is too long or has an absurd exponent is not representable here and is refused.
+func exact(n json.Number) (*big.Rat, bool) {
+	s := n.String()
+	if s == "" || len(s) > maxNumberText {
+		return nil, false
+	}
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		e, err := strconv.Atoi(strings.TrimPrefix(s[i+1:], "+"))
+		if err != nil || e > maxExponent || e < -maxExponent {
+			return nil, false
+		}
+	}
+	r, ok := new(big.Rat).SetString(s)
+	return r, ok
+}
+
+// number reads a JSON number exactly.
+func number(v any) (*big.Rat, bool) {
 	n, ok := v.(json.Number)
 	if !ok {
-		return 0, false
+		return nil, false
 	}
-	f, err := n.Float64()
-	return f, err == nil && !math.IsInf(f, 0)
+	return exact(n)
 }
 
 // nonNegativeInt reads a JSON number as a non-negative int within int32.
@@ -244,10 +269,10 @@ func nonNegativeInt(v any) (int, bool) {
 	return int(i), true
 }
 
-// isInteger reports whether a json.Number is an integer value (1 and 1.0 and 1e2 are; 1.5 is not).
+// isInteger reports whether a json.Number is an integer value (1 and 1.0 and 1e2 are; 1.5 is not), exactly.
 func isInteger(n json.Number) bool {
-	f, err := n.Float64()
-	return err == nil && !math.IsInf(f, 0) && f == math.Trunc(f)
+	r, ok := exact(n)
+	return ok && r.IsInt()
 }
 
 // Validate checks one JSON payload against the schema.
@@ -316,12 +341,15 @@ func (s *Schema) check(v any, path string) error {
 			return fmt.Errorf("%s: does not match the pattern", path)
 		}
 	case json.Number:
-		f, _ := t.Float64()
-		if s.minimum != nil && f < *s.minimum {
-			return fmt.Errorf("%s: below the minimum %v", path, *s.minimum)
+		f, ok := exact(t)
+		if !ok && (s.minimum != nil || s.maximum != nil) {
+			return fmt.Errorf("%s: a number that cannot be compared with the bounds", path)
 		}
-		if s.maximum != nil && f > *s.maximum {
-			return fmt.Errorf("%s: above the maximum %v", path, *s.maximum)
+		if s.minimum != nil && f.Cmp(s.minimum) < 0 {
+			return fmt.Errorf("%s: below the minimum %s", path, s.minimum.RatString())
+		}
+		if s.maximum != nil && f.Cmp(s.maximum) > 0 {
+			return fmt.Errorf("%s: above the maximum %s", path, s.maximum.RatString())
 		}
 	case []any:
 		if s.minItems != nil && len(t) < *s.minItems {
@@ -389,9 +417,9 @@ func equal(a, b any) bool {
 		if !(aok && bok) {
 			return false
 		}
-		af, _ := an.Float64()
-		bf, _ := bn.Float64()
-		return af == bf
+		ar, aok := exact(an)
+		br, bok := exact(bn)
+		return aok && bok && ar.Cmp(br) == 0
 	}
 	return a == b
 }

@@ -138,3 +138,32 @@ objects:
   - Compile
   - assert.ErrorContains
   - assert.NoError
+- name: TestNumbersBeyondFloat64PrecisionAreComparedExactly
+  kind: func
+  description: 'Numbers are compared EXACTLY: two different integers beyond 2^53 are
+    different, in enum, const and bounds alike. A float64 comparison would have called
+    them equal and accepted a value the schema does not allow (a fail-open of the
+    payload gate).'
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Compile
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestExactNumberLimits
+  kind: func
+  description: 'the limits of exact(): exactly at the limit is computed, one beyond
+    is refused'
+  references:
+  - assert.True
+  - assert.False
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.False
+  - assert.NoError
+  - assert.True
