@@ -74,6 +74,14 @@ objects:
     engine is a configuration error, not a default.'
   references: []
   calls: []
+- name: envelopeShape
+  kind: func
+  description: 'envelopeShape is the exact wire shape of a response of the given protocol:
+    protocol 2 adds the echoed schemes and the side of a refusal; a protocol 1 answer
+    with those members is not accepted as protocol 1.'
+  references:
+  - strictjson.Shape
+  calls: []
 - name: digest
   kind: func
   description: digest is the sha256:<hex> of bytes.
@@ -119,18 +127,30 @@ objects:
     error.
   references: []
   calls: []
-- name: envelopeShape
-  kind: var
-  description: envelopeShape is the exact wire shape of the response.
-  references: []
 - name: waitDelay
   kind: const
   description: waitDelay is how long the client waits for the engine's pipes after
     it was told to stop.
   references: []
-- name: Protocol
+- name: ProtocolLegacy
   kind: const
-  description: Protocol is the protocol number this client speaks.
+  description: ProtocolLegacy is protocol 1.
+  references: []
+- name: ProtocolV2
+  kind: const
+  description: ProtocolV2 is protocol 2.
+  references: []
+- name: PathSchemeV2
+  kind: const
+  description: PathSchemeV2 is the path grammar a protocol 2 answer must echo.
+  references: []
+- name: IdentitySchemeV2
+  kind: const
+  description: IdentitySchemeV2 is the element identity a protocol 2 answer must echo.
+  references: []
+- name: ProfilePoC
+  kind: const
+  description: ProfilePoC is the numeric profile a protocol 2 answer must echo.
   references: []
 - name: CodeConfig
   kind: const

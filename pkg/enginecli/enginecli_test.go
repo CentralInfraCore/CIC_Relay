@@ -36,7 +36,7 @@ func script(t *testing.T, body string) (path, pin string) {
 func client(t *testing.T, body string, mut func(*Config)) *Client {
 	t.Helper()
 	p, pin := script(t, body)
-	cfg := Config{Path: p, PinnedSHA256: pin, ExpectedName: "cic-primitive-eval", Timeout: 5 * time.Second, MaxRequestBytes: 1 << 16, MaxResponseBytes: 1 << 16}
+	cfg := Config{Path: p, PinnedSHA256: pin, ExpectedName: "cic-primitive-eval", Protocol: ProtocolLegacy, AllowLegacy: true, Timeout: 5 * time.Second, MaxRequestBytes: 1 << 16, MaxResponseBytes: 1 << 16}
 	if mut != nil {
 		mut(&cfg)
 	}
@@ -63,7 +63,7 @@ func TestAnEngineThatBindsItsAnswerIsAccepted(t *testing.T) {
 }
 
 func TestConfigurationIsNeverDefaulted(t *testing.T) {
-	ok := Config{Path: "/x", PinnedSHA256: "sha256:" + strings.Repeat("a", 64), Timeout: time.Second, MaxRequestBytes: 1, MaxResponseBytes: 1}
+	ok := Config{Path: "/x", PinnedSHA256: "sha256:" + strings.Repeat("a", 64), Protocol: ProtocolLegacy, AllowLegacy: true, Timeout: time.Second, MaxRequestBytes: 1, MaxResponseBytes: 1}
 	_, err := New(ok)
 	require.NoError(t, err)
 	for name, mut := range map[string]func(*Config){
@@ -83,21 +83,23 @@ func TestOnlyThePinnedBytesRun(t *testing.T) {
 	c := client(t, goodBody, nil)
 	// the file is replaced after the pin was taken: the swapped bytes must not run
 	require.NoError(t, os.WriteFile(c.cfg.Path, []byte("#!/bin/sh\nexit 0\n"), 0o755))
-	_, err := c.Evaluate(context.Background(), []byte(`{}`))
+	_, err := c.Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	cd, _ := code(t, err)
 	assert.Equal(t, CodeBinaryNotPinned, cd)
 	c.cfg.Path = filepath.Join(t.TempDir(), "missing")
-	_, err = c.Evaluate(context.Background(), []byte(`{}`))
+	_, err = c.Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	cd, _ = code(t, err)
 	assert.Equal(t, CodeBinaryNotPinned, cd)
 }
 
 func TestTheRequestIsBounded(t *testing.T) {
-	c := client(t, goodBody, func(c *Config) { c.MaxRequestBytes = 4 })
-	_, err := c.Evaluate(context.Background(), []byte(`12345`))
+	req := `{"protocol":1}`
+	c := client(t, goodBody, func(c *Config) { c.MaxRequestBytes = int64(len(req)) - 1 })
+	_, err := c.Evaluate(context.Background(), []byte(req))
 	cd, _ := code(t, err)
 	assert.Equal(t, CodeRequestTooLarge, cd)
-	_, err = c.Evaluate(context.Background(), []byte(`1234`))
+	c = client(t, goodBody, func(c *Config) { c.MaxRequestBytes = int64(len(req)) })
+	_, err = c.Evaluate(context.Background(), []byte(req))
 	assert.NoError(t, err, "exactly at the limit is allowed")
 }
 
@@ -108,7 +110,7 @@ func TestATimeoutKillsTheWholeProcessGroup(t *testing.T) {
 sleep 30`
 	c := client(t, body, func(c *Config) { c.Timeout = 300 * time.Millisecond })
 	start := time.Now()
-	_, err := c.Evaluate(context.Background(), []byte(`{}`))
+	_, err := c.Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	cd, _ := code(t, err)
 	assert.Equal(t, CodeTimeout, cd)
 	assert.Less(t, time.Since(start), 5*time.Second)
@@ -120,7 +122,7 @@ sleep 30`
 func TestAnOversizedResponseIsCutOffAndRefused(t *testing.T) {
 	c := client(t, `yes x | head -c 1000000; sleep 30`, func(c *Config) { c.MaxResponseBytes = 1000 })
 	start := time.Now()
-	_, err := c.Evaluate(context.Background(), []byte(`{}`))
+	_, err := c.Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	cd, _ := code(t, err)
 	assert.Equal(t, CodeResponseTooLarge, cd)
 	assert.Less(t, time.Since(start), 5*time.Second, "the process must be killed, not waited for")
@@ -143,7 +145,7 @@ func TestExitCodesAndCrashes(t *testing.T) {
 		"silent exit 0":             {"exit 0", CodeMalformed, ""},
 	}
 	for name, c := range cases {
-		_, err := client(t, c.body, nil).Evaluate(context.Background(), []byte(`{}`))
+		_, err := client(t, c.body, nil).Evaluate(context.Background(), []byte(`{"protocol":1}`))
 		cd, eng := code(t, err)
 		assert.Equal(t, c.code, cd, name)
 		assert.Equal(t, c.eng, eng, name)
@@ -161,7 +163,7 @@ func TestEveryBindingOfTheAnswerIsChecked(t *testing.T) {
 		"verdict digest does not cover it": {mk("1", "cic-primitive-eval", "sha256:$d", "sha256:"+strings.Repeat("0", 64)), CodeDigestMismatch},
 	}
 	for name, c := range cases {
-		_, err := client(t, c.body, nil).Evaluate(context.Background(), []byte(`{"q":1}`))
+		_, err := client(t, c.body, nil).Evaluate(context.Background(), []byte(`{"protocol":1,"q":1}`))
 		cd, _ := code(t, err)
 		assert.Equal(t, c.code, cd, name)
 	}
@@ -178,7 +180,7 @@ func TestTheResponseIsReadStrictly(t *testing.T) {
 		"trailing document":  `{"protocol":1,` + eng + `}{"protocol":1}`,
 		"missing engine":     `{"protocol":1}`,
 	} {
-		_, err := client(t, bodyOf(doc), nil).Evaluate(context.Background(), []byte(`{}`))
+		_, err := client(t, bodyOf(doc), nil).Evaluate(context.Background(), []byte(`{"protocol":1}`))
 		cd, _ := code(t, err)
 		assert.Equal(t, CodeMalformed, cd, name)
 	}
@@ -188,7 +190,7 @@ func TestTheEngineGetsAnEmptyEnvironment(t *testing.T) {
 	t.Setenv("CIC_SECRET_FOR_TEST", "leak")
 	out := filepath.Join(t.TempDir(), "env.txt")
 	body := `env > ` + out + "\n" + goodBody
-	_, err := client(t, body, nil).Evaluate(context.Background(), []byte(`{}`))
+	_, err := client(t, body, nil).Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	require.NoError(t, err)
 	raw, err := os.ReadFile(out)
 	require.NoError(t, err)
@@ -199,7 +201,7 @@ func TestTheEngineGetsAnEmptyEnvironment(t *testing.T) {
 func TestTheStagedCopyIsRemoved(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
-	_, err := client(t, goodBody, nil).Evaluate(context.Background(), []byte(`{}`))
+	_, err := client(t, goodBody, nil).Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	require.NoError(t, err)
 	left, err := filepath.Glob(filepath.Join(tmp, "cic-engine-*"))
 	require.NoError(t, err)
@@ -236,7 +238,7 @@ func TestLimitedBufferKeepsExactlyTheLimit(t *testing.T) {
 func TestADescendantThatOutlivesAnExitedEngineIsKilled(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "orphan-survived")
 	body := "(sleep 1.5; touch " + marker + ") >/dev/null 2>&1 &\n" + goodBody
-	_, err := client(t, body, nil).Evaluate(context.Background(), []byte(`{}`))
+	_, err := client(t, body, nil).Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	require.NoError(t, err)
 	time.Sleep(2 * time.Second)
 	_, statErr := os.Stat(marker)

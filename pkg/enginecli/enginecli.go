@@ -29,8 +29,20 @@ import (
 // waitDelay is how long the client waits for the engine's pipes after it was told to stop.
 const waitDelay = 2 * time.Second
 
-// Protocol is the protocol number this client speaks.
-const Protocol = 1
+// The protocol numbers of the evaluator process. Protocol 1 is the LEGACY protocol (engine-path/0, engine-elemkey/0): a client may
+// speak it only when the operator says AllowLegacy, and the PoC never does. Protocol 2 is cic-path/1 with cic-elemid/1.
+const (
+	// ProtocolLegacy is protocol 1.
+	ProtocolLegacy = 1
+	// ProtocolV2 is protocol 2.
+	ProtocolV2 = 2
+	// PathSchemeV2 is the path grammar a protocol 2 answer must echo.
+	PathSchemeV2 = "cic-path/1"
+	// IdentitySchemeV2 is the element identity a protocol 2 answer must echo.
+	IdentitySchemeV2 = "cic-elemid/1"
+	// ProfilePoC is the numeric profile a protocol 2 answer must echo.
+	ProfilePoC = "cic-poc-numeric/1"
+)
 
 // Codes of every refusal, stable for callers and for the audit trail.
 const (
@@ -66,6 +78,8 @@ type Error struct {
 	Code string
 	// EngineCode is the engine's own rejection code, for CodeRejected.
 	EngineCode string
+	// Side is the list ("intent" or "observed") an identity refusal of protocol 2 is about.
+	Side string
 	// Detail is a human-readable explanation; it carries no engine-controlled data beyond a clipped message.
 	Detail string
 }
@@ -91,6 +105,13 @@ type Config struct {
 	PinnedSHA256 string
 	// ExpectedName is the engine program name the response must carry; "" disables the check.
 	ExpectedName string
+	// Protocol is the protocol this client speaks: 1 (legacy, needs AllowLegacy) or 2. There is no default and no fallback: a
+	// request that names another protocol is refused before the process starts, and an answer in another protocol is refused.
+	Protocol int
+	// AllowLegacy permits Protocol 1, for historical reproduction only; it must stay false for the PoC.
+	AllowLegacy bool
+	// Profile is the numeric profile a protocol 2 answer must echo (cic-poc-numeric/1).
+	Profile string
 	// Timeout bounds the whole run; required.
 	Timeout time.Duration
 	// MaxRequestBytes and MaxResponseBytes bound the two directions; both required.
@@ -107,6 +128,15 @@ func New(cfg Config) (*Client, error) {
 	}
 	if len(cfg.PinnedSHA256) != len("sha256:")+64 || cfg.PinnedSHA256[:7] != "sha256:" {
 		return nil, fail(CodeConfig, "the executable must be pinned as sha256:<64 hex>")
+	}
+	if cfg.Protocol != ProtocolLegacy && cfg.Protocol != ProtocolV2 {
+		return nil, fail(CodeConfig, "the protocol must be named, 1 or 2: there is no default")
+	}
+	if cfg.Protocol == ProtocolLegacy && !cfg.AllowLegacy {
+		return nil, fail(CodeConfig, "protocol 1 is the legacy protocol: it needs AllowLegacy, and the PoC does not set it")
+	}
+	if cfg.Protocol == ProtocolV2 && cfg.Profile != ProfilePoC {
+		return nil, fail(CodeConfig, "protocol 2 needs the numeric profile %s", ProfilePoC)
 	}
 	if cfg.Timeout <= 0 {
 		return nil, fail(CodeConfig, "a timeout is required")
@@ -139,6 +169,8 @@ type Result struct {
 	BinaryDigest string
 	// Engine is the identity the process reported.
 	Engine Identity
+	// Protocol is the protocol of the accepted answer (what the client was configured for).
+	Protocol int
 }
 
 // envelope is the response document.
@@ -148,20 +180,30 @@ type envelope struct {
 	RequestDigest string          `json:"request_digest"`
 	Verdict       json.RawMessage `json:"verdict"`
 	VerdictDigest string          `json:"verdict_digest"`
-	Error         *struct {
+	// PathScheme, IdentityScheme and Profile are echoed by a protocol 2 answer.
+	PathScheme     string `json:"path_scheme"`
+	IdentityScheme string `json:"identity_scheme"`
+	Profile        string `json:"profile"`
+	Error          *struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
+		Side    string `json:"side"`
 	} `json:"error"`
 }
 
-// envelopeShape is the exact wire shape of the response.
-var envelopeShape = &strictjson.Shape{
-	Keys: map[string]*strictjson.Shape{
+// envelopeShape is the exact wire shape of a response of the given protocol: protocol 2 adds the echoed schemes and the side of a
+// refusal; a protocol 1 answer with those members is not accepted as protocol 1.
+func envelopeShape(protocol int) *strictjson.Shape {
+	keys := map[string]*strictjson.Shape{
 		"protocol": nil, "request_digest": nil, "verdict": nil, "verdict_digest": nil,
 		"engine": {Keys: map[string]*strictjson.Shape{"name": nil, "version": nil, "source": nil}, Required: []string{"name", "version", "source"}},
 		"error":  {Keys: map[string]*strictjson.Shape{"code": nil, "message": nil}, Required: []string{"code", "message"}},
-	},
-	Required: []string{"protocol", "engine"},
+	}
+	if protocol == ProtocolV2 {
+		keys["path_scheme"], keys["identity_scheme"], keys["profile"] = nil, nil, nil
+		keys["error"] = &strictjson.Shape{Keys: map[string]*strictjson.Shape{"code": nil, "message": nil, "side": nil}, Required: []string{"code", "message"}}
+	}
+	return &strictjson.Shape{Keys: keys, Required: []string{"protocol", "engine"}}
 }
 
 // digest is the sha256:<hex> of bytes.
@@ -215,6 +257,12 @@ func (c *Client) stage() (path, dir string, err *Error) {
 
 // Evaluate sends one request and returns the engine's verdict if, and only if, every binding holds.
 func (c *Client) Evaluate(ctx context.Context, request []byte) (*Result, error) {
+	var hdr struct {
+		Protocol int `json:"protocol"`
+	}
+	if err := json.Unmarshal(request, &hdr); err != nil || hdr.Protocol != c.cfg.Protocol {
+		return nil, fail(CodeProtocol, "the request names protocol %d, this client speaks %d: refused before the engine starts", hdr.Protocol, c.cfg.Protocol)
+	}
 	if int64(len(request)) > c.cfg.MaxRequestBytes {
 		return nil, fail(CodeRequestTooLarge, "the request is %d bytes, the limit is %d", len(request), c.cfg.MaxRequestBytes)
 	}
@@ -266,15 +314,15 @@ func (c *Client) accept(request, raw []byte, exit int) (*Result, error) {
 	if exit != 0 && exit != 2 && exit != 3 {
 		return nil, fail(CodeFailed, "the engine exited with code %d", exit)
 	}
-	if err := strictjson.Scan(bytes.TrimRight(raw, "\n"), envelopeShape); err != nil {
+	if err := strictjson.Scan(bytes.TrimRight(raw, "\n"), envelopeShape(c.cfg.Protocol)); err != nil {
 		return nil, fail(CodeMalformed, "%v", err)
 	}
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, fail(CodeMalformed, "%v", err)
 	}
-	if env.Protocol != Protocol {
-		return nil, fail(CodeProtocol, "the engine speaks protocol %d, this client speaks %d", env.Protocol, Protocol)
+	if env.Protocol != c.cfg.Protocol {
+		return nil, fail(CodeProtocol, "the engine answered in protocol %d, this client speaks %d (no downgrade, no fallback)", env.Protocol, c.cfg.Protocol)
 	}
 	if exit == 2 {
 		return nil, fail(CodeProtocol, "the engine exited with the usage/protocol code")
@@ -286,7 +334,19 @@ func (c *Client) accept(request, raw []byte, exit int) (*Result, error) {
 		if env.Error == nil {
 			return nil, fail(CodeMalformed, "exit code 3 without an error")
 		}
-		return nil, &Error{Code: CodeRejected, EngineCode: clip(env.Error.Code), Detail: clip(env.Error.Message)}
+		return nil, &Error{Code: CodeRejected, EngineCode: clip(env.Error.Code), Side: clip(env.Error.Side), Detail: clip(env.Error.Message)}
+	}
+	if c.cfg.Protocol == ProtocolV2 {
+		if env.PathScheme != PathSchemeV2 || env.IdentityScheme != IdentitySchemeV2 || env.Profile != c.cfg.Profile {
+			return nil, fail(CodeProtocol, "the answer names path_scheme %q, identity_scheme %q, profile %q", env.PathScheme, env.IdentityScheme, env.Profile)
+		}
+		var v struct {
+			Version int    `json:"verdict_schema_version"`
+			Scheme  string `json:"path_scheme"`
+		}
+		if err := json.Unmarshal(env.Verdict, &v); err != nil || v.Version != 2 || v.Scheme != PathSchemeV2 {
+			return nil, fail(CodeProtocol, "the verdict is not a verdict_schema_version 2 document of %s", PathSchemeV2)
+		}
 	}
 	sent := digest(request)
 	if env.Error != nil || env.Verdict == nil {
@@ -298,7 +358,7 @@ func (c *Client) accept(request, raw []byte, exit int) (*Result, error) {
 	if env.VerdictDigest != digest(env.Verdict) {
 		return nil, fail(CodeDigestMismatch, "the verdict digest does not cover the verdict delivered")
 	}
-	return &Result{Verdict: []byte(env.Verdict), VerdictDigest: env.VerdictDigest, RequestDigest: sent, BinaryDigest: c.cfg.PinnedSHA256, Engine: env.Engine}, nil
+	return &Result{Verdict: []byte(env.Verdict), VerdictDigest: env.VerdictDigest, RequestDigest: sent, BinaryDigest: c.cfg.PinnedSHA256, Engine: env.Engine, Protocol: env.Protocol}, nil
 }
 
 // clip bounds an engine-controlled string before it is repeated in an error.

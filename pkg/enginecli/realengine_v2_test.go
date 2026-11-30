@@ -1,0 +1,129 @@
+package enginecli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Cross-repository acceptance of PROTOCOL 2: the REAL evaluator built from the Engine repository at a commit that has protocol 2
+// (scripts/engine_cross_repo_v2.sh), the Engine's own asymmetric verdict-pair fixtures, and a client that speaks protocol 2 only.
+// These tests are deliberately not named TestTheRealEngine...: the protocol 1 gate pins an older Engine commit and must not run them.
+func realEngineV2(t *testing.T) (*Client, string) {
+	t.Helper()
+	bin, fx := os.Getenv("CIC_ENGINE_BIN"), os.Getenv("CIC_ENGINE_ELEMID")
+	if bin == "" || fx == "" {
+		t.Skip("SKIPPED: CIC_ENGINE_BIN and CIC_ENGINE_ELEMID are not set; run scripts/engine_cross_repo_v2.sh")
+	}
+	raw, err := os.ReadFile(bin)
+	require.NoError(t, err)
+	c, err := New(Config{Path: bin, PinnedSHA256: pinOf(raw), ExpectedName: "cic-primitive-eval", Protocol: ProtocolV2, Profile: ProfilePoC,
+		Timeout: 20 * time.Second, MaxRequestBytes: 4 << 20, MaxResponseBytes: 4 << 20})
+	require.NoError(t, err)
+	return c, fx
+}
+
+type pairV2 struct {
+	ID     string                        `json:"id"`
+	Keys   []struct{ Name, Type string } `json:"keys"`
+	Intent []interface{}                 `json:"intent"`
+	Obs    []interface{}                 `json:"observed"`
+	Paths  []string                      `json:"protocol2_observation_paths"`
+	Expect struct {
+		Refusal *struct{ Code, Side string } `json:"refusal"`
+		NotConf bool                         `json:"not_conformant"`
+	} `json:"protocol2_expect"`
+}
+
+func v2Request(p pairV2, intent, observed []interface{}) []byte {
+	var obs []map[string]string
+	for _, path := range p.Paths {
+		obs = append(obs, map[string]string{"path": path, "coverage": "observed"})
+	}
+	b, _ := json.Marshal(map[string]interface{}{
+		"protocol": 2, "path_scheme": PathSchemeV2, "identity_scheme": IdentitySchemeV2, "profile": ProfilePoC,
+		"intent": map[string]interface{}{"tags": intent}, "observed": map[string]interface{}{"tags": observed}, "observation": obs,
+		"plan": map[string]interface{}{"scalars": []interface{}{}, "collections": []interface{}{map[string]interface{}{
+			"path": "$.tags", "keys": p.Keys, "elements": []interface{}{map[string]string{"path": "$.value", "compare": "exact"}}}}},
+	})
+	return b
+}
+
+func rev(l []interface{}) []interface{} {
+	out := make([]interface{}, len(l))
+	for i := range l {
+		out[len(l)-1-i] = l[i]
+	}
+	return out
+}
+
+func TestRealEngineV2TheAsymmetricPairsUnderBothOrders(t *testing.T) {
+	c, fx := realEngineV2(t)
+	raw, err := os.ReadFile(filepath.Join(fx, "verdict-pairs.json"))
+	require.NoError(t, err)
+	var pairs []pairV2
+	require.NoError(t, json.Unmarshal(raw, &pairs))
+	require.Len(t, pairs, 7)
+	runs := 0
+	for _, p := range pairs {
+		for _, in := range [][]interface{}{p.Intent, rev(p.Intent)} {
+			for _, ob := range [][]interface{}{p.Obs, rev(p.Obs)} {
+				res, err := c.Evaluate(context.Background(), v2Request(p, in, ob))
+				if p.Expect.Refusal != nil {
+					var e *Error
+					require.ErrorAs(t, err, &e, p.ID)
+					assert.Equal(t, CodeRejected, e.Code, p.ID)
+					assert.Equal(t, p.Expect.Refusal.Code, e.EngineCode, p.ID)
+					assert.Equal(t, p.Expect.Refusal.Side, e.Side, p.ID)
+				} else {
+					require.NoError(t, err, p.ID)
+					var v struct{ Object string }
+					require.NoError(t, json.Unmarshal(res.Verdict, &v))
+					assert.NotEqual(t, "CONFORMANT", v.Object, p.ID)
+					assert.Equal(t, 2, res.Protocol)
+				}
+				runs++
+			}
+		}
+	}
+	assert.Equal(t, 28, runs)
+}
+
+func TestRealEngineV2AConformantKeyedListAndTheProfile(t *testing.T) {
+	c, _ := realEngineV2(t)
+	l := []interface{}{map[string]interface{}{"key": "env", "value": "prod"}, map[string]interface{}{"key": "owner", "value": "net"}}
+	p := pairV2{Keys: []struct{ Name, Type string }{{"key", "string"}}, Paths: []string{`$.tags[{key="env"}].value`, `$.tags[{key="owner"}].value`}}
+	res, err := c.Evaluate(context.Background(), v2Request(p, l, rev(l)))
+	require.NoError(t, err)
+	assert.Contains(t, string(res.Verdict), `"object":"CONFORMANT"`)
+	assert.Contains(t, string(res.Verdict), `"verdict_schema_version":2`)
+	// a number outside the profile is refused at the boundary, with the side
+	big := []interface{}{map[string]interface{}{"key": "env", "value": "prod", "n": json.Number("9007199254740992")}}
+	_, err = c.Evaluate(context.Background(), v2Request(p, big, l))
+	var e *Error
+	require.ErrorAs(t, err, &e)
+	assert.Equal(t, "E_NUMERIC_PROFILE", e.EngineCode)
+	assert.Equal(t, "intent", e.Side)
+}
+
+func TestRealEngineV2TheLegacyProtocolIsRefusedBeforeTheEngineStarts(t *testing.T) {
+	c, _ := realEngineV2(t)
+	legacy := []byte(`{"protocol":1,"intent":{"a":1},"observed":{"a":1},"observation":[{"path":"/a","coverage":"observed"}],"plan":{"scalars":[{"path":"/a","compare":"exact"}],"collections":[]}}`)
+	_, err := c.Evaluate(context.Background(), legacy)
+	cd, _ := code(t, err)
+	assert.Equal(t, CodeProtocol, cd)
+	// and a protocol 2 client is not satisfied by an engine that would answer a protocol 2 request in the legacy way: the request is
+	// protocol 2 and the engine answers protocol 2 or refuses; there is no path to a protocol 1 verdict
+	var buf bytes.Buffer
+	buf.WriteString(`{"protocol":2,"path_scheme":"engine-path/0","identity_scheme":"cic-elemid/1","profile":"cic-poc-numeric/1","intent":{},"observed":{},"observation":[],"plan":{"scalars":[],"collections":[]}}`)
+	_, err = c.Evaluate(context.Background(), buf.Bytes())
+	cd, _ = code(t, err)
+	assert.Equal(t, CodeProtocol, cd, "the engine refuses a legacy path scheme under protocol 2 (E_PROTOCOL, exit 2)")
+}
