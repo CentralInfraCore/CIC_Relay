@@ -9,6 +9,12 @@ used_in: []
 entrypoint: false
 related_nodes: []
 objects:
+- name: keyDecl
+  kind: struct
+  description: keyDecl is a key declaration as the protocol 2 wire spells it, member
+    names are case-exact.
+  implements: []
+  references: []
 - name: pairV2
   kind: struct
   description: ''
