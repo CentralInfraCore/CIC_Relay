@@ -127,9 +127,9 @@ objects:
   references: []
 - name: maxNumberText
   kind: const
-  description: ''
+  description: maxNumberText is the longest number literal, in bytes.
   references: []
 - name: maxExponent
   kind: const
-  description: ''
+  description: maxExponent is the largest decimal exponent magnitude.
   references: []

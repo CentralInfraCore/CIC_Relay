@@ -224,10 +224,12 @@ func scalar(v any) bool {
 	return false
 }
 
-// maxNumberText and maxExponent bound the numbers this package is willing to compute with: an absurd exponent is refused, not expanded.
+// Bounds on the numbers this package is willing to compute with: an absurd exponent is refused, not expanded.
 const (
+	// maxNumberText is the longest number literal, in bytes.
 	maxNumberText = 200
-	maxExponent   = 400
+	// maxExponent is the largest decimal exponent magnitude.
+	maxExponent = 400
 )
 
 // exact reads a JSON number as the exact rational it denotes (1, 1.0 and 1e0 are one value; 9007199254740993 is not 9007199254740992).
