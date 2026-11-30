@@ -53,12 +53,19 @@ objects:
   description: scalar reports whether v is a JSON string, number, boolean or null.
   references: []
   calls: []
-- name: number
+- name: exact
   kind: func
-  description: number reads a JSON number as a finite float64.
+  description: exact reads a JSON number as the exact rational it denotes (1, 1.0
+    and 1e0 are one value; 9007199254740993 is not 9007199254740992). A number that
+    is too long or has an absurd exponent is not representable here and is refused.
   references: []
   calls:
-  - Float64
+  - SetString
+- name: number
+  kind: func
+  description: number reads a JSON number exactly.
+  references: []
+  calls: []
 - name: nonNegativeInt
   kind: func
   description: nonNegativeInt reads a JSON number as a non-negative int within int32.
@@ -68,9 +75,10 @@ objects:
 - name: isInteger
   kind: func
   description: isInteger reports whether a json.Number is an integer value (1 and
-    1.0 and 1e2 are; 1.5 is not).
+    1.0 and 1e2 are; 1.5 is not), exactly.
   references: []
-  calls: []
+  calls:
+  - IsInt
 - name: Validate
   kind: method
   receiver: Schema
@@ -88,8 +96,9 @@ objects:
   description: check validates one decoded value against s; path names it in errors.
   references: []
   calls:
-  - Float64
+  - Cmp
   - MatchString
+  - RatString
 - name: checkConditional
   kind: method
   receiver: Schema
@@ -102,7 +111,7 @@ objects:
   description: equal compares two decoded scalar JSON values (numbers by value).
   references: []
   calls:
-  - Float64
+  - Cmp
 - name: annotations
   kind: var
   description: annotations are accepted and ignored.
@@ -115,4 +124,12 @@ objects:
   kind: const
   description: maxDepth bounds how deeply schemas may nest (a hostile schema must
     not exhaust the stack at compile time).
+  references: []
+- name: maxNumberText
+  kind: const
+  description: ''
+  references: []
+- name: maxExponent
+  kind: const
+  description: ''
   references: []

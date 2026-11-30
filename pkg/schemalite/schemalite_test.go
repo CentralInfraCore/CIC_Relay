@@ -1,6 +1,8 @@
 package schemalite
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -224,4 +226,65 @@ func TestTheDepthBoundIsExactForEveryNestingKeyword(t *testing.T) {
 		_, err = Compile([]byte(build(33)))
 		assert.ErrorContains(t, err, "nested deeper", name+": 33 levels")
 	}
+}
+
+// Numbers are compared EXACTLY: two different integers beyond 2^53 are different, in enum, const and bounds alike. A float64
+// comparison would have called them equal and accepted a value the schema does not allow (a fail-open of the payload gate).
+func TestNumbersBeyondFloat64PrecisionAreComparedExactly(t *testing.T) {
+	cases := []struct {
+		name, schema, payload string
+		ok                    bool
+	}{
+		{"enum rejects the neighbour", `{"enum":[9007199254740992]}`, `9007199254740993`, false},
+		{"enum accepts itself", `{"enum":[9007199254740993]}`, `9007199254740993`, true},
+		{"const rejects the neighbour", `{"const":9007199254740993}`, `9007199254740992`, false},
+		{"const accepts itself", `{"const":9007199254740993}`, `9007199254740993`, true},
+		{"maximum rejects one above", `{"maximum":9007199254740992}`, `9007199254740993`, false},
+		{"maximum accepts itself", `{"maximum":9007199254740993}`, `9007199254740993`, true},
+		{"minimum rejects one below", `{"minimum":9007199254740993}`, `9007199254740992`, false},
+		{"minimum accepts itself", `{"minimum":9007199254740992}`, `9007199254740992`, true},
+		{"beyond 64 bits differs", `{"const":12345678901234567890}`, `12345678901234567891`, false},
+		{"1 equals 1.0 equals 1e0", `{"const":1}`, `1.0`, true},
+		{"1e2 equals 100", `{"const":100}`, `1e2`, true},
+		{"integer type accepts 1e2", `{"type":"integer"}`, `1e2`, true},
+		{"integer type refuses 1.5", `{"type":"integer"}`, `1.5`, false},
+		{"decimal bound", `{"maximum":0.1}`, `0.10000000000000001`, false},
+		{"an unrepresentable exponent is refused, not computed", `{"maximum":10}`, `1e999999999`, false},
+	}
+	for _, c := range cases {
+		sc := mustCompile(t, c.schema)
+		err := sc.Validate([]byte(c.payload))
+		if c.ok {
+			assert.NoError(t, err, c.name)
+		} else {
+			assert.Error(t, err, c.name)
+		}
+	}
+	for _, bad := range []string{`{"maximum":1e999999999}`, `{"const":1e999999999}`} {
+		_, err := Compile([]byte(bad))
+		if err == nil {
+			// a constant with an absurd exponent may compile (it is only compared later); it must then never equal anything
+			sc := mustCompile(t, bad)
+			assert.Error(t, sc.Validate([]byte(`1`)), bad)
+		}
+	}
+}
+
+// the limits of exact(): exactly at the limit is computed, one beyond is refused
+func TestExactNumberLimits(t *testing.T) {
+	ok := func(s string) bool { _, ok := exact(json.Number(s)); return ok }
+	assert.True(t, ok("1e400"))
+	assert.False(t, ok("1e401"))
+	assert.True(t, ok("1e-400"))
+	assert.False(t, ok("1e-401"))
+	assert.True(t, ok("1e+400"))
+	assert.False(t, ok("1e+401"))
+	assert.True(t, ok(strings.Repeat("1", maxNumberText)))
+	assert.False(t, ok(strings.Repeat("1", maxNumberText+1)))
+	assert.False(t, ok(""))
+	assert.False(t, ok("1ex"))
+	// without bounds an unrepresentable number is not an error of the bound check
+	assert.NoError(t, mustCompile(t, `{}`).Validate([]byte(`1e999999999`)))
+	assert.Error(t, mustCompile(t, `{"minimum":0}`).Validate([]byte(`1e999999999`)))
+	assert.Error(t, mustCompile(t, `{"maximum":0}`).Validate([]byte(`1e999999999`)))
 }
