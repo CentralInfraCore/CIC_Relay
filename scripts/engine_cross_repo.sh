@@ -4,7 +4,7 @@
 #   usage: engine_cross_repo.sh <engine-repo-dir> <engine-commit> [go-image]
 #   DOCKER_GO_FLAGS: extra `docker run` flags (e.g. module and build cache volumes)
 set -euo pipefail
-ENGINE_DIR=$(cd "$1" && pwd); COMMIT=$2; IMAGE=${3:-golang:1.26.11}
+ENGINE_DIR=$(cd "$1" && pwd); COMMIT=$2; IMAGE=${3:-golang@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93} # golang:1.26.11
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
 git -C "$ENGINE_DIR" cat-file -e "$COMMIT^{commit}"
 git -C "$ENGINE_DIR" archive "$COMMIT" | tar -x -C "$WORK"

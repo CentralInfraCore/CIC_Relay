@@ -1,0 +1,42 @@
+name: engine-cross-repo
+
+# Cross-repository acceptance of the evaluator process boundary (B2), an ADDITIVE gate: the REAL evaluator is built from the Engine
+# repository at the pinned commit and this repository's client (pkg/enginecli) is run against that binary: every untampered
+# differential verdict vector must come back as the pinned canonical verdict, and the refusals must reach the client with their
+# codes. scripts/engine_cross_repo.sh FAILS (never skips) if the acceptance tests did not run. The build image is pinned by digest;
+# no key, token or credential is used (the Engine repository is public).
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # The Engine checkout this gate runs against. Moving it is a reviewed change to this file.
+  ENGINE_REPOSITORY: CentralInfraCore/cic-primitive-engine
+  ENGINE_COMMIT: f1cd407bc537c045891e99ca833f1d1d2b3999ef
+
+jobs:
+  evaluator-boundary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: ${{ env.ENGINE_REPOSITORY }}
+          ref: ${{ env.ENGINE_COMMIT }}
+          path: engine-repo
+          persist-credentials: false
+      - name: Both commits are the pinned ones
+        run: |
+          set -eu
+          echo "relay  $(git rev-parse HEAD)"
+          echo "engine $(git -C engine-repo rev-parse HEAD)"
+          [ "$(git -C engine-repo rev-parse HEAD)" = "$ENGINE_COMMIT" ]
+      - name: Real evaluator binary, real client
+        run: scripts/engine_cross_repo.sh engine-repo "$ENGINE_COMMIT"
