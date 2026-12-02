@@ -1,6 +1,14 @@
 ---
 package: main
-description: ''
+description: 'Command relay is the CIC relay (cic-relay): the HTTP control-plane server
+  that hosts the Cabinet (schema, module and workflow stores plus the wazero WASM
+  runtime) and runs workflows through it. At start-up it loads its configuration from
+  the environment, bootstraps PKI trust (CIC_TRUST_MODE), registers the native modules,
+  loads the embedded components and those installed under /etc/cic-relay/components.d,
+  wires the "git" and "cic-flow" host modules with per-module capability grants taken
+  from each verified module manifest, optionally starts the IaC operator, and serves
+  the API on :8080 (routes and their protection: apiRoutes). Started with --mode=module-worker
+  it instead runs the subprocess isolation worker loop on stdin/stdout.'
 tags:
 - core
 - gateway
@@ -72,6 +80,19 @@ objects:
   calls:
   - Encode
   - Set
+- name: writeEvidenceRequired
+  kind: func
+  description: writeEvidenceRequired answers 503 for a workflow that ran but whose
+    proof was not persisted while evidence is required. Besides the usual error/code
+    it states structurally that the execution completed, so a client does not retry
+    it blindly, and returns the chain hash of the executed workflow.
+  references:
+  - cabinet.ProofStatus
+  - cabinet.EvidenceRequiredError
+  calls:
+  - Encode
+  - Error
+  - Set
 - name: newMux
   kind: func
   description: newMux creates a new HTTP multiplexer and registers all relay API routes.
@@ -131,6 +152,8 @@ objects:
   - cabinet.SetPayload
   - cabinet.NewAPI
   - cabinet.IsTimeout
+  - cabinet.IsUnauthorized
+  - cabinet.IsEvidenceRequired
   - cabinet.IsInvalid
   - obs.LogRecord
   - obs.ExecutionContext
@@ -147,8 +170,10 @@ objects:
   - WithError
   - WithField
   - WithFields
+  - cabinet.IsEvidenceRequired
   - cabinet.IsInvalid
   - cabinet.IsTimeout
+  - cabinet.IsUnauthorized
   - cabinet.NewAPI
   - uuid.New
 - name: validateConfig
@@ -175,6 +200,13 @@ objects:
   - logrus.Logger.Warn
   calls:
   - logrus.Logger.Warn
+- name: evidenceRequiredFromEnv
+  kind: func
+  description: evidenceRequiredFromEnv reads CIC_EVIDENCE_REQUIRED. Unset or empty
+    means false; only "true" and "false" are accepted, so a typo cannot silently switch
+    a required mode off.
+  references: []
+  calls: []
 - name: buildRecorderOption
   kind: func
   description: buildRecorderOption constructs a cabinet.WithRecorder option from the
@@ -257,7 +289,9 @@ objects:
   - logrus.Logger.Printf
 - name: main
   kind: func
-  description: ''
+  description: main starts the relay as described in the package documentation. Every
+    start-up failure (configuration, trust bootstrap, component loading, an invalid
+    CIC_API_TOKEN) is fatal.
   references:
   - isolation.RunWorkerLoop
   - logrus.New
@@ -277,6 +311,8 @@ objects:
   - obs.NewMultiMetricSink
   - cabinet.WithObsSinks
   - cabinet.NewCabinetService
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithProtectedModules
   - merkle.BuildContext
   - merkle.GoSumDigest
   - merkle.GoRuntimeDigest
@@ -299,7 +335,9 @@ objects:
   - cabinet.NewMemModuleStore
   - cabinet.NewMemSchemaStore
   - cabinet.NewMemWorkflowStore
+  - cabinet.WithEvidenceRequired
   - cabinet.WithObsSinks
+  - cabinet.WithProtectedModules
   - crypto.NewVaultCryptoService
   - git.NewExecGitOps
   - git.NewRepoRegistry
@@ -311,25 +349,42 @@ objects:
   - obs.NewMultiMetricSink
   - obs.NewPrometheusSink
   - uuid.New
+- name: productionHostSetup
+  kind: func
+  description: 'productionHostSetup is the one place that decides which host modules
+    a guest can import besides WASI: "git" and "cic-flow". main uses it, and the host-function
+    enumeration test runs the very same function, so a host module added here is seen
+    by that test and must be classified there.'
+  references:
+  - git.GitOps
+  - wazero.Runtime
+  calls: []
 - name: BuildID
   kind: var
-  description: ''
+  description: BuildID identifies the build ("<version>-<commit>"); "dev" when not
+    injected.
   references: []
 - name: CommitHash
   kind: var
-  description: ''
+  description: CommitHash is the source commit; it is the SourceRef of the Merkle
+    build context.
   references: []
 - name: Timestamp
   kind: var
-  description: ''
+  description: Timestamp is the build time (UTC, RFC 3339); dev/debug builds only,
+    not release builds.
   references: []
 - name: SourceTreeHash
   kind: var
-  description: ''
+  description: SourceTreeHash is the digest of all tracked source files (tools/sourcehash,
+    pkg/sourcedigest). It is the Merkle build context's SourceTreeDigest and the default
+    SourceDigest of a /set request that names none; builds without it fall back to
+    CommitHash there.
   references: []
 - name: BuilderImageDigest
   kind: var
-  description: ''
+  description: BuilderImageDigest is the digest of the pinned builder image; it becomes
+    the DockerImageChecksum of the Merkle build context.
   references: []
 - name: listenAndServe
   kind: var
@@ -342,5 +397,6 @@ objects:
   references: []
 - name: newGitStateRecorder
   kind: var
-  description: ''
+  description: newGitStateRecorder opens the git-backed audit recorder (recorder.NewGitStateRecorder)
+    at path; tests replace it.
   references: []

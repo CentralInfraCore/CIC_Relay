@@ -7,11 +7,11 @@
 #
 # Image digests — pinned to linux/amd64 manifests for hermetic, reproducible builds.
 # To re-pin: docker manifest inspect <image>:<tag> | jq '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest'
-# golang:1.26.9          linux/amd64  sha256:cf7e928cb9edc2ed8b3cc6fe77ee1ee30b9fea28149564c8840097321a7600ea
+# golang:1.26.11         linux/amd64  sha256:6327cb290853a5d13091c436b88259b4f35ff70e49b1f8d9e5d1dd1757e9c6ba
 # rust:1.96.1-bookworm   linux/amd64  sha256:d99f7b31f49909348dc59b51f3c95d1efded1701ffb222f095aaab7de3c4abd8
 # nats:2.10.12           linux/amd64  sha256:dbab4c53c0de6b089ceb67849d41bdf54a0ad29e50f1105048fc5f19508db803
 # natsio/nats-box:0.12.0 linux/amd64  sha256:1a2c9c9281add7b81ccc886f92d2bc7a247c3ddfd99ecfab51f86a883b38cf7d
-x-golang-version: &golang_image golang:1.26.9@sha256:cf7e928cb9edc2ed8b3cc6fe77ee1ee30b9fea28149564c8840097321a7600ea
+x-golang-version: &golang_image golang:1.26.11@sha256:6327cb290853a5d13091c436b88259b4f35ff70e49b1f8d9e5d1dd1757e9c6ba
 x-rust-version: &rust_image rust:1.96.1-bookworm@sha256:d99f7b31f49909348dc59b51f3c95d1efded1701ffb222f095aaab7de3c4abd8
 x-nats-version: &nats_image nats:2.10.12@sha256:dbab4c53c0de6b089ceb67849d41bdf54a0ad29e50f1105048fc5f19508db803
 x-nats-box-version: &nats_box_image natsio/nats-box:0.12.0@sha256:1a2c9c9281add7b81ccc886f92d2bc7a247c3ddfd99ecfab51f86a883b38cf7d
@@ -183,6 +183,13 @@ services:
   #     builder cannot see the clone the relay just made
   #   - ProofTrace recording is silently disabled without VAULT_TOKEN, and the
   #     token must be authorised for CIC_VAULT_KEY (not merely valid)
+  # DEVELOPMENT ONLY. This service is not a production deployment pattern:
+  #   - it mounts the host's docker socket, which gives the container the host daemon's reach
+  #   - the HTTP API has no authentication and no TLS
+  #   - this file passes CIC_TRUST_MODE=dev unless overridden (the binary itself has no default),
+  #     which trusts the CA certificates embedded in the binary
+  #   - without VAULT_TOKEN it starts with ProofTrace recording disabled
+  # See SECURITY.md and the "Állapot és biztonsági helyzet" section of README.md.
   relay:
     build:
       context: .
@@ -191,7 +198,9 @@ services:
     container_name: cic-relay
     profiles: ["relay"]
     ports:
-      - "${CIC_RELAY_PORT:-8080}:8080"
+      # Loopback by default: the relay's HTTP API has no authentication and no TLS.
+      # Publishing it on another interface is an explicit decision: set CIC_RELAY_BIND.
+      - "${CIC_RELAY_BIND:-127.0.0.1}:${CIC_RELAY_PORT:-8080}:8080"
     # Vault usually runs on the host, which is not reachable as 127.0.0.1 from a
     # bridge network. Same pattern the py-builder service already uses.
     extra_hosts:
@@ -217,4 +226,7 @@ services:
       - CIC_VAULT_MOUNT=${CIC_VAULT_MOUNT:-transit}
       - CIC_VAULT_KEY=${CIC_VAULT_KEY:-}
       - CIC_TRUST_MODE=${CIC_TRUST_MODE:-dev}
+      # Bearer token of the authenticated routes (compile, pipeline, repo CI) and of the protected
+      # operations on /set. Unset: those refuse every request. Generate with `openssl rand -hex 32`.
+      - CIC_API_TOKEN=${CIC_API_TOKEN:-}
     restart: unless-stopped

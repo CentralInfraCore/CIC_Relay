@@ -24,7 +24,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.9"
+          go-version: "1.26.11"
 
       - name: Go mod download (best-effort)
         run: |
@@ -82,11 +82,21 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.9"
+          go-version: "1.26.11"
 
       - name: Go mod download (best-effort)
         run: |
           go mod download || true
+
+      - name: Resolve the measurement reference (pins from the base, not the pull request)
+        uses: ./.github/actions/measurement-reference
+
+      - name: Check the measuring tools (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface coverage-go \
+            --tool "go=$(go version | awk '{print $3}')"
 
       # On pull_request, test the full module — this is the merge gate.
       # On push, scope to the packages affected by the changed files (the
@@ -115,6 +125,7 @@ jobs:
         if: steps.scope.outputs.pkgs != 'none'
         run: |
           go test -race -covermode=atomic -coverprofile=coverage.out ${{ steps.scope.outputs.pkgs }}
+          python3 scripts/quality_gate.py check-coverprofile coverage.out
           go tool cover -html=coverage.out -o coverage.html
 
       - name: No affected packages
@@ -137,7 +148,22 @@ jobs:
               */tools/oci-sign-demo) echo "$p: skip (self-verifying demo entry; exercised by make demo-oci-sign)"; continue ;;
               */pkg/cicffi)       echo "$p: skip (cgo bridge; tested in the ffi job under -tags ffi_cgo)"; continue ;;
             esac
-            go test -coverprofile=/tmp/pkg_cover.out "$p" > /dev/null 2>&1 || continue
+            # Fail closed: a package whose test run fails here must not be skipped, or
+            # its threshold is never looked at (measured: it was skipped silently).
+            if ! go test -coverprofile=/tmp/pkg_cover.out "$p" > /tmp/pkg_test.log 2>&1; then
+              echo "$p: FAIL: go test failed"
+              tail -n 30 /tmp/pkg_test.log
+              FAIL=1
+              continue
+            fi
+            # A profile that cannot be read is not a measurement of 0% and not a success: it is
+            # checked on its own (measured: an empty profile used to read as 0%, red only by the
+            # threshold). The number below still comes from `go tool cover`.
+            if ! python3 scripts/quality_gate.py check-coverprofile /tmp/pkg_cover.out; then
+              echo "$p: FAIL: the coverage profile is missing or unusable"
+              FAIL=1
+              continue
+            fi
             pc=$(go tool cover -func=/tmp/pkg_cover.out | awk 'END{gsub(/%/,""); print $3+0}')
             case "$p" in
               */cmd/relay)                   min=90  ;;
@@ -198,7 +224,7 @@ jobs:
         # tests that need it must run, not skip (GO_META_REQUIRE_GO below).
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.9"
+          go-version: "1.26.11"
 
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         # tools/rs.meta.gen.py reads Rust through tools/rsastdump (syn, a
@@ -239,6 +265,14 @@ jobs:
           RS_META_REQUIRE_CARGO: "1"
         run: python -m pytest
 
+      - name: objinventory (Go function spans of the object-level measurement)
+        # Separate module (tools/objinventory/go.mod), like goastdump: not covered by the root
+        # `go test ./...`, so it is tested here. Report-only tooling: nothing gates on its output.
+        working-directory: tools/objinventory
+        run: |
+          go vet ./...
+          go test ./...
+
       - name: goastdump (go/ast front end of go.meta.gen.py)
         # Separate module (tools/goastdump/go.mod): not covered by the root
         # `go test ./...`, so it is tested here.
@@ -275,6 +309,17 @@ jobs:
         with:
           tool: cargo-llvm-cov
 
+      - name: Resolve the measurement reference (pins from the base, not the pull request)
+        uses: ./.github/actions/measurement-reference
+
+      - name: Check the measuring tools (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface coverage-rust \
+            --tool "rustc=$(rustc --version | awk '{print $2}')" \
+            --tool "cargo-llvm-cov=$(cargo llvm-cov --version | awk '{print $2}')"
+
       - name: Coverage (fail under 90% lines)
         run: cargo llvm-cov --all --locked --fail-under-lines 90
 
@@ -297,7 +342,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.9"
+          go-version: "1.26.11"
 
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: |

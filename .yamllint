@@ -41,6 +41,7 @@ ignore: |
   /http-executor/
   /module/
   /vault-adapter/
+  /scripts/
   # Generated schema / data / IaC YAML at the repo root.
   *.schema.yaml
   *.meta.yaml

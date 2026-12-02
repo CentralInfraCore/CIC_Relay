@@ -1,24 +1,57 @@
 name: mutation
 
-# Mutation testing (gremlins for Go, cargo-mutants for Rust) is the slowest,
-# most minute-hungry gate and rarely catches anything the unit/coverage gates
-# miss on a per-commit basis. It is therefore NOT run on every push/PR, and NOT
-# on a schedule either — it is run **manually on demand** (workflow_dispatch),
-# and locally before risky changes (`make mutate-all`, `make mutate-rust`).
+# The FULL mutation run, without history: every Go package of the root module (discovered,
+# not listed, so new packages are included; scripts/gremlins_gate.py, per-package ratchet
+# against .mutation-baseline.json) and the whole Rust workspace (cargo-mutants, no surviving
+# mutant, four parallel shards).
 #
-# NOTE: because this does not run on pull_request, remove `mutation` from the
-# branch-protection *required status checks* for `main`, or PRs will wait on a
-# check that never reports.
+# It runs weekly on Tuesday daytime and on demand (workflow_dispatch, and locally with
+# `make mutate-all` / `make mutate-rust`). The incremental run since the last nightly is
+# nightly.yml; the diff-mode gate of a pull request is mutation-pr.yml.
+#
+# A failed weekly run opens one issue (label weekly-failure) or comments on the open one;
+# the next green week closes it (scripts/ci_report.sh).
+#
+# The Go packages are spread over parallel jobs (chunks) and the Rust run over shards; the
+# wall time is that of the slowest job, not their sum.
+#
+# NOTE: because this does not run on pull_request, it must not be a required status check.
 on:
+  schedule:
+    - cron: "0 9 * * 2"   # Tuesday 09:00 UTC = 10:00 Europe/Budapest in winter (CET), 11:00 in summer
   workflow_dispatch: {}
+
+permissions:
+  contents: read
 
 concurrency:
   group: mutation-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  mutation:
+  # What to mutate: every Go package of the root module, spread over at most 6 jobs by
+  # the cost hints in .mutation-cost.json so that the heavy packages do not share a job.
+  plan:
     runs-on: ubuntu-latest
+    outputs:
+      go: ${{ steps.plan.outputs.go }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Plan - every Go package, spread over parallel jobs
+        id: plan
+        run: python3 scripts/mutation_plan.py --all --head HEAD
+
+  mutation-go:
+    name: mutation-go (chunk ${{ matrix.chunk.id }})
+    needs: plan
+    if: ${{ needs.plan.outputs.go != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        chunk: ${{ fromJSON(needs.plan.outputs.go) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,7 +59,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26.9"
+          go-version: "1.26.11"
 
       - name: Go mod download
         run: go mod download || true
@@ -34,37 +67,37 @@ jobs:
       - name: Install gremlins
         run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
 
-      - name: Mutation — core/cabinet (efficacy ≥ 90%)
-        run: |
-          GOFLAGS="-mod=readonly -trimpath" gremlins unleash \
-            --workers 4 --threshold-efficacy 90 \
-            ./core/cabinet
+      - name: Resolve the measurement reference (pins from the base, not the pull request)
+        uses: ./.github/actions/measurement-reference
 
-      - name: Mutation — core/modules/schemapipeline (efficacy ≥ 90%)
+      - name: Check the measuring tools (fail closed)
         run: |
-          GOFLAGS="-mod=readonly -trimpath" gremlins unleash \
-            --workers 4 --threshold-efficacy 90 \
-            ./core/modules/schemapipeline
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-go \
+            --tool "go=$(go version | awk '{print $3}')" \
+            --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
 
-      - name: Mutation — core/modules/schemacompile (efficacy ≥ 90%)
-        run: |
-          GOFLAGS="-mod=readonly -trimpath" gremlins unleash \
-            --workers 4 --threshold-efficacy 90 \
-            ./core/modules/schemacompile
+      - name: Mutation of this chunk (ratchet)
+        env:
+          GOFLAGS: "-mod=readonly -trimpath"
+          PKGS: ${{ matrix.chunk.pkgs }}
+        run: python3 scripts/gremlins_gate.py $PKGS
 
-      - name: Mutation — core/modules/httpcap (efficacy ≥ 90%)
-        run: |
-          GOFLAGS="-mod=readonly -trimpath" gremlins unleash \
-            --workers 4 --threshold-efficacy 90 \
-            ./core/modules/httpcap
+  # Rust mutation testing (cargo-mutants). Fails if any viable mutant survives.
+  # The mutants are split over parallel shards (cargo-mutants --shard k/n, round-robin):
+  # one 300-mutant run took ~430 s on a single job. Every shard builds its own baseline.
+  mutation-rust:
+    name: mutation-rust (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Mutation — core/nexus/ois (efficacy ≥ 90%)
-        run: |
-          GOFLAGS="-mod=readonly -trimpath" gremlins unleash \
-            --workers 4 --threshold-efficacy 90 \
-            ./core/nexus/ois
-
-      # Rust mutation testing (cargo-mutants). Fails if any viable mutant survives.
       - name: Install pinned Rust toolchain (rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
 
@@ -73,5 +106,43 @@ jobs:
         with:
           tool: cargo-mutants
 
-      - name: Mutation — Rust workspace (no surviving mutants)
-        run: cargo mutants --workspace
+      - name: Resolve the measurement reference (pins from the base, not the pull request)
+        uses: ./.github/actions/measurement-reference
+
+      - name: Check the measuring tools (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-rust \
+            --tool "rustc=$(rustc --version | awk '{print $2}')" \
+            --tool "cargo-mutants=$(cargo mutants --version | awk '{print $2}')"
+
+      - name: Mutation — Rust workspace, shard ${{ matrix.shard }}/4 (no surviving mutants)
+        run: cargo mutants --workspace --shard ${{ matrix.shard }}/4
+
+  report:
+    needs: [plan, mutation-go, mutation-rust]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout (for the report script)
+        uses: actions/checkout@v4
+
+      - name: Report (open or update the issue on failure, close it on success)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN: ${{ needs.plan.result }}
+          GO: ${{ needs.mutation-go.result }}
+          RUST: ${{ needs.mutation-rust.result }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          # only the scheduled run reports; a manual run is looked at by the person who started it
+          [ "$EVENT" = "schedule" ] || { echo "not a scheduled run: no report"; exit 0; }
+          status=success
+          for r in "$PLAN" "$GO" "$RUST"; do
+            case "$r" in failure|cancelled) status=failure ;; esac
+          done
+          bash scripts/ci_report.sh weekly-failure "Weekly mutation FULL failed" "$status" "plan=$PLAN go=$GO rust=$RUST"

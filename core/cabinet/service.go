@@ -97,6 +97,16 @@ type cabinetService struct {
 	wasmManager wasmManager
 	clock       func() string     // injected; returns UTC timestamp for ProofTrace
 	recorder    ExecutionRecorder // optional; nil = skip recording
+
+	// evidenceRequired makes an execution whose proof was not persisted (recording
+	// failed, or no recorder is configured) fail with ErrEvidenceRequired instead of
+	// returning a plain success.
+	evidenceRequired bool
+
+	// protected is the set of component IDs (for example "cic.artifact.sign@1.0") that only an
+	// authenticated principal may run. Setx is the one execution boundary every entry path
+	// (HTTP routes, the activator, tests) goes through, so the decision is made here, once.
+	protected map[string]bool
 }
 
 // CabinetOption is a functional option for configuring a cabinetService.
@@ -107,6 +117,29 @@ type CabinetOption func(*cabinetService)
 func WithRecorder(r ExecutionRecorder) CabinetOption {
 	return func(s *cabinetService) {
 		s.recorder = r
+	}
+}
+
+// WithProtectedModules marks components that only an authenticated principal (WithPrincipal) may
+// run. Setx checks every step of a workflow against this set before it executes anything, so a
+// workflow that contains a protected step is refused with ErrUnauthorized no matter which entry
+// path started it, and no earlier step has run.
+func WithProtectedModules(componentIDs ...string) CabinetOption {
+	return func(s *cabinetService) {
+		s.protected = make(map[string]bool, len(componentIDs))
+		for _, id := range componentIDs {
+			s.protected[id] = true
+		}
+	}
+}
+
+// WithEvidenceRequired makes persisted evidence mandatory: when the ProofTrace of an
+// execution is not persisted, Setx returns ErrEvidenceRequired (the message carries
+// the chain hash) instead of a success. Off by default: a recording outage is then
+// reported in SetResponse.Proof only.
+func WithEvidenceRequired(required bool) CabinetOption {
+	return func(s *cabinetService) {
+		s.evidenceRequired = required
 	}
 }
 
@@ -153,6 +186,18 @@ func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse
 	graph, err := ParseExecutionGraph(workflow.Config.Steps)
 	if err != nil {
 		return nil, fmt.Errorf("workflow %q: %w", workflow.ID(), err)
+	}
+
+	// 2b. The authorization decision, at the execution boundary: before any step runs, so a
+	// refused call has no side effects. The set of protected components is the operator's.
+	if len(c.protected) > 0 {
+		if _, ok := PrincipalFrom(ctx); !ok {
+			for _, st := range graph.Steps {
+				if c.protected[string(st.ComponentID)] {
+					return nil, fmt.Errorf("%w: workflow %q contains the protected operation %q", ErrUnauthorized, workflow.ID(), st.ComponentID)
+				}
+			}
+		}
 	}
 
 	// 3. Initialize executionContext and run each step.
@@ -295,21 +340,46 @@ func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse
 		Timestamp:    clockFn(),
 	}
 
-	// 4. Record the execution (non-fatal: Vault may be unavailable).
-	if c.recorder != nil {
-		if err := c.recorder.Record(ctx, workflow.ID(), trace); err != nil {
-			logrus.WithFields(logrus.Fields{
-				"workflow_id": workflow.ID(),
-				"error":       err,
-			}).Warn("ProofTrace recording failed, continuing")
-		}
+	// 4. Record the execution. A failure is non-fatal by default (Vault may be
+	// unavailable) but is always reported in the response; with evidenceRequired it
+	// fails the call. The workflow has already run at this point, so the error
+	// carries the chain hash: the partial evidence is not lost.
+	proof := c.recordProof(ctx, workflow.ID(), trace)
+	if c.evidenceRequired && !proof.Persisted {
+		return nil, &EvidenceRequiredError{WorkflowID: workflow.ID(), ChainHash: trace.ChainHash, ErrorCode: proof.ErrorCode}
 	}
 
 	return &SetResponse{
 		Results:  execCtx.variables,
 		Warnings: nil,
 		Trace:    trace,
+		Proof:    proof,
 	}, nil
+}
+
+// recordProof persists the trace through the configured recorder and reports the outcome.
+func (c *cabinetService) recordProof(ctx context.Context, workflowID string, trace *ProofTrace) *ProofStatus {
+	if c.recorder == nil {
+		logrus.WithField("workflow_id", workflowID).Warn("ProofTrace not persisted: no recorder configured")
+		return &ProofStatus{ErrorCode: ProofErrRecorderNotConfigured}
+	}
+	var (
+		commit string
+		err    error
+	)
+	if cr, ok := c.recorder.(CommitRecorder); ok {
+		commit, err = cr.RecordCommit(ctx, workflowID, trace)
+	} else {
+		err = c.recorder.Record(ctx, workflowID, trace)
+	}
+	if err != nil {
+		logrus.WithFields(logrus.Fields{
+			"workflow_id": workflowID,
+			"error":       err,
+		}).Warn("ProofTrace recording failed")
+		return &ProofStatus{ErrorCode: ProofErrRecordFailed}
+	}
+	return &ProofStatus{Persisted: true, Commit: commit}
 }
 
 // Close closes the underlying WASM runtime and frees all associated resources.

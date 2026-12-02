@@ -184,6 +184,8 @@ mod flow {
         })
     }
 
+    /// Reads the request's `scope` array into an [`AuthScope`]: every non-empty string becomes one
+    /// CN; a missing or malformed field yields an empty scope.
     fn parse_scope(doc: &Value) -> AuthScope {
         let cns = doc
             .get("scope")
@@ -199,6 +201,8 @@ mod flow {
         AuthScope::from_cns(cns)
     }
 
+    /// Maps the request's HTTP method, case-insensitively, to POST, PUT or DELETE; anything else,
+    /// including a missing method, is GET.
     fn parse_method(raw: Option<&str>) -> Method {
         match raw.map(str::to_ascii_uppercase).as_deref() {
             Some("POST") => Method::Post,
@@ -208,6 +212,7 @@ mod flow {
         }
     }
 
+    /// Reads the request's `headers` object; entries whose value is not a string are dropped.
     fn parse_headers(doc: &Value) -> BTreeMap<String, String> {
         doc.get("headers")
             .and_then(Value::as_object)
@@ -219,6 +224,8 @@ mod flow {
             .unwrap_or_default()
     }
 
+    /// Reads the request's `allow_hosts` array (the egress allowlist); non-string entries are
+    /// dropped.
     fn parse_allow_hosts(doc: &Value) -> Vec<String> {
         doc.get("allow_hosts")
             .and_then(Value::as_array)
@@ -241,6 +248,11 @@ mod flow {
         audit: ChainedEntry,
     }
 
+    /// Runs the whole trust-flow in-process with the mock profile: the module mints a per-request
+    /// identity and CSR, an in-memory countersigner grants the requested scope, the secret is
+    /// sealed to the module's public key, the connection is advanced through its typestate and the
+    /// token is opened inside the module, then the request is actuated with the opened credential.
+    /// Returns the outcome and the CNs that were actually countersigned.
     fn execute_flow(input: &FlowInput) -> Result<(Actuated, Vec<String>), FlowError> {
         let subject = Cn::new(input.subject.clone());
 
@@ -453,6 +465,7 @@ mod flow {
         use connections::vault::{Cn, SecretRef};
         use module::{seal, ModuleIdentity};
         use p256::ecdsa::SigningKey;
+        use p256::elliptic_curve::Generate;
         use p256::pkcs8::{EncodePrivateKey, LineEnding};
         use serde_json::{json, Value};
         use vault_adapter::{AllowlistPolicy, VaultPkiCountersigner, VaultSecretSource};
@@ -522,7 +535,7 @@ mod flow {
                 .ok_or_else(|| "live profile requires a `vault` config".to_owned())?;
 
             // Module key: CSR signer + mTLS client identity + sealing recipient.
-            let signing = SigningKey::random(&mut rand_core::OsRng);
+            let signing = SigningKey::generate();
             let key_pem = signing.to_pkcs8_pem(LineEnding::LF).map_err(err_string)?;
             let identity = ModuleIdentity::from_pkcs8_pem(&key_pem).map_err(err_string)?;
             let subject = Cn::new(input.subject.clone());
@@ -1158,5 +1171,94 @@ mod tests {
     #[test]
     fn abi_version_matches_the_constant() {
         assert_eq!(cic_ffi_abi_version(), super::CIC_FFI_ABI_VERSION);
+    }
+
+    // ---- PR-06 (#169 FFI boundary): negative tests of the airlock itself. Test code only; the production
+    // ---- code above is untouched.
+
+    #[test]
+    fn a_panic_in_the_core_is_contained_and_reported_as_a_rejection() {
+        // The backstop recovers in unwinding builds (tests always unwind). Release builds use `panic = "abort"`:
+        // there the process aborts before this point, which is stated in the PR-06 report, not tested here.
+        let input = b"x";
+        let mut out_len: usize = 9;
+        // SAFETY: `input` is a valid slice; `out_len` is a valid local.
+        let out = unsafe {
+            super::marshal(input.as_ptr(), input.len(), &raw mut out_len, |_| {
+                panic!("deliberate panic in the core")
+            })
+        };
+        assert!(out.is_null(), "a panic must not produce a buffer");
+        assert_eq!(out_len, 0, "a panic must leave out_len at zero");
+    }
+
+    #[test]
+    fn an_empty_core_result_is_a_rejection_not_an_empty_buffer() {
+        let input = b"x";
+        let mut out_len: usize = 9;
+        // SAFETY: `input` is a valid slice; `out_len` is a valid local.
+        let out = unsafe {
+            super::marshal(input.as_ptr(), input.len(), &raw mut out_len, |_| {
+                Some(Vec::new())
+            })
+        };
+        assert!(out.is_null());
+        assert_eq!(out_len, 0);
+    }
+
+    #[test]
+    fn a_null_pointer_with_a_nonzero_length_is_read_as_empty_and_never_dereferenced() {
+        let mut out_len: usize = 9;
+        // SAFETY: a null `ptr` is never dereferenced (the airlock reads it as empty); `out_len` is a valid local.
+        let out = unsafe { cic_ffi_ping(ptr::null(), 64, &raw mut out_len) };
+        assert!(out.is_null(), "an empty input echoes nothing");
+        assert_eq!(out_len, 0);
+    }
+
+    #[test]
+    fn every_rejection_path_leaves_out_len_at_zero() {
+        // out_len is pre-set to a sentinel: a rejection that forgets to zero it would hand the caller a bogus length.
+        let big = vec![b'x'; super::MAX_INPUT_LEN + 1];
+        let cases: [(&str, &[u8]); 5] = [
+            ("ping, empty", b""),
+            ("ping, oversized", &big),
+            ("connection_request, malformed", b"not json"),
+            (
+                "connection_request, empty subject",
+                br#"{"subject":"","scope":[]}"#,
+            ),
+            ("run_flow, malformed", b"not json"),
+        ];
+        for (name, input) in cases {
+            let mut out_len: usize = 0xDEAD;
+            // SAFETY: `input` is a valid slice; `out_len` is a valid local.
+            let out = unsafe {
+                if name.starts_with("ping") {
+                    cic_ffi_ping(input.as_ptr(), input.len(), &raw mut out_len)
+                } else if name.starts_with("connection_request") {
+                    cic_ffi_connection_request(input.as_ptr(), input.len(), &raw mut out_len)
+                } else {
+                    cic_ffi_run_flow(input.as_ptr(), input.len(), &raw mut out_len)
+                }
+            };
+            assert!(out.is_null(), "{name}: a rejection returns null");
+            assert_eq!(out_len, 0, "{name}: a rejection zeroes out_len");
+        }
+    }
+
+    #[test]
+    fn free_with_a_zero_length_is_a_noop_and_leaves_a_live_buffer_intact() {
+        let input = b"keep-me";
+        let mut out_len: usize = 0;
+        // SAFETY: `input` is a valid slice; `out_len` is a valid local.
+        let out = unsafe { cic_ffi_ping(input.as_ptr(), input.len(), &raw mut out_len) };
+        assert!(!out.is_null());
+        // SAFETY: a zero length is a documented no-op: it must not release `out`.
+        unsafe { cic_ffi_free(out, 0) };
+        // SAFETY: `out`/`out_len` are still the pair returned by the export; nothing released it.
+        let still = unsafe { slice::from_raw_parts(out, out_len) }.to_vec();
+        assert_eq!(still, input);
+        // SAFETY: the one real release of the exact pair.
+        unsafe { cic_ffi_free(out, out_len) };
     }
 }

@@ -1,17 +1,29 @@
+// Command relay is the CIC relay (cic-relay): the HTTP control-plane server that hosts the Cabinet
+// (schema, module and workflow stores plus the wazero WASM runtime) and runs workflows through it.
+//
+// At start-up it loads its configuration from the environment, bootstraps PKI trust
+// (CIC_TRUST_MODE), registers the native modules, loads the embedded components and those installed
+// under /etc/cic-relay/components.d, wires the "git" and "cic-flow" host modules with per-module
+// capability grants taken from each verified module manifest, optionally starts the IaC operator,
+// and serves the API on :8080 (routes and their protection: apiRoutes). Started with
+// --mode=module-worker it instead runs the subprocess isolation worker loop on stdin/stdout.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/sirupsen/logrus" // Import logrus
+	"github.com/tetratelabs/wazero"
 
 	"centralrelay/core/cabinet"
 	"centralrelay/core/modules/schemacompile"
@@ -33,10 +45,18 @@ import (
 //	-X main.SourceTreeHash=$(shell go run ./tools/sourcehash .)  [release/build targets]
 //	-X main.BuilderImageDigest=sha256:<digest>                   [release/build targets]
 var (
-	BuildID            = "dev"
-	CommitHash         = "unknown"
-	Timestamp          = "unknown"
-	SourceTreeHash     = "unknown"
+	// BuildID identifies the build ("<version>-<commit>"); "dev" when not injected.
+	BuildID = "dev"
+	// CommitHash is the source commit; it is the SourceRef of the Merkle build context.
+	CommitHash = "unknown"
+	// Timestamp is the build time (UTC, RFC 3339); dev/debug builds only, not release builds.
+	Timestamp = "unknown"
+	// SourceTreeHash is the digest of all tracked source files (tools/sourcehash, pkg/sourcedigest).
+	// It is the Merkle build context's SourceTreeDigest and the default SourceDigest of a /set request
+	// that names none; builds without it fall back to CommitHash there.
+	SourceTreeHash = "unknown"
+	// BuilderImageDigest is the digest of the pinned builder image; it becomes the
+	// DockerImageChecksum of the Merkle build context.
 	BuilderImageDigest = "unknown" // pinned builder docker image digest (docker-compose.yaml)
 )
 
@@ -49,6 +69,9 @@ var listenAndServe = func(srv *http.Server) error {
 var newVaultCryptoSvc = func(mount, key string) (crypto.CryptoService, error) {
 	return crypto.NewVaultCryptoService(mount, key)
 }
+
+// newGitStateRecorder opens the git-backed audit recorder (recorder.NewGitStateRecorder) at path;
+// tests replace it.
 var newGitStateRecorder = func(path string, svc crypto.CryptoService) (*recorder.GitStateRecorder, error) {
 	return recorder.NewGitStateRecorder(path, svc)
 }
@@ -155,6 +178,9 @@ type relayServer struct {
 	// promSink backs the /metrics endpoint. Optional — nil means /metrics
 	// responds 503 (e.g. handler unit tests that build a bare relayServer).
 	promSink *obs.PrometheusSink
+	// apiToken is CIC_API_TOKEN: the bearer token of the authenticated routes. Empty
+	// means not configured, and those routes refuse every request.
+	apiToken string
 }
 
 // emitTrace emits a TraceFrame if a TraceSink is configured.
@@ -186,18 +212,33 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": code})
 }
 
+// writeEvidenceRequired answers 503 for a workflow that ran but whose proof was not
+// persisted while evidence is required. Besides the usual error/code it states
+// structurally that the execution completed, so a client does not retry it blindly,
+// and returns the chain hash of the executed workflow.
+func writeEvidenceRequired(w http.ResponseWriter, err error) {
+	body := map[string]any{
+		"error":               err.Error(),
+		"code":                "evidence_required",
+		"execution_completed": true,
+		"proof":               cabinet.ProofStatus{Persisted: false},
+	}
+	var evErr *cabinet.EvidenceRequiredError
+	if errors.As(err, &evErr) {
+		body["chain_hash"] = evErr.ChainHash
+		body["proof"] = cabinet.ProofStatus{Persisted: false, ErrorCode: evErr.ErrorCode}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusServiceUnavailable)
+	json.NewEncoder(w).Encode(body)
+}
+
 // newMux creates a new HTTP multiplexer and registers all relay API routes.
 func newMux(s *relayServer) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", s.rootHandler)
-	mux.HandleFunc("/set", s.setHandler)
-	mux.HandleFunc("/v1/schema/compile", s.compileHandler)
-	mux.HandleFunc("/v1/schemas/pipeline", s.pipelineHandler)
-	mux.HandleFunc("/v1/repo/ci", s.repoCIHandler)
-	mux.HandleFunc("/v1/proof/verify", s.proofVerifyHandler)
-	mux.HandleFunc("/healthz", s.healthzHandler)
-	mux.HandleFunc("/readyz", s.readyzHandler)
-	mux.HandleFunc("/metrics", s.metricsHandler)
+	for _, rt := range apiRoutes(s) {
+		mux.HandleFunc(rt.path, s.protectRoute(rt))
+	}
 	return mux
 }
 
@@ -349,6 +390,19 @@ func (s *relayServer) setHandler(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusGatewayTimeout, "timeout", "Workflow execution timed out: "+err.Error())
 			return
 		}
+		if cabinet.IsUnauthorized(err) {
+			traceStatus = "rejected"
+			logEntry.WithField("outcome", "unauthorized").WithError(err).Warn("Protected operation without an authenticated principal")
+			unauthorized(w, "Authentication is required for the protected operation of this workflow")
+			return
+		}
+		if cabinet.IsEvidenceRequired(err) {
+			// The workflow ran, but its proof was not persisted and evidence is required.
+			traceStatus = "error"
+			logEntry.WithField("outcome", "evidence_required").WithError(err).Error("Workflow executed but its proof was not persisted")
+			writeEvidenceRequired(w, err)
+			return
+		}
 		if cabinet.IsInvalid(err) {
 			traceStatus = "rejected"
 			logEntry.WithField("outcome", "invalid_request").WithError(err).Warn("Invalid request")
@@ -455,6 +509,19 @@ func loadSecretsFromVault(logger *logrus.Logger) *VaultSecrets {
 		MountPath:     mountPath,
 		KeyName:       keyName,
 		AuditRepoPath: auditRepoPath,
+	}
+}
+
+// evidenceRequiredFromEnv reads CIC_EVIDENCE_REQUIRED. Unset or empty means false; only
+// "true" and "false" are accepted, so a typo cannot silently switch a required mode off.
+func evidenceRequiredFromEnv() (bool, error) {
+	switch v := strings.TrimSpace(os.Getenv("CIC_EVIDENCE_REQUIRED")); v {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, fmt.Errorf("invalid CIC_EVIDENCE_REQUIRED %q (valid: \"true\", \"false\")", v)
 	}
 }
 
@@ -574,6 +641,8 @@ func run(port string, logger *logrus.Logger, s *relayServer) error {
 	return listenAndServe(srv)
 }
 
+// main starts the relay as described in the package documentation. Every start-up failure
+// (configuration, trust bootstrap, component loading, an invalid CIC_API_TOKEN) is fatal.
 func main() {
 	// Worker mode: subprocess IPC loop (CIC_ISOLATION_MODE=subprocess).
 	// When the relay is spawned as a worker by SubprocessWorker it receives
@@ -625,6 +694,13 @@ func main() {
 	}
 	secrets := loadSecretsFromVault(logger)
 	recorderOpt := buildRecorderOption(logger, secrets)
+	evidenceRequired, err := evidenceRequiredFromEnv()
+	if err != nil {
+		logger.WithError(err).Fatal("FATAL: invalid evidence configuration")
+	}
+	if evidenceRequired {
+		logger.Info("Evidence required: a workflow whose ProofTrace is not persisted fails with 503 evidence_required")
+	}
 
 	// Build artifact signer for cic.artifact.sign — uses the same Vault key as the recorder.
 	// Nil if Vault is not configured; cic_sign will be "unavailable" in that case (non-fatal).
@@ -654,7 +730,8 @@ func main() {
 	// Register the "git" host module and the "cic-flow" host module (feature-011:
 	// the decomposed sign-then-send provider capability). cic-flow deps are bound
 	// per-module from each module's verified manifest at load
-	// (loadEmbeddedComponents populates cicFlowReg); a module with no verified
+	// (loadModule, on the embedded and the installed path alike, against the one
+	// shared trust context); a module with no verified
 	// capability is denied — fail-closed. `resolve` is nil for now: egress binds
 	// per-module, but the signer stays inert until the OCI-key provisioning path
 	// wires a resolver (r3-plan.md).
@@ -664,11 +741,11 @@ func main() {
 	cicFlowReg := newCICFlowRegistry(buildOCIKeyResolver(), nil)
 	// loadModule binds each verified module's cic-flow capability into this
 	// registry via the package-level hook (fail-closed: only verified modules).
-	registerModuleCapability = cicFlowReg.registerVerified
-	wasmConfig.HostSetupFn = combineHostSetups(
-		makeGitHostSetupFn(gitOps),
-		makeCICFlowHostSetupFn(cicFlowReg),
-	)
+	registerModuleCapability = cicFlowReg.stageVerified
+	commitModuleCapability = cicFlowReg.commitGrant
+	wasmConfig.InstanceBinding = cicFlowReg.bindingFor
+	revokeModuleCapability = cicFlowReg.revoke
+	wasmConfig.HostSetupFn = productionHostSetup(gitOps, cicFlowReg)
 
 	logrusSink := obs.NewLogrusSink(logger)
 	// promSink aggregates the same metric points for the /metrics endpoint,
@@ -677,7 +754,7 @@ func main() {
 	metricSink := obs.NewMultiMetricSink(logrusSink, promSink)
 	gitOps.SetObsSinks(logrusSink, metricSink) // relay.git.op_duration_ms + WARN logok
 	obsOpt := cabinet.WithObsSinks(logrusSink, metricSink)
-	cabinetSvc, err := cabinet.NewCabinetService(context.Background(), schemaStore, moduleStore, workflowStore, wasmConfig, recorderOpt, obsOpt)
+	cabinetSvc, err := cabinet.NewCabinetService(context.Background(), schemaStore, moduleStore, workflowStore, wasmConfig, recorderOpt, cabinet.WithEvidenceRequired(evidenceRequired), cabinet.WithProtectedModules(protectedModuleIDs...), obsOpt)
 	if err != nil {
 		logger.WithField("error", err).Fatal("FATAL: Failed to create cabinet service")
 	}
@@ -690,8 +767,7 @@ func main() {
 	defer cancel()
 
 	// --- PKI Trust Bootstrap ---
-	trustMode := resolveTrustMode(logger)
-	pkiAssets, err := bootstrapPKI(trustMode, embeddedFS, logger)
+	trustMode, pkiAssets, err := bootstrapTrust(embeddedFS, logger)
 	if err != nil {
 		logger.WithError(err).Fatal("FATAL: PKI bootstrap failed")
 	}
@@ -728,7 +804,7 @@ func main() {
 	logger.Info("Native components registered.")
 
 	// Load embedded schemas and workflows.
-	if err := loadEmbeddedComponents(loadCtx, cabinetSvc, embeddedFS, embeddedFS, embeddedFS, "embedded/pki", cfg.MaxWASMModuleSize, logger); err != nil {
+	if err := loadEmbeddedComponents(loadCtx, cabinetSvc, embeddedFS, embeddedFS, pkiAssets, cfg.MaxWASMModuleSize, logger); err != nil {
 		logger.WithField("error", err).Fatal("FATAL: Failed to load embedded components")
 	}
 
@@ -754,7 +830,15 @@ func main() {
 	// logrusSink/metricSink/promSink are already declared above (wired into
 	// cabinetSvc + gitOps via WithObsSinks/SetObsSinks). Reuse them here so
 	// /metrics aggregates across every component, not just cmd/relay.
+	apiToken, err := apiTokenFromEnv()
+	if err != nil {
+		logger.WithError(err).Fatal("FATAL: invalid API token configuration")
+	}
+	if apiToken == "" {
+		logger.Warn("CIC_API_TOKEN is not set: /v1/schema/compile refuses every request until it is")
+	}
 	server := &relayServer{
+		apiToken:   apiToken,
 		api:        cabinetSvc,
 		config:     cfg,
 		logger:     logger,
@@ -770,4 +854,14 @@ func main() {
 
 	port := ":8080"
 	logger.Fatal(run(port, logger, server)) // Pass logrus logger to run function
+}
+
+// productionHostSetup is the one place that decides which host modules a guest can import besides WASI:
+// "git" and "cic-flow". main uses it, and the host-function enumeration test runs the very same function,
+// so a host module added here is seen by that test and must be classified there.
+func productionHostSetup(gitOps git.GitOps, reg *cicFlowRegistry) func(context.Context, wazero.Runtime) error {
+	return combineHostSetups(
+		makeGitHostSetupFn(gitOps, reg),
+		makeCICFlowHostSetupFn(reg),
+	)
 }
