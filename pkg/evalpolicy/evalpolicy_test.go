@@ -79,3 +79,7 @@ func TestMalformedPoliciesAreRefused(t *testing.T) {
 		assert.Equal(t, CodeInvalid, e.Code, name)
 	}
 }
+
+func TestARefusalRendersItsCodeAndDetail(t *testing.T) {
+	assert.Equal(t, "C: detail", (&Error{Code: "C", Detail: "detail"}).Error())
+}

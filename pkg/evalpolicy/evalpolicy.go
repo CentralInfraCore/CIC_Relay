@@ -84,12 +84,17 @@ type Policy struct {
 	contracts []Contract
 }
 
+// The closed forms of the policy's values.
 var (
-	digestRE   = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	profileRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+	// digestRE is sha256: and 64 lowercase hex.
+	digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// profileRE is an ABI profile id.
+	profileRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+	// contractRE is an evaluation contract id, cic-eval/<name>@<version>.
 	contractRE = regexp.MustCompile(`^cic-eval/[a-z0-9][a-z0-9-]{0,63}@[1-9][0-9]{0,8}$`)
 )
 
+// shape is the exact wire shape of the policy.
 var shape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{
 		"kind": nil, "version": nil,

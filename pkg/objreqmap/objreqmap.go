@@ -106,10 +106,9 @@ func schemaShape(schemaYAML []byte) (map[string]shape, error) {
 	}
 	out := map[string]shape{}
 	for _, n := range nodes {
-		switch {
-		case n.ShapeType == "scalar":
+		if n.ShapeType == "scalar" {
 			out[n.Name] = shape{}
-		case n.ShapeType == "collection" && n.CollectionVariant == "list":
+		} else if n.ShapeType == "collection" && n.CollectionVariant == "list" {
 			s := shape{list: true, keyTypes: map[string]string{}}
 			for _, f := range n.ItemFields {
 				s.fields = append(s.fields, f.Name)
@@ -125,7 +124,7 @@ func schemaShape(schemaYAML []byte) (map[string]shape, error) {
 				return nil, fail(CodeShape, "%s: a list without a key", n.Name)
 			}
 			out[n.Name] = s
-		default:
+		} else {
 			return nil, fail(CodeShape, "%s: a shape the map does not cover (%s %s)", n.Name, n.ShapeType, n.CollectionVariant)
 		}
 	}
@@ -137,25 +136,27 @@ func JSONString(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
-		switch {
-		case r == '"':
+		switch r {
+		case '"':
 			b.WriteString(`\"`)
-		case r == '\\':
+		case '\\':
 			b.WriteString(`\\`)
-		case r == '\b':
+		case '\b':
 			b.WriteString(`\b`)
-		case r == '\f':
+		case '\f':
 			b.WriteString(`\f`)
-		case r == '\n':
+		case '\n':
 			b.WriteString(`\n`)
-		case r == '\r':
+		case '\r':
 			b.WriteString(`\r`)
-		case r == '\t':
+		case '\t':
 			b.WriteString(`\t`)
-		case r < 0x20:
-			fmt.Fprintf(&b, `\u%04x`, r)
 		default:
-			b.WriteRune(r)
+			if r < 0x20 {
+				fmt.Fprintf(&b, `\u%04x`, r)
+			} else {
+				b.WriteRune(r)
+			}
 		}
 	}
 	b.WriteByte('"')
