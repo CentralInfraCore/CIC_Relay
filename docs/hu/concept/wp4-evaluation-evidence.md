@@ -97,6 +97,7 @@ A meglévő azonosítók vizsgálata: a `workflow_id` a workflow-definíciót ne
 A hibás végrehajtás történeti bizonyítéka ugyanolyan értékű, mint a sikeresé.
 
 - **WP4-FAIL-1.** Elutasított (`denied`) és hibás (`failed`) kiértékelés is rekordot kap, a lépés sikertelen, kötés és `CICBoundOutput` nem keletkezik. Az artifact a meglévő hibás-kimenetű trace úton készül el, és a WP4-STORE minden szabálya — a megőrzést is beleértve — ugyanúgy érvényes rá.
+- **WP4-FAIL-1a (nincs újrapróbálkozás a lépésen belül).** Egy lépés legfeljebb **egy** kiértékelési kísérletet kap. A `denied` vagy `failed` rekord után a lépés sikertelen, és a lépés további `evaluate` hívását a host elutasítja; ugyanígy elutasít egy második hívást sikeres kiértékelés után is. Minden elutasított további hívás saját `denied` rekordot kap (`EVALUATION_ALREADY_ATTEMPTED`), és a lépés sikertelen. Az újrapróbálkozás új végrehajtás, új `execution_id`-vel.
 - **WP4-FAIL-2.** A rekord csak azt nevezi meg, ami létezett: a létre nem jött objektum mezője `null`. Minden nem `null` digest mögötti bájt tárolandó.
 - **WP4-FAIL-3.** Megszakadt kiértékelés (időkorlát, visszavonás, méretkorlát, rendellenes kilépés): `decision = failed`, a hibakóddal; `response_sha256` és `verdict_digest` `null`. Részleges kimenet nem válasz; diagnosztikaként megőrizhető, de a rekord nem hivatkozza.
 - **WP4-FAIL-4.** Tárolási hiba: a Relay nem jelent perzisztált bizonyítékot, a meglévő bizonyíték-státusz hibakódot ad, és ahol a bizonyíték kötelező, a válasz kimondja, hogy a végrehajtás **megtörtént**, de a bizonyítéka nem maradt meg. Ugyanazon bájtok újratárolása megengedett; a kiértékelés megismétlése új végrehajtás, új `execution_id`-vel.
@@ -127,7 +128,7 @@ Egy `allowed` kiértékelési rekord akkor és csak akkor támaszt alá egy köt
 | `response_sha256` | a tárolt nyers válasz digestje |
 | `verdict_digest` | a válaszból a szerződés szerint kivett verdiktbájtok digestje és `result_binding.verdict_digest` |
 
-A lépés további feltételei: a jogosítási rekord `ALLOWED`, `host_boundary`-ja `evaluate`, modulja, envelope-ja, profilja, műveleti, workflow-, lépés- és bemeneti mezői a meglévő szabályok szerint egyeznek; a `principal` az execution contexté; a `CICBoundOutput` digestje a lépés `output_digest`-je, mezői a kötéséi. Egy kötési lépésben **pontosan egy** `allowed` kiértékelési rekord lehet; `denied` és `failed` rekord mellette megengedett, de kimenetet nem támaszt alá.
+A lépés további feltételei: a jogosítási rekord `ALLOWED`, `host_boundary`-ja `evaluate`, modulja, envelope-ja, profilja, műveleti, workflow-, lépés- és bemeneti mezői a meglévő szabályok szerint egyeznek; a `principal` az execution contexté; a `CICBoundOutput` digestje a lépés `output_digest`-je, mezői a kötéséi. Sikeres kötési lépés interaction listájában **pontosan egy** kiértékelési rekord van, és az `allowed` (WP4-FAIL-1a); `denied` vagy `failed` kiértékelési rekordot tartalmazó lépés csak sikertelen lehet, kötési kimenet nélkül.
 
 ### 8.2 Kötelező elutasítások
 
@@ -145,7 +146,7 @@ Hiányzó bizonyíték FAIL, nem SKIP. Ismeretlen rekordfejléc, rekordfajta, ko
 | kiértékelési rekorddal bíró lépés v3-nál régebbi kontextussal | `EVALUATION_CONTEXT_UNBOUND` |
 | a 8.1 tábla bármely más sora nem teljesül | `EVALUATION_BINDING_MISMATCH` |
 | a kimenethez nincs illeszkedő `allowed` rekord | `EVALUATION_MISSING` |
-| egynél több `allowed` rekord a lépésben | `EVALUATION_AMBIGUOUS` |
+| egy lépésben egynél több kiértékelési rekord úgy, hogy a lépés sikeres | `EVALUATION_AMBIGUOUS` |
 | `denied` vagy `failed` kiértékelés mellett kötési kimenet vagy sikeres lépés `allowed` rekord nélkül | `EVALUATION_OUTCOME_MISMATCH` |
 | a kötési rekord saját ellenőrzése bukik | a `pkg/boundrecord` `BOUND_*` kódjai |
 | azonos `execution_id` eltérő láncon | `EXECUTION_ID_REUSED` |
@@ -166,7 +167,7 @@ Sikertelen végrehajtás artifactjának ellenőrzése ugyanezeket a szabályokat
 6. a digestelés és a végrehajtás közötti csere, illetve helyben módosítás kísérlete nem változtatja meg a végrehajtott bájtokat; dinamikusan linkelt kiértékelő elutasított;
 7. idegen modul azonos kimenettel; másik lépés, workflow vagy végrehajtás rekordjának átemelése;
 8. a 8.1 tábla minden sorának egyenkénti megrontása;
-9. `denied`, időkorlátos `failed` és tárolási hibás végrehajtás: igazolható sikertelen artifact, illetve kimondottan nem perzisztált bizonyíték;
+9. második hívás ugyanabban a lépésben (`denied` után, `failed` után és `allowed` után is): a lépés sikertelen; `denied`, időkorlátos `failed` és tárolási hibás végrehajtás: igazolható sikertelen artifact, illetve kimondottan nem perzisztált bizonyíték;
 10. eltérő tartalmi bemenet azonos verdikttel: eltérő kötési digest.
 
 ## 11. Ami ebből nem következik

@@ -158,22 +158,28 @@ func (s *traceSource) ArchiveDecision(_ context.Context, digest string, r cabine
 	s.mu.Unlock()
 }
 
-// executionContextText is the canonical text of the execution-context record (CICEXECCTXv2).
+// executionContextText is the canonical text of the execution-context record (CICEXECCTXv3).
 func executionContextText(f map[string]string) string {
 	var b strings.Builder
-	b.WriteString("CICEXECCTXv2\n")
-	for _, k := range []string{"workflow_id", "trust_mode", "principal", "realization_context_digest"} {
+	b.WriteString("CICEXECCTXv3\n")
+	for _, k := range []string{"workflow_id", "trust_mode", "principal", "realization_context_digest", "execution_id"} {
 		b.WriteString(k + "=" + strings.NewReplacer("\n", " ", "\r", " ").Replace(f[k]) + "\n")
 	}
 	return b.String()
 }
 
-// ExecutionContext implements cabinet.TraceV2Source. The record carries what the relay knows, from the authentication layer
-// and the operator's pinned realization context, and says "unavailable" or "none" where there is nothing: the principal's
-// type, id and method are never taken from the request payload.
+// ExecutionContext implements cabinet.TraceV2Source. The record carries what the relay knows, from the authentication layer,
+// the operator's pinned realization context and the cabinet's execution identity, and says "unavailable" or "none" where
+// there is nothing: the principal's type, id and method are never taken from the request payload. A context outside an
+// execution has no identity; its record says "unavailable", which a verifier refuses.
 func (s *traceSource) ExecutionContext(ctx context.Context, workflowID string) string {
 	p, ok := cabinet.PrincipalFrom(ctx)
-	return s.putContext(map[string]string{"workflow_id": workflowID, "trust_mode": s.trustMode, "principal": cabinet.PrincipalString(p, ok), "realization_context_digest": realizationDigest()})
+	executionID, has := cabinet.ExecutionIDFrom(ctx)
+	if !has {
+		executionID = "unavailable"
+	}
+	return s.putContext(map[string]string{"workflow_id": workflowID, "trust_mode": s.trustMode, "principal": cabinet.PrincipalString(p, ok),
+		"realization_context_digest": realizationDigest(), "execution_id": executionID})
 }
 
 // putContext archives an execution-context record and returns its digest.
