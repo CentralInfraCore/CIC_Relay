@@ -138,3 +138,20 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// printable ASCII is the space through the tilde, both included.
+func TestTheBoundsOfAPrintableValue(t *testing.T) {
+	for value, accepted := range map[string]bool{"a b": true, " ": true, "~": true, "a\x1f": false, "a\x7f": false} {
+		r := allowed()
+		r.WorkflowID = value
+		_, err := Bytes(r)
+		assert.Equal(t, accepted, err == nil, "%q: %v", value, err)
+	}
+}
+
+func TestAMisplacedLineIsNamedByItsNumber(t *testing.T) {
+	good, err := Bytes(allowed())
+	require.NoError(t, err)
+	_, err = Parse([]byte(strings.Replace(string(good), "seq=", "sequence=", 1)))
+	assert.ErrorContains(t, err, "line 3 is not seq")
+}

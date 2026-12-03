@@ -265,16 +265,19 @@ func incomplete(what string) *Error { return fail(CodeIncomplete, "%s is missing
 
 // complete checks that a link has its kind, digest, locator, verifier and a verified outcome.
 func (l Link) complete(kind string) *Error {
-	switch {
-	case l.Kind != kind:
+	if l.Kind != kind {
 		return fail(CodeIncomplete, "the %s link has the kind %q", kind, l.Kind)
-	case l.Digest == "":
+	}
+	if l.Digest == "" {
 		return incomplete(kind + " digest")
-	case l.Locator == "":
+	}
+	if l.Locator == "" {
 		return incomplete(kind + " locator (a digest without a locator is not a link)")
-	case l.Verifier.ID == "" || l.Verifier.Version == "" || l.Verifier.SourcePin == "":
+	}
+	if l.Verifier.ID == "" || l.Verifier.Version == "" || l.Verifier.SourcePin == "" {
 		return incomplete(kind + " verifier")
-	case l.Outcome != "verified":
+	}
+	if l.Outcome != "verified" {
 		return fail(CodeIncomplete, "the %s link's outcome is %q, not verified", kind, l.Outcome)
 	}
 	return nil

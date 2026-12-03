@@ -77,7 +77,8 @@ type Record struct {
 var (
 	// a random (version 4) UUID in lower case
 	executionIDRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	digestRE      = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// digestRE is sha256: and 64 lowercase hex.
+	digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 )
 
 // null is the written form of a member that did not exist.
@@ -137,18 +138,19 @@ func plain(s string) bool {
 // check enforces the rules of the record that need nothing but the record.
 func (r *Record) check() error {
 	for _, f := range r.fields() {
-		var v string
-		switch {
-		case f.num != nil:
+		if f.num != nil {
 			if *f.num < 0 {
 				return bad("%s is negative", f.name)
 			}
 			continue
-		case f.text != nil:
+		}
+		var v string
+		if f.text != nil {
 			v = *f.text
-		case *f.opt == nil:
-			continue
-		default:
+		} else {
+			if *f.opt == nil {
+				continue
+			}
 			v = **f.opt
 			if v == null {
 				return bad("%s: the text %q cannot be told from an absent member", f.name, null)
@@ -202,12 +204,11 @@ func Bytes(r Record) ([]byte, error) {
 	b.WriteString(Header + "\n")
 	for _, f := range r.fields() {
 		v := null
-		switch {
-		case f.num != nil:
+		if f.num != nil {
 			v = strconv.Itoa(*f.num)
-		case f.text != nil:
+		} else if f.text != nil {
 			v = *f.text
-		case *f.opt != nil:
+		} else if *f.opt != nil {
 			v = **f.opt
 		}
 		b.WriteString(f.name + "=" + v + "\n")
@@ -228,16 +229,15 @@ func Parse(raw []byte) (Record, error) {
 		if !ok {
 			return Record{}, bad("line %d is not %s", i+2, f.name)
 		}
-		switch {
-		case f.num != nil:
+		if f.num != nil {
 			n, err := strconv.Atoi(v)
 			if err != nil || strconv.Itoa(n) != v {
 				return Record{}, bad("%s is not a canonical number", f.name)
 			}
 			*f.num = n
-		case f.text != nil:
+		} else if f.text != nil {
 			*f.text = v
-		case v != null:
+		} else if v != null {
 			s := v
 			*f.opt = &s
 		}
