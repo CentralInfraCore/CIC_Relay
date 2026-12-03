@@ -17,7 +17,7 @@ A kulcsszavak (KELL, TILOS, SHOULD) normatívak. Az aláírás és a `CICCHAINv2
 ## 2. A kötési modul és jogosultsága (WP4-AUTH)
 
 - **WP4-AUTH-1.** A jogosultság neve `binding:evaluate`. Modulkiadásonként adható: a kiértékelő-policy `binding_modules` listájának egy eleme (`envelope_digest`, `profile_id`, `profile_digest`).
-- **WP4-AUTH-2.** `evaluate` műveletet csak olyan modul hívhat, amelynek lépése `trust_state = authenticated`, `envelope_digest`-je nem null, és a hármasa szerepel a listában.
+- **WP4-AUTH-2.** `evaluate` műveletet csak olyan modul hívhat, amelynek lépése `trust_state = authenticated`, `envelope_digest`-je nem null, és a hármasa szerepel a listában. A döntéshez hitelesített principal és rögzített végrehajtás (`execution_id`, V2 trace) is kell: ezek nélkül az `evaluate` lépés a végrehajtás előtt elutasított.
 - **WP4-AUTH-3.** A jogosultság kizárólag az `evaluate` host-határt nyitja meg. Hálózati, aláírási és fájlrendszer-képességet nem ad.
 - **WP4-AUTH-4.** A jogosultság nem öröklődik: más modulkiadás, más profil vagy módosított envelope új bejegyzést igényel.
 

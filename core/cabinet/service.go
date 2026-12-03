@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/obs"
 )
 
@@ -125,6 +126,8 @@ type cabinetService struct {
 	profileMu sync.RWMutex
 	// effectPolicy is the operator's allowed effect classes for profile-bound operations (WithEffectPolicy); nil = not configured.
 	effectPolicy map[string]bool
+	// evaluatorPolicy is the operator's admitted evaluator policy (WithEvaluatorPolicy); nil refuses every evaluation.
+	evaluatorPolicy *evalpolicy.Policy
 	// realizationDigest yields the digest of the operator's realization context (WithRealizationContext).
 	realizationDigest func() string
 	// payloadValidator validates the request and response of profile-bound operations against the schema bodies (WithPayloadValidator).
@@ -416,10 +419,10 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 				// --- PROFILE-DRIVEN GENERIC DISPATCH (WP-03, off unless WithGenericDispatch(true)) ---
 				// Exact operation identity (D-7); the gate already checked the manifest op-set, the effect and the request
 				// ceiling. The response ceiling and the timeout are enforced around the call.
-				runCtx := ctx
+				runCtx := withEvaluationGrant(ctx, gate.grant)
 				if gate.timeout > 0 {
 					var cancel context.CancelFunc
-					runCtx, cancel = context.WithTimeout(ctx, gate.timeout)
+					runCtx, cancel = context.WithTimeout(runCtx, gate.timeout)
 					defer cancel()
 				}
 				dataResult, errorResult = host.Call(runCtx, gate.op.Name, authContextJson, string(inputJson))
