@@ -25,6 +25,12 @@ import (
 // sendGuestWasm is a guest with the cic ABI that, on Call, sends `request` through cic-flow.send (request at memory 0, the
 // answer into a buffer at 8192) and returns the fixed document `response` stored at 4096.
 func sendGuestWasm(request, response string) []byte {
+	return callingGuestWasm("cic-flow", "send", request, response)
+}
+
+// callingGuestWasm is a guest whose Call hands the fixed request to one host function and then answers with the fixed
+// response, whatever the host said.
+func callingGuestWasm(hostModule, hostFn, request, response string) []byte {
 	code := func(body ...byte) []byte { return append(uleb(len(body)), body...) }
 	callBody := []byte{0x00}
 	for _, v := range []int{0, len(request), 8192, 4096} {
@@ -34,7 +40,7 @@ func sendGuestWasm(request, response string) []byte {
 	callBody = append(callBody, 0x10, 0x00, 0x1a, 0x42) // call send; drop its result; i64.const packed
 	callBody = append(callBody, sleb(len(response)<<32|4096)...)
 	callBody = append(callBody, 0x0b)
-	imp := append(append(name("cic-flow"), name("send")...), 0x00, 3) // func import of type 3
+	imp := append(append(name(hostModule), name(hostFn)...), 0x00, 3) // func import of type 3
 	m := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
 	m = append(m, section(1, vec(
 		[]byte{0x60, 1, 0x7e, 1, 0x7e}, []byte{0x60, 2, 0x7e, 0x7e, 0},
