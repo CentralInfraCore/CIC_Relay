@@ -25,7 +25,7 @@ func realEngineV2(t *testing.T) (*Client, string) {
 	raw, err := os.ReadFile(bin)
 	require.NoError(t, err)
 	c, err := New(Config{Path: bin, PinnedSHA256: pinOf(raw), ExpectedName: "cic-primitive-eval", Protocol: ProtocolV2, Profile: ProfilePoC,
-		Timeout: 20 * time.Second, MaxRequestBytes: 4 << 20, MaxResponseBytes: 4 << 20})
+		RequireSelfContained: true, Timeout: 20 * time.Second, MaxRequestBytes: 4 << 20, MaxResponseBytes: 4 << 20})
 	require.NoError(t, err)
 	return c, fx
 }
@@ -132,4 +132,29 @@ func TestRealEngineV2TheLegacyProtocolIsRefusedBeforeTheEngineStarts(t *testing.
 	_, err = c.Evaluate(context.Background(), buf.Bytes())
 	cd, _ = code(t, err)
 	assert.Equal(t, CodeProtocol, cd, "the engine refuses a legacy path scheme under protocol 2 (E_PROTOCOL, exit 2)")
+}
+
+// Evaluator contract cic-eval/engine-process@2 is deterministic: the same evaluator bytes on the same request bytes give the same
+// verdict bytes. Content identity must not depend on the run.
+func TestRealEngineV2TheSameRequestGivesTheSameVerdictBytes(t *testing.T) {
+	c, fx := realEngineV2(t)
+	raw, err := os.ReadFile(filepath.Join(fx, "verdict-pairs.json"))
+	require.NoError(t, err)
+	var pairs []pairV2
+	require.NoError(t, json.Unmarshal(raw, &pairs))
+	compared := 0
+	for _, p := range pairs {
+		if p.Expect.Refusal != nil {
+			continue
+		}
+		req := v2Request(p, p.Intent, p.Obs)
+		first, err := c.Evaluate(context.Background(), req)
+		require.NoError(t, err, p.ID)
+		second, err := c.Evaluate(context.Background(), req)
+		require.NoError(t, err, p.ID)
+		assert.Equal(t, string(first.Verdict), string(second.Verdict), p.ID)
+		assert.Equal(t, first.VerdictDigest, second.VerdictDigest, p.ID)
+		compared++
+	}
+	require.Positive(t, compared, "no pair was compared: the test would prove nothing")
 }
