@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -122,11 +123,61 @@ func InteractionsDigest(records []Record) (string, error) {
 	return "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
+// Item is one entry of a step's interaction list: either a send record of this package, or a record of another host
+// capability, sealed by its owner into its exact bytes under a header line.
+type Item struct {
+	// Send is the sign+send record; nil for a sealed item.
+	Send *Record
+	// Header is the first line of a sealed item's bytes: the name of its record form.
+	Header string
+	// Sealed are the exact bytes of a sealed item.
+	Sealed []byte
+}
+
+// MarshalJSON writes a send record as itself and a sealed item as {"<header>": "<bytes>"}.
+func (it Item) MarshalJSON() ([]byte, error) {
+	if it.Send != nil {
+		return json.Marshal(it.Send)
+	}
+	return json.Marshal(map[string]string{it.Header: string(it.Sealed)})
+}
+
+// digest is the item's digest in the list, checked against its position.
+func (it Item) digest(pos int) (string, error) {
+	if it.Send != nil {
+		if it.Send.Seq != pos {
+			return "", ErrSeqGapOrOrder
+		}
+		return RecordDigest(*it.Send)
+	}
+	if it.Header == "" || !strings.HasPrefix(string(it.Sealed), it.Header+"\n") {
+		return "", ErrBadValue
+	}
+	sum := sha256.Sum256(it.Sealed)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+// ItemsDigest is the CICHOSTINTv1 list digest over items of any kind, in one gapless sequence. The sequence number inside a
+// sealed item is its owner's to write (AppendSealed hands it out) and the verifier's to check.
+func ItemsDigest(items []Item) (string, error) {
+	var b strings.Builder
+	b.WriteString("CICHOSTINTv1\ncount=" + strconv.Itoa(len(items)) + "\n")
+	for i, it := range items {
+		d, err := it.digest(i)
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "%d:%s\n", i, d)
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
 // Log is the ordered host-interaction log of one scope (the WP-05 step binding takes it from
 // here: Drain returns the records so far and starts a new list at seq 0).
 type Log struct {
-	mu      sync.Mutex
-	records []Record
+	mu    sync.Mutex
+	items []Item
 }
 
 // logScopeKey is the context key of a scoped log.
@@ -150,31 +201,63 @@ func NewLog() *Log { return &Log{} }
 func (l *Log) Append(r Record) (Record, string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r.Seq = len(l.records)
+	r.Seq = len(l.items)
 	r.InteractionID = fmt.Sprintf("i-%04d", r.Seq+1)
 	d, err := RecordDigest(r)
 	if err != nil {
 		return Record{}, "", err
 	}
-	l.records = append(l.records, r)
+	stored := r
+	l.items = append(l.items, Item{Send: &stored})
 	return r, d, nil
 }
 
-// Records returns a copy of the records so far.
-func (l *Log) Records() []Record {
+// AppendSealed gives seal the next position of the list and stores the bytes it returns under header. Nothing is stored if
+// seal fails or the bytes do not start with the header line.
+func (l *Log) AppendSealed(header string, seal func(seq int) ([]byte, error)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return append([]Record(nil), l.records...)
+	b, err := seal(len(l.items))
+	if err != nil {
+		return err
+	}
+	it := Item{Header: header, Sealed: append([]byte(nil), b...)}
+	if _, err := it.digest(len(l.items)); err != nil {
+		return err
+	}
+	l.items = append(l.items, it)
+	return nil
 }
 
-// Drain returns the records so far and resets the log (the next record gets seq 0).
-func (l *Log) Drain() []Record {
+// Items returns a copy of the whole list so far.
+func (l *Log) Items() []Item {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	out := l.records
-	l.records = nil
+	return append([]Item(nil), l.items...)
+}
+
+// Records returns a copy of the send records so far.
+func (l *Log) Records() []Record { return sendRecords(l.Items()) }
+
+// sendRecords picks the send records of a list.
+func sendRecords(items []Item) []Record {
+	var out []Record
+	for _, it := range items {
+		if it.Send != nil {
+			out = append(out, *it.Send)
+		}
+	}
 	return out
 }
 
-// Digest is the list digest of the current records.
-func (l *Log) Digest() (string, error) { return InteractionsDigest(l.Records()) }
+// Drain returns the send records so far and resets the log (the next entry gets seq 0).
+func (l *Log) Drain() []Record {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := sendRecords(l.items)
+	l.items = nil
+	return out
+}
+
+// Digest is the list digest of the current list.
+func (l *Log) Digest() (string, error) { return ItemsDigest(l.Items()) }
