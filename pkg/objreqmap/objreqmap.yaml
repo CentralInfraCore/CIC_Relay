@@ -1,0 +1,158 @@
+---
+package: objreqmap
+description: 'Package objreqmap is the Go implementation of the contract cic-object-request-map/1
+  (cic-factory docs/wp4/object-request-map-contract.md): it maps a keyed Forms object
+  (its projection) and the schema it was made from to the intent and the plan of an
+  Engine protocol 2 request, and builds the request bytes around them. It evaluates
+  nothing and compares nothing: the verdict is the Engine''s. It is an independent
+  second implementation of the reference mapping (tools/poc-measure/objreq_map.py
+  in cic-factory): both are run on the same vectors and must give byte-identical canonical
+  documents. The observed side and the observation list are not mapped from the object
+  (the object is the intent); the caller gives them.'
+tags:
+- schema
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: Error
+  kind: struct
+  description: Error is a refusal with its stable code.
+  implements: []
+  references: []
+- name: Mapped
+  kind: struct
+  description: 'Mapped is the result of the map: the intent, the plan and the two
+    path lists.'
+  implements: []
+  references: []
+- name: itemField
+  kind: struct
+  description: itemField is one field of a list element in the schema.
+  implements: []
+  references: []
+- name: node
+  kind: struct
+  description: node is one config_surface node of the schema.
+  implements: []
+  references: []
+- name: shape
+  kind: struct
+  description: 'shape is what the map needs of a node: scalar, or keyed list with
+    its key names, key types and element fields.'
+  implements: []
+  references: []
+- name: Coverage
+  kind: struct
+  description: Coverage is one entry of the request's observation list.
+  implements: []
+  references: []
+- name: Error
+  kind: method
+  receiver: Error
+  description: Error renders the code and the detail.
+  references: []
+  calls: []
+- name: fail
+  kind: func
+  description: fail builds a refusal with its code.
+  references: []
+  calls: []
+- name: schemaShape
+  kind: func
+  description: 'schemaShape reads the config_surface nodes of a schema: every node
+    must be a scalar or a keyed list of scalars, or the whole schema is refused.'
+  references:
+  - yaml.Unmarshal
+  calls:
+  - yaml.Unmarshal
+- name: JSONString
+  kind: func
+  description: 'JSONString is the canonical double-quoted JSON text of ADR 0006: the
+    escapes are quote, backslash, b f n r t, and the other controls as \u00xx.'
+  references: []
+  calls: []
+- name: decode
+  kind: func
+  description: decode reads one JSON value with numbers kept as text and nothing after
+    it.
+  references: []
+  calls:
+  - Decode
+  - Token
+  - UseNumber
+- name: elementPath
+  kind: func
+  description: 'elementPath is the ADR 0006 path of one element''s identity: $.field[{k1="v",n=1}]
+    in the declared key order.'
+  references: []
+  calls:
+  - JSONString
+- name: Map
+  kind: func
+  description: Map applies the rules M1-M7 of the contract to a schema (YAML) and
+    an object projection (JSON {"fields":[{key, value?}]}).
+  references: []
+  calls: []
+- name: contains
+  kind: func
+  description: contains reports whether list holds s.
+  references: []
+  calls: []
+- name: Canonical
+  kind: method
+  receiver: Mapped
+  description: 'Canonical is the byte form the two implementations must agree on:
+    {"intent","leaf_paths","plan","plan_paths"} with sorted keys, no spaces.'
+  references: []
+  calls: []
+- name: toAny
+  kind: func
+  description: toAny widens a string list to the generic JSON form.
+  references: []
+  calls: []
+- name: writeValue
+  kind: func
+  description: 'writeValue writes a decoded JSON value as canonical bytes: object
+    keys in code point order, no spaces, numbers as they were written.'
+  references: []
+  calls:
+  - JSONString
+- name: CanonicalJSON
+  kind: func
+  description: CanonicalJSON writes any decoded JSON value in the canonical form of
+    this package; the request digest is taken over bytes of this form.
+  references: []
+  calls: []
+- name: BuildRequest
+  kind: func
+  description: 'BuildRequest is the whole protocol 2 request in canonical bytes: the
+    intent and the plan from the map, the observed side and the list from the caller.'
+  references: []
+  calls:
+  - CanonicalJSON
+- name: MapID
+  kind: const
+  description: MapID names the mapping contract; a change of any rule is a new identifier.
+  references: []
+- name: CodeSchemaInvalid
+  kind: const
+  description: 'CodeSchemaInvalid: the schema cannot be read, or has no config_surface
+    nodes.'
+  references: []
+- name: CodeShape
+  kind: const
+  description: 'CodeShape: the schema holds a shape the map does not cover (composite,
+    set, a list without a key, a key of another type).'
+  references: []
+- name: CodeFieldUnknown
+  kind: const
+  description: 'CodeFieldUnknown: the object holds a field (or an element field) the
+    schema does not declare.'
+  references: []
+- name: CodeInput
+  kind: const
+  description: 'CodeInput: the projection is not a well-formed object of this map
+    (repeated field, a list that is not a list, a key missing or of the wrong type).'
+  references: []

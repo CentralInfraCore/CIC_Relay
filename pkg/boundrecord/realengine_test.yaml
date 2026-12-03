@@ -1,0 +1,38 @@
+---
+package: boundrecord
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestTheRecordOfARealEvaluationVerifies
+  kind: func
+  description: 'The whole chain on the component boundary the Relay owns, with the
+    REAL evaluator: the request this package''s map builds is evaluated by the pinned
+    binary through the enginecli client, the accepted result becomes the result binding,
+    and the record verifies. Runs only when CIC_ENGINE_BIN names the evaluator (the
+    same variable as the enginecli cross-repository tests); a missing binary is a
+    SKIP, stated as one.'
+  references:
+  - require.NoError
+  - enginecli.New
+  - enginecli.Config
+  - enginecli.ProtocolV2
+  - enginecli.ProfilePoC
+  - assert.Contains
+  - assert.NotEqual
+  - assert.Equal
+  calls:
+  - Digest
+  - Evaluate
+  - ResultFrom
+  - Seal
+  - Verify
+  - assert.Contains
+  - assert.Equal
+  - assert.NotEqual
+  - enginecli.New
+  - require.NoError
