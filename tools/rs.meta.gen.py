@@ -267,6 +267,7 @@ def _normalize(path: str, module: list[str]) -> str:
 
 
 def _is_external(first: str, crate: CrateInfo | None) -> bool:
+    """Whether the first path segment names the crate itself or one of its dependencies."""
     if crate is None:
         return False
     return first in crate.deps or first == crate.name
@@ -290,6 +291,7 @@ def _local_rest(path: str, module: list[str], file_mods: set[str]) -> str | None
 def _keep_ref(
     path: str, module: list[str], file_mods: set[str], crate: CrateInfo | None
 ) -> bool:
+    """Whether a reference path is kept: a `crate::` path only when it points outside this file, any other only when it is external."""
     first = path.split("::")[0]
     if first == "crate":
         return _local_rest(path, module, file_mods) is None
@@ -297,6 +299,7 @@ def _keep_ref(
 
 
 def _format_call(path: str, module: list[str], file_mods: set[str]) -> str | None:
+    """The call path as written to the YAML: `None` for std and prelude roots, a `crate::` path shortened to the local rest when it points into this file."""
     first = path.split("::")[0]
     if first in _STD_ROOTS or first in _PRELUDE:
         return None
@@ -376,6 +379,7 @@ def _rs_dump(files: list[Path]) -> dict[Path, dict]:
 
 
 def _qualified(item: dict) -> str:
+    """The item name qualified with its module path."""
     return "::".join([*item.get("mod_path", []), item["name"]])
 
 
@@ -527,6 +531,7 @@ def generate(rs_file: Path, dump: dict, skip_tests: bool = False) -> dict:
 
 
 def _obj_key(o: dict) -> tuple[str, str, str]:
+    """The key an object is merged by: kind, receiver and name."""
     return (o.get("kind", ""), o.get("receiver", ""), o.get("name", ""))
 
 
@@ -624,6 +629,7 @@ def _apply_implements(yaml_files: list[Path]) -> int:
 
 
 def _write_yaml(data: dict, path: Path) -> None:
+    """Writes the data as a YAML document with a leading `---`, keeping key order."""
     with open(path, "w", encoding="utf-8") as f:
         f.write("---\n")
         yaml.dump(
@@ -637,6 +643,7 @@ def _write_yaml(data: dict, path: Path) -> None:
 
 
 def _collect(args: argparse.Namespace) -> list[Path]:
+    """The Rust files named by the arguments: the files given and the `.rs` files of the directory (recursively when asked), without test directories unless included."""
     files: list[Path] = [Path(f) for f in args.files]
     if args.dir:
         d = Path(args.dir)
@@ -650,10 +657,12 @@ def _collect(args: argparse.Namespace) -> list[Path]:
 
 
 def _is_test_file(rs_file: Path) -> bool:
+    """Whether the file lies in a `tests` directory."""
     return "tests" in rs_file.parts[:-1]
 
 
 def main() -> None:
+    """Command-line entry: reads the Rust sources through rsastdump and writes or merges the companion YAMLs."""
     parser = argparse.ArgumentParser(
         description="Generate companion YAML skeletons for Rust source files.",
         formatter_class=argparse.RawDescriptionHelpFormatter,

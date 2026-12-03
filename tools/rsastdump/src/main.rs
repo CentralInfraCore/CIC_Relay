@@ -4,6 +4,7 @@
 use std::io::Write;
 use std::process::ExitCode;
 
+/// Dumps the files named on the command line as JSON on stdout; exit code 2 for no arguments.
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {

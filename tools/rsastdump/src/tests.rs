@@ -2,14 +2,17 @@
 
 use super::{dump_all, dump_file, dump_source, FileDump, Item};
 
+/// The sample source the unit tests dump.
 const SAMPLE: &str = include_str!("../testdata/sample.rs");
 
+/// The dump of the sample source; it must have no error.
 fn sample() -> FileDump {
     let d = dump_source("sample.rs", SAMPLE);
     assert!(d.error.is_none(), "{:?}", d.error);
     d
 }
 
+/// The item of `kind` and `name` in a dump; the test panics when there is none.
 fn find<'a>(d: &'a FileDump, kind: &str, name: &str) -> &'a Item {
     d.items
         .iter()

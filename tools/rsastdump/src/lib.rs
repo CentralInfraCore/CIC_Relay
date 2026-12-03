@@ -87,6 +87,7 @@ struct Scope {
 }
 
 impl Scope {
+    /// Collects the `use` declarations and `extern crate` names of one item list into a scope.
     fn collect(items: &[syn::Item]) -> Self {
         let mut s = Self::default();
         for it in items {
@@ -107,6 +108,7 @@ impl Scope {
         s
     }
 
+    /// Records one `use` tree, joining the prefix segments, and the names it brings into scope.
     fn add_use(&mut self, prefix: &mut Vec<String>, tree: &syn::UseTree) {
         match tree {
             syn::UseTree::Path(p) => {
@@ -153,6 +155,7 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// Resolves the leading segment of a path through `Self` and the scopes, giving the full segment list.
     fn resolve_segs(&self, mut segs: Vec<String>) -> Vec<String> {
         let Some(first) = segs.first() else {
             return segs;
@@ -179,6 +182,7 @@ impl Ctx<'_> {
         segs
     }
 
+    /// Resolves a path through the scopes and joins its segments with `::`.
     fn resolve(&self, path: &syn::Path) -> String {
         let segs = path.segments.iter().map(|s| s.ident.to_string()).collect();
         self.resolve_segs(segs).join("::")
@@ -207,6 +211,7 @@ struct Collector<'a> {
 }
 
 impl<'a> Collector<'a> {
+    /// A collector with nothing seen yet, resolving through `ctx`.
     fn new(ctx: &'a Ctx<'a>) -> Self {
         Self {
             ctx,
@@ -218,18 +223,21 @@ impl<'a> Collector<'a> {
         }
     }
 
+    /// Records a reference path once; a path with no `::` names nothing outside the item and is skipped.
     fn add_ref(&mut self, r: String) {
         if r.contains("::") && self.seen_refs.insert(r.clone()) {
             self.refs.push(r);
         }
     }
 
+    /// Records a call path once, in the order it was met.
     fn add_call(&mut self, c: String) {
         if self.seen_calls.insert(c.clone()) {
             self.calls.push(c);
         }
     }
 
+    /// Binds the typed parameters of a signature as local names with their types.
     fn params(&mut self, sig: &syn::Signature) {
         for arg in &sig.inputs {
             if let syn::FnArg::Typed(pt) = arg {
@@ -238,6 +246,7 @@ impl<'a> Collector<'a> {
         }
     }
 
+    /// Binds a plain identifier pattern to the type name of `ty`, when the type is a plain path.
     fn bind(&mut self, pat: &syn::Pat, ty: &syn::Type) {
         if let syn::Pat::Ident(id) = pat {
             if let Some(t) = self.ctx.type_name(ty) {
@@ -246,6 +255,7 @@ impl<'a> Collector<'a> {
         }
     }
 
+    /// The type name of a method-call receiver, for `self`, a bound local or a parenthesized one; `None` when it is not known.
     fn receiver_type(&self, e: &syn::Expr) -> Option<String> {
         match e {
             syn::Expr::Path(p) if p.qself.is_none() => {
@@ -261,6 +271,7 @@ impl<'a> Collector<'a> {
         }
     }
 
+    /// Gives the references and the calls, in the order they were first met.
     fn finish(self) -> (Vec<String>, Vec<String>) {
         (self.refs, self.calls)
     }
@@ -323,6 +334,7 @@ impl<'ast> Visit<'ast> for Collector<'_> {
     }
 }
 
+/// The doc comment text of an attribute list: outer attributes, or inner ones when `style_inner` is set.
 fn doc_text(attrs: &[syn::Attribute], style_inner: bool) -> String {
     let mut parts = Vec::new();
     for a in attrs {
@@ -347,6 +359,7 @@ fn doc_text(attrs: &[syn::Attribute], style_inner: bool) -> String {
         .join(" ")
 }
 
+/// Whether the attributes mark a test: `#[cfg(test)]` or a `test` attribute.
 fn is_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| {
         let p = a.path();
@@ -360,6 +373,7 @@ fn is_test(attrs: &[syn::Attribute]) -> bool {
     })
 }
 
+/// The visibility as source text: `pub`, `pub(crate)`, `pub(in path)` or `private`.
 fn visibility(v: &syn::Visibility) -> String {
     match v {
         syn::Visibility::Public(_) => "pub".to_string(),
@@ -386,6 +400,7 @@ fn type_short(ty: &syn::Type) -> String {
     }
 }
 
+/// The segment identifiers of a path joined with `::`, with no generic arguments.
 fn path_short(p: &syn::Path) -> String {
     p.segments
         .iter()
@@ -404,6 +419,7 @@ struct Dumper {
 }
 
 impl Dumper {
+    /// Walks one item list inside its own module scope.
     fn walk(&mut self, items: &[syn::Item]) {
         self.scopes.push(Scope::collect(items));
         for it in items {
@@ -412,6 +428,7 @@ impl Dumper {
         self.scopes.pop();
     }
 
+    /// A new item of `kind` with the module path, the test flag and the doc text of its attributes.
     fn base(&self, name: String, kind: &str, attrs: &[syn::Attribute]) -> Item {
         Item {
             name,
@@ -423,6 +440,7 @@ impl Dumper {
         }
     }
 
+    /// The resolved paths of the traits named in the `derive` attributes.
     fn derives(ctx: &Ctx<'_>, attrs: &[syn::Attribute]) -> Vec<String> {
         let mut out = Vec::new();
         for a in attrs.iter().filter(|a| a.path().is_ident("derive")) {
@@ -435,6 +453,7 @@ impl Dumper {
         out
     }
 
+    /// Dumps one item; a module is dumped with its content in the module path.
     fn item(&mut self, it: &syn::Item) {
         if let syn::Item::Mod(m) = it {
             let mut o = self.base(m.ident.to_string(), "mod", &m.attrs);
@@ -455,6 +474,7 @@ impl Dumper {
         self.items.extend(out);
     }
 
+    /// The objects (functions, types, constants and the like) one item declares, with what each references and calls.
     #[allow(clippy::too_many_lines)] // one arm per item kind reads best as one match
     fn objects(&self, it: &syn::Item) -> Vec<Item> {
         let mut out = Vec::new();
@@ -588,6 +608,7 @@ impl Dumper {
         out
     }
 
+    /// The methods of one `impl` block, each with the receiver and the self type the block names.
     fn impl_block(&self, i: &syn::ItemImpl) -> Vec<Item> {
         let receiver = type_short(&i.self_ty);
         let self_ty = {
