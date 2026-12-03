@@ -340,6 +340,8 @@ type PKIAssets struct {
 	// AcceptedProfiles are the ABI-profile pins (id, digest) of the admitted trust bundle (INT-12). Nil when no bundle is
 	// configured. Consuming them for profile admission is INT-05.
 	AcceptedProfiles []trustbundle.Profile
+	// EvaluatorPolicies are the digests of the evaluator policies the pinned trust bundle accepts.
+	EvaluatorPolicies []string
 	// ProfileSignAuthorities holds, per signer key_id, whether the bundle grants profile:sign (INT-05). Nil: no profile
 	// signature is accepted.
 	ProfileSignAuthorities map[string]bool

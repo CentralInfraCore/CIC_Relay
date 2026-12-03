@@ -272,6 +272,20 @@ func (p *moduleProject) cicFlowImports() map[string]bool {
 	return out
 }
 
+// evalImports returns the set of cic-eval host functions the module declares it imports.
+func (p *moduleProject) evalImports() map[string]bool {
+	out := map[string]bool{}
+	for _, imp := range p.ABI.Imports {
+		if imp.Module != "cic-eval" {
+			continue
+		}
+		for _, fn := range imp.Functions {
+			out[fn] = true
+		}
+	}
+	return out
+}
+
 // gitImports returns the set of git host functions the module declares it imports.
 func (p *moduleProject) gitImports() map[string]bool {
 	out := map[string]bool{}

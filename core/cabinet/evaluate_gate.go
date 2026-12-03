@@ -92,6 +92,10 @@ func moduleOf(b *ModuleProfileBinding) evalpolicy.Module {
 	return evalpolicy.Module{EnvelopeDigest: b.EnvelopeDigest, ProfileID: b.ProfileID, ProfileDigest: b.ProfileDigest}
 }
 
+// SetEvaluatorPolicy installs the admitted evaluator policy on a built service: the relay admits it after the trust bundle,
+// before any module is loaded or any call is served.
+func (c *cabinetService) SetEvaluatorPolicy(p *evalpolicy.Policy) { c.evaluatorPolicy = p }
+
 // grantEvaluation decides whether the step may ask for an evaluation (WP4-AUTH-2): a policy, a recorded execution, an
 // authenticated principal, a module whose executed identity is authenticated under the bound envelope, and a policy entry
 // for exactly that envelope and profile. It returns the policy the grant is taken from, or the reason of the refusal.
