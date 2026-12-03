@@ -16,6 +16,7 @@
 package boundrecord
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -217,6 +218,21 @@ func canonical(v any) []byte {
 		panic(err)
 	}
 	return objreqmap.CanonicalJSON(generic)
+}
+
+// Bytes is the canonical form of the input binding.
+func (b InputBinding) Bytes() []byte { return canonical(b) }
+
+// ParseInput reads an input binding from its canonical bytes; any other bytes, an unknown member included, are refused.
+func ParseInput(raw []byte) (InputBinding, error) {
+	var b InputBinding
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return InputBinding{}, fail(CodeIncomplete, "the input binding is not JSON: %v", err)
+	}
+	if !bytes.Equal(b.Bytes(), raw) {
+		return InputBinding{}, fail(CodeIncomplete, "the input binding is not in its canonical form")
+	}
+	return b, nil
 }
 
 // Digest of the input binding: what a result binding names.

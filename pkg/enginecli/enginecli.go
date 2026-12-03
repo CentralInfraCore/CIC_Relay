@@ -84,6 +84,8 @@ type Error struct {
 	Side string
 	// Detail is a human-readable explanation; it carries no engine-controlled data beyond a clipped message.
 	Detail string
+	// Response is the raw answer that was refused; nil when the process did not finish with one.
+	Response []byte
 }
 
 // Error renders the refusal.
@@ -176,6 +178,8 @@ type Result struct {
 	Engine Identity
 	// Protocol is the protocol of the accepted answer (what the client was configured for).
 	Protocol int
+	// Response is the raw answer, exactly as the process wrote it.
+	Response []byte
 }
 
 // envelope is the response document.
@@ -341,7 +345,17 @@ func (c *Client) Evaluate(ctx context.Context, request []byte) (*Result, error) 
 		}
 		exit = ee.ExitCode()
 	}
-	return c.accept(request, out.buf.Bytes(), exit)
+	raw := out.buf.Bytes()
+	res, err := c.accept(request, raw, exit)
+	if err != nil {
+		var refused *Error
+		if errors.As(err, &refused) {
+			refused.Response = raw
+		}
+		return nil, err
+	}
+	res.Response = raw
+	return res, nil
 }
 
 // accept reads the response strictly and checks every binding.
