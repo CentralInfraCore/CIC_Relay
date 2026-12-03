@@ -31,6 +31,30 @@ var authzFields = []string{"module_id", "envelope_digest", "profile_id", "profil
 // ctxFields is the fixed order of an execution-context record's fields.
 var ctxFields = []string{"workflow_id", "trust_mode", "principal", "realization_context_digest"}
 
+// ctxHeaderV3 heads an execution-context record that also carries the execution identity (WP4-EXEC-2).
+const ctxHeaderV3 = "CICEXECCTXv3"
+
+// executionIDField is the member only a version 3 context record has.
+const executionIDField = "execution_id"
+
+// ctxFieldsV3 is the fixed order of a version 3 execution-context record: version 2's fields, then the execution identity.
+var ctxFieldsV3 = []string{"workflow_id", "trust_mode", "principal", "realization_context_digest", executionIDField}
+
+// contextDigest recomputes the digest of an execution-context record in the form it claims: version 3 if it carries an
+// execution identity, version 2 otherwise. The header is part of the digest, so a record cannot pass as the other
+// version. A version 3 record with any further member is unusable: nothing outside the digest may travel with it.
+func contextDigest(rec map[string]any) (digest string, vals map[string]string, v3, ok bool) {
+	if _, v3 = rec[executionIDField]; !v3 {
+		digest, vals, ok = recordDigest(ctxHeader, ctxFields, rec)
+		return digest, vals, false, ok
+	}
+	if len(rec) != len(ctxFieldsV3) {
+		return "", nil, true, false
+	}
+	digest, vals, ok = recordDigest(ctxHeaderV3, ctxFieldsV3, rec)
+	return digest, vals, true, ok
+}
+
 // oneLine keeps a value on a single line, as the producer's canonical text does.
 func oneLine(s string) string { return strings.NewReplacer("\n", " ", "\r", " ").Replace(s) }
 
@@ -162,7 +186,7 @@ func checkContext(pos int, st map[string]any, v map[string]string, workflowID st
 		res.UnresolvedReferences = append(res.UnresolvedReferences, "execution_context:"+ref)
 		return
 	}
-	got, c, ok := recordDigest(ctxHeader, ctxFields, rec)
+	got, c, _, ok := contextDigest(rec)
 	if !ok {
 		fail("EXECUTION_CONTEXT_RECORD_INCOMPLETE: step %d", pos)
 		return

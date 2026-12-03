@@ -278,8 +278,9 @@ func NewCabinetService(ctx context.Context, schemas SchemaStore, modules ModuleS
 // dispatching to native or WASM implementations, and recording ProofTrace steps with input/output hashing.
 func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse, error) {
 	if c.traceV2 == nil {
-		return c.setxRun(ctx, in, nil)
+		return c.setxRun(ctx, in, nil) // no evidence is recorded, so there is no execution to identify
 	}
+	ctx = newExecution(ctx) // one identity per recorded execution, before the first authorization
 	// V2 trace recording is on: the run's result and error are returned exactly as without it; the V2 artifact is an
 	// additional evidence stream for the sink, for a failed run too (trace-on-failure).
 	rec := &traceV2Recorder{}
