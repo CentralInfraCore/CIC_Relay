@@ -258,7 +258,8 @@ impl<'a> Collector<'a> {
     /// The type name of a method-call receiver, for `self`, a bound local or a parenthesized one; `None` when it is not known.
     fn receiver_type(&self, e: &syn::Expr) -> Option<String> {
         match e {
-            syn::Expr::Path(p) if p.qself.is_none() => {
+            // A qualified path (`<T>::x`) has a leading colon in syn, so `get_ident` is `None` for it.
+            syn::Expr::Path(p) => {
                 let id = p.path.get_ident()?;
                 if id == "self" {
                     return self.ctx.self_ty.map(str::to_string);

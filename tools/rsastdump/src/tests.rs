@@ -228,3 +228,81 @@ fn read_error_and_dump_all() {
     assert!(json.get("error").is_none());
     assert_eq!(json["items"][10]["trait"], "std::fmt::Display");
 }
+
+/// A one-segment path that names a declared module stays as it is; only a longer path gets `self::`.
+#[test]
+fn single_segment_module_name_is_not_prefixed() {
+    let d = dump_source("m.rs", "mod m {}\nfn q() { m(); m::go(); }\n");
+    assert!(d.error.is_none(), "{:?}", d.error);
+    assert_eq!(find(&d, "fn", "q").calls, ["m", "self::m::go"]);
+}
+
+/// A parenthesized type and a parenthesized reference both carry the type of the receiver.
+#[test]
+fn receiver_types_through_parens_and_references() {
+    let src = "fn q(x: (Foo), y: (&Bar)) { x.a(); (&x).b(); y.c(); }\n";
+    let d = dump_source("p.rs", src);
+    assert!(d.error.is_none(), "{:?}", d.error);
+    assert_eq!(find(&d, "fn", "q").calls, ["Foo::a", "Foo::b", "Bar::c"]);
+}
+
+/// A qualified path (`<T as Trait>::Out`) is not a plain type name, so a call on it is untyped.
+#[test]
+fn qualified_path_types_are_not_plain() {
+    let src = "fn q(x: <T as Tr>::Out) { x.go(); }\nfn r() { let x: Foo = f(); (<u8>::x).go(); }\n";
+    let d = dump_source("q.rs", src);
+    assert!(d.error.is_none(), "{:?}", d.error);
+    assert!(!find(&d, "fn", "q").calls.iter().any(|c| c.ends_with("go")));
+    assert!(!find(&d, "fn", "r").calls.iter().any(|c| c.ends_with("go")));
+}
+
+/// A type in a none-delimited group (it comes from a macro) is read through, as a parenthesized one is.
+#[test]
+fn grouped_type_is_read_through() {
+    let ty = syn::Type::Group(syn::TypeGroup {
+        group_token: syn::token::Group::default(),
+        elem: Box::new(syn::parse_str::<syn::Type>("Foo").unwrap()),
+    });
+    let ctx = super::Ctx {
+        scopes: &[],
+        self_ty: None,
+    };
+    assert_eq!(ctx.type_name(&ty).as_deref(), Some("Foo"));
+    assert_eq!(super::type_short(&ty), "Foo");
+}
+
+/// An outer doc comment is not the inner one of the same module, and the inner one is not the outer.
+#[test]
+fn outer_and_inner_docs_are_kept_apart() {
+    let src = "/// outer\n#[derive(Debug)]\nmod m {\n    //! inner\n}\n";
+    let d = dump_source("d.rs", src);
+    assert!(d.error.is_none(), "{:?}", d.error);
+    assert_eq!(find(&d, "mod", "m").doc, "outer");
+}
+
+/// The receiver of an impl for a qualified path is written as it is, not read as a plain path.
+#[test]
+fn impl_for_a_qualified_path_keeps_its_text() {
+    let d = dump_source("i.rs", "impl Tr for <T as Bar>::Out {}\n");
+    assert!(d.error.is_none(), "{:?}", d.error);
+    let i = d.items.iter().find(|i| i.kind == "impl").unwrap();
+    assert_eq!(i.receiver.as_deref(), Some("<TasBar>::Out"));
+}
+
+/// The constants and types of an impl are read for what they mention.
+#[test]
+fn impl_consts_and_types_are_read() {
+    let src = "impl Tr for X { const A: a::One = 1; type Out = b::Two; }\n";
+    let d = dump_source("c.rs", src);
+    assert!(d.error.is_none(), "{:?}", d.error);
+    let i = d.items.iter().find(|i| i.kind == "impl").unwrap();
+    assert_eq!(i.refs, ["a::One", "b::Two"]);
+}
+
+/// The file name is reported on success, on a parse error and on a read error.
+#[test]
+fn the_file_name_is_always_reported() {
+    assert_eq!(dump_source("ok.rs", "fn f() {}").file, "ok.rs");
+    assert_eq!(dump_source("bad.rs", "fn x( {").file, "bad.rs");
+    assert_eq!(dump_file("/nonexistent/y.rs").file, "/nonexistent/y.rs");
+}
