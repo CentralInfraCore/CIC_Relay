@@ -88,8 +88,8 @@ type Policy struct {
 var (
 	// digestRE is sha256: and 64 lowercase hex.
 	digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	// profileRE is an ABI profile id.
-	profileRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+	// profileRE is an ABI profile id, <namespace>:<name>@<semver>, as the ABI profile itself defines it.
+	profileRE = regexp.MustCompile(`^[a-z][a-z0-9]*:[a-z][a-z0-9-]*@[0-9]+\.[0-9]+\.[0-9]+$`)
 	// contractRE is an evaluation contract id, cic-eval/<name>@<version>.
 	contractRE = regexp.MustCompile(`^cic-eval/[a-z0-9][a-z0-9-]{0,63}@[1-9][0-9]{0,8}$`)
 )
