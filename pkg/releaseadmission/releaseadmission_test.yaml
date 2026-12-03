@@ -292,3 +292,20 @@ objects:
   - assert.ErrorAs
   - assert.NotEqual
   - require.NoError
+- name: TestARefusalRendersTheProfileAndItsCategory
+  kind: func
+  description: 'A refusal of the strict YAML profile is a DIAGNOSTIC: whoever sees
+    only the error string has to be able to tell which profile refused the content
+    and under which category. The refusal travels out of the production entry point
+    ContentDigest as a plain error, so this checks the rendering on the value ContentDigest
+    really returns, not on a hand-built Refusal.'
+  references:
+  - require.NoError
+  - require.ErrorAs
+  - assert.Equal
+  calls:
+  - ContentDigest
+  - Error
+  - assert.Equal
+  - require.ErrorAs
+  - require.NoError
