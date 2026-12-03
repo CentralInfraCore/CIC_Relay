@@ -14,7 +14,8 @@ objects:
 - name: main
   kind: fn
   visibility: private
-  description: ''
+  description: Dumps the files named on the command line as JSON on stdout; exit code
+    2 for no arguments.
   references:
   - rsastdump::dump_all
   - serde_json::to_writer

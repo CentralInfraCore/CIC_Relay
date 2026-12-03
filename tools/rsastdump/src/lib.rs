@@ -360,7 +360,7 @@ fn doc_text(attrs: &[syn::Attribute], style_inner: bool) -> String {
         .join(" ")
 }
 
-/// Whether the attributes mark a test: `#[cfg(test)]` or a `test` attribute.
+/// Whether the attributes mark a test: a `cfg` that is exactly `test`, or a `test` attribute.
 fn is_test(attrs: &[syn::Attribute]) -> bool {
     attrs.iter().any(|a| {
         let p = a.path();

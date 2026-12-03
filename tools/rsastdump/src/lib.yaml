@@ -99,7 +99,8 @@ objects:
   kind: method
   receiver: Scope
   visibility: private
-  description: ''
+  description: Collects the `use` declarations and `extern crate` names of one item
+    list into a scope.
   references:
   - syn::Item
   - syn::Item::Use
@@ -111,7 +112,8 @@ objects:
   kind: method
   receiver: Scope
   visibility: private
-  description: ''
+  description: Records one `use` tree, joining the prefix segments, and the names
+    it brings into scope.
   references:
   - syn::UseTree
   - syn::UseTree::Path
@@ -130,14 +132,15 @@ objects:
   kind: method
   receiver: Ctx
   visibility: private
-  description: ''
+  description: Resolves the leading segment of a path through `Self` and the scopes,
+    giving the full segment list.
   references: []
   calls: []
 - name: resolve
   kind: method
   receiver: Ctx
   visibility: private
-  description: ''
+  description: Resolves a path through the scopes and joins its segments with `::`.
   references:
   - syn::Path
   calls:
@@ -165,28 +168,30 @@ objects:
   kind: method
   receiver: Collector
   visibility: private
-  description: ''
+  description: A collector with nothing seen yet, resolving through `ctx`.
   references: []
   calls: []
 - name: add_ref
   kind: method
   receiver: Collector
   visibility: private
-  description: ''
+  description: Records a reference path once; a path with no `::` names nothing outside
+    the item and is skipped.
   references: []
   calls: []
 - name: add_call
   kind: method
   receiver: Collector
   visibility: private
-  description: ''
+  description: Records a call path once, in the order it was met.
   references: []
   calls: []
 - name: params
   kind: method
   receiver: Collector
   visibility: private
-  description: ''
+  description: Binds the typed parameters of a signature as local names with their
+    types.
   references:
   - syn::Signature
   - syn::FnArg::Typed
@@ -196,7 +201,8 @@ objects:
   kind: method
   receiver: Collector
   visibility: private
-  description: ''
+  description: Binds a plain identifier pattern to the type name of `ty`, when the
+    type is a plain path.
   references:
   - syn::Pat
   - syn::Type
@@ -206,7 +212,8 @@ objects:
   kind: method
   receiver: Collector
   visibility: private
-  description: ''
+  description: The type name of a method-call receiver, for `self`, a bound local
+    or a parenthesized one; `None` when it is not known.
   references:
   - syn::Expr
   - syn::Expr::Path
@@ -218,7 +225,7 @@ objects:
   kind: method
   receiver: Collector
   visibility: private
-  description: ''
+  description: Gives the references and the calls, in the order they were first met.
   references: []
   calls: []
 - name: Visit for Collector
@@ -309,7 +316,7 @@ objects:
   kind: method
   receiver: Dumper
   visibility: private
-  description: ''
+  description: Walks one item list inside its own module scope.
   references:
   - syn::Item
   calls:
@@ -319,7 +326,8 @@ objects:
   kind: method
   receiver: Dumper
   visibility: private
-  description: ''
+  description: A new item of `kind` with the module path, the test flag and the doc
+    text of its attributes.
   references:
   - syn::Attribute
   calls:
@@ -330,7 +338,7 @@ objects:
   kind: method
   receiver: Dumper
   visibility: private
-  description: ''
+  description: The resolved paths of the traits named in the `derive` attributes.
   references:
   - syn::Attribute
   - syn::punctuated::Punctuated::parse_terminated
@@ -342,7 +350,7 @@ objects:
   kind: method
   receiver: Dumper
   visibility: private
-  description: ''
+  description: Dumps one item; a module is dumped with its content in the module path.
   references:
   - syn::Item
   - syn::Item::Mod
@@ -355,7 +363,8 @@ objects:
   kind: method
   receiver: Dumper
   visibility: private
-  description: ''
+  description: The objects (functions, types, constants and the like) one item declares,
+    with what each references and calls.
   references:
   - syn::Item
   - syn::Item::Fn
@@ -383,7 +392,8 @@ objects:
   kind: method
   receiver: Dumper
   visibility: private
-  description: ''
+  description: The methods of one `impl` block, each with the receiver and the self
+    type the block names.
   references:
   - syn::ItemImpl
   - syn::ImplItem::Fn
@@ -401,7 +411,8 @@ objects:
 - name: doc_text
   kind: fn
   visibility: private
-  description: ''
+  description: 'The doc comment text of an attribute list: outer attributes, or inner
+    ones when `style_inner` is set.'
   references:
   - syn::Attribute
   - syn::AttrStyle::Inner
@@ -414,14 +425,16 @@ objects:
 - name: is_test
   kind: fn
   visibility: private
-  description: ''
+  description: 'Whether the attributes mark a test: a `cfg` that is exactly `test`,
+    or a `test` attribute.'
   references:
   - syn::Attribute
   calls: []
 - name: visibility
   kind: fn
   visibility: private
-  description: ''
+  description: 'The visibility as source text: `pub`, `pub(crate)`, `pub(in path)`
+    or `private`.'
   references:
   - syn::Visibility
   - syn::Visibility::Public
@@ -444,7 +457,8 @@ objects:
 - name: path_short
   kind: fn
   visibility: private
-  description: ''
+  description: The segment identifiers of a path joined with `::`, with no generic
+    arguments.
   references:
   - syn::Path
   calls: []
