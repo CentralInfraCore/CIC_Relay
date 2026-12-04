@@ -81,6 +81,8 @@ A meglévő azonosítók vizsgálata: a `workflow_id` a workflow-definíciót ne
 - **WP4-HOST-6 (a hívás alakja).** Kérés: szigorú JSON, pontosan `contract_id`, `input_binding_b64` (a bemeneti kötés kanonikus bájtjai) és `request_b64`. Válasz: `ok`, hiba esetén `code`; elfogadott kiértékelésnél a nyers válasz, a verdikt, a host által számított digestek, a bináris pinje és a kiértékelő tájékoztató önbevallása. A válasz végrehajtást azonosító adatot nem tartalmaz (WP4-EXEC-4). Rögzített lépés minden hívása rekordot kap; ha a rekord nem írható, a válasz nem adható ki (`EVALUATION_NOT_RECORDED`).
 - **WP4-HOST-7 (a lista archív alakja).** Az interaction lista fájljában a kiértékelési rekord egyetlen tagú objektum: `{"CICEVALINTv1": "<a rekord pontos bájtjai>"}`. A listadigest sora a bájtok sha256-ja. További tag, hibás bájtalak vagy a pozíciótól eltérő `seq` elutasítás. Kizárólag küldési rekordokból álló lista digestje változatlan.
 
+- **WP4-HOST-8 (operátori bekötés a Relayben).** A WASM export `cic-eval.evaluate`, a `git` és `cic-flow` modulokkal azonos hívási ABI-val; a modul manifestje deklarálja az importot. Konfiguráció: `CIC_EVALUATOR_POLICY` (a policy útvonala; digestje a pinelt trust bundle listájában), `CIC_EVALUATOR_PATH` és `CIC_EVALUATOR_SHA256` (a `cic-eval/engine-process@2` futtatható állománya és pinje). Hiányzó konfiguráció mellett minden hívás elutasított; megnevezett, de hibás vagy el nem fogadott konfiguráció indítási hiba.
+
 ## 7. A kimenet és a bizonyíték tárolása (WP4-OUT, WP4-STORE)
 
 - **WP4-OUT-1.** A kötési lépés kimenete:

@@ -84,6 +84,7 @@ func loadTrustBundle(pkiAssets *PKIAssets, logger *logrus.Logger, now time.Time)
 	}
 	pkiAssets.ModuleSignAuthorities = adm.ModuleSign
 	pkiAssets.AcceptedProfiles = adm.Profiles
+	pkiAssets.EvaluatorPolicies = adm.EvaluatorPolicies
 	pkiAssets.ProfileSignAuthorities = adm.ProfileSign
 	pkiAssets.VerifierAttestAuthorities = adm.VerifierAttest
 	pkiAssets.RecorderAttestAuthorities = adm.RecorderAttest
