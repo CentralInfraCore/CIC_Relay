@@ -18,6 +18,7 @@ import (
 	"centralrelay/pkg/enginecli"
 	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalpolicy"
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
 )
 
@@ -114,6 +115,11 @@ func makeCICEvalHostSetupFn(host *evalhost.Host) func(ctx context.Context, r waz
 			WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 			WithResultNames("n").
 			Export("evaluate")
+		b.NewFunctionBuilder().
+			WithFunc(makeKeepFn()).
+			WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
+			WithResultNames("n").
+			Export("keep")
 		_, err := b.Instantiate(ctx)
 		return err
 	}
@@ -138,5 +144,40 @@ func makeEvaluateFn(host *evalhost.Host) func(context.Context, api.Module, uint3
 		}
 		log, _ := hostsign.LogFrom(ctx)
 		return gitWriteJSON(mod, outPtr, outLen, host.Evaluate(ctx, scope, log, wire))
+	}
+}
+
+// keepAnswer is what the keep call answers.
+type keepAnswer struct {
+	// OK is true when the object was collected.
+	OK bool `json:"ok"`
+	// Code is the refusal when not.
+	Code string `json:"code,omitempty"`
+	// Digest is the object's address.
+	Digest string `json:"digest,omitempty"`
+}
+
+// makeKeepFn serves one keep call: the request bytes are one object of the step's evidence (WP4-STORE). The scope and the
+// collection come from the call context, never from the guest.
+func makeKeepFn() func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
+	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
+		if cabinet.RefusedDuringInitialize(ctx) {
+			return gitWriteJSON(mod, outPtr, outLen, keepAnswer{Code: evalhost.CodeUnauthorized})
+		}
+		scope, ok := cabinet.EvaluationScopeFrom(ctx)
+		if !ok {
+			return gitWriteJSON(mod, outPtr, outLen, keepAnswer{Code: evalhost.CodeUnauthorized})
+		}
+		bag, _ := evidencestore.BagFrom(ctx)
+		var view []byte
+		readable := false
+		if reqLen <= evidencestore.MaxObjectBytes {
+			view, readable = mod.Memory().Read(reqPtr, reqLen)
+		}
+		if !readable {
+			bag = nil // an object that can not be read is an object that is not kept
+		}
+		digest, code := scope.Keep(bag, view)
+		return gitWriteJSON(mod, outPtr, outLen, keepAnswer{OK: code == "", Code: code, Digest: digest})
 	}
 }

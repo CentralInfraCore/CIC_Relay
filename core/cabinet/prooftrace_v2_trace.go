@@ -44,8 +44,9 @@ type StepScoper interface {
 	ScopeStep(ctx context.Context, step ExecutionGraphStep) context.Context
 }
 
-// TraceV2Sink receives the sealed V2 artifact of every run, successful or not.
-type TraceV2Sink func(ctx context.Context, artifact *ProofArtifactV2)
+// TraceV2Sink receives the sealed V2 artifact of every run, successful or not. Its error says the artifact or its evidence
+// was not persisted; it fails the call only where evidence is mandatory and the run was evaluated (WP4-STORE-2).
+type TraceV2Sink func(ctx context.Context, artifact *ProofArtifactV2) error
 
 // EmptyHostInteractionsDigestV2 is the CICHOSTINTv1 digest of an empty list.
 func EmptyHostInteractionsDigestV2() string {
@@ -84,8 +85,9 @@ type stepRecord struct {
 
 // traceV2Recorder collects the step records of one run.
 type traceV2Recorder struct {
-	graph []ExecutionGraphStep
-	steps []*stepRecord
+	evaluated bool // a step of the run completed an evaluate operation: its evidence is the run's evidence
+	graph     []ExecutionGraphStep
+	steps     []*stepRecord
 }
 
 // begin is one of the recorder hooks that tell the V2 trace how far a Setx step got; nil-safe, so the V1 path pays nothing.

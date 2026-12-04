@@ -106,6 +106,9 @@ A meglévő azonosítók vizsgálata: a `workflow_id` a workflow-definíciót ne
 - **WP4-STORE-2.** A Relay a bizonyítékot **nem** jelentheti perzisztáltnak, amíg minden felsorolt objektum tárolva és visszaolvasva nincs; ahol a bizonyíték kötelező, a végrehajtás az `evidence_required` úton hibázik.
 - **WP4-STORE-3.** Megőrzés: legalább addig, amíg az artifactot ellenőrizhetőnek tekintik. A PoC-ban nincs törlés. Törölt vagy elérhetetlen objektum mellett az artifact ellenőrzése **sikertelen**, nem kihagyott. A tár nem bizalmi gyökér: minden olvasott bájtot a verifier újra digestel.
 
+- **WP4-STORE-4 (a gyűjtés).** A host a saját bájtjait maga gyűjti (kötés, kérés, válasz, verdikt, policy, kimenet, rekordok). A modul által előállított objektumokat a `cic-eval.keep` hívás adja át: csak jogosított `evaluate` lépésben, inicializáláskor soha; korlát objektumonként 8 MiB, lépésenként 128 objektum és 32 MiB. Az át nem vett objektum a lépést elbuktatja (`EVIDENCE_NOT_STORED`). A hívás nem host-interakció: nem kerül a láncba.
+- **WP4-STORE-5 (a PoC tára).** A trace könyvtár `objects/` alkönyvtára, fájlnév a digest hexája. A perzisztálás minden hivatkozott digestet visszaolvas; sikeres kimenetnél a kötési rekordot és minden `cas:` locatorát is. Hiány esetén `persisted=false`, attestáció nincs; ahol a bizonyíték kötelező, a hívás `evidence_required` / `EVIDENCE_NOT_STORED` hibát ad. A tartalom helyességét ez nem ellenőrzi (8. szakasz).
+
 ### Sikertelen, megszakadt és tárolási hibás végrehajtás (WP4-FAIL)
 
 A hibás végrehajtás történeti bizonyítéka ugyanolyan értékű, mint a sikeresé.
@@ -124,7 +127,7 @@ A hibás végrehajtás történeti bizonyítéka ugyanolyan értékű, mint a si
 
 ### A kötési modul (WP4-MOD)
 
-- **WP4-MOD-1.** `cmd/cic-bind-module`: Go reactor (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`), egyetlen művelete `bind`; `wasi-reactor@1` életciklust kérő ABI-profil alatt fut. Egyetlen CIC importja `cic-eval.evaluate`.
+- **WP4-MOD-1.** `cmd/cic-bind-module`: Go reactor (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`), egyetlen művelete `bind`; `wasi-reactor@1` életciklust kérő ABI-profil alatt fut. CIC importjai: `cic-eval.evaluate` és `cic-eval.keep`.
 - **WP4-MOD-2.** A bemenet szigorú JSON; minden bájtsorozat base64. A kérést a modul vezeti le (WP4-REQ), a hívótól kérést nem vesz át. A lefedési szabályok a modul részei: más szabály más modulkiadás.
 - **WP4-MOD-3.** A kötési rekord locatorai `cas:sha256:…` alakúak, kizárólag tartalomból képzettek.
 - **WP4-MOD-4 (a hívó állításai).** A `verifiers` térkép, a `registry_commit`, a `scope_id` és a megfigyelés eredete a lépés bemenetéből jön; a rekord megismétli, nem igazolja őket.

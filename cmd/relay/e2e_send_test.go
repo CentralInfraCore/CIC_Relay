@@ -118,7 +118,7 @@ func runSendE2E(t *testing.T, realizationHost string) (*e2eRun, *stubDoer, *stub
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 5, HostSetupFn: makeCICFlowHostSetupFn(reg), InstanceBinding: reg.bindingFor},
 		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal, cabinet.EffectExternalRead), cabinet.WithPayloadValidator(operatorValidator{}),
 		cabinet.WithRealizationContext(realizationDigest),
-		cabinet.WithTraceV2(src, func(c context.Context, a *cabinet.ProofArtifactV2) { run.art = a; sink(c, a) }))
+		cabinet.WithTraceV2(src, func(c context.Context, a *cabinet.ProofArtifactV2) error { run.art = a; return sink(c, a) }))
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.(interface {

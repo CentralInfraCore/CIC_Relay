@@ -69,7 +69,7 @@ func honest(t *testing.T, calls *[]map[string]string, change func(a *evalhost.An
 
 func TestABindingAsksOnceAndGivesTheSealedRecord(t *testing.T) {
 	var calls []map[string]string
-	bound, err := Bind(input(t, nil), honest(t, &calls, nil))
+	bound, err := Bind(input(t, nil), honest(t, &calls, nil), holding(nil))
 	require.Nil(t, err)
 	require.Len(t, calls, 1)
 	assert.Equal(t, ContractID, calls[0]["contract_id"])
@@ -96,7 +96,7 @@ func TestABindingAsksOnceAndGivesTheSealedRecord(t *testing.T) {
 	}
 
 	// the same input gives the same bytes
-	again, err := Bind(input(t, nil), honest(t, &calls, nil))
+	again, err := Bind(input(t, nil), honest(t, &calls, nil), holding(nil))
 	require.Nil(t, err)
 	assert.Equal(t, bound.Output, again.Output)
 }
@@ -117,7 +117,7 @@ func TestAnInputOfAnotherFormIsRefusedBeforeAnyCall(t *testing.T) {
 		"a verifier missing":   {input(t, func(m map[string]any) { delete(m["verifiers"].(map[string]any), "schema") }), boundrecord.CodeIncomplete},
 	} {
 		var calls []map[string]string
-		bound, err := Bind(c.raw, honest(t, &calls, nil))
+		bound, err := Bind(c.raw, honest(t, &calls, nil), holding(nil))
 		require.NotNil(t, err, name)
 		assert.Nil(t, bound, name)
 		assert.Equal(t, c.code, err.Code, "%s: %s", name, err)
@@ -144,7 +144,7 @@ func TestOnlyAnAnswerToThisRequestIsBound(t *testing.T) {
 		}, boundrecord.CodeIncomplete},
 	} {
 		var calls []map[string]string
-		bound, err := Bind(input(t, nil), honest(t, &calls, c.change))
+		bound, err := Bind(input(t, nil), honest(t, &calls, c.change), holding(nil))
 		require.NotNil(t, err, name)
 		assert.Nil(t, bound, name)
 		assert.Equal(t, c.code, err.Code, "%s: %s", name, err)
@@ -155,7 +155,7 @@ func TestOnlyAnAnswerToThisRequestIsBound(t *testing.T) {
 		"no answer": func([]byte) ([]byte, error) { return nil, errors.New("gone") },
 		"not JSON":  func([]byte) ([]byte, error) { return []byte("x"), nil },
 	} {
-		_, err := Bind(input(t, nil), e)
+		_, err := Bind(input(t, nil), e, holding(nil))
 		require.NotNil(t, err, name)
 		assert.Equal(t, CodeHost, err.Code, name)
 	}
@@ -167,4 +167,43 @@ func TestTheEmbeddedRulesAreThePinnedOnes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(raw), string(rulesFile))
 	assert.Equal(t, RulesDigest, boundrecord.Digest(rulesFile))
+}
+
+// holding collects what it is handed, as the host does; into may be nil.
+func holding(into *[][]byte) Keep {
+	return func(o []byte) ([]byte, error) {
+		if into != nil {
+			*into = append(*into, append([]byte{}, o...))
+		}
+		return json.Marshal(map[string]any{"ok": true, "digest": boundrecord.Digest(o)})
+	}
+}
+
+func TestNoOutputUntilTheHostHoldsEveryObject(t *testing.T) {
+	var calls []map[string]string
+	var held [][]byte
+	bound, err := Bind(input(t, nil), honest(t, &calls, nil), holding(&held))
+	require.Nil(t, err)
+	assert.Equal(t, bound.Objects, held)
+
+	for name, answer := range map[string]func(o []byte) ([]byte, error){
+		"gone":     func([]byte) ([]byte, error) { return nil, errors.New("gone") },
+		"not JSON": func([]byte) ([]byte, error) { return []byte("x"), nil },
+		"refused": func(o []byte) ([]byte, error) {
+			return []byte(`{"ok":false,"code":"EVIDENCE_NOT_STORED","digest":"` + boundrecord.Digest(o) + `"}`), nil
+		},
+		"another object": func([]byte) ([]byte, error) { return []byte(`{"ok":true,"digest":"` + pin + `"}`), nil },
+	} {
+		// the last object is the one refused: nothing short of all is enough
+		n := 0
+		bound, err := Bind(input(t, nil), honest(t, &calls, nil), func(o []byte) ([]byte, error) {
+			if n++; n < len(held) {
+				return holding(nil)(o)
+			}
+			return answer(o)
+		})
+		require.NotNil(t, err, name)
+		assert.Nil(t, bound, name)
+		assert.Equal(t, CodeNotKept, err.Code, name)
+	}
 }

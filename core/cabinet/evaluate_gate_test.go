@@ -2,12 +2,18 @@ package cabinet
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"centralrelay/pkg/boundrecord"
+	"centralrelay/pkg/enginecli"
 	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalpolicy"
+	"centralrelay/pkg/evidencestore"
+	"centralrelay/pkg/hostsign"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -48,7 +54,7 @@ func newEvalFixture(t *testing.T) *evalFixture {
 	f := &evalFixture{host: new(MockCicWasmHost), module: evalpolicy.Module{EnvelopeDigest: evalEnvelope, ProfileID: b.ProfileID, ProfileDigest: b.ProfileDigest}}
 	f.svc = dispatchSvc(true, mod, f.host, b)
 	WithEffectPolicy(EffectLocal)(f.svc)
-	WithTraceV2(fakeSource{}, func(_ context.Context, a *ProofArtifactV2) { f.arts = append(f.arts, a) })(f.svc)
+	WithTraceV2(fakeSource{}, func(_ context.Context, a *ProofArtifactV2) error { f.arts = append(f.arts, a); return nil })(f.svc)
 	return f
 }
 
@@ -190,4 +196,102 @@ func TestTheEvaluateBoundaryHasALocalEffectOnly(t *testing.T) {
 		bad.Effect = effect
 		assert.ErrorContains(t, validateOperationShape(bad), `requires effect "local"`)
 	}
+}
+
+// The output of a completed evaluate step is part of its evidence, in the bytes the output digest is over; other steps and
+// unrecorded runs add nothing.
+func TestOnlyACompletedEvaluationKeepsItsOutput(t *testing.T) {
+	bag := evidencestore.NewBag()
+	ctx := evidencestore.WithBag(context.Background(), bag)
+	granted := &profileGate{grant: &evalpolicy.Policy{}}
+	for _, c := range []struct {
+		rec  *traceV2Recorder
+		gate *profileGate
+	}{{nil, granted}, {&traceV2Recorder{}, nil}, {&traceV2Recorder{}, &profileGate{}}} {
+		require.NoError(t, keepOutput(ctx, c.rec, c.gate, "x"))
+		if c.rec != nil {
+			assert.False(t, c.rec.evaluated)
+		}
+	}
+	assert.Empty(t, bag.Objects())
+
+	rec := &traceV2Recorder{}
+	require.NoError(t, keepOutput(context.Background(), rec, granted, "x"))
+	assert.True(t, rec.evaluated)
+	result := map[string]any{"b": 1.0, "a": "x"}
+	require.NoError(t, keepOutput(ctx, rec, granted, result))
+	want, err := hashValue(result)
+	require.NoError(t, err)
+	require.Len(t, bag.Objects(), 1)
+	assert.Equal(t, "sha256:"+want, evidencestore.Digest(bag.Objects()[0]))
+	assert.Error(t, keepOutput(ctx, rec, granted, make(chan int)))
+	assert.Error(t, keepOutput(ctx, rec, granted, strings.Repeat("x", evidencestore.MaxObjectBytes)))
+}
+
+// A sink that fails matters only where evidence is mandatory and the run was evaluated; a failed run keeps its own error.
+func TestALostEvidenceFailsOnlyAnEvaluatedRunThatRequiresIt(t *testing.T) {
+	for name, c := range map[string]struct {
+		required, evaluates bool
+		sink                error
+		lost                bool
+	}{
+		"stored":                 {true, true, nil, false},
+		"not required":           {false, true, assert.AnError, false},
+		"not evaluated":          {true, false, assert.AnError, false},
+		"required and evaluated": {true, true, assert.AnError, true},
+	} {
+		f := newEvalFixture(t)
+		p := answeringPolicy(t, f.module)
+		WithTraceV2(fakeSource{}, func(context.Context, *ProofArtifactV2) error { return c.sink })(f.svc)
+		WithRecorder(okRecorder{})(f.svc)
+		WithEvidenceRequired(c.required)(f.svc)
+		if c.evaluates {
+			WithEvaluatorPolicy(p)(f.svc)
+		}
+		f.host.On("Call", mock.Anything, "describe", mock.Anything, mock.Anything).Return(`{"data":"o"}`, "null").Run(func(args mock.Arguments) {
+			ctx := args.Get(0).(context.Context)
+			if s, ok := EvaluationScopeFrom(ctx); ok {
+				require.True(t, evaluateAccepted(t, ctx, s, p).OK)
+			}
+		})
+		err := f.run(t, authenticatedCtx())
+		assert.Equal(t, c.lost, errors.Is(err, ErrEvidenceRequired), "%s: %v", name, err)
+	}
+}
+
+type okRecorder struct{}
+
+func (okRecorder) Record(context.Context, string, interface{}) error { return nil }
+
+type fixedRunner struct{}
+
+func (fixedRunner) Evaluate(context.Context, []byte) (*enginecli.Result, error) {
+	return &enginecli.Result{Response: []byte("answer"), Verdict: []byte("verdict")}, nil
+}
+
+// evaluateAccepted makes the one evaluation of a step with an evaluator the policy of grantPolicy allows.
+func evaluateAccepted(t *testing.T, ctx context.Context, s *evalhost.Scope, p *evalpolicy.Policy) evalhost.Answer {
+	t.Helper()
+	pin := "sha256:" + strings.Repeat("0", 64)
+	h, err := evalhost.New(map[string]evalhost.Evaluator{"cic-eval/engine-process@2": {BinarySHA256: pin, Runner: fixedRunner{}}})
+	require.NoError(t, err)
+	request := []byte(`{"protocol":2}`)
+	var input boundrecord.InputBinding
+	input.Request.Digest = boundrecord.Digest(request)
+	call, err := json.Marshal(map[string]string{"contract_id": "cic-eval/engine-process@2",
+		"input_binding_b64": base64.StdEncoding.EncodeToString(input.Bytes()), "request_b64": base64.StdEncoding.EncodeToString(request)})
+	require.NoError(t, err)
+	return h.Evaluate(ctx, s, hostsign.NewLog(), call)
+}
+
+// answeringPolicy grants the module and allows the evaluator evaluateAccepted runs.
+func answeringPolicy(t *testing.T, module evalpolicy.Module) *evalpolicy.Policy {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"kind": evalpolicy.Kind, "version": evalpolicy.Version, "binding_modules": []evalpolicy.Module{module},
+		"contracts": []any{map[string]any{"contract_id": "cic-eval/engine-process@2",
+			"evaluators": []any{map[string]string{"binary_sha256": "sha256:" + strings.Repeat("0", 64), "label": "l"}}}}})
+	require.NoError(t, err)
+	p, err := evalpolicy.Admit(raw, []string{evalpolicy.Digest(raw)})
+	require.NoError(t, err)
+	return p
 }
