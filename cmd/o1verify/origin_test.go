@@ -32,7 +32,7 @@ func observationClaim(t *testing.T, extra ...string) map[string]any {
 	result := resultOf(doc)
 	assert.Equal(t, "ACCEPTED", result["acceptance"])
 	assert.Equal(t, "NOT_ACCEPTED", result["full_acceptance"])
-	assert.Equal(t, "5", result["verifier"].(map[string]any)["version"])
+	assert.Equal(t, "6", result["verifier"].(map[string]any)["version"])
 	for _, c := range result["claims"].([]any) {
 		if claim := c.(map[string]any); claim["id"] == "observation_response_binding" {
 			return claim

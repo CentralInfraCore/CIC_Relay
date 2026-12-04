@@ -110,11 +110,15 @@ func TestTheReferenceVectorsAreEstablished(t *testing.T) {
 		res, c := r.verify(t)
 		require.Empty(t, res.Problems, v.Declaration)
 		require.Equal(t, VerdictVerified, res.EvidenceVerdict, res.UnresolvedReferences)
-		require.Equal(t, ClaimEstablished, c.Status, "%s: %s", v.Declaration, c.Reason)
+		assert.Equal(t, ReasonNoEvaluatedStep, c.Reason, "composed, but nothing was decided on it")
+		got := res.composition
+		require.Empty(t, got.reason, v.Declaration)
 		last := len(r.steps) - 1
-		assert.Equal(t, []int{last}, c.Steps)
-		assert.Len(t, c.Basis, len(r.steps), "every step on the path is pinned")
-		for _, m := range c.Members {
+		assert.Equal(t, []int{last}, got.steps)
+		assert.Len(t, got.basis, len(r.steps), "every step on the path is pinned")
+		covered := claims(VerdictVerified, []int{last}, observationOrigin{}, got)[7]
+		assert.Equal(t, Claim{ID: ClaimInputComposition, Status: ClaimEstablished, Mandatory: true, Steps: got.steps, Basis: got.basis, Members: got.members}, covered)
+		for _, m := range got.members {
 			src := r.steps[m.SourceStep]
 			if m.Origin == OriginCaller {
 				assert.Equal(t, src["input_digest"], m.SourceDigest, m.Target)
@@ -245,4 +249,26 @@ func TestTheFirstUnreadableStepIsNamed(t *testing.T) {
 	r.steps[0]["name"], r.steps[1]["name"] = "nonsense", "more nonsense"
 	res, _ := r.verify(t)
 	assert.Equal(t, []string{"COMPOSITION_INVALID: step 0: its text cannot be read in an artifact that composes inputs"}, res.Problems)
+}
+
+// A verified composition beside the evaluated step does not establish the claim: the evaluated input itself must be one.
+func TestTheEvaluatedInputItselfMustBeComposed(t *testing.T) {
+	composed := inputComposition{steps: []int{1, 3}}
+	for name, c := range map[string]struct {
+		evaluated []int
+		reason    string
+	}{
+		"the composing steps":          {[]int{1, 3}, ""},
+		"one of them":                  {[]int{3}, ""},
+		"a step beside them":           {[]int{2}, ReasonEvaluatedInputNotComposed},
+		"one composed and one not":     {[]int{1, 2}, ReasonEvaluatedInputNotComposed},
+		"a step reading their results": {[]int{4}, ReasonEvaluatedInputNotComposed},
+		"nothing evaluated":            {nil, ReasonNoEvaluatedStep},
+	} {
+		claim := claims(VerdictVerified, c.evaluated, observationOrigin{}, composed)[7]
+		require.Equal(t, ClaimInputComposition, claim.ID)
+		assert.Equal(t, c.reason, claim.Reason, name)
+		assert.Equal(t, c.reason == "", claim.Status == ClaimEstablished, name)
+	}
+	assert.Equal(t, ReasonStepTextNotPinned, inputComposition{reason: ReasonStepTextNotPinned}.covers(nil), "what the composition lacks is named first")
 }
