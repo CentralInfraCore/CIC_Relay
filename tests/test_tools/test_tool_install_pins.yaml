@@ -1,0 +1,11 @@
+---
+package: test_tool_install_pins
+description: Checks that every workflow and make target installing a cargo measuring tool names the version the
+  measurement pins accept.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []

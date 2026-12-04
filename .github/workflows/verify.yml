@@ -309,7 +309,7 @@ jobs:
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@v2
         with:
-          tool: cargo-llvm-cov
+          tool: cargo-llvm-cov@0.9.2
 
       - name: Resolve the measurement reference (pins from the base, not the pull request)
         uses: ./.github/actions/measurement-reference
