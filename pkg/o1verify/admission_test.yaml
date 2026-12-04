@@ -1,0 +1,11 @@
+---
+package: o1verify
+description: Tests of the admission of evaluated schemas against the independent registry release vectors and the
+  recorded run.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []

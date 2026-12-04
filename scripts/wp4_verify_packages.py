@@ -45,7 +45,7 @@ POLICY = "sha256:" + hashlib.sha256(b"cic-wp4-acceptance-policy/1").hexdigest()
 
 
 def pins(package):
-    """The operator pins of the observation binding and the step texts, where the package has them."""
+    """The operator pins of the observation binding, the step texts and the release policy, where the package has them."""
     path = package / "pins.json"
     if not path.is_file():
         return []
@@ -58,6 +58,13 @@ def pins(package):
     ]
     if "step_texts" in given:
         flags += ["--accept-step-text", ",".join(given["step_texts"])]
+    if "release_policy" in given:
+        flags += [
+            "--release-policy",
+            "/p/release-policy.json",
+            "--release-policy-digest",
+            given["release_policy"],
+        ]
     return flags
 
 
@@ -152,12 +159,12 @@ def main():
             f"{got} {result.get('problems')}",
         )
         claim = {c["id"]: c["status"] for c in result["claims"]}
-        unproven = [
-            i
-            for i in ORIGIN
-            if i != "observation_response_binding"
-            or BOUND.get(name, ("",))[0] != "ESTABLISHED"
-        ]
+        proven = set()
+        if BOUND.get(name, ("",))[0] == "ESTABLISHED":
+            proven.add("observation_response_binding")
+        if name in COMPOSED:
+            proven.add("schema_release_admission")
+        unproven = [i for i in ORIGIN if i not in proven]
         expect(
             f"{name}: the unproven origins stay open and the full acceptance is refused",
             result["full_acceptance"] == "NOT_ACCEPTED"
@@ -179,17 +186,21 @@ def main():
                 claim["step_input_composition"] == "ESTABLISHED",
                 result,
             )
-            _, unpinned = verify(package, binary, image, pinned=False)
-            composition = next(
-                c
-                for c in unpinned["result"]["claims"]
-                if c["id"] == "step_input_composition"
-            )
             expect(
-                f"{name}: without the pinned step texts it is not established",
-                (composition["status"], composition.get("reason"))
-                == ("NOT_ESTABLISHED", "STEP_TEXT_NOT_PINNED"),
-                composition,
+                f"{name}: the evaluated schema is an admitted synthetic release",
+                claim["schema_release_admission"] == "ESTABLISHED",
+                result,
+            )
+            _, unpinned = verify(package, binary, image, pinned=False)
+            reasons = {c["id"]: c.get("reason") for c in unpinned["result"]["claims"]}
+            expect(
+                f"{name}: without the operator's pins neither is established",
+                (
+                    reasons["step_input_composition"],
+                    reasons["schema_release_admission"],
+                )
+                == ("STEP_TEXT_NOT_PINNED", "NO_RELEASE_POLICY"),
+                reasons,
             )
         if want == "ACCEPTED":
             expect(

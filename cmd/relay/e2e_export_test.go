@@ -60,6 +60,10 @@ func exportRun(t *testing.T, name string, run *e2eRun, acceptance string) {
 		if len(run.stepTexts) > 0 {
 			given["step_texts"] = run.stepTexts
 		}
+		if len(run.releasePolicy) > 0 {
+			write("release-policy.json", run.releasePolicy)
+			given["release_policy"] = sha256Of(run.releasePolicy)
+		}
 		pins, err := json.Marshal(given)
 		require.NoError(t, err)
 		write("pins.json", pins)
