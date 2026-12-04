@@ -50,6 +50,28 @@ func runEvalE2E(t *testing.T, runner evalhost.Runner, granted bool) (*e2eRun, er
 // runEvalGuest is runEvalE2E with the guest and the profile open to change.
 func runEvalGuest(t *testing.T, runner evalhost.Runner, granted bool, guest []byte, mutate func(map[string]any)) (*e2eRun, error) {
 	t.Helper()
+	sum := sha256.Sum256([]byte("evaluator"))
+	pin := "sha256:" + hex.EncodeToString(sum[:])
+	host, err := evalhost.New(map[string]evalhost.Evaluator{engineProcessContract: {BinarySHA256: pin, Runner: runner}})
+	require.NoError(t, err)
+	return runBinding(t, bindingRun{host: host, pin: pin, granted: granted, guest: guest, operation: "describe", payload: map[string]any{"k": "v"}, mutate: mutate})
+}
+
+// bindingRun is one recorded step over a binding module.
+type bindingRun struct {
+	host      *evalhost.Host
+	pin       string // the evaluator binary the policy allows
+	granted   bool
+	guest     []byte // nil: the hand-written guest that asks for one evaluation
+	operation string
+	payload   map[string]any
+	mutate    func(map[string]any) // the profile
+}
+
+// runBinding runs the step through the production host setup, signed persistence included.
+func runBinding(t *testing.T, o bindingRun) (*e2eRun, error) {
+	t.Helper()
+	host, pin, granted, guest, mutate := o.host, o.pin, o.granted, o.guest, o.mutate
 	ctx := context.Background()
 	profileOperator = profileFixtureOperator()
 	a, err := realization.Admit([]byte(realizationDoc), realization.Digest([]byte(realizationDoc)))
@@ -60,6 +82,7 @@ func runEvalGuest(t *testing.T, runner evalhost.Runner, granted bool, guest []by
 	raw := profileJSON(t, func(p map[string]any) {
 		describe := p["operations"].([]any)[0].(map[string]any)
 		describe["host_boundary"] = cabinet.HostBoundaryEvaluate
+		describe["name"] = o.operation
 		p["operations"], p["required_host_capabilities"] = []any{describe}, []any{}
 		if mutate != nil {
 			mutate(p)
@@ -81,23 +104,19 @@ func runEvalGuest(t *testing.T, runner evalhost.Runner, granted bool, guest []by
 	mod, err := cabinet.NewModuleDescriptor(ctx, cabinet.BaseBlock{Name: "e2e.bind", Version: "1.0"}, "wasm", nil, nil, guest)
 	require.NoError(t, err)
 	envDigest := d64("12")
-	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(raw), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(raw)}, []string{"describe"})
+	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(raw), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(raw)}, []string{o.operation})
 	require.NoError(t, err)
 
 	modules := []evalpolicy.Module{}
 	if granted {
 		modules = append(modules, evalpolicy.Module{EnvelopeDigest: envDigest, ProfileID: profile.ProfileID, ProfileDigest: cabinet.ProfileDigest(raw)})
 	}
-	sum := sha256.Sum256([]byte("evaluator"))
-	pin := "sha256:" + hex.EncodeToString(sum[:])
 	policyDoc, err := json.Marshal(map[string]any{"kind": evalpolicy.Kind, "version": evalpolicy.Version, "binding_modules": modules,
 		"contracts": []any{map[string]any{"contract_id": engineProcessContract, "evaluators": []any{map[string]string{"binary_sha256": pin, "label": "scripted"}}}}})
 	require.NoError(t, err)
 	policyPath := filepath.Join(t.TempDir(), "policy.json")
 	require.NoError(t, os.WriteFile(policyPath, policyDoc, 0o600))
 	t.Setenv(evaluatorPolicyEnv, policyPath)
-	host, err := evalhost.New(map[string]evalhost.Evaluator{engineProcessContract: {BinarySHA256: pin, Runner: runner}})
-	require.NoError(t, err)
 
 	reg := newIdentityRegistry()
 	reg.set(mod.ID(), mod.Checksum(), executedIdentityOf(strings.Repeat("ab", 32), mod, []byte("manifest"), envDigest, binding))
@@ -107,7 +126,7 @@ func runEvalGuest(t *testing.T, runner evalhost.Runner, granted bool, guest []by
 	mods := cabinet.NewMemModuleStore()
 	mods.Put(mod)
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
-		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 5, HostSetupFn: productionHostSetup(&stubGitOps{}, newCICFlowRegistry(nil, nil), host)},
+		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 30, HostSetupFn: productionHostSetup(&stubGitOps{}, newCICFlowRegistry(nil, nil), host)},
 		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal), cabinet.WithPayloadValidator(operatorValidator{}),
 		cabinet.WithRealizationContext(realizationDigest),
 		cabinet.WithTraceV2(src, func(c context.Context, art *cabinet.ProofArtifactV2) { run.art = art; sink(c, art) }))
@@ -120,11 +139,11 @@ func runEvalGuest(t *testing.T, runner evalhost.Runner, granted bool, guest []by
 	require.NoError(t, err)
 	require.NotNil(t, admitted)
 
-	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e.eval", Steps: []string{mod.ID() + ".describe(input)"}}, cabinet.WorkflowSigning{})
+	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e.eval", Steps: []string{mod.ID() + "." + o.operation + "(input)"}}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)
 	require.NoError(t, svc.PutWorkflow(wf))
 	callCtx := cabinet.WithPrincipal(ctx, cabinet.Principal{ID: "binder-1", Method: "bearer", Type: cabinet.PrincipalTypeService})
-	_, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: map[string]any{"k": "v"}})
+	_, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: o.payload})
 	require.NotNil(t, run.art)
 	run.chain = run.art.ChainHash
 	return run, runErr

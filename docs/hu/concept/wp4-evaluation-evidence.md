@@ -117,6 +117,18 @@ A hibás végrehajtás történeti bizonyítéka ugyanolyan értékű, mint a si
 - **WP4-FAIL-4.** Tárolási hiba: a Relay nem jelent perzisztált bizonyítékot, a meglévő bizonyíték-státusz hibakódot ad, és ahol a bizonyíték kötelező, a válasz kimondja, hogy a végrehajtás **megtörtént**, de a bizonyítéka nem maradt meg. Ugyanazon bájtok újratárolása megengedett; a kiértékelés megismétlése új végrehajtás, új `execution_id`-vel.
 - **WP4-FAIL-5.** Ha a host a lánc lezárása előtt áll le, artifact nem biztos, hogy keletkezik. A tárban maradt objektumok önmagukban nem bizonyítékok, és az artifact hiánya sem a lefutást, sem az elmaradást nem bizonyítja. Új naplómechanizmust ez a szöveg nem vezet be.
 
+### A kérés levezetése (WP4-REQ)
+
+- **WP4-REQ-1.** A kérés a kötött anyagból **levezetett**: az `intent` és a `plan` a térképből, az `observation` lista a terv minden útvonalára a lefedés-levezetésből, az `observed` oldal pedig pontosan a nyers válasz `state` értékei az `observed` lefedésű útvonalakra. A bemeneti kötés ellenőrzése bájtra ezt a kérést fogadja el; más tartalom, többlet-tag vagy hiány elutasítás.
+- **WP4-REQ-2 (korlát).** Ez a változat csak felső szintű skalár útvonalra ad kérést. Olyan útvonalra, amelynek lefedése `observed`, de a `state` nem tartalmaz saját értéket (származtatott mező), nincs kérés: elutasítás.
+
+### A kötési modul (WP4-MOD)
+
+- **WP4-MOD-1.** `cmd/cic-bind-module`: Go reactor (`GOOS=wasip1 GOARCH=wasm -buildmode=c-shared`), egyetlen művelete `bind`; `wasi-reactor@1` életciklust kérő ABI-profil alatt fut. Egyetlen CIC importja `cic-eval.evaluate`.
+- **WP4-MOD-2.** A bemenet szigorú JSON; minden bájtsorozat base64. A kérést a modul vezeti le (WP4-REQ), a hívótól kérést nem vesz át. A lefedési szabályok a modul részei: más szabály más modulkiadás.
+- **WP4-MOD-3.** A kötési rekord locatorai `cas:sha256:…` alakúak, kizárólag tartalomból képzettek.
+- **WP4-MOD-4 (a hívó állításai).** A `verifiers` térkép, a `registry_commit`, a `scope_id` és a megfigyelés eredete a lépés bemenetéből jön; a rekord megismétli, nem igazolja őket.
+
 ## 8. Ellenőrzés (WP4-VER)
 
 ### 8.1 Az illeszkedés teljes feltételrendszere

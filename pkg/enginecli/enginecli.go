@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 
 	"centralrelay/pkg/strictjson"
@@ -317,8 +316,7 @@ func (c *Client) Evaluate(ctx context.Context, request []byte) (*Result, error) 
 	cmd.Env = []string{}
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(request)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	ownGroup(cmd)
 	cmd.WaitDelay = waitDelay
 	out := &limitedBuffer{max: c.cfg.MaxResponseBytes}
 	out.onExceed = func() { cancel() }
@@ -330,7 +328,7 @@ func (c *Client) Evaluate(ctx context.Context, request []byte) (*Result, error) 
 	}
 	werr := cmd.Wait()
 	// a leftover child of the engine must not survive it
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	_ = killGroup(cmd)
 	if out.exceeded {
 		return nil, fail(CodeResponseTooLarge, "the engine wrote more than %d bytes", c.cfg.MaxResponseBytes)
 	}
