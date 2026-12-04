@@ -10,8 +10,11 @@ import (
 	"os"
 )
 
+// exit ends the native build; a test replaces it.
+var exit = os.Exit
+
 // main of a native build only says what the command is for: the module exists as WASI.
 func main() {
 	fmt.Fprintln(os.Stderr, "cic-bind-module is a WASI module: build it with GOOS=wasip1 GOARCH=wasm -buildmode=c-shared")
-	os.Exit(2)
+	exit(2)
 }
