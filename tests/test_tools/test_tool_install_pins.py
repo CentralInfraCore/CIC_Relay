@@ -34,7 +34,9 @@ def installed_by_workflows():
 
 def test_every_workflow_install_names_the_pinned_version():
     want, found = pinned(), installed_by_workflows()
-    assert {name for _, name, _ in found} == set(want), "both tools are installed somewhere"
+    assert {name for _, name, _ in found} == set(
+        want
+    ), "both tools are installed somewhere"
     assert [f for f in found if f[2] != want[f[1]]] == []
 
 
