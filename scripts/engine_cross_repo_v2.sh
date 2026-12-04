@@ -19,4 +19,6 @@ OUT=$(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOFLAGS=-buildvcs=f
 echo "$OUT"
 if echo "$OUT" | grep -q -- '--- SKIP'; then echo "FAIL: the acceptance tests were skipped" >&2; exit 1; fi
 [ "$(echo "$OUT" | grep -c -- '--- PASS: TestRealEngineV2')" -ge 3 ] || { echo "FAIL: fewer acceptance tests passed than expected" >&2; exit 1; }
+# the response-binding acceptance (answers of the real evaluator, rewritten by a test-only interceptor) must have run and passed as a whole
+echo "$OUT" | grep -q -- '--- PASS: TestRealEngineV2ResponseBinding ' || { echo "FAIL: the response-binding acceptance did not pass" >&2; exit 1; }
 echo "ENGINE CROSS-REPO ACCEPTANCE: PASS"
