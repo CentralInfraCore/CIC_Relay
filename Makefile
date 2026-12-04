@@ -331,7 +331,7 @@ coverage-rust: ## Rust line-coverage gate (cargo-llvm-cov, fail under RUST_COV_M
 	@echo "Rust coverage (min $(RUST_COV_MIN)%)..."
 	$(call RUST_EXEC, export PATH="/cargo/bin:$$PATH"; \
 		rustup component add llvm-tools-preview >/dev/null 2>&1 || true; \
-		command -v cargo-llvm-cov >/dev/null 2>&1 || cargo install cargo-llvm-cov --locked >/dev/null 2>&1; \
+		command -v cargo-llvm-cov >/dev/null 2>&1 || cargo install cargo-llvm-cov --version 0.9.2 --locked >/dev/null 2>&1; \
 		cargo llvm-cov --all --locked --fail-under-lines $(RUST_COV_MIN))
 
 deny-rust: ## Rust supply-chain gate (cargo-deny: advisories/licenses/bans/sources)
@@ -561,7 +561,7 @@ mutate-all: ## Run mutation testing on all critical packages (efficacy ≥ 90%)
 mutate-rust: ## Rust mutation testing (cargo-mutants; fails on surviving mutants)
 	@echo "cargo-mutants (Rust)..."
 	$(call RUST_EXEC, export PATH="/cargo/bin:$$PATH"; \
-		command -v cargo-mutants >/dev/null 2>&1 || cargo install cargo-mutants --locked >/dev/null 2>&1; \
+		command -v cargo-mutants >/dev/null 2>&1 || cargo install cargo-mutants --version 27.1.0 --locked >/dev/null 2>&1; \
 		cargo mutants --workspace --output /target/mutants)
 
 coverage-threshold: coverage ## Fail if coverage < $(COVERAGE_MIN)%
