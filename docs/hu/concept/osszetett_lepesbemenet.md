@@ -9,10 +9,10 @@ Szerződés: `cic-factory` `docs/poc-origin/input-composition-contract-2026-12-0
 |---|---|
 | nyelvtan, adatút, belépési szabály, összeállítás (`pkg/stepinput`) | kód és teszt; független referencia-vektorok (`testdata/make_vectors.py`) |
 | végrehajtás (`core/cabinet`) és megőrzés (`cmd/relay`) | kód és teszt |
-| verifier: újraösszeállítás, IC-8, IC-9, IC-11 | **nincs** |
+| verifier: újraösszeállítás, IC-8–IC-11 (`pkg/o1verify/composition.go`, verzió `6`) | kód és teszt, a független vektorokkal és egy a cabinet által készített futással |
 | valódi Engine-nel és valódi modullal végig | **nincs mérve** |
 
-Amíg a verifier nincs kész, a futás **nem** igazolja a bemenet eredetét: a képesség scaffold.
+Amíg a valódi Engine-nel és modullal végig nincs mérve, a képesség **scaffold**.
 
 ## Végrehajtás
 
@@ -30,6 +30,23 @@ binder@1.0.bind({observation_b64=observed.result#b64, scope_id=input.scope_id}) 
   korábbi átírása (például hibás UTF-8 cseréje a HTTP-dekódoláskor) innen nem látható.
 - Megőrzött objektumok: az összeállított bemenet, a hivatkozott lépéskimenetek és a hivatkozott eredeti input.
   Ha az evidencia nem tárolható, a futás hibás, az `evidenceRequired` beállítástól függetlenül.
+
+## Ellenőrzés
+
+`o1verify --evidence <objects> --accept-step-text sha256:…,…`: az operátor az adatút **minden** lépésének (források,
+összeállítók, az eredményt tovább olvasók) szövegdigestjét pineli.
+
+| Eset | Eredmény |
+|---|---|
+| minden sikeres kiértékelt lépés maga összeállító, az újraépített objektum digestje a lépés `input_digest`-je, a bemenet és a források megőrzöttek, a pinek megvannak | `step_input_composition` igazolt; a `members` tagonként `step` vagy `caller` eredetet ad |
+| nincs kiértékelt lépés, vagy egy kiértékelt lépés nem összeállítást olvas (`EVALUATED_INPUT_NOT_COMPOSED`) | `NOT_ESTABLISHED`; egy a kiértékeléstől független igazolt összeállítás nem elég |
+| hiányzó pin, hiányzó vagy módosított megőrzött objektum, hiányzó referencialépés, nem sikerült összeállító lépés | `NOT_ESTABLISHED`, névvel; az evidence-verdiktet nem változtatja |
+| eltérő, többlet- vagy hiányzó tag, nem kanonikus vagy a profilon kívüli forrás, érvénytelen adatút, eltérő inputolvasások | az ellenőrzés **hibás** (`COMPOSITION_*`, `CALLER_INPUT_INCONSISTENT`) |
+
+A pinek elfogadott **lépésszövegeket** igazolnak, nem egy teljes jóváhagyott workflow-gráfot (sorrend, előfordulás). A szigorítás a `full_acceptance` értékét érinti; az `acceptance` jelentése változatlan.
+
+A `caller` tag a futás eredeti inputjához kötött; a hívó kilétét, jogosultságát és az érték külső eredetét nem
+igazolja. Az eredeti számtokenekről a verifier nem állít semmit.
 
 ## Nyitott
 

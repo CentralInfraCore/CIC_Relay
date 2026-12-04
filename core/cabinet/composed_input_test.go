@@ -3,6 +3,7 @@ package cabinet
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"centralrelay/pkg/evidencestore"
+	"centralrelay/pkg/o1verify"
+	"centralrelay/pkg/stepinput"
 )
 
 // keepingSource is a trace source that keeps run objects.
@@ -187,4 +190,61 @@ func TestAComposingWorkflowNeedsEvidence(t *testing.T) {
 	var required *EvidenceRequiredError
 	require.True(t, errors.As(err, &required), "a composed run whose evidence was not stored fails, whatever the setting")
 	assert.Equal(t, ProofErrEvidenceNotStored, required.ErrorCode)
+}
+
+// The verifier reads the variables of a step from its text with its own function: both must split it alike.
+func TestStepTextsAreSplitAsTheGraphSplitsThem(t *testing.T) {
+	for _, text := range []string{
+		"a@1.0.f(input)", "a@1.0.f(input) -> out", "a.f({a=x.y#b64, b=input.c}) -> bound", "a.f(x) ->  spaced ",
+		"a.f(x(y)) -> z", "a.f({a=x}) -> b -> c", "a.f(x) -> ", "a.f x", "a.f(x", "a.f)(",
+	} {
+		g, gerr := parseStep(text)
+		s, serr := stepinput.FromText(text)
+		if gerr != nil {
+			continue // a step the graph refuses never runs, so no artifact records it as run
+		}
+		require.NoError(t, serr, text)
+		assert.Equal(t, stepinput.Step{Input: g.InputKey, Output: g.OutputKey}, s, text)
+	}
+}
+
+// The producer and the independent verifier agree on a real run: what the run kept is enough to compose again.
+func TestTheVerifierComposesAProducedRunAgain(t *testing.T) {
+	src := &keepingSource{}
+	r, _ := composeRun(t, src, okEcho, goodAnswer)
+	_, err := r.runWith(t, map[string]any{"scope_id": "s-1"}, readStep, bindStep, verdictStep)
+	require.NoError(t, err)
+	a := r.arts[0]
+	doc, err := json.Marshal(a)
+	require.NoError(t, err)
+	kept := keptEvidence{}
+	for _, o := range src.kept {
+		kept[evidencestore.Digest(o)] = o
+	}
+	var pins []string
+	for _, s := range a.Steps {
+		pins = append(pins, evidencestore.Digest([]byte(s.Name)))
+	}
+	opt := o1verify.Options{LegacyDigestOnlyAuthorization: true, Evidence: kept, AcceptedStepTexts: pins,
+		HostInteractions: map[string][]map[string]any{EmptyHostInteractionsDigestV2(): {}}}
+	res := o1verify.Verify(doc, opt)
+	require.Empty(t, res.Problems)
+	found := false
+	for _, c := range res.Claims {
+		if c.ID == o1verify.ClaimInputComposition {
+			found = true
+			// the composition is verified (it is named last), but this run evaluated nothing, so the claim stays open
+			assert.Equal(t, o1verify.ReasonNoEvaluatedStep, c.Reason)
+		}
+	}
+	assert.True(t, found)
+}
+
+type keptEvidence map[string][]byte
+
+func (k keptEvidence) Get(d string) ([]byte, error) {
+	if b, ok := k[d]; ok {
+		return b, nil
+	}
+	return nil, &evidencestore.Error{Code: evidencestore.CodeMissing, Digest: d}
 }

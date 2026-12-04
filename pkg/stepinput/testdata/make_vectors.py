@@ -33,6 +33,9 @@ def vector(name, declaration, members, sources):
         "name": name,
         "declaration": declaration,
         "sources": sources,
+        "canonical_sources": {
+            key: canonical(value).decode("utf-8") for key, value in parsed.items()
+        },
         "composed": composed.decode("utf-8"),
         "digest": "sha256:" + hashlib.sha256(composed).hexdigest(),
     }

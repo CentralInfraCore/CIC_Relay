@@ -1,0 +1,14 @@
+---
+package: o1verify
+description: Verification of composed step inputs - the declaration is read from the step text under the chain hash, the
+  sources from the retained bytes behind the producers' digests, the whole object is composed again and compared with the
+  consuming step's input digest; operator pins of the step texts decide whether the claim is established.
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ComposedMember
+  kind: struct
+  description: where one member of a composed input comes from
