@@ -1,0 +1,90 @@
+{
+ "accepted": [
+  {
+   "name": "observation, schema and scope",
+   "declaration": "{observation_b64=observed.result#b64, schema_b64=input.schema_b64, scope_id=input.scope_id}",
+   "sources": {
+    "observed": "{ \"status\": \"ok\", \"result\": {\"state\": {\"displayName\": \"prod <vcn> & co\", \"cidrBlocks\": [\"10.0.0.0/16\"], \"isIpv6\": false, \"ttl\": null}, \"provider_metadata\": {\"etag\": \"e-1\", \"note\": \"\\u00e1rv\u00edz \\ud83d\\ude00 \\u2028\"}} }",
+    "input": "{\"scope_id\":\"scope-1\",\"schema_b64\":\"c2NoZW1h\",\"unused\":\"x\"}"
+   },
+   "composed": "{\"observation_b64\":\"eyJwcm92aWRlcl9tZXRhZGF0YSI6eyJldGFnIjoiZS0xIiwibm90ZSI6IsOhcnbDrXog8J+YgCBcdTIwMjgifSwic3RhdGUiOnsiY2lkckJsb2NrcyI6WyIxMC4wLjAuMC8xNiJdLCJkaXNwbGF5TmFtZSI6InByb2QgXHUwMDNjdmNuXHUwMDNlIFx1MDAyNiBjbyIsImlzSXB2NiI6ZmFsc2UsInR0bCI6bnVsbH19\",\"schema_b64\":\"c2NoZW1h\",\"scope_id\":\"scope-1\"}",
+   "digest": "sha256:626edd6337a3f79ad21f986010cdd2191165ad6c3c6edbe11a810184869f734e"
+  },
+  {
+   "name": "whole values and the largest integers",
+   "declaration": "{Z=k, a=k#b64, n=n}",
+   "sources": {
+    "k": "[ 9007199254740991, -9007199254740991, 0, {\"b\": 1, \"A\": 2, \"a\": 3} ]",
+    "n": "-7"
+   },
+   "composed": "{\"Z\":[9007199254740991,-9007199254740991,0,{\"A\":2,\"a\":3,\"b\":1}],\"a\":\"WzkwMDcxOTkyNTQ3NDA5OTEsLTkwMDcxOTkyNTQ3NDA5OTEsMCx7IkEiOjIsImEiOjMsImIiOjF9XQ==\",\"n\":-7}",
+   "digest": "sha256:9f11e3567bc4c96ca3c488eca8c554d0eb583cb50a7b0585c1fa2f492da65709"
+  }
+ ],
+ "refused": [
+  {
+   "name": "above 2^53-1",
+   "declaration": "{a=k}",
+   "sources": {
+    "k": "9007199254740992"
+   },
+   "code": "COMPOSE_NUMERIC_PROFILE"
+  },
+  {
+   "name": "rounds to a neighbour",
+   "declaration": "{a=k.v}",
+   "sources": {
+    "k": "{\"v\":9007199254740993}"
+   },
+   "code": "COMPOSE_NUMERIC_PROFILE"
+  },
+  {
+   "name": "another writing of an integer",
+   "declaration": "{a=k}",
+   "sources": {
+    "k": "1.0"
+   },
+   "code": "COMPOSE_NUMERIC_PROFILE"
+  },
+  {
+   "name": "beside the taken member",
+   "declaration": "{a=k.v}",
+   "sources": {
+    "k": "{\"v\":\"x\",\"w\":0.5}"
+   },
+   "code": "COMPOSE_NUMERIC_PROFILE"
+  },
+  {
+   "name": "repeated key",
+   "declaration": "{a=k}",
+   "sources": {
+    "k": "{\"v\":1,\"v\":2}"
+   },
+   "code": "COMPOSE_TEXT"
+  },
+  {
+   "name": "unpaired surrogate",
+   "declaration": "{a=k}",
+   "sources": {
+    "k": "\"\\ud800\""
+   },
+   "code": "COMPOSE_TEXT"
+  },
+  {
+   "name": "missing member",
+   "declaration": "{a=k.v}",
+   "sources": {
+    "k": "{\"status\":\"error\"}"
+   },
+   "code": "COMPOSE_SOURCE"
+  },
+  {
+   "name": "targets out of order",
+   "declaration": "{b=k, a=k}",
+   "sources": {
+    "k": "\"x\""
+   },
+   "code": "COMPOSE_SYNTAX"
+  }
+ ]
+}

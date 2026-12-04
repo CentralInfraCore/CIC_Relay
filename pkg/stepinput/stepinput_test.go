@@ -66,7 +66,7 @@ func TestReadFollowsTheDataPath(t *testing.T) {
 		{Input: "{x=bound.y}", Output: "second"}, // 5: composes from a composing step
 	})
 	require.NoError(t, err)
-	assert.Equal(t, map[int]bool{0: true, 1: true, 3: true, 5: true}, p.Lineage)
+	assert.Equal(t, map[int]bool{0: true, 1: true, 3: true, 4: true, 5: true}, p.Lineage)
 	assert.True(t, p.CallerInput)
 	assert.Equal(t, map[int]int{3: 0}, p.Reference)
 	assert.Len(t, p.Declarations, 2)
@@ -257,4 +257,42 @@ func TestCanonicalAcceptsExactlyTheLimit(t *testing.T) {
 	b, err := Canonical(strings.Repeat("a", MaxBytes-2))
 	require.NoError(t, err)
 	assert.Len(t, b, MaxBytes)
+}
+
+func TestReadFollowsWhatWasComposedToTheEnd(t *testing.T) {
+	p, err := Read([]Step{
+		{Input: "input", Output: "x"},      // 0
+		{Input: "{a=x}", Output: "bound"},  // 1
+		{Input: "input", Output: "side"},   // 2: not derived
+		{Input: "bound", Output: "mid"},    // 3: derived
+		{Input: "mid", Output: "verdict"},  // 4: derived through 3
+		{Input: "side", Output: "other"},   // 5: not derived
+		{Input: "{b=x}", Output: "second"}, // 6
+	})
+	require.NoError(t, err)
+	assert.Equal(t, map[int]bool{0: true, 1: true, 3: true, 4: true, 6: true}, p.Lineage)
+	assert.Equal(t, map[string]bool{"x": true}, p.Referenced())
+
+	_, err = Read([]Step{{Input: "input", Output: "x"}, {Input: "{a=x}", Output: "b"}, {Input: "b", Output: "mid"}, {Input: "mid", Output: "v"}, {Input: "input", Output: "mid"}})
+	assert.Equal(t, CodeGraph, code(err), "a variable on the path from a composition is written once")
+	_, err = Read([]Step{{Input: "input", Output: "x"}, {Input: "{a=x}", Output: "b"}, {Input: "input", Output: "k"}, {Input: "ghost", Output: "m"}, {Input: "input", Output: "k"}})
+	assert.NoError(t, err, "a variable no composition depends on stays the engine's business")
+	_, err = Read([]Step{{Input: "input", Output: "x"}, {Input: "{a=x}", Output: "b"}, {Input: "b", Output: "c"}, {Input: "{c=c, d=e}", Output: "d"}})
+	assert.Equal(t, CodeGraph, code(err))
+}
+
+func TestAdmitDecodedTakesNoNumber(t *testing.T) {
+	b, err := AdmitDecoded(map[string]any{"b": []any{"x", true, nil}, "a": "y"})
+	require.NoError(t, err)
+	assert.Equal(t, `{"a":"y","b":["x",true,null]}`, string(b))
+	for name, v := range map[string]any{
+		"integer": 1, "float": 1.0, "deep in an array": []any{[]any{2}}, "deep in an object": map[string]any{"a": map[string]any{"b": 3}},
+	} {
+		_, err := AdmitDecoded(v)
+		assert.Equal(t, CodeNumber, code(err), name)
+	}
+	_, err = AdmitDecoded(0.5)
+	assert.Equal(t, CodeNumber, code(err))
+	_, err = AdmitDecoded(make(chan int))
+	assert.Equal(t, CodeText, code(err))
 }

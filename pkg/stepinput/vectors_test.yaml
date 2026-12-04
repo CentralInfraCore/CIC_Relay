@@ -1,0 +1,11 @@
+---
+package: stepinput
+description: Checks the composition against reference vectors produced by testdata/make_vectors.py, independently of the
+  Go implementation.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
