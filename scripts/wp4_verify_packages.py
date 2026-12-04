@@ -126,6 +126,7 @@ ORIGIN = (
     "intent_origin",
     "forms_materialization",
     "schema_release_admission",
+    "expected_schema_release",
     "observation_response_binding",
 )
 

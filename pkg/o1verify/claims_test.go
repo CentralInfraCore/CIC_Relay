@@ -30,6 +30,7 @@ func TestTheClaimListOfAVerifiedEvaluation(t *testing.T) {
 		`{"id":"intent_origin","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_CHECK_IMPLEMENTED"}`,
 		`{"id":"forms_materialization","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_CHECK_IMPLEMENTED"}`,
 		`{"id":"schema_release_admission","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_RELEASE_POLICY"}`,
+		`{"id":"expected_schema_release","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_CHECK_IMPLEMENTED"}`,
 		`{"id":"observation_response_binding","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_SEND_RECORD"}`,
 		`{"id":"step_input_composition","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_COMPOSITION"}`,
 		`{"id":"composition_source_tokens","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_RAW_EVIDENCE"}`,
@@ -115,7 +116,7 @@ func TestTheRecordedRunEstablishesItsEvaluationAndNoOrigin(t *testing.T) {
 	assert.Equal(t, []int{0}, res.Claims[2].Steps)
 	assert.Equal(t, ClaimEstablished, status[ClaimEvaluator])
 	assert.Equal(t, ClaimEstablished, status[ClaimEvaluationBinding])
-	for _, id := range []string{ClaimIntentOrigin, ClaimMaterialization, ClaimSchemaAdmission, ClaimObservationResponse} {
+	for _, id := range []string{ClaimIntentOrigin, ClaimMaterialization, ClaimSchemaAdmission, ClaimExpectedSchema, ClaimObservationResponse} {
 		assert.Equal(t, ClaimNotEstablished, status[id], id)
 	}
 }
@@ -123,9 +124,9 @@ func TestTheRecordedRunEstablishesItsEvaluationAndNoOrigin(t *testing.T) {
 func TestABoundObservationIsEstablishedOnItsPinsAndOnlyFromVerifiedEvidence(t *testing.T) {
 	bound := observationOrigin{basis: []string{"send_policy=p"}}
 	assert.Equal(t, Claim{ID: ClaimObservationResponse, Status: ClaimEstablished, Mandatory: true, Steps: []int{1}, Basis: []string{"send_policy=p"}},
-		claims(VerdictVerified, []int{1}, bound, inputComposition{}, schemaAdmission{})[6])
+		claims(VerdictVerified, []int{1}, bound, inputComposition{}, schemaAdmission{})[7])
 	assert.Equal(t, Claim{ID: ClaimObservationResponse, Status: ClaimNotEstablished, Mandatory: true, Reason: ReasonEvidenceNotVerified},
-		claims(VerdictNotVerified, []int{1}, bound, inputComposition{}, schemaAdmission{})[6])
+		claims(VerdictNotVerified, []int{1}, bound, inputComposition{}, schemaAdmission{})[7])
 	assert.Equal(t, Claim{ID: ClaimObservationResponse, Status: ClaimNotEstablished, Mandatory: true, Reason: ReasonNoEvaluatedStep},
-		claims(VerdictVerified, nil, bound, inputComposition{}, schemaAdmission{})[6])
+		claims(VerdictVerified, nil, bound, inputComposition{}, schemaAdmission{})[7])
 }

@@ -116,7 +116,7 @@ func TestTheReferenceVectorsAreEstablished(t *testing.T) {
 		last := len(r.steps) - 1
 		assert.Equal(t, []int{last}, got.steps)
 		assert.Len(t, got.basis, len(r.steps), "every step on the path is pinned")
-		covered := claims(VerdictVerified, []int{last}, observationOrigin{}, got, schemaAdmission{})[7]
+		covered := claims(VerdictVerified, []int{last}, observationOrigin{}, got, schemaAdmission{})[8]
 		assert.Equal(t, Claim{ID: ClaimInputComposition, Status: ClaimEstablished, Mandatory: true, Steps: got.steps, Basis: got.basis, Members: got.members}, covered)
 		for _, m := range got.members {
 			src := r.steps[m.SourceStep]
@@ -265,7 +265,7 @@ func TestTheEvaluatedInputItselfMustBeComposed(t *testing.T) {
 		"a step reading their results": {[]int{4}, ReasonEvaluatedInputNotComposed},
 		"nothing evaluated":            {nil, ReasonNoEvaluatedStep},
 	} {
-		claim := claims(VerdictVerified, c.evaluated, observationOrigin{}, composed, schemaAdmission{})[7]
+		claim := claims(VerdictVerified, c.evaluated, observationOrigin{}, composed, schemaAdmission{})[8]
 		require.Equal(t, ClaimInputComposition, claim.ID)
 		assert.Equal(t, c.reason, claim.Reason, name)
 		assert.Equal(t, c.reason == "", claim.Status == ClaimEstablished, name)

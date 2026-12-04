@@ -28,8 +28,12 @@ heverő aláírt release nem számít: a lépést magával az aláírt fájllal 
 | bármelyik séma elutasítva | `SCHEMA_RELEASE_REFUSED`; a `releases` lépésenként a nem teljesült követelményeket adja |
 | `acceptance` | nem változik; a claim a `full_acceptance` kötelező eleme |
 
-**Amit nem ellenőriz:** hogy melyik release volt az elvárt (bármelyik elfogadott release teljesíti, a claim megnevezi),
-a `registry_commit` állítást, és a történeti elfogadást (T7).
+**Elfogadott ≠ elvárt.** Hogy melyik release volt az elvárt, külön, kötelező claim: `expected_schema_release`. Ma
+`NOT_ESTABLISHED` (`NO_CHECK_IMPLEMENTED`), mert nincs olyan hitelesített bemenet, amely megnevezné; a helye az ORIGIN-2
+intent/receipt kötése (`cic-factory` `docs/poc-origin/origin2-preparation-2026-12-05.md`). Új pin nem került be.
+Elfogadott, de nem a feladathoz tartozó sémával a teljes acceptance így nem teljesülhet.
+
+**Amit még nem ellenőriz:** a `registry_commit` állítást és a történeti elfogadást (T7).
 
 ## Lelet a publikált sémákkal
 

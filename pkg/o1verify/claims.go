@@ -44,6 +44,9 @@ const (
 	// ClaimSchemaAdmission: the schema every successful evaluated step was bound with is, byte for byte, a signed registry
 	// release the pinned trust policy admits at the time of the check.
 	ClaimSchemaAdmission = "schema_release_admission"
+	// ClaimExpectedSchema: the admitted schema is the one the authenticated materialization inputs name. An admitted release
+	// is not by itself the expected one; this verifier has no check for it.
+	ClaimExpectedSchema = "expected_schema_release"
 	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
 	ClaimObservationResponse = "observation_response_binding"
 	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
@@ -140,6 +143,7 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		open(ClaimIntentOrigin, true, ReasonNoCheck),
 		open(ClaimMaterialization, true, ReasonNoCheck),
 		admission,
+		open(ClaimExpectedSchema, true, ReasonNoCheck),
 		observation,
 		composition,
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),

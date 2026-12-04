@@ -259,7 +259,7 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Equal(t, []int{1, 2}, composition.Steps)
 			observation := claimOf(t, res, o1verify.ClaimObservationResponse)
 			assert.Equal(t, o1verify.ClaimEstablished, observation.Status, observation.Reason)
-			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "intent and materialization are still open")
+			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "intent, materialization and the expected schema are still open")
 
 			// what the evaluating step read holds exactly the observation the real module returned
 			composed, err := storeOf(t, run).Get(run.art.Steps[2].InputDigest)
