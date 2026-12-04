@@ -66,6 +66,8 @@ type bindingRun struct {
 	operation string
 	payload   map[string]any
 	mutate    func(map[string]any) // the profile
+	required  bool                 // evidence is mandatory
+	prepare   func(dir string)     // runs on the trace directory before the step
 }
 
 // runBinding runs the step through the production host setup, signed persistence included.
@@ -123,13 +125,17 @@ func runBinding(t *testing.T, o bindingRun) (*e2eRun, error) {
 	src := newTraceSource(reg, "prod", nil)
 	run := &e2eRun{dir: t.TempDir(), rec: newE2EKey(t)}
 	sink := src.traceSink(run.dir, &recorderKey{priv: run.rec.priv, spki: run.rec.spki, id: run.rec.id}, logrus.New())
+	if o.prepare != nil {
+		o.prepare(run.dir)
+	}
 	mods := cabinet.NewMemModuleStore()
 	mods.Put(mod)
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 30, HostSetupFn: productionHostSetup(&stubGitOps{}, newCICFlowRegistry(nil, nil), host)},
 		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal), cabinet.WithPayloadValidator(operatorValidator{}),
-		cabinet.WithRealizationContext(realizationDigest),
-		cabinet.WithTraceV2(src, func(c context.Context, art *cabinet.ProofArtifactV2) { run.art = art; sink(c, art) }))
+		cabinet.WithRealizationContext(realizationDigest), cabinet.WithEvidenceRequired(o.required),
+		cabinet.WithRecorder(nopRecorder{}),
+		cabinet.WithTraceV2(src, func(c context.Context, art *cabinet.ProofArtifactV2) error { run.art = art; return sink(c, art) }))
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.(interface {
@@ -147,6 +153,21 @@ func runBinding(t *testing.T, o bindingRun) (*e2eRun, error) {
 	require.NotNil(t, run.art)
 	run.chain = run.art.ChainHash
 	return run, runErr
+}
+
+// nopRecorder is a V1 recorder that always succeeds, so that mandatory evidence turns on the V2 evidence alone.
+type nopRecorder struct{}
+
+func (nopRecorder) Record(context.Context, string, interface{}) error { return nil }
+
+// runEvalStored is runEvalE2E with mandatory evidence on request and the trace directory open to interference.
+func runEvalStored(t *testing.T, required bool, prepare func(dir string)) (*e2eRun, error) {
+	t.Helper()
+	sum := sha256.Sum256([]byte("evaluator"))
+	pin := "sha256:" + hex.EncodeToString(sum[:])
+	host, err := evalhost.New(map[string]evalhost.Evaluator{engineProcessContract: {BinarySHA256: pin, Runner: &scriptedRunner{}}})
+	require.NoError(t, err)
+	return runBinding(t, bindingRun{host: host, pin: pin, granted: true, operation: "describe", payload: map[string]any{"k": "v"}, required: required, prepare: prepare})
 }
 
 // onlyEvaluation is the single evaluation record in the run's archived interaction list.

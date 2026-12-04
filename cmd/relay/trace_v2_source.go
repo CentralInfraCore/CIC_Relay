@@ -19,6 +19,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"centralrelay/core/cabinet"
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
@@ -106,6 +107,7 @@ type traceSource struct {
 
 	mu      sync.Mutex
 	archive map[string][]hostsign.Item // interaction-list digest -> its records, for persistence and the verifier
+	objects map[string][][]byte        // interaction-list digest -> the evidence objects its step collected
 	// decisions and contexts keep the records behind the digests the artifact references, so that a verifier can check their content.
 	decisions map[string]cabinet.AuthorizationRecordV2
 	contexts  map[string]map[string]string
@@ -117,7 +119,7 @@ func newTraceSource(ids *identityRegistry, trustMode string, protected []string)
 	for _, id := range protected {
 		p[id] = true
 	}
-	return &traceSource{identities: ids, trustMode: trustMode, protected: p, archive: map[string][]hostsign.Item{}, decisions: map[string]cabinet.AuthorizationRecordV2{}, contexts: map[string]map[string]string{}}
+	return &traceSource{identities: ids, trustMode: trustMode, protected: p, archive: map[string][]hostsign.Item{}, objects: map[string][][]byte{}, decisions: map[string]cabinet.AuthorizationRecordV2{}, contexts: map[string]map[string]string{}}
 }
 
 // ExecutedIdentity implements cabinet.TraceV2Source. ok=false: the module was not admitted with a profile binding, or the
@@ -193,7 +195,7 @@ func (s *traceSource) putContext(f map[string]string) string {
 
 // ScopeStep implements cabinet.StepScoper: the step's host interactions go to a log of their own.
 func (s *traceSource) ScopeStep(ctx context.Context, _ cabinet.ExecutionGraphStep) context.Context {
-	return hostsign.WithLog(ctx, hostsign.NewLog())
+	return evidencestore.WithBag(hostsign.WithLog(ctx, hostsign.NewLog()), evidencestore.NewBag())
 }
 
 // HostInteractions implements cabinet.TraceV2Source: the digest and count of the step's list, denied and failed calls
@@ -212,8 +214,18 @@ func (s *traceSource) HostInteractions(ctx context.Context, _ cabinet.ExecutionG
 	}
 	s.mu.Lock()
 	s.archive[d] = recs
+	if bag, ok := evidencestore.BagFrom(ctx); ok && len(recs) > 0 {
+		s.objects[d] = bag.Objects()
+	}
 	s.mu.Unlock()
 	return d, len(recs)
+}
+
+// collected returns the evidence objects of the step whose interaction list has the digest.
+func (s *traceSource) collected(digest string) [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([][]byte{}, s.objects[digest]...)
 }
 
 // Interactions returns the archived records of an interaction-list digest.
@@ -329,6 +341,9 @@ func (s *traceSource) persist(dir string, a *cabinet.ProofArtifactV2) (string, e
 	if err != nil {
 		return "", err
 	}
+	if err := s.storeEvidence(dir, a); err != nil {
+		return "", err
+	}
 	if err := writeDurable(dir, name+".decisions.json", dj); err != nil {
 		return "", err
 	}
@@ -349,7 +364,7 @@ func (s *traceSource) persist(dir string, a *cabinet.ProofArtifactV2) (string, e
 // (<chain>.persistence.json, <chain>.attestation.json); when a write failed it records persisted=false with an error code
 // and NO attestation. Without a key the files are plain evidence: no persistence is claimed.
 func (s *traceSource) traceSink(dir string, rk *recorderKey, logger *logrus.Logger) cabinet.TraceV2Sink {
-	return func(_ context.Context, a *cabinet.ProofArtifactV2) {
+	return func(_ context.Context, a *cabinet.ProofArtifactV2) error {
 		name := strings.TrimPrefix(a.ChainHash, "sha256:")
 		fileDigest, err := s.persist(dir, a)
 		if err != nil {
@@ -360,10 +375,10 @@ func (s *traceSource) traceSink(dir string, rk *recorderKey, logger *logrus.Logg
 					_ = writeDurable(dir, name+".persistence.json", pj)
 				}
 			}
-			return
+			return err
 		}
 		if rk == nil {
-			return
+			return nil
 		}
 		sig := ed25519.Sign(rk.priv, attest.RecorderSignedBytes(a.ChainHash, rk.id, attest.AlgEd25519))
 		p := o1verify.Persistence{ArtifactChainHash: a.ChainHash, Persisted: true, Recorder: "relay", Commit: "file:" + fileDigest,
@@ -371,18 +386,19 @@ func (s *traceSource) traceSink(dir string, rk *recorderKey, logger *logrus.Logg
 		pj, err := json.Marshal(p)
 		if err != nil {
 			logger.WithError(err).Error("trace v2: persistence object not written")
-			return
+			return err
 		}
 		mj, err := json.Marshal(map[string]string{"signature_b64": base64.StdEncoding.EncodeToString(sig), "spki_b64": base64.StdEncoding.EncodeToString(rk.spki)})
 		if err != nil {
-			return
+			return err
 		}
 		for n, data := range map[string][]byte{name + ".attestation.json": mj, name + ".persistence.json": pj} {
 			if err := writeDurable(dir, n, data); err != nil {
 				logger.WithError(err).Error("trace v2: " + n + " not written")
-				return
+				return err
 			}
 		}
+		return nil
 	}
 }
 

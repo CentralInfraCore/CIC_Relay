@@ -22,6 +22,7 @@ import (
 	"centralrelay/pkg/enginecli"
 	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/evalrecord"
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/strictjson"
 )
@@ -44,6 +45,8 @@ const (
 	CodeFailed = "EVALUATOR_FAILED"
 	// CodeNotRecorded: the record of the call could not be written, so the call proves nothing.
 	CodeNotRecorded = "EVALUATION_NOT_RECORDED"
+	// CodeNotKept: an object of the evidence could not be collected.
+	CodeNotKept = "EVIDENCE_NOT_STORED"
 )
 
 // unknownContract stands in a record for a contract id that was not readable.
@@ -95,6 +98,15 @@ func (s *Scope) conclude(code string) {
 	}
 }
 
+// fail notes a failure of the step that is not the outcome of an evaluation.
+func (s *Scope) fail(code string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.failure == "" {
+		s.failure = code
+	}
+}
+
 // Failure is why the step must fail, or "" if it need not: any refused or failed call, or a granted step without an accepted
 // answer.
 func (s *Scope) Failure() string {
@@ -107,6 +119,22 @@ func (s *Scope) Failure() string {
 		return CodeMissing
 	}
 	return ""
+}
+
+// Keep collects one object the calling module hands to the step's evidence (WP4-STORE). Only a step that was granted an
+// evaluation may; an object that can not be collected fails the step.
+func (s *Scope) Keep(g *evidencestore.Bag, object []byte) (digest, code string) {
+	if s.Policy == nil {
+		code = CodeUnauthorized
+	} else if g == nil {
+		code = CodeNotKept
+	} else if d, err := g.Add(object); err != nil {
+		code = CodeNotKept
+	} else {
+		return d, ""
+	}
+	s.fail(code)
+	return "", code
 }
 
 // Runner runs one evaluator executable; *enginecli.Client is one.
@@ -216,17 +244,41 @@ func (h *Host) Evaluate(ctx context.Context, s *Scope, log *hostsign.Log, wire [
 	if s.Policy != nil {
 		rec.EvaluatorPolicyDigest = opt(s.Policy.Digest())
 	}
-	answer := h.serve(ctx, s, c, derr, &rec)
+	var held [][]byte // the bytes behind the record's digests (WP4-FAIL-2)
+	if s.Policy != nil {
+		held = append(held, s.Policy.Bytes())
+	}
+	answer := h.serve(ctx, s, c, derr, &rec, &held)
 	if answer.OK {
 		rec.Decision = evalrecord.Allowed
 	} else {
 		rec.Code = opt(answer.Code)
+	}
+	if err := keep(ctx, held); err != nil {
+		// a failed evaluation names no answer (WP4-FAIL-3)
+		answer, rec.Decision, rec.Code = Answer{Code: CodeNotKept}, evalrecord.Failed, opt(CodeNotKept)
+		rec.ResponseSHA256, rec.VerdictDigest = nil, nil
 	}
 	if err := write(log, rec); err != nil {
 		answer = Answer{Code: CodeNotRecorded}
 	}
 	s.conclude(answer.Code)
 	return answer
+}
+
+// keep collects the objects of one call into the step's bag; a step without a bag keeps nothing (its evidence is not
+// persisted by this relay).
+func keep(ctx context.Context, objects [][]byte) error {
+	g, ok := evidencestore.BagFrom(ctx)
+	if !ok {
+		return nil
+	}
+	for _, o := range objects {
+		if _, err := g.Add(o); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // write appends the record at the next position of the step's list.
@@ -242,7 +294,7 @@ func write(log *hostsign.Log, rec evalrecord.Record) error {
 }
 
 // serve decides and runs one call, filling the record with what existed.
-func (h *Host) serve(ctx context.Context, s *Scope, c call, derr error, rec *evalrecord.Record) Answer {
+func (h *Host) serve(ctx context.Context, s *Scope, c call, derr error, rec *evalrecord.Record, held *[][]byte) Answer {
 	deny := func(code string) Answer {
 		rec.Decision = evalrecord.Denied
 		return Answer{Code: code}
@@ -257,11 +309,13 @@ func (h *Host) serve(ctx context.Context, s *Scope, c call, derr error, rec *eva
 		return deny(CodeRequestInvalid)
 	}
 	rec.RequestSHA256 = opt(sha(c.request))
+	*held = append(*held, c.request)
 	input, err := boundrecord.ParseInput(c.binding)
 	if err != nil {
 		return deny(CodeRequestInvalid)
 	}
 	rec.BindingDigest = opt(input.Digest())
+	*held = append(*held, c.binding)
 	if input.Request.Digest != *rec.RequestSHA256 {
 		return deny(CodeBindingMismatch)
 	}
@@ -282,10 +336,12 @@ func (h *Host) serve(ctx context.Context, s *Scope, c call, derr error, rec *eva
 		}
 		if refused.Response != nil {
 			rec.ResponseSHA256 = opt(sha(refused.Response))
+			*held = append(*held, refused.Response)
 		}
 		return Answer{Code: refused.Code}
 	}
 	rec.ResponseSHA256, rec.VerdictDigest = opt(sha(res.Response)), opt(sha(res.Verdict))
+	*held = append(*held, res.Response, res.Verdict)
 	return Answer{OK: true, Response: res.Response, Verdict: res.Verdict, RequestSHA256: *rec.RequestSHA256, ResponseSHA256: *rec.ResponseSHA256,
 		VerdictDigest: *rec.VerdictDigest, BinarySHA256: e.BinarySHA256,
 		EngineName: res.Engine.Name, EngineVersion: res.Engine.Version, EngineSource: res.Engine.Source}

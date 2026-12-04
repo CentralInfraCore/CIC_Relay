@@ -102,17 +102,26 @@ func TestWP4E2E_RealEngineBindingModule(t *testing.T) {
 			in := run.load(t)
 			assert.Empty(t, in.verify().Problems)
 			rec := onlyEvaluation(t, in, run)
+			requireResolvable(t, run)
 			assert.Equal(t, "allowed", rec.Decision)
 			require.NotNil(t, rec.VerdictDigest)
 
 			// the module is deterministic: run natively over the same input and the same evaluator it gives the same record
 			raw, err := json.Marshal(input)
 			require.NoError(t, err)
-			native, berr := bindmodule.Bind(raw, evaluateNatively(t, pin))
+			native, berr := bindmodule.Bind(raw, evaluateNatively(t, pin), func(o []byte) ([]byte, error) {
+				return json.Marshal(keepAnswer{OK: true, Digest: boundrecord.Digest(o)})
+			})
 			require.Nil(t, berr)
 			assert.Equal(t, want, native.Output.VerdictObject)
 			assert.Equal(t, *rec.BindingDigest, recordOf(t, native).Input.Digest())
 			require.NotNil(t, step.OutputDigest)
+			// the store holds every object the module made, the record and each of its links among them
+			for _, o := range native.Objects {
+				got, err := storeOf(t, run).Get(boundrecord.Digest(o))
+				require.NoError(t, err)
+				assert.Equal(t, o, got)
+			}
 			outputs[want] = *step.OutputDigest
 			wantOutput, err := json.Marshal(native.Output)
 			require.NoError(t, err)

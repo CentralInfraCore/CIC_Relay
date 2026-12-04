@@ -27,6 +27,9 @@ const (
 	trustBundleStateEnv = "CIC_TRUST_BUNDLE_STATE"
 )
 
+// admittedTrustBundle holds the bytes of the trust bundle admitted at startup; nil without one.
+var admittedTrustBundle []byte
+
 // loadTrustBundle admits the operator-pinned trust bundle into pkiAssets. Unset (CIC_TRUST_BUNDLE empty): nothing
 // changes and the standalone authority file (CIC_MODULE_SIGN_AUTHORITIES) stays the source. Set: the pin and the state
 // path are required, the standalone authority file must not be set (two sources of authority are one too many), the
@@ -85,6 +88,7 @@ func loadTrustBundle(pkiAssets *PKIAssets, logger *logrus.Logger, now time.Time)
 	pkiAssets.ModuleSignAuthorities = adm.ModuleSign
 	pkiAssets.AcceptedProfiles = adm.Profiles
 	pkiAssets.EvaluatorPolicies = adm.EvaluatorPolicies
+	admittedTrustBundle = raw // the admitted bundle's own bytes are part of the evidence of an evaluation (WP4-STORE-1)
 	pkiAssets.ProfileSignAuthorities = adm.ProfileSign
 	pkiAssets.VerifierAttestAuthorities = adm.VerifierAttest
 	pkiAssets.RecorderAttestAuthorities = adm.RecorderAttest

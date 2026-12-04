@@ -46,6 +46,8 @@ const (
 const (
 	// CodeInputInvalid: the step input is not of the module's form.
 	CodeInputInvalid = "BIND_INPUT_INVALID"
+	// CodeNotKept: the host did not collect an object of the evidence.
+	CodeNotKept = "BIND_EVIDENCE_NOT_KEPT"
 	// CodeHost: the host's answer could not be obtained or read.
 	CodeHost = "BIND_HOST_ANSWER_INVALID"
 )
@@ -103,6 +105,9 @@ type Bound struct {
 
 // Evaluate is the host function: it takes the wire call and returns the wire answer.
 type Evaluate func(call []byte) ([]byte, error)
+
+// Keep is the host function that collects one object of the evidence: it takes the object and returns the wire answer.
+type Keep func(object []byte) ([]byte, error)
 
 // Error is a failed binding with its code.
 type Error struct {
@@ -181,7 +186,7 @@ func decode(raw []byte) (boundrecord.InputMaterial, boundrecord.Meta, error) {
 }
 
 // Bind runs the module's one operation over the step input.
-func Bind(raw []byte, evaluate Evaluate) (*Bound, *Error) {
+func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
 	m, meta, err := decode(raw)
 	if err != nil {
 		return nil, &Error{Code: CodeInputInvalid, Detail: err.Error()}
@@ -214,11 +219,35 @@ func Bind(raw []byte, evaluate Evaluate) (*Bound, *Error) {
 		return nil, coded(CodeHost, err)
 	}
 	bytes := record.Bytes()
+	objects := [][]byte{m.SchemaYAML, m.ObjectProjection, m.Receipt, m.Evidence, mapped, m.OracleResponse, m.Request, res.Response, res.Verdict, bytes}
+	// the output names the record, so it is given only once the host holds every object behind it
+	if err := hand(keep, objects); err != nil {
+		return nil, err
+	}
 	return &Bound{
 		Output: Output{Kind: OutputKind, Version: OutputVersion, BindingDigest: record.BindingDigest,
 			RecordDigest: boundrecord.Digest(bytes), VerdictObject: result.Object},
-		Objects: [][]byte{m.SchemaYAML, m.ObjectProjection, m.Receipt, m.Evidence, mapped, m.OracleResponse, m.Request, res.Response, res.Verdict, bytes},
+		Objects: objects,
 	}, nil
+}
+
+// hand gives every object to the host.
+func hand(keep Keep, objects [][]byte) *Error {
+	for _, o := range objects {
+		raw, err := keep(o)
+		if err != nil {
+			return &Error{Code: CodeNotKept, Detail: err.Error()}
+		}
+		var a struct {
+			OK     bool   `json:"ok"`
+			Code   string `json:"code"`
+			Digest string `json:"digest"`
+		}
+		if err := json.Unmarshal(raw, &a); err != nil || !a.OK || a.Digest != boundrecord.Digest(o) {
+			return &Error{Code: CodeNotKept, Detail: "the host did not collect " + boundrecord.Digest(o) + ": " + a.Code}
+		}
+	}
+	return nil
 }
 
 // ask makes the one evaluation call and checks that the answer is to this request.

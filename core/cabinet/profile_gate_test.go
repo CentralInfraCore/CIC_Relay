@@ -30,7 +30,7 @@ func gateSvc(t *testing.T, policy []string) (*cabinetService, *MockCicWasmHost, 
 		WithEffectPolicy(policy...)(svc)
 	}
 	arts := &[]*ProofArtifactV2{}
-	WithTraceV2(fakeSource{}, func(_ context.Context, a *ProofArtifactV2) { *arts = append(*arts, a) })(svc)
+	WithTraceV2(fakeSource{}, func(_ context.Context, a *ProofArtifactV2) error { *arts = append(*arts, a); return nil })(svc)
 	return svc, host, b, arts
 }
 
@@ -245,7 +245,7 @@ func TestTheGateProducesABoundRecordForEveryDecision(t *testing.T) {
 	WithRealizationContext(func() string { return "sha256:" + strings.Repeat("9", 64) })(svc)
 	arch := &archivingSource{}
 	arts := []*ProofArtifactV2{}
-	WithTraceV2(arch, func(_ context.Context, a *ProofArtifactV2) { arts = append(arts, a) })(svc)
+	WithTraceV2(arch, func(_ context.Context, a *ProofArtifactV2) error { arts = append(arts, a); return nil })(svc)
 	host.On("Call", mock.Anything, "observe", mock.Anything, mock.Anything).Return(`{"data":"o"}`, "null").Twice()
 
 	ctx := WithPrincipal(context.Background(), Principal{ID: "svc-1", Method: "bearer", Type: PrincipalTypeService})

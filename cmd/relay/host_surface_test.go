@@ -70,6 +70,7 @@ var expectedHostSurface = map[string]map[string]string{
 	},
 	"cic-eval": {
 		"evaluate": classCICEvalScope, // WP4: runs only for a step granted binding:evaluate; every recorded call leaves a record
+		"keep":     classCICEvalScope, // WP4-STORE: collects bytes into the step's evidence; granted steps only, bounded
 	},
 	"wasi_snapshot_preview1": wasiClasses(),
 }

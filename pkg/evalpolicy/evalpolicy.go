@@ -79,6 +79,7 @@ type Contract struct {
 
 // Policy is an accepted evaluator policy.
 type Policy struct {
+	raw       []byte
 	digest    string
 	modules   []Module
 	contracts []Contract
@@ -160,11 +161,14 @@ func Admit(raw []byte, accepted []string) (*Policy, error) {
 			seenBinary[e.BinarySHA256] = true
 		}
 	}
-	return &Policy{digest: d, modules: w.Modules, contracts: w.Contracts}, nil
+	return &Policy{raw: append([]byte{}, raw...), digest: d, modules: w.Modules, contracts: w.Contracts}, nil
 }
 
 // Digest is the digest of the admitted bytes.
 func (p *Policy) Digest() string { return p.digest }
+
+// Bytes are the policy's own bytes: what its digest is over and what the evidence keeps.
+func (p *Policy) Bytes() []byte { return append([]byte{}, p.raw...) }
 
 // MayEvaluate reports whether exactly this module release under exactly this profile holds binding:evaluate.
 func (p *Policy) MayEvaluate(m Module) bool { return p != nil && slices.Contains(p.modules, m) }
