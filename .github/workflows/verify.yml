@@ -357,6 +357,23 @@ jobs:
           echo "probe outcome: $PROBE"
           test "$PROBE" = failure
 
+      # A failed exit has many causes. The same cargo-deny release the action ships, pinned by hash, has to say that the
+      # withdrawn dependency is the only one.
+      - name: cargo-deny probe, refused because the dependency is withdrawn
+        env:
+          DENY: cargo-deny-0.22.2-x86_64-unknown-linux-musl
+          DENY_SHA256: 9f831cfb5d03a5093c0810091a7bd3b5e4724a1288cbe5718d8ce8cef2590adf
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "$RUNNER_TEMP/$DENY.tar.gz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.2/$DENY.tar.gz"
+          echo "$DENY_SHA256  $RUNNER_TEMP/$DENY.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$DENY.tar.gz" -C "$RUNNER_TEMP"
+          code=0
+          "$RUNNER_TEMP/$DENY/cargo-deny" --format json --manifest-path testdata/cargo-deny-probe/yanked/Cargo.toml \
+            --all-features --config deny.toml check advisories 2> "$RUNNER_TEMP/deny-probe.jsonl" || code=$?
+          python3 scripts/cargo_deny_probe_reason.py "$code" "$RUNNER_TEMP/deny-probe.jsonl" pin-project-lite 0.2.17
+
   ffi:
     # Live Rust↔Go FFI bridge gate: builds the cic-ffi staticlib and links it
     # into the Go cgo consumer (pkg/cicffi), exercising the real Go→Rust→Go
