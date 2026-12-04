@@ -157,8 +157,9 @@ type Step struct {
 type Path struct {
 	// Declarations holds the declaration of each composing step, by step index.
 	Declarations map[int]*Declaration
-	// Lineage marks every step whose output reaches a composed input, directly or through earlier steps, and every
-	// composing step itself. The numeric profile applies to the raw output of each.
+	// Lineage marks every step on the data path of a composition: the steps whose output reaches a composed input,
+	// directly or through earlier steps, the composing steps themselves, and every later step that takes, directly or
+	// indirectly, what a composing step produced. The numeric profile applies to the raw output of each.
 	Lineage map[int]bool
 	// CallerInput reports that the original workflow input is on that path, by member or whole.
 	CallerInput bool
@@ -167,7 +168,8 @@ type Path struct {
 	Reference map[int]int
 }
 
-// Read checks the declarations of a workflow against its steps (IC-4) and follows their data path. It returns nil for a
+// Read checks the declarations of a workflow against its steps (IC-4: every variable on a composition's data path is
+// written by exactly one earlier step) and follows that path. It returns nil for a
 // workflow that composes nothing.
 func Read(steps []Step) (*Path, error) {
 	p := &Path{Declarations: map[int]*Declaration{}, Lineage: map[int]bool{}, Reference: map[int]int{}}
@@ -234,7 +236,57 @@ func Read(steps []Step) (*Path, error) {
 			}
 		}
 	}
+	if err := p.downstream(steps, follow); err != nil {
+		return nil, err
+	}
 	return p, nil
+}
+
+// downstream adds to the lineage every step that takes what a composing step produced, directly or through further
+// steps: the path to whatever is decided from a composed input. A variable means its latest earlier writer.
+func (p *Path) downstream(steps []Step, follow func(int) error) error {
+	latest := map[string]int{}
+	derived := map[int]bool{}
+	for i, s := range steps {
+		_, composing := p.Declarations[i]
+		derived[i] = composing
+		for _, key := range p.takes(i, s) {
+			if j, ok := latest[key]; ok && derived[j] {
+				derived[i] = true
+			}
+		}
+		if derived[i] {
+			if err := follow(i); err != nil {
+				return err
+			}
+		}
+		latest[s.Output] = i
+	}
+	return nil
+}
+
+// takes returns the variables a step reads.
+func (p *Path) takes(i int, s Step) []string {
+	d, composing := p.Declarations[i]
+	if !composing {
+		return []string{s.Input}
+	}
+	keys := make([]string, 0, len(d.Members))
+	for _, m := range d.Members {
+		keys = append(keys, m.Key)
+	}
+	return keys
+}
+
+// Referenced returns the variables some composition takes from.
+func (p *Path) Referenced() map[string]bool {
+	keys := map[string]bool{}
+	for _, d := range p.Declarations {
+		for _, m := range d.Members {
+			keys[m.Key] = true
+		}
+	}
+	return keys
 }
 
 // reference returns the index of the first step that reads the workflow input whole, or -1.
@@ -270,6 +322,44 @@ func Admit(raw []byte) (any, error) {
 		return nil, refuse(CodeText, "%v", err)
 	}
 	return v, numbers(v)
+}
+
+// AdmitDecoded admits a value that reaches the host already decoded, so that the writing of its numbers can no longer
+// be checked (N-2): it may hold no number at all. It returns the canonical bytes of the value.
+func AdmitDecoded(v any) ([]byte, error) {
+	b, err := Canonical(v)
+	if err != nil {
+		return nil, err
+	}
+	admitted, err := Admit(b)
+	if err != nil {
+		return nil, err
+	}
+	if holdsNumber(admitted) {
+		return nil, refuse(CodeNumber, "a number in a value whose raw bytes are not available")
+	}
+	return b, nil
+}
+
+// holdsNumber reports whether a value decoded with UseNumber contains a number.
+func holdsNumber(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		return true
+	case []any:
+		for _, e := range x {
+			if holdsNumber(e) {
+				return true
+			}
+		}
+	case map[string]any:
+		for _, e := range x {
+			if holdsNumber(e) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // numbers applies cic-poc-numeric/1 to every number of a value decoded with UseNumber.

@@ -46,6 +46,17 @@ func evaluationRecords(items []hostsign.Item) ([]evalrecord.Record, [][]byte, er
 // run without either stores nothing. A step whose evidence cannot be written makes the whole persistence fail.
 func (s *traceSource) storeEvidence(dir string, a *cabinet.ProofArtifactV2) error {
 	var store *evidencestore.Store
+	if run := s.takeRunObjects(a.ChainHash); len(run) > 0 {
+		var err error
+		if store, err = evidencestore.Open(filepath.Join(dir, evidenceObjectsDir)); err != nil {
+			return err
+		}
+		for _, o := range run {
+			if _, err := store.Put(o); err != nil {
+				return fmt.Errorf("composed run: %w", err)
+			}
+		}
+	}
 	for i, st := range a.Steps {
 		digest := st.References.HostInteractions.Digest
 		items, _ := s.Interactions(digest)

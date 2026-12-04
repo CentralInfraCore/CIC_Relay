@@ -1,0 +1,15 @@
+---
+package: cabinet
+description: Execution of a workflow step whose input is composed from earlier sources - the input is fixed at the start,
+  every value on the data path is held as exact bytes, the raw module answers there are admitted before use, and the
+  composed input, the referenced outputs and the referenced input are handed to the trace source for storage.
+tags:
+- core
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: RunObjectKeeper
+  type: interface
+  description: the optional trace source extension that keeps the objects of a composed run

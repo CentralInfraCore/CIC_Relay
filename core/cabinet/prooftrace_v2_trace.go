@@ -88,6 +88,7 @@ type traceV2Recorder struct {
 	evaluated bool // a step of the run completed an evaluate operation: its evidence is the run's evidence
 	graph     []ExecutionGraphStep
 	steps     []*stepRecord
+	run       *composedRun // set for a run of a workflow that composes inputs: its evidence is part of the run
 }
 
 // begin is one of the recorder hooks that tell the V2 trace how far a Setx step got; nil-safe, so the V1 path pays nothing.

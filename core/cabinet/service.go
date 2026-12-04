@@ -290,8 +290,12 @@ func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse
 	resp, err := c.setxRun(ctx, in, rec)
 	if art, aerr := rec.build(ctx, c.traceV2, in.WorkflowID, in.SourceDigest, err); aerr != nil {
 		logrus.WithFields(logrus.Fields{"workflow_id": in.WorkflowID, "error": aerr}).Warn("ProofTrace V2 not recorded")
+		if err == nil && rec.run != nil { // IC-7: a composed run without its evidence is not a successful run
+			return nil, &EvidenceRequiredError{WorkflowID: in.WorkflowID, ErrorCode: ProofErrEvidenceNotStored}
+		}
 	} else {
-		if serr := c.traceV2.sink(ctx, art); serr != nil && err == nil && rec.evaluated && c.evidenceRequired {
+		rec.run.handOver(c.traceV2.source, art.ChainHash)
+		if serr := c.traceV2.sink(ctx, art); serr != nil && err == nil && (rec.run != nil || rec.evaluated && c.evidenceRequired) {
 			// the run happened and its evidence did not survive: say both (WP4-FAIL-4)
 			return nil, &EvidenceRequiredError{WorkflowID: in.WorkflowID, ChainHash: art.ChainHash, ErrorCode: ProofErrEvidenceNotStored}
 		}
@@ -328,6 +332,10 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 
 	// 3. Initialize executionContext and run each step.
 	execCtx := NewExecutionContext(in.Payload)
+	composed, err := c.composition(graph.Steps, execCtx.variables["input"], rec)
+	if err != nil {
+		return nil, fmt.Errorf("workflow %q: %w", workflow.ID(), err)
+	}
 	traceSteps := make([]ProofTraceStep, 0, len(graph.Steps))
 
 	baseCtx := ctx
@@ -343,7 +351,13 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 		rec.stepModule(moduleDesc)
 
 		// 3b. Resolve input from the execution context.
-		inputData, ok := execCtx.Get(step.InputKey)
+		inputData, ok, err := composed.input(stepIndex, step.InputKey)
+		if err != nil {
+			return nil, fmt.Errorf("workflow %q failed: input of step %q: %w", workflow.ID(), step.Raw, err)
+		}
+		if !ok {
+			inputData, ok = execCtx.Get(step.InputKey)
+		}
 		if !ok {
 			return nil, fmt.Errorf("workflow %q failed: input key %q not found in context for step %q", workflow.ID(), step.InputKey, step.Raw)
 		}
@@ -375,6 +389,7 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 		rec.stepDispatched()
 		var result interface{}
 		var execErr error
+		var rawOutput []byte // the module's answer as it wrote it; nil for a native step
 
 		if moduleDesc.NativeImpl != nil {
 			// --- NATIVE GO EXECUTION ---
@@ -472,6 +487,7 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 						execErr = fmt.Errorf("WASM function %s.%s returned error: %s", step.ComponentID, step.FunctionName, errorResult)
 					}
 				} else {
+					rawOutput = []byte(dataResult)
 					var jsonResult interface{}
 					if err := json.Unmarshal([]byte(dataResult), &jsonResult); err != nil {
 						result = dataResult
@@ -482,6 +498,10 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			}
 		} else {
 			return nil, fmt.Errorf("component %s has no implementation (native or WASM)", step.ComponentID)
+		}
+
+		if execErr == nil {
+			execErr = composed.output(stepIndex, step.OutputKey, rawOutput, result)
 		}
 
 		if execErr != nil {

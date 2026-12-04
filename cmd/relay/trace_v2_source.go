@@ -108,6 +108,7 @@ type traceSource struct {
 	mu      sync.Mutex
 	archive map[string][]hostsign.Item // interaction-list digest -> its records, for persistence and the verifier
 	objects map[string][][]byte        // interaction-list digest -> the evidence objects its step collected
+	runs    map[string][][]byte        // chain hash -> the objects a composed run keeps, until they are stored
 	// decisions and contexts keep the records behind the digests the artifact references, so that a verifier can check their content.
 	decisions map[string]cabinet.AuthorizationRecordV2
 	contexts  map[string]map[string]string
@@ -219,6 +220,25 @@ func (s *traceSource) HostInteractions(ctx context.Context, _ cabinet.ExecutionG
 	}
 	s.mu.Unlock()
 	return d, len(recs)
+}
+
+// KeepRunObjects implements cabinet.RunObjectKeeper: the objects wait for the artifact of the same chain hash.
+func (s *traceSource) KeepRunObjects(chainHash string, objects [][]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.runs == nil {
+		s.runs = map[string][][]byte{}
+	}
+	s.runs[chainHash] = objects
+}
+
+// takeRunObjects returns and forgets the objects of a composed run.
+func (s *traceSource) takeRunObjects(chainHash string) [][]byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	objects := s.runs[chainHash]
+	delete(s.runs, chainHash)
+	return objects
 }
 
 // collected returns the evidence objects of the step whose interaction list has the digest.

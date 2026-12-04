@@ -1,0 +1,11 @@
+---
+package: cabinet
+description: Tests of the composed step input in a workflow run - composition, retention, immutability, refusals before a
+  step runs, unchanged behaviour off the data path and the evidence requirement.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
