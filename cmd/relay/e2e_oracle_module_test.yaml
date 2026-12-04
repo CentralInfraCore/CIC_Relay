@@ -1,0 +1,32 @@
+---
+package: main
+description: |
+  The real Oracle module through the real send boundary (stub provider); run by the cross-repository gate.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TestRealOracleModule_ObserveThroughTheSendBoundary
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - require.NotNil
+  - assert.Equal
+  - assert.JSONEq
+  calls:
+  - observeOracle
+  - providerResultOf
+- name: TestRealOracleModule_AnUnboundResourceIsNotRead
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Nil
+  - assert.Equal
+  calls:
+  - observeOracle
+  - providerResultOf

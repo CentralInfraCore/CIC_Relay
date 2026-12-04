@@ -8,6 +8,8 @@
 #    committed wasm and manifest, with test keys, producing two accepted and ten refused releases;
 # 3. runs this repository's REAL admission (verifyEnvelope) over that bundle (cmd/relay TestInt04_*), which is otherwise skipped
 #    because the bundle is another repository's output.
+# 4. runs the module's committed wasm through this repository's send boundary (cmd/relay TestRealOracleModule_*): a stub provider
+#    answers, the host signs with a stub signer, retains the answer and the verifier checks the evidence.
 # Everything runs in pinned images; nothing is signed with a real key and nothing leaves the machine.
 set -euo pipefail
 
@@ -30,6 +32,24 @@ check_output() {
 		}
 	done
 }
+# check_module_output <go-test-output-file>: both real-module tests RAN and PASSED, none skipped.
+check_module_output() {
+	local f="$1" t
+	for t in ObserveThroughTheSendBoundary AnUnboundResourceIsNotRead; do
+		grep -q -- "^--- PASS: TestRealOracleModule_$t " "$f" || {
+			echo "o1_int04_acceptance: the real module test $t did not pass" >&2
+			return 1
+		}
+	done
+	if grep -qE -- '^--- (SKIP|FAIL)|--- SKIP' "$f"; then
+		echo "o1_int04_acceptance: a real module test was skipped or failed" >&2
+		return 1
+	fi
+}
+if [ "${1:-}" = "--check-module-output" ]; then
+	check_module_output "${2:?usage: --check-module-output <file>}"
+	exit $?
+fi
 if [ "${1:-}" = "--check-output" ]; then
 	check_output "${2:?usage: --check-output <file>}"
 	exit $?
@@ -77,3 +97,12 @@ docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e G
 }
 grep -E '^(---|    ---|ok|FAIL|PASS)' "$WORK/go-test.out"
 check_output "$WORK/go-test.out"
+
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOCACHE=/tmp/gocache -e GOMODCACHE=/tmp/gomod -e CIC_ORACLE_MODULE=/m \
+	-v "$ROOT:/src:ro" -v "$MODULE:/m:ro" -w /src "$GO_IMAGE" \
+	go test -count=1 -v -run 'TestRealOracleModule' ./cmd/relay/ >"$WORK/module-test.out" 2>&1 || {
+	cat "$WORK/module-test.out" >&2
+	exit 1
+}
+grep -E '^(---|ok|FAIL|PASS)|module raw' "$WORK/module-test.out"
+check_module_output "$WORK/module-test.out"

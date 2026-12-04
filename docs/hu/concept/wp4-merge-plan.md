@@ -15,7 +15,7 @@
 |---|---|---|
 | Engine `109d3e2` | `wp4-acceptance`, `engine-cross-repo-v2` | az Engine `main` ága tartalmazza |
 | Engine `1501043` | `engine-cross-repo` (protokoll 1) | az Engine `main` ága tartalmazza |
-| modul `6f59c5e` | `o1-cross-repo` | a `cic-module-oracle-cloud` **`integration/o1` ágának feje**, a `devel` ágon nincs: az ág addig nem törölhető, amíg a pin rá mutat |
+| modul `a59e0fc` | `o1-cross-repo` | a `cic-module-oracle-cloud` `devel` ága tartalmazza (2026-12-04-től; addig `6f59c5e`) |
 
 ## Sorrend
 
@@ -36,7 +36,7 @@ A #241 egy protokoll 2 válaszkötési ellenpróbát ad (`TestEveryBindingOfAPro
 
 A tábla a mai PR-számokat nevezi meg. A 0. lépés után minden commitazonosító megváltozik az érintett ágakon, a PR-ek új ágakra kerülnek; a sorrend ugyanez marad. A #241 tesztje az újraépítésben megmarad.
 
-A modul-pin elérhetőségére a `cic-module-oracle-cloud` repóban a `keep/o1-module-pin-6f59c5e` ág mutat (2026-12-04). Törlés ellen ruleset nem védi.
+A korábbi modul-pin (`6f59c5e`) elérhetőségére a `cic-module-oracle-cloud` repóban a `keep/o1-module-pin-6f59c5e` ág mutat (2026-12-04). Törlés ellen ruleset nem védi.
 
 ## A `wp4-acceptance` kötelezővé tétele
 
