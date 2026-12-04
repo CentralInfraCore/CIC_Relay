@@ -1,6 +1,6 @@
 # Eredetkötés: Forms-kimenet és Oracle-megfigyelés — következő munkacsomag
 
-**Státusz: concept, előkészítés.** Nincs kódja. A cél: a WP4 fixture-bemenetei helyén igazolható eredetű bemenetek álljanak.
+**Státusz: concept, szerződéses előkészítés.** Nincs kódja. A cél: a WP4 fixture-bemenetei helyén igazolható eredetű bemenetek álljanak.
 
 ## Mi van ma
 
@@ -18,12 +18,18 @@
 - **ORIGIN-3.** A séma azonossága admittált kiadáshoz kötött.
 - **ORIGIN-4.** Ami nem ellenőrizhető, azt az eredmény külön, meg nem szerzett állításként nevezi meg.
 
-## Eldöntendő a megvalósítás előtt
+## Tulajdonosi döntések (2026-12-04)
 
-1. A megfigyelés és a kiértékelés egy workflow két lépése legyen, vagy külön artifactok hivatkozása?
-2. A rögzített host-interakció ma a válasz mely bájtjait köti, és elég-e a megfigyelés-linkhez (a bájtok tárolása a bizonyítéktárban)?
-3. Ki és mivel írja alá a Forms receiptet? A tanúsítványlánc 2026-12-31-i lejárata és a kulcsőrzés tulajdonosi döntés.
-4. A release-admisszió aláírás-ellenőrzése HOLD: ORIGIN-3 e nélkül nem teljesíthető.
-5. A szolgáltatói válasz hitelessége: a szolgáltató nem ír alá, ezért a legerősebb állítás a Relay rögzítése a jogosított hívásról.
+1. **Hatókör:** az első PoC egyetlen workflow több lépése: admittált séma → Forms (intent, receipt, projekció) → jogosított Oracle megfigyelés → kötési modul → kiértékelő → proof chain, bizonyítéktár, verifier. Külön artifactok bizalmi összekapcsolása későbbi bővítés.
+2. **Válaszbájtok:** a ténylegesen rögzített szolgáltatói válasz eredeti bájtjai kötendők, és az ezekből képzett megfigyeléshez vezető átalakításnak ellenőrizhetőnek kell lennie; két külön digest nem elég.
+3. **Forms receipt:** a meglévő Forms receipt-, release- és trust-szerződések szerinti, explicit felhatalmazott kibocsátó hitelesíti, nem automatikusan a Relay rögzítő kulcsa. Új aláírói mechanizmus csak akkor, ha a meglévő bizonyíthatóan elégtelen.
+4. **Release-admisszió:** az aláírás-ellenőrzés az ORIGIN-3 **blokkoló előfeltétele**.
+5. **Állítási határ:** a jogosított Relay meghatározott végrehajtásban és scope mellett rögzítette az adott szolgáltatói választ. Szolgáltatói kriptográfiai attestációt sem a dokumentáció, sem a verifier eredménye nem állíthat.
+
+## Nyitott a szerződéses előkészítésben
+
+- A meglévő Forms receipt-, release- és trust-szerződések felmérése a 3. döntéshez.
+- A rögzített host-interakció ma a válasz mely bájtjait köti, és ezek a bizonyítéktárba kerülnek-e.
+- A tanúsítványlánc 2026-12-31-i lejárata és a kulcsőrzés tulajdonosi ügy.
 
 Valódi OCI-hozzáférés az első elfogadási vektorokhoz nem szükséges; a valódi infrastruktúrán futó PoC-hoz igen.

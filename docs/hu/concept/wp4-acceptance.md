@@ -1,6 +1,13 @@
 # WP4 elfogadási megfeleltetés
 
-A [`wp4-evaluation-evidence.md`](wp4-evaluation-evidence.md) 10. szakaszának vektorai, a hozzájuk tartozó tesztek és futási bizonyítékok. Ez a lap megfeleltetés, nem elfogadás: az elfogadás a tulajdonos döntése.
+A [`wp4-evaluation-evidence.md`](wp4-evaluation-evidence.md) 10. szakaszának vektorai, a hozzájuk tartozó tesztek és futási bizonyítékok. Ez a lap megfeleltetés; az elfogadás a tulajdonos döntése.
+
+| Szempont | Állapot (2026-12-04) |
+|---|---|
+| helyi PASS | igen |
+| CI PASS | igen, a draft PR-láncon |
+| normatív megfelelés | a tulajdonos a bizonyított hatókörben lezárta, a 10.1 pontosításával |
+| teljes integráció | **nem**: a `main` ágon a WP4 nincs meg ([`o1-rebuild-plan.md`](o1-rebuild-plan.md)) |
 
 ## Futtatási helyek
 
@@ -50,7 +57,7 @@ Régi verifier: `o1verify` a `2462196` commitból (`verifier.version` = `1`). Be
 | `CICEVALINTv1` rekord | elutasítja | ismeri; ismeretlen fejlécet elutasít |
 | `evaluate` határ egyedüli elemként | **elfogadja** (`VERIFIED`, `COMPLETE`) | `EVALUATION_MISSING` |
 
-A harmadik sor a régi verifier korlátja (WP4-VER-C); a lezárás a WP4-VER-A, nem a történeti viselkedés átírása. A `main` ágon még nincs `o1verify`.
+A harmadik sor a régi verifier korlátja (WP4-VER-C); a lezárás a WP4-VER-A, nem a történeti viselkedés átírása. A CI csomag `provenance.txt` fájljában és az eredményben szereplő verifier-digest azonosít egy buildet, de önmagában nem teszi elfogadott implementációvá. A `main` ágon még nincs `o1verify`.
 
 ## A megőrzött bizonyítékcsomag
 

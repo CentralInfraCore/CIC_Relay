@@ -1,6 +1,6 @@
 # WP4 — merge-sorrend és a `wp4-acceptance` bevezetése
 
-**Státusz: terv.** Main merge nincs engedélyezve; a lap semmit nem hajt végre. A mért állapot 2026-12-04-i.
+**Státusz: terv.** A `wp4-acceptance` bevezetési sorrendjét a tulajdonos 2026-12-04-én elfogadta; main merge nincs engedélyezve, a ruleset a main-integráció és a sikeres próba-PR előtt nem módosul. A mért állapot 2026-12-04-i.
 
 ## Kiindulás
 
@@ -23,18 +23,20 @@ Minden lépés merge commit (squash és rebase az aláírásokat érvénytelení
 
 | # | Lépés | Előfeltétel |
 |---|---|---|
-| 0 | az `integration/o1` aláírási kérdése | **tulajdonosi döntés; HOLD** |
+| 0 | az aláírt O-1 baseline létrehozása ([`o1-rebuild-plan.md`](o1-rebuild-plan.md)) | **a terv tulajdonosi jóváhagyása**; addig HOLD |
 | 1 | `integration/o1` → `main` (#236); a #231–#235 tartalma benne van, lezárhatók | 0 |
 | 2 | #243 (`integration/o1`-re épül, egy commit) | 1; nem előfeltétele a WP4-nek |
 | 3 | #240 (`wp3-protocol2-gate`) átállítva `main`-re | 1 |
 | 3a | #241 átállítva `main`-re (próba-merge a lánccal konfliktusmentes) | 3; nem előfeltétele a WP4-nek, de a tesztje a láncon nincs meg |
 | 4 | új PR a `feature/wp4-request-map-bound-record` ágra (a #240 fölötti 6 commit) | 3 |
-| 5 | #248 → #259 egyenként, mindegyik az előző merge-e után `main`-re átállítva | 4; WP4 normatív elfogadás |
+| 5 | #248 → #259 egyenként, mindegyik az előző merge-e után `main`-re átállítva | 4 (a WP4 normatív elfogadása a bizonyított hatókörben megvan) |
 | 6 | `wp4-acceptance` kötelezővé tétele (lent) | 5 |
 
 A #241 egy protokoll 2 válaszkötési ellenpróbát ad (`TestEveryBindingOfAProtocol2AnswerIsChecked`), amely a WP4 láncon **nincs meg**; nem zárható le tartalmi azonosságra hivatkozva. A lezárt #239 ágának egy commitja (`285b31b`) a lánccal ütközik; nem része a sorrendnek, a tartalmi pótlása nincs ellenőrizve.
 
-Ha a 0. lépés döntése az újraépítés, a commitazonosítók megváltoznak: a PR-ek új ágakra kerülnek, és ez a tábla újra ellenőrzendő.
+A tábla a mai PR-számokat nevezi meg. A 0. lépés után minden commitazonosító megváltozik az érintett ágakon, a PR-ek új ágakra kerülnek; a sorrend ugyanez marad. A #241 tesztje az újraépítésben megmarad.
+
+A modul-pin elérhetőségére a `cic-module-oracle-cloud` repóban a `keep/o1-module-pin-6f59c5e` ág mutat (2026-12-04). Törlés ellen ruleset nem védi.
 
 ## A `wp4-acceptance` kötelezővé tétele
 
