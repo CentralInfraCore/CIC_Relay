@@ -19,7 +19,8 @@ var schemaRefShape = &strictjson.Shape{Keys: map[string]*strictjson.Shape{"id": 
 var profileShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{
 		"kind": nil, "profile_version": nil, "profile_id": nil, "required_host_capabilities": nil,
-		"limits": {Keys: map[string]*strictjson.Shape{"max_request_bytes": nil, "max_response_bytes": nil, "timeout_ms": nil}},
+		"limits":    {Keys: map[string]*strictjson.Shape{"max_request_bytes": nil, "max_response_bytes": nil, "timeout_ms": nil}},
+		"lifecycle": {Keys: map[string]*strictjson.Shape{"initialize": nil}, Required: []string{"initialize"}},
 		"operations": {Elem: &strictjson.Shape{
 			Keys: map[string]*strictjson.Shape{
 				"name": nil, "host_boundary": nil, "effect": nil,

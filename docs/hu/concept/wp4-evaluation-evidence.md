@@ -23,6 +23,15 @@ A kulcsszavak (KELL, TILOS, SHOULD) normatívak. Az aláírás és a `CICCHAINv2
 
 Elvetett alternatíva: új aláírói szerep a trust bundle-ben. Az kulcshoz adná a jogot, nem a konkrét modulkiadáshoz, ezért tágabb.
 
+### A reactor inicializálása (WP4-LIFE)
+
+- **WP4-LIFE-1.** Az inicializálás **életciklus-művelet**, nem CIC művelet. Csak akkor fut, ha a modulhoz kötött, befogadott ABI-profil kéri: `"lifecycle": {"initialize": "wasi-reactor@1"}`. Más érték, hiányos vagy ismeretlen tag elutasított profil; a régi profil-olvasó a `lifecycle` tagot elutasítja. Profil nélküli és `lifecycle` nélküli modul viselkedése változatlan.
+- **WP4-LIFE-2.** A host az `_initialize` exportot példányonként pontosan egyszer, a művelet előtt hívja. `_start` automatikusan továbbra sem hívódik. A WASM start section ettől eltérő mechanizmus; kontrolljait ez a szöveg nem módosítja.
+- **WP4-LIFE-3.** Hiányzó export (`INITIALIZE_EXPORT_MISSING`), paraméteres vagy visszatérő értékű export (`INITIALIZE_EXPORT_INVALID`), trap, kilépés vagy időtúllépés (`INITIALIZE_FAILED`) a lépést a művelet előtt elbuktatja; a példány lezárul és nem használható.
+- **WP4-LIFE-4.** Inicializáláskor nincs műveleti jogosultság: a hívás kontextusa nem hordoz példányidentitást, kiértékelési scope-ot, principalt vagy interaction listát, és minden CIC host funkció elutasítja. Már a hívás kísérlete is elbuktatja az inicializálást (`INITIALIZE_HOST_CALL`). A WASI hívások a vendég konfigurációja szerint a Relay semmilyen erőforrását nem érik el.
+- **WP4-LIFE-5.** Korlátok: a példány időkorlátja, a profil `limits.timeout_ms` értékével tovább szűkítve, és a hívó megszakítása. Memóriára a futtató ma az inicializálás és a művelet esetén sem állít külön korlátot.
+- **WP4-LIFE-6.** Bizonyítás a meglévő mechanizmusokkal: az alkalmazott életciklus-policyt a lépés `executed.profile.digest`-je, illetve a jogosítási rekord `profile_digest`-je köti (a profil bájtjai tartalmazzák). Sikertelen inicializálás: `FAILED` lépés a végrehajtott identitással, kimenet és host-interakció nélkül — a modul kódja elindult, ezért a megengedő jogosítás mellett ez nem `REJECTED`. A fenti kód a hívás hibájában jelenik meg; a meglévő artifact-alak `FAILED` lépésen nem hordoz kódot. Sikeres lépés egy ilyen profil alatt a host állítása arról, hogy az inicializálás lefutott; külön rekordot nem kap.
+
 ## 3. Kiértékelő-policy (WP4-POL)
 
 Szigorú JSON, zárt kulcskészlettel; ismeretlen kulcs elutasítás.

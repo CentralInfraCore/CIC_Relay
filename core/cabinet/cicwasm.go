@@ -264,6 +264,8 @@ type CicWasmHost struct {
 	timeout      time.Duration
 	logSink      obs.LogSink
 	identity     InstanceIdentity // carried on every call into the instance; zero for a host built outside the manager
+	initialized  bool             // Initialize succeeded (WP4-LIFE)
+	unusable     bool             // Initialize was refused or failed: nothing runs in the instance any more
 }
 
 // newCicWasmHost creates a CicWasmHost from a wazero module instance after verifying that required ABI functions
@@ -333,6 +335,9 @@ func (h *CicWasmHost) Call(ctx context.Context, op, authContextJson, inputJson s
 // callGuest invokes a named guest function with auth context and input JSON, handling memory allocation,
 // timeout enforcement, and response parsing. It returns data and error JSON strings.
 func (h *CicWasmHost) callGuest(ctx context.Context, op, authContextJson, inputJson string) (string, string) {
+	if h.unusable {
+		return "", formatErrorJson("HOST_ERROR", "the instance failed its initialization and can not be used", nil)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	// Whatever the caller put on ctx, host functions called from inside this instance see this instance's
