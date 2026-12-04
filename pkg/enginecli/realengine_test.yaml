@@ -1,0 +1,54 @@
+---
+package: enginecli
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: realEngine
+  kind: func
+  description: 'The cross-repository acceptance: the REAL evaluator binary built from
+    the Engine repository (scripts/engine_cross_repo.sh builds it at a pinned commit
+    and sets the two variables). Without them this test is skipped LOUDLY; the script
+    fails if it was skipped.'
+  references:
+  - require.NoError
+  calls:
+  - New
+  - require.NoError
+- name: TestTheRealEngineGivesThePinnedVerdictOfEveryDifferentialVector
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.GreaterOrEqual
+  calls:
+  - Evaluate
+  - IsDir
+  - Name
+  - assert.Equal
+  - assert.GreaterOrEqual
+  - require.NoError
+- name: TestTheRealEngineRefusalsReachTheClientWithTheirCodes
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+- name: TestTheRealEngineDoesNotConflateLargeIntegers
+  kind: func
+  description: two different integers beyond 2^53 must not be reported as equal (the
+    evaluator once rounded numbers through float64)
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+  - require.NoError

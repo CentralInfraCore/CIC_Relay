@@ -1,0 +1,145 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "cic:provider:observation",
+ "description": "The providerResult of observe: status ok with the observation, or status error. status ok requires result (and no error); status error requires error (and no result).",
+ "type": "object",
+ "required": [
+  "status"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "status": {
+   "enum": [
+    "ok",
+    "error"
+   ]
+  },
+  "result": {
+   "type": "object",
+   "required": [
+    "state",
+    "effective_config",
+    "provider_metadata"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "state": {
+     "type": "object"
+    },
+    "effective_config": {
+     "type": "object"
+    },
+    "provider_metadata": {
+     "type": "object",
+     "required": [
+      "resource_id"
+     ],
+     "additionalProperties": false,
+     "properties": {
+      "resource_id": {
+       "type": "string",
+       "pattern": "^ocid1\\.[a-z0-9_]+\\.[a-z0-9]+\\.[a-z0-9-]*\\.[a-z0-9]+$"
+      },
+      "etag": {
+       "type": "string",
+       "maxLength": 256
+      },
+      "opc_request_id": {
+       "type": "string",
+       "maxLength": 256
+      },
+      "observed_at": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 64
+      }
+     }
+    }
+   }
+  },
+  "error": {
+   "type": "object",
+   "required": [
+    "class",
+    "retryable",
+    "message"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "class": {
+     "enum": [
+      "schema",
+      "validation",
+      "conflict",
+      "not-found",
+      "permission",
+      "transport",
+      "provider",
+      "internal"
+     ]
+    },
+    "provider_code": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "retryable": {
+     "type": "boolean"
+    },
+    "request_id": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "field_path": {
+     "type": "string",
+     "maxLength": 256
+    },
+    "message": {
+     "type": "string",
+     "maxLength": 4096
+    }
+   }
+  }
+ },
+ "if": {
+  "required": [
+   "status"
+  ],
+  "properties": {
+   "status": {
+    "const": "ok"
+   }
+  }
+ },
+ "then": {
+  "required": [
+   "result"
+  ],
+  "properties": {
+   "error": {
+    "type": "null"
+   }
+  }
+ },
+ "else": {
+  "if": {
+   "required": [
+    "status"
+   ],
+   "properties": {
+    "status": {
+     "const": "error"
+    }
+   }
+  },
+  "then": {
+   "required": [
+    "error"
+   ],
+   "properties": {
+    "result": {
+     "type": "null"
+    }
+   }
+  }
+ }
+}

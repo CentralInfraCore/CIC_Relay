@@ -1,0 +1,207 @@
+---
+package: enginecli
+description: 'Package enginecli is the Relay''s client of the evaluator process (protocol
+  cic-engine-eval/1, the Engine repository''s docs/EVAL-CLI.md). The Relay is the
+  ORCHESTRATION authority: it decides which binary runs, with what limits, on what
+  bytes, and whether the answer is bound to the question. The Engine is the SEMANTIC
+  authority: the verdict comes from it and from nowhere else. This package therefore
+  does no evaluation; it only runs the process and refuses anything it cannot bind.
+  What it enforces: the executable is pinned by the sha256 of its bytes and the bytes
+  that were hashed are the bytes that run (the verified copy is executed, not the
+  path); the process gets an empty environment, no inherited descriptors and its own
+  process group, which is killed on timeout; request and response are size-bounded;
+  the response is read strictly (no unknown or repeated keys); the protocol number,
+  the request digest and the verdict digest must all match what this client computed
+  itself.'
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: Error
+  kind: struct
+  description: Error is a refusal with its stable code.
+  implements: []
+  references: []
+- name: Config
+  kind: struct
+  description: Config is everything the operator decides; nothing is read from the
+    engine or the environment.
+  implements: []
+  references: []
+- name: Client
+  kind: struct
+  description: Client runs the evaluator.
+  implements: []
+  references: []
+- name: Identity
+  kind: struct
+  description: Identity is what the engine says about itself; it is informational,
+    the pin is the identity.
+  implements: []
+  references: []
+- name: Result
+  kind: struct
+  description: Result is an accepted evaluation.
+  implements: []
+  references: []
+- name: envelope
+  kind: struct
+  description: envelope is the response document.
+  implements: []
+  references: []
+- name: limitedBuffer
+  kind: struct
+  description: limitedBuffer collects at most max bytes and records whether more was
+    offered.
+  implements: []
+  references: []
+- name: Error
+  kind: method
+  receiver: Error
+  description: Error renders the refusal.
+  references: []
+  calls: []
+- name: fail
+  kind: func
+  description: fail builds a refusal with its code and a formatted detail.
+  references: []
+  calls: []
+- name: New
+  kind: func
+  description: 'New validates the configuration: an unpinned, unbounded or untimed
+    engine is a configuration error, not a default.'
+  references: []
+  calls: []
+- name: envelopeShape
+  kind: func
+  description: 'envelopeShape is the exact wire shape of a response of the given protocol:
+    protocol 2 adds the echoed schemes and the side of a refusal; a protocol 1 answer
+    with those members is not accepted as protocol 1.'
+  references:
+  - strictjson.Shape
+  calls: []
+- name: digest
+  kind: func
+  description: digest is the sha256:<hex> of bytes.
+  references: []
+  calls: []
+- name: Write
+  kind: method
+  receiver: limitedBuffer
+  description: Write stores what fits and, on the first overflow, asks for the process
+    to be stopped.
+  references: []
+  calls:
+  - Len
+  - Write
+- name: stage
+  kind: method
+  receiver: Client
+  description: stage copies the verified bytes of the executable into a private directory
+    and returns the copy's path.
+  references: []
+  calls: []
+- name: Evaluate
+  kind: method
+  receiver: Client
+  description: Evaluate sends one request and returns the engine's verdict if, and
+    only if, every binding holds.
+  references: []
+  calls:
+  - Bytes
+  - Start
+  - Wait
+- name: accept
+  kind: method
+  receiver: Client
+  description: accept reads the response strictly and checks every binding.
+  references:
+  - strictjson.Scan
+  calls:
+  - strictjson.Scan
+- name: clip
+  kind: func
+  description: clip bounds an engine-controlled string before it is repeated in an
+    error.
+  references: []
+  calls: []
+- name: waitDelay
+  kind: const
+  description: waitDelay is how long the client waits for the engine's pipes after
+    it was told to stop.
+  references: []
+- name: ProtocolLegacy
+  kind: const
+  description: ProtocolLegacy is protocol 1.
+  references: []
+- name: ProtocolV2
+  kind: const
+  description: ProtocolV2 is protocol 2.
+  references: []
+- name: PathSchemeV2
+  kind: const
+  description: PathSchemeV2 is the path grammar a protocol 2 answer must echo.
+  references: []
+- name: IdentitySchemeV2
+  kind: const
+  description: IdentitySchemeV2 is the element identity a protocol 2 answer must echo.
+  references: []
+- name: ProfilePoC
+  kind: const
+  description: ProfilePoC is the numeric profile a protocol 2 answer must echo.
+  references: []
+- name: CodeConfig
+  kind: const
+  description: 'CodeConfig: the client is not configured safely (no pin, no limits).'
+  references: []
+- name: CodeBinaryNotPinned
+  kind: const
+  description: 'CodeBinaryNotPinned: the executable''s bytes are not the pinned ones,
+    or cannot be read.'
+  references: []
+- name: CodeRequestTooLarge
+  kind: const
+  description: 'CodeRequestTooLarge: the request exceeds the configured limit.'
+  references: []
+- name: CodeTimeout
+  kind: const
+  description: 'CodeTimeout: the process did not finish in time and was killed.'
+  references: []
+- name: CodeResponseTooLarge
+  kind: const
+  description: 'CodeResponseTooLarge: the process wrote more than the limit and was
+    killed.'
+  references: []
+- name: CodeStart
+  kind: const
+  description: 'CodeStart: the process could not be started.'
+  references: []
+- name: CodeFailed
+  kind: const
+  description: 'CodeFailed: the process crashed, was killed by a signal or exited
+    with an unknown code.'
+  references: []
+- name: CodeProtocol
+  kind: const
+  description: 'CodeProtocol: the process speaks another protocol, or exited 2.'
+  references: []
+- name: CodeRejected
+  kind: const
+  description: 'CodeRejected: the process understood and rejected the request (exit
+    3); Error.EngineCode carries its code.'
+  references: []
+- name: CodeMalformed
+  kind: const
+  description: 'CodeMalformed: the response is not the documented document.'
+  references: []
+- name: CodeDigestMismatch
+  kind: const
+  description: 'CodeDigestMismatch: the response is not bound to the request sent,
+    or its verdict digest does not cover its verdict.'
+  references: []
+- name: CodeIdentity
+  kind: const
+  description: 'CodeIdentity: the process is not the engine program the operator expects.'
+  references: []

@@ -1,0 +1,101 @@
+---
+package: releaseadmission
+description: ''
+tags:
+- schema
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: a3Payload
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: a3Record
+  kind: func
+  description: a3Record is a ReleaseStatus record for a payload.
+  references:
+  - require.NoError
+  calls:
+  - ContentDigest
+  - require.NoError
+- name: a3Input
+  kind: func
+  description: a3Input signs payload with test keys and assembles an admission against
+    the given chain.
+  references:
+  - require.NoError
+  calls:
+  - Digest
+  - ParseBundle
+  - RootDigest
+  - require.NoError
+- name: TestEveryCandidateAndEveryReplacedReleaseHasADeterminableIdentity
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.NotEqual
+  - assert.Len
+  calls:
+  - ContentDigest
+  - assert.Len
+  - assert.NotEqual
+  - require.NoError
+- name: TestTheReplacedReleaseIsRefusedAndTheCandidateIsAdmitted
+  kind: func
+  description: ''
+  references:
+  - assert.False
+  - assert.Equal
+  - assert.True
+  - assert.NotEqual
+  calls:
+  - Admit
+  - assert.Equal
+  - assert.False
+  - assert.NotEqual
+  - assert.True
+- name: a3Digest
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - ContentDigest
+  - require.NoError
+- name: TestTheCandidatesOwnRecordDecidesAndTheChainIsEnforced
+  kind: func
+  description: ''
+  references:
+  - assert.True
+  - assert.Equal
+  - require.NoError
+  - assert.False
+  calls:
+  - Admit
+  - CanonicalDigest
+  - assert.Equal
+  - assert.False
+  - assert.True
+  - require.NoError
+- name: TestAbsenceOfARecordIsNotARefusal
+  kind: func
+  description: 'The model is a NEGATIVE registry: no record under a valid, complete
+    head means no restriction. A positive policy (admit only with an explicit applicable
+    record) is a different rule and is not what is implemented; this test pins the
+    implemented one.'
+  references:
+  - assert.True
+  calls:
+  - Admit
+  - assert.True
+- name: a3Schemas
+  kind: var
+  description: ''
+  references: []

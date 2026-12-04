@@ -1,0 +1,5220 @@
+{
+ "note": "SCRATCH, non-normative: abstract signatures, placeholder canonical form; NOT production evidence",
+ "admission": [
+  {
+   "id": "AD01",
+   "description": "baseline: authentic, identified, fresh, no restriction -> admitted",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {
+     "bundle": "OK",
+     "authenticity": "OK",
+     "identity": "OK",
+     "freshness": "OK",
+     "applicability": "OK"
+    }
+   }
+  },
+  {
+   "id": "AD02",
+   "description": "TRUST ANCHOR: a root embedded in the artifact is not enough (not in the operator-pinned bundle)",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-EMBEDDED"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "UNTRUSTED_ANCHOR",
+    "claims": {
+     "authenticity": "UNTRUSTED_ANCHOR"
+    }
+   }
+  },
+  {
+   "id": "AD03",
+   "description": "SIGNATURE: modified content after signing is refused (the signed digest no longer matches the bytes)",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "SIGNATURE_INVALID",
+    "claims": {
+     "authenticity": "SIGNATURE_INVALID"
+    }
+   }
+  },
+  {
+   "id": "AD04",
+   "description": "SIGNATURE: a signature value that does not verify is refused",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": false,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "SIGNATURE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD05",
+   "description": "CAPABILITY: a signer without the artifact:sign capability is refused",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "SIGNER_NOT_AUTHORIZED",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD06",
+   "description": "SIGNATURE: a missing required countersignature is refused",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "SIGNATURE_MISSING",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD07",
+   "description": "CAPABILITY: a status record from an issuer key the BUNDLE does not authorise is refused (the record's own claim is irrelevant)",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-author"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:e459d7d6a16fcd9c7548dfff702eed067bd616cf82d2cafc73248ef96a5a0b01",
+    "record_count": 1,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "INVALID_ISSUER",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD08",
+   "description": "IDENTITY: same content, re-signed with different bytes, is still refused when the CONTENT is not-applicable",
+   "artifact": {
+    "payload": "metadata: {version: v0.1.1}\nspec: {policy: {modify: ['OU=adapters,O=cic']}}\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e80fdb708a6c444a1d12976d86d5174600606081b538ffbd4bc242014b2cb8fc",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e80fdb708a6c444a1d12976d86d5174600606081b538ffbd4bc242014b2cb8fc",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:7088f8b3d4d7a49bd83aca9d85c0311e486e9c3d1c04762e7d09643665e46dde",
+    "record_count": 1,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "REFUSE:not-applicable",
+    "claims": {
+     "identity": "OK",
+     "applicability": "REFUSE:not-applicable"
+    }
+   }
+  },
+  {
+   "id": "AD09",
+   "description": "IDENTITY: the original bytes are refused for the same content",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:7088f8b3d4d7a49bd83aca9d85c0311e486e9c3d1c04762e7d09643665e46dde",
+    "record_count": 1,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "REFUSE:not-applicable",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD10",
+   "description": "IDENTITY: different content is not caught by the old content's restriction",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:01dae3ffc6e56fe1e72d7b98e3165f9e5caac9faf08f0bb7473fc87d5825864b",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:01dae3ffc6e56fe1e72d7b98e3165f9e5caac9faf08f0bb7473fc87d5825864b",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:7088f8b3d4d7a49bd83aca9d85c0311e486e9c3d1c04762e7d09643665e46dde",
+    "record_count": 1,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD11",
+   "description": "CANONICALIZATION: a representation-only difference (flow vs block style) keeps the content identity (admitted, no restriction)",
+   "artifact": {
+    "payload": "metadata: {version: v0.1.1}\nspec: {policy: {modify: ['OU=adapters,O=cic']}}\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e80fdb708a6c444a1d12976d86d5174600606081b538ffbd4bc242014b2cb8fc",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e80fdb708a6c444a1d12976d86d5174600606081b538ffbd4bc242014b2cb8fc",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD12",
+   "description": "CANONICALIZATION: an unparsable payload has no determinable content identity",
+   "artifact": {
+    "payload": "spec: [unclosed",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:4734c3565d9e883abc7b43e627cf8208497c580dc6613dc161256e1ce72f7930",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:4734c3565d9e883abc7b43e627cf8208497c580dc6613dc161256e1ce72f7930",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "CONTENT_DIGEST_UNDETERMINED",
+    "claims": {
+     "authenticity": "OK",
+     "identity": "CONTENT_DIGEST_UNDETERMINED",
+     "applicability": "UNEVALUABLE"
+    }
+   }
+  },
+  {
+   "id": "AD13",
+   "description": "PRIORITY: stale bundle + invalid signature + stale head: the bundle is the first diagnostic",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": false,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-11-26T12:00:00Z",
+    "valid_until": "2026-12-06T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 3,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_STALE",
+    "claims": {
+     "bundle": "BUNDLE_STALE",
+     "authenticity": "SIGNATURE_INVALID",
+     "freshness": "STALE_AGE"
+    }
+   }
+  },
+  {
+   "id": "AD14",
+   "description": "PRIORITY: invalid signature + stale head + not-applicable: authenticity first, every claim still evaluated",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": false,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:7088f8b3d4d7a49bd83aca9d85c0311e486e9c3d1c04762e7d09643665e46dde",
+    "record_count": 1,
+    "issued_at": "2026-11-26T12:00:00Z",
+    "valid_until": "2026-12-06T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "SIGNATURE_INVALID",
+    "claims": {
+     "authenticity": "SIGNATURE_INVALID",
+     "freshness": "STALE_AGE",
+     "applicability": "UNEVALUABLE"
+    }
+   }
+  },
+  {
+   "id": "AD15",
+   "description": "PRIORITY: stale head + not-applicable content: freshness before applicability",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:7088f8b3d4d7a49bd83aca9d85c0311e486e9c3d1c04762e7d09643665e46dde",
+    "record_count": 1,
+    "issued_at": "2026-11-26T12:00:00Z",
+    "valid_until": "2026-12-06T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "STALE_AGE",
+    "claims": {
+     "freshness": "STALE_AGE",
+     "applicability": "UNEVALUABLE"
+    }
+   }
+  },
+  {
+   "id": "AD16",
+   "description": "INVARIANT: the diagnostic code never turns a failing claim into success (a failing claim means not admitted)",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": false,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "SIGNATURE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD17",
+   "description": "TIME: valid_until == now is still valid",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-05T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD18",
+   "description": "TIME: valid_until one second before now is expired",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T11:00:00Z",
+    "valid_until": "2026-12-05T11:59:59Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "STALE_EXPIRED",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD19",
+   "description": "TIME: age == max_age is still fresh",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-11-28T12:00:00Z",
+    "valid_until": "2026-12-06T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD20",
+   "description": "TIME: age one second over max_age is stale",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-11-28T11:59:59Z",
+    "valid_until": "2026-12-06T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "STALE_AGE",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD21",
+   "description": "TIME: issued exactly at now + clock skew is accepted",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T12:05:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD22",
+   "description": "TIME: issued one second beyond the skew is not yet valid",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T12:05:01Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "NOT_YET_VALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD23",
+   "description": "CERT TIME: a certificate not yet expired needs no time evidence",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD24",
+   "description": "CERT TIME: an expired certificate without time evidence is UNVERIFIED_TIME",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-04T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "UNVERIFIED_TIME",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD25",
+   "description": "CERT TIME: time evidence from before the expiry makes the historical signature verifiable",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-04T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": {
+    "key-author": "2026-11-05T12:00:00Z"
+   },
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD26",
+   "description": "CERT TIME: time evidence from after the expiry is refused",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-11-25T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": {
+    "key-author": "2026-12-03T12:00:00Z"
+   },
+   "expect": {
+    "admitted": false,
+    "code": "CERT_EXPIRED_AS_OF",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD27",
+   "description": "BOOTSTRAP: a stale first trust bundle (below the operator's minimum version) is refused",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 3,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:516c931024e400bddd06d5aca70bb582b6b9e50e01141ea72c6fcf4abbb9f7d2",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_STALE",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD28",
+   "description": "BOOTSTRAP: a bundle that is not pinned by the operator is refused (a bundle does not authenticate itself)",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC",
+     "root-ATTACKER"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:7e5a8535f85c5871c2f5050022096cb670336deeaa4c50fa5c39dfe17062a89d"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_NOT_PINNED",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD29",
+   "description": "BOOTSTRAP: first admission with head sequence == the bundle's minimum is accepted",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 5,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD30",
+   "description": "BOOTSTRAP: first admission with head sequence one below the minimum is UNVERIFIED_FRESHNESS",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 4,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "UNVERIFIED_FRESHNESS",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD31",
+   "description": "BOOTSTRAP: a later head below the verifier's high-water mark is a replay even if above the bundle minimum",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 6,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 8,
+    "high_water_root": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432"
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "REPLAY",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD32",
+   "description": "CHAIN: a duplicated sequence number breaks the chain",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    },
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "network-space",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:96477269d5e1e25bf1c574fa69fe3681dd8245650fedd2007bee7834ac553312",
+    "record_count": 2,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BAD_CHAIN",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD33",
+   "description": "SCOPE: records of another schema do not restrict this artifact",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [
+    {
+     "kind": "ReleaseStatus",
+     "subject": {
+      "content": {
+       "schema": "subnet",
+       "content_version": "v0.1.0",
+       "content_digest": "sha256:d669495056a8cf0e35e2a586f754c0fbd72670f11d0385f58c871f64f7b284ca"
+      },
+      "artifact": {
+       "file": "network-space.v0.1.0-src2026.yaml",
+       "artifact_digest": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+       "build_hash": "x"
+      }
+     },
+     "status": "not-applicable",
+     "effective_from": "2026-12-02T12:00:00Z",
+     "sequence": 1,
+     "supersedes": null,
+     "issuer": {
+      "key": "key-status"
+     },
+     "reason": {
+      "class": "security-finding",
+      "id": "REG-2026-001",
+      "summary": "wider than intended"
+     },
+     "replacement": {
+      "content_version": "v0.1.1",
+      "content_digest": "sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+      "artifact_digest": "sha256:e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5"
+     }
+    }
+   ],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:826a719bb404d332fede221f13614106c0aefee0067aaf584bc4f0946180d95b",
+    "record_count": 1,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": true,
+    "code": "ADMIT",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD34",
+   "description": "BUNDLE: a bundle with a repeated key_id is invalid even when pinned (identity must be unique)",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     },
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:0e6c889094a53cbdd575cd794c7ba8bcef784352633f76c499c36812b1c4bc57"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:0e6c889094a53cbdd575cd794c7ba8bcef784352633f76c499c36812b1c4bc57",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD35",
+   "description": "BUNDLE: one key holding both artifact:sign and artifact:countersign is invalid, although it signed both roles correctly",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-one",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-one",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-one",
+      "roles": [
+       "artifact:sign",
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:d4ed53a7c29bb370c9bb8d170cf7b81f4b146c0bf43b7bf3e59d73b9884f7780"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:d4ed53a7c29bb370c9bb8d170cf7b81f4b146c0bf43b7bf3e59d73b9884f7780",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD36",
+   "description": "BUNDLE: the same key listed twice, once per role, is a repeated key_id and invalid",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-one",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-one",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:9bc3822ca08f6eba4d19314cfdb07d52c22db45809c8ce29394d6e5e5d4ce4f6"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:9bc3822ca08f6eba4d19314cfdb07d52c22db45809c8ce29394d6e5e5d4ce4f6",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
+  },
+  {
+   "id": "AD37",
+   "description": "BUNDLE: a key holding release-status:issue and artifact:sign breaks the separation and is invalid",
+   "artifact": {
+    "payload": "metadata:\n  version: v0.1.1\nspec:\n  policy:\n    modify:\n    - OU=adapters,O=cic\n",
+    "signatures": [
+     {
+      "role": "artifact:sign",
+      "signer": "key-author",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     },
+     {
+      "role": "artifact:countersign",
+      "signer": "key-cs",
+      "chain": [
+       "leaf",
+       "root-CIC"
+      ],
+      "signs": "sha256:e32a8dc77c819ba4973dc013dbf6ad0090fd933290e4aaf11ba89a48187ffef9",
+      "sig_ok": true,
+      "cert_not_after": "2026-12-31T12:00:00Z"
+     }
+    ]
+   },
+   "schema": "network-space",
+   "records": [],
+   "head": {
+    "kind": "ReleaseStatusHead",
+    "registry": "cic-schema-registry",
+    "sequence": 9,
+    "prev_head": null,
+    "root_digest": "sha256:1b8b4c0b6f6ad1d32565952720bc004eeb1f188f62045e4d5525ae2af8c78432",
+    "record_count": 0,
+    "issued_at": "2026-12-05T06:00:00Z",
+    "valid_until": "2026-12-07T12:00:00Z"
+   },
+   "bundle": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign",
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:9b3feaa0f8163a1f00d90422d3d6fabc0bfe7416c0e88060b5fa5aedb16b6124"
+   },
+   "operator": {
+    "pinned_bundle_digest": "sha256:9b3feaa0f8163a1f00d90422d3d6fabc0bfe7416c0e88060b5fa5aedb16b6124",
+    "minimum_bundle_version": 4
+   },
+   "state": {
+    "high_water_sequence": 0,
+    "high_water_root": null
+   },
+   "policy": {
+    "max_age_hours": 168
+   },
+   "now": "2026-12-05T12:00:00Z",
+   "time_evidence": null,
+   "expect": {
+    "admitted": false,
+    "code": "BUNDLE_INVALID",
+    "claims": {}
+   }
+  }
+ ],
+ "rotation": [
+  {
+   "id": "RT01",
+   "description": "an authorised rotation to a newer bundle is accepted",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-CIC",
+      "root-NEW"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:8f687080a391e8e517f90b3a4885f2f668fba327540c17051583a20e9d4dca19"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:8f687080a391e8e517f90b3a4885f2f668fba327540c17051583a20e9d4dca19"
+   },
+   "expect": "OK"
+  },
+  {
+   "id": "RT02",
+   "description": "an unauthorised key cannot swap a trust anchor",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-ATTACKER"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:2484e056ebdfd201293bcd0d9b9c3b480491c40e4e6f455a867cbbb9f428d0fc"
+    },
+    "authorized_by": "key-author",
+    "sig_ok": true,
+    "signs": "sha256:2484e056ebdfd201293bcd0d9b9c3b480491c40e4e6f455a867cbbb9f428d0fc"
+   },
+   "expect": "UNAUTHORIZED_ROTATION"
+  },
+  {
+   "id": "RT03",
+   "description": "a rotation whose signature does not verify is refused",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-CIC"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:2bb9db5692ba97d2057624615ecd9c893c4fd965f8b3381309f67a62e017783c"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": false,
+    "signs": "sha256:2bb9db5692ba97d2057624615ecd9c893c4fd965f8b3381309f67a62e017783c"
+   },
+   "expect": "UNAUTHORIZED_ROTATION"
+  },
+  {
+   "id": "RT04",
+   "description": "a rotation signed over a different bundle is refused",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-CIC"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:2bb9db5692ba97d2057624615ecd9c893c4fd965f8b3381309f67a62e017783c"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "expect": "UNAUTHORIZED_ROTATION"
+  },
+  {
+   "id": "RT05",
+   "description": "a rotation to an older bundle is a downgrade",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 4,
+     "anchors": [
+      "root-CIC"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:0d2d450112b7d0d84d32bb481d825c3e23652a77266c20138c52d94596a59d7a"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:0d2d450112b7d0d84d32bb481d825c3e23652a77266c20138c52d94596a59d7a"
+   },
+   "expect": "ROTATION_DOWNGRADE"
+  },
+  {
+   "id": "RT06",
+   "description": "a rotation to the same version is not an advance",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 5,
+     "anchors": [
+      "root-CIC",
+      "root-X"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:8dbd745d4139e287fa92ab25026ddcf1d00de858c847f3afc624260b4ba67b2c"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:8dbd745d4139e287fa92ab25026ddcf1d00de858c847f3afc624260b4ba67b2c"
+   },
+   "expect": "ROTATION_DOWNGRADE"
+  },
+  {
+   "id": "RT07",
+   "description": "a rotation that removes every anchor is refused",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:f2476368652eedb27d87015bf46291c2baef6850cd5ef37ea8751dcaf2e4003b"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:f2476368652eedb27d87015bf46291c2baef6850cd5ef37ea8751dcaf2e4003b"
+   },
+   "expect": "ROTATION_EMPTY_ANCHORS"
+  },
+  {
+   "id": "RT08",
+   "description": "a rotation to a bundle with a repeated key_id is refused",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-CIC"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-author",
+       "roles": [
+        "artifact:sign"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-status",
+       "roles": [
+        "release-status:issue"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      },
+      {
+       "key_id": "key-cs",
+       "roles": [
+        "artifact:countersign"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:835063edf7756505bec8ce38680ba96fb880b7b78295f5c4886918d0579f5930"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:835063edf7756505bec8ce38680ba96fb880b7b78295f5c4886918d0579f5930"
+   },
+   "expect": "ROTATION_INVALID_BUNDLE"
+  },
+  {
+   "id": "RT09",
+   "description": "a rotation to a bundle in which one key holds both signing roles is refused",
+   "current": {
+    "kind": "TrustBundle",
+    "version": 5,
+    "anchors": [
+     "root-CIC"
+    ],
+    "authorities": [
+     {
+      "key_id": "key-author",
+      "roles": [
+       "artifact:sign"
+      ]
+     },
+     {
+      "key_id": "key-cs",
+      "roles": [
+       "artifact:countersign"
+      ]
+     },
+     {
+      "key_id": "key-status",
+      "roles": [
+       "release-status:issue"
+      ]
+     },
+     {
+      "key_id": "key-rot",
+      "roles": [
+       "trust-rotation"
+      ]
+     }
+    ],
+    "required_roles": [
+     "artifact:sign",
+     "artifact:countersign"
+    ],
+    "initial_checkpoint": {
+     "min_head_sequence": 5
+    },
+    "accepted_profiles": [
+     "cic:schema-release@1"
+    ],
+    "rotation_policy": {
+     "capability": "trust-rotation"
+    },
+    "digest": "sha256:c70b1b7011d8e253b3c79862a999882f46fceb2f8d430df21d0d6308f1040de0"
+   },
+   "rotation": {
+    "new_bundle": {
+     "kind": "TrustBundle",
+     "version": 6,
+     "anchors": [
+      "root-CIC"
+     ],
+     "authorities": [
+      {
+       "key_id": "key-one",
+       "roles": [
+        "artifact:sign",
+        "artifact:countersign"
+       ]
+      },
+      {
+       "key_id": "key-rot",
+       "roles": [
+        "trust-rotation"
+       ]
+      }
+     ],
+     "required_roles": [
+      "artifact:sign",
+      "artifact:countersign"
+     ],
+     "initial_checkpoint": {
+      "min_head_sequence": 5
+     },
+     "accepted_profiles": [
+      "cic:schema-release@1"
+     ],
+     "rotation_policy": {
+      "capability": "trust-rotation"
+     },
+     "digest": "sha256:5e4f556348e59b038ec31a7ff8b64c11fb0277fabd9aa0f068e8a135eeaf215c"
+    },
+    "authorized_by": "key-rot",
+    "sig_ok": true,
+    "signs": "sha256:5e4f556348e59b038ec31a7ff8b64c11fb0277fabd9aa0f068e8a135eeaf215c"
+   },
+   "expect": "ROTATION_INVALID_BUNDLE"
+  }
+ ]
+}

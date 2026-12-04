@@ -1,0 +1,89 @@
+---
+package: realization
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: code
+  kind: func
+  description: ''
+  references:
+  - require.Error
+  - require.True
+  calls:
+  - Admit
+  - require.Error
+  - require.True
+- name: TestAdmitsThePinnedObjectAndAddressesItByContent
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.NotEqual
+  calls:
+  - Admit
+  - Digest
+  - assert.Equal
+  - assert.NotEqual
+  - require.NoError
+- name: TestNotPinned
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Digest
+  - assert.Equal
+- name: TestInvalidShapeAndValues
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Contains
+  calls:
+  - Digest
+  - Error
+  - assert.Contains
+  - assert.Equal
+- name: obsDoc
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: ctxOf
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Admit
+  - Digest
+  - require.NoError
+- name: TestObservationIdentityIsCheckedBeforeItCanBecomeState
+  kind: func
+  description: the observed object is the requested one in the context's scope, or
+    the observation is not acceptable
+  references:
+  - require.NoError
+  - require.Error
+  - require.True
+  - assert.Equal
+  calls:
+  - CheckObservation
+  - assert.Equal
+  - require.Error
+  - require.NoError
+  - require.True
+- name: good
+  kind: const
+  description: ''
+  references: []
+- name: obsRes
+  kind: const
+  description: ''
+  references: []

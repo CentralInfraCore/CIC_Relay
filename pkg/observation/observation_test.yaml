@@ -1,0 +1,170 @@
+---
+package: observation
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: sha
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: loadRules
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - ParseRules
+  - require.NoError
+- name: scope
+  kind: func
+  description: ''
+  references:
+  - realization.Context
+  calls: []
+- name: resultOf
+  kind: func
+  description: resultOf wraps a raw provider answer the way the module's observe returns
+    it.
+  references: []
+  calls: []
+- name: TestTheSharedVCNFixtureReproducesTheModulesCoverage
+  kind: func
+  description: 'The shared VCN fixture (the primitive engine''s `vcn-v1`): for every
+    case, the coverage this derivation gives for the paths the fixture lists equals
+    what the OCI module''s own normalizeObserved produced (expected.observed.oci.json).'
+  references:
+  - require.NoError
+  - require.Len
+  - require.NotEmpty
+  - assert.Equal
+  - assert.Contains
+  calls:
+  - Accept
+  - Coverage
+  - Rederive
+  - assert.Contains
+  - assert.Equal
+  - require.Len
+  - require.NoError
+  - require.NotEmpty
+- name: TestAnAbsentFieldIsNotAnObservedAbsence
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.NotEmpty
+  calls:
+  - Accept
+  - Coverage
+  - assert.Equal
+  - assert.NotEmpty
+  - require.NoError
+- name: TestAFailedReadIsNotAuthoritativeAboutAnyField
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.False
+  - assert.Empty
+  - assert.NotEmpty
+  - assert.Equal
+  - assert.NotEqual
+  calls:
+  - Accept
+  - assert.Empty
+  - assert.Equal
+  - assert.False
+  - assert.NotEmpty
+  - assert.NotEqual
+  - require.NoError
+- name: TestAnObservationOfTheWrongObjectOrScopeIsRefused
+  kind: func
+  description: 'the identity check comes first: an observation of another object,
+    or of another scope, is refused and produces no coverage'
+  references:
+  - require.Error
+  - assert.Nil
+  - assert.Contains
+  calls:
+  - Accept
+  - Error
+  - assert.Contains
+  - assert.Nil
+  - require.Error
+- name: TestRefusalsOfTheInputs
+  kind: func
+  description: ''
+  references:
+  - assert.ErrorContains
+  - assert.Error
+  calls:
+  - Accept
+  - assert.Error
+  - assert.ErrorContains
+- name: TestRulesAreStrictAndPinned
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.ErrorContains
+  - assert.Equal
+  - assert.Error
+  calls:
+  - Digest
+  - ParseRules
+  - assert.Equal
+  - assert.Error
+  - assert.ErrorContains
+  - require.NoError
+- name: TestRederiveCatchesAClaimThatTheEvidenceDoesNotGive
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.ErrorContains
+  calls:
+  - Accept
+  - Rederive
+  - assert.ErrorContains
+  - require.NoError
+- name: TestTypeMatching
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: TestPathsAreListedInNameOrder
+  kind: func
+  description: every derivation lists its paths in one order (name order), whatever
+    order the rules were written in
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.Error
+  calls:
+  - Accept
+  - ParseRules
+  - Rederive
+  - assert.Equal
+  - assert.Error
+  - require.NoError
+- name: vcnKind
+  kind: const
+  description: ''
+  references: []
+- name: vcnID
+  kind: const
+  description: ''
+  references: []
+- name: vcnScope
+  kind: const
+  description: ''
+  references: []

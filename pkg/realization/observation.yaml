@@ -1,0 +1,33 @@
+---
+package: realization
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: CheckObservation
+  kind: method
+  receiver: Context
+  description: CheckObservation checks the result member of an observe answer (`{"state":…,"effective_config":…,"provider_metadata":…}`)
+    against the requested resource id and this context's scope.
+  references: []
+  calls:
+  - Decode
+  - Token
+- name: CodeObservationIdentityMissing
+  kind: const
+  description: 'CodeObservationIdentityMissing: the observation does not carry the
+    identity the check needs.'
+  references: []
+- name: CodeObservationResourceMismatch
+  kind: const
+  description: 'CodeObservationResourceMismatch: the observed object is not the requested
+    one.'
+  references: []
+- name: CodeObservationScopeMismatch
+  kind: const
+  description: 'CodeObservationScopeMismatch: the observed object lies in another
+    scope than the realization context''s.'
+  references: []

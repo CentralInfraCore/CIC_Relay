@@ -1,0 +1,131 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: sendGuestWasm
+  kind: func
+  description: sendGuestWasm is a guest with the cic ABI that, on Call, sends `request`
+    through cic-flow.send (request at memory 0, the answer into a buffer at 8192)
+    and returns the fixed document `response` stored at 4096.
+  references: []
+  calls: []
+- name: runSendE2E
+  kind: func
+  description: runSendE2E runs one observe step whose guest sends through the real
+    host boundary. realizationHost is the host the operator's realization context
+    names (the request addresses sendHost).
+  references:
+  - require.NoError
+  - cabinet.ParseProfile
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - cabinet.NewModuleProfileBinding
+  - cabinet.ProfileDigest
+  - cabinet.PinnedProfile
+  - logrus.New
+  - cabinet.NewMemModuleStore
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithGenericDispatch
+  - cabinet.WithEffectPolicy
+  - cabinet.EffectLocal
+  - cabinet.EffectExternalRead
+  - cabinet.WithPayloadValidator
+  - cabinet.WithRealizationContext
+  - cabinet.WithTraceV2
+  - cabinet.ProofArtifactV2
+  - cabinet.ModuleProfileBinding
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - cabinet.SetPayload
+  - require.NotNil
+  calls:
+  - Checksum
+  - Close
+  - ID
+  - Put
+  - PutWorkflow
+  - SetModuleProfile
+  - Setx
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewModuleProfileBinding
+  - cabinet.NewWorkflow
+  - cabinet.ParseProfile
+  - cabinet.ProfileDigest
+  - cabinet.WithEffectPolicy
+  - cabinet.WithGenericDispatch
+  - cabinet.WithPayloadValidator
+  - cabinet.WithPrincipal
+  - cabinet.WithRealizationContext
+  - cabinet.WithTraceV2
+  - logrus.New
+  - require.NoError
+  - require.NotNil
+- name: observeInput
+  kind: func
+  description: observeInput is the real observe-request sample as the step's input.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestO1E2E_GuestInitiatedSendWithANonEmptyInteractionList
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  - assert.Contains
+  - require.Len
+  - require.Empty
+  - o1verify.VerdictVerified
+  - o1verify.AcceptanceAccepted
+  - o1verify.EvidencePersisted
+  - assert.NotEmpty
+  calls:
+  - Get
+  - assert.Contains
+  - assert.Equal
+  - assert.NotEmpty
+  - require.Empty
+  - require.Len
+  - require.NotNil
+- name: TestO1E2E_AGuestRequestOutsideTheRealizationContextIsDeniedAndRecorded
+  kind: func
+  description: 'the realization context is enforced at the host boundary inside the
+    integrated run: the guest addresses a host the operator''s context does not name,
+    nothing is signed or sent, and the DENIED interaction is part of the verified
+    evidence'
+  references:
+  - assert.Nil
+  - require.Len
+  - assert.Equal
+  - assert.Empty
+  - o1verify.VerdictVerified
+  - assert.NoError
+  calls:
+  - assert.Empty
+  - assert.Equal
+  - assert.Nil
+  - assert.NoError
+  - require.Len
+- name: sendE2EModuleYAML
+  kind: const
+  description: ''
+  references: []

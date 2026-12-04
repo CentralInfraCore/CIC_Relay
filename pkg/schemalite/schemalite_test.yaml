@@ -1,0 +1,169 @@
+---
+package: schemalite
+description: ''
+tags:
+- schema
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: mustCompile
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Compile
+  - require.NoError
+- name: TestValidAndInvalidPayloads
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestBoundariesAreInclusive
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestTheSubsetIsClosed
+  kind: func
+  description: ''
+  references:
+  - require.Error
+  - assert.Contains
+  calls:
+  - Compile
+  - Error
+  - assert.Contains
+  - require.Error
+- name: TestMalformedSchemasAreRefused
+  kind: func
+  description: ''
+  references:
+  - assert.Error
+  calls:
+  - Compile
+  - assert.Error
+- name: TestBooleanAndNullTypes
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestNumbersAndEnumsCompareByValue
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestAnIntegerIsANumberButANumberIsNotAlwaysAnInteger
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestHugeNumbersDoNotCrashTheValidator
+  kind: func
+  description: ''
+  references:
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+- name: TestSizeKeywordBoundsAreInclusive
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Compile
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestIfThenElse
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestConditionalsOutsideTheSupportedFormAreRefused
+  kind: func
+  description: ''
+  references:
+  - assert.Error
+  - assert.ErrorContains
+  - assert.NoError
+  calls:
+  - Compile
+  - assert.Error
+  - assert.ErrorContains
+  - assert.NoError
+- name: TestTheDepthBoundIsExactForEveryNestingKeyword
+  kind: func
+  description: 'every way of nesting a schema counts toward the depth bound, and the
+    bound is exact: 32 levels compile, 33 do not'
+  references:
+  - assert.NoError
+  - assert.ErrorContains
+  calls:
+  - Compile
+  - assert.ErrorContains
+  - assert.NoError
+- name: TestNumbersBeyondFloat64PrecisionAreComparedExactly
+  kind: func
+  description: 'Numbers are compared EXACTLY: two different integers beyond 2^53 are
+    different, in enum, const and bounds alike. A float64 comparison would have called
+    them equal and accepted a value the schema does not allow (a fail-open of the
+    payload gate).'
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Compile
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestExactNumberLimits
+  kind: func
+  description: 'the limits of exact(): exactly at the limit is computed, one beyond
+    is refused'
+  references:
+  - assert.True
+  - assert.False
+  - assert.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - assert.False
+  - assert.NoError
+  - assert.True

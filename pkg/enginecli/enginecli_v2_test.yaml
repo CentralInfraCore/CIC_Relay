@@ -1,0 +1,95 @@
+---
+package: enginecli
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: v2Body
+  kind: func
+  description: v2Body is a compliant protocol 2 engine; mut rewrites the pieces a
+    test wants to break.
+  references: []
+  calls: []
+- name: clientV2
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestAProtocol2AnswerIsAccepted
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+  - require.NoError
+- name: TestTheProtocolIsNamedAndTheLegacyIsNotThePoC
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.NoError
+  calls:
+  - New
+  - assert.Equal
+  - assert.NoError
+- name: TestARequestOfAnotherProtocolNeverStartsTheEngine
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.True
+  calls:
+  - Evaluate
+  - assert.Equal
+  - assert.True
+- name: TestNoDowngradeAndNoUpgrade
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Contains
+  calls:
+  - Evaluate
+  - assert.Contains
+  - assert.Equal
+- name: TestAProtocol2AnswerMustEchoTheSchemesAndTheVerdictMustBeV2
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+- name: TestTheSideOfAnIdentityRefusalReachesTheCaller
+  kind: func
+  description: ''
+  references:
+  - require.ErrorAs
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+  - require.ErrorAs
+- name: TestAProtocol1AnswerMayNotCarryProtocol2Members
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - Evaluate
+  - assert.Equal
+- name: v2Verdict
+  kind: const
+  description: ''
+  references: []
+- name: v2Req
+  kind: const
+  description: ''
+  references: []

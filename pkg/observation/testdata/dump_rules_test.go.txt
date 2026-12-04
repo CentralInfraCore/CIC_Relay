@@ -1,0 +1,41 @@
+package main
+
+// Throw-away generator of coverage-rules.json: place in cic-module-oracle-cloud/module as zz_rules_test.go, run
+// `go test -run TestZZRules .` with /out mounted, then delete it. Kept as text so that no repository gate treats it as code.
+
+import (
+	"encoding/json"
+	"os"
+	"sort"
+	"testing"
+)
+
+func TestZZRules(t *testing.T) {
+	type fr struct {
+		Name             string `json:"name"`
+		JSONType         string `json:"json_type"`
+		InputOnly        bool   `json:"input_only"`
+		DerivedFrom      string `json:"derived_from,omitempty"`
+		UnsetWhenOmitted bool   `json:"unset_when_omitted,omitempty"`
+	}
+	type kr struct {
+		Kind   string `json:"kind"`
+		Fields []fr   `json:"fields"`
+	}
+	var kinds []kr
+	for _, kind := range supportedKinds() {
+		c := resourceContracts()[kind]
+		derived := map[string]string{}
+		for _, d := range correspondences()[kind] {
+			derived[d.Field] = d.From
+		}
+		var fs []fr
+		for name, f := range c.fields {
+			fs = append(fs, fr{Name: name, JSONType: f.jsonType, InputOnly: f.policy == "input-only", DerivedFrom: derived[name], UnsetWhenOmitted: unsetWhenOmitted[kind][name]})
+		}
+		sort.Slice(fs, func(i, j int) bool { return fs[i].Name < fs[j].Name })
+		kinds = append(kinds, kr{kind, fs})
+	}
+	b, _ := json.MarshalIndent(map[string]any{"kind": "CICCoverageRules", "version": 1, "kinds": kinds}, "", " ")
+	os.WriteFile("/out/coverage-rules.json", append(b, '\n'), 0o644)
+}
