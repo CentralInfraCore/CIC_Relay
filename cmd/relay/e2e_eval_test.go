@@ -44,6 +44,12 @@ func (r *scriptedRunner) Evaluate(_ context.Context, request []byte) (*enginecli
 // whether the admitted policy grants this module release binding:evaluate.
 func runEvalE2E(t *testing.T, runner evalhost.Runner, granted bool) (*e2eRun, error) {
 	t.Helper()
+	return runEvalGuest(t, runner, granted, nil, nil)
+}
+
+// runEvalGuest is runEvalE2E with the guest and the profile open to change.
+func runEvalGuest(t *testing.T, runner evalhost.Runner, granted bool, guest []byte, mutate func(map[string]any)) (*e2eRun, error) {
+	t.Helper()
 	ctx := context.Background()
 	profileOperator = profileFixtureOperator()
 	a, err := realization.Admit([]byte(realizationDoc), realization.Digest([]byte(realizationDoc)))
@@ -55,6 +61,9 @@ func runEvalE2E(t *testing.T, runner evalhost.Runner, granted bool) (*e2eRun, er
 		describe := p["operations"].([]any)[0].(map[string]any)
 		describe["host_boundary"] = cabinet.HostBoundaryEvaluate
 		p["operations"], p["required_host_capabilities"] = []any{describe}, []any{}
+		if mutate != nil {
+			mutate(p)
+		}
 	})
 	profile, err := cabinet.ParseProfile(raw)
 	require.NoError(t, err)
@@ -66,8 +75,10 @@ func runEvalE2E(t *testing.T, runner evalhost.Runner, granted bool) (*e2eRun, er
 		"input_binding_b64": base64.StdEncoding.EncodeToString(input.Bytes()), "request_b64": base64.StdEncoding.EncodeToString(request)})
 	require.NoError(t, err)
 	require.Less(t, len(call), 4096, "the test guest keeps the call below its response segment")
-	mod, err := cabinet.NewModuleDescriptor(ctx, cabinet.BaseBlock{Name: "e2e.bind", Version: "1.0"}, "wasm", nil, nil,
-		callingGuestWasm("cic-eval", "evaluate", string(call), `{"data":{"status":"ok"},"error":null}`))
+	if guest == nil {
+		guest = callingGuestWasm("cic-eval", "evaluate", string(call), `{"data":{"status":"ok"},"error":null}`)
+	}
+	mod, err := cabinet.NewModuleDescriptor(ctx, cabinet.BaseBlock{Name: "e2e.bind", Version: "1.0"}, "wasm", nil, nil, guest)
 	require.NoError(t, err)
 	envDigest := d64("12")
 	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(raw), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(raw)}, []string{"describe"})

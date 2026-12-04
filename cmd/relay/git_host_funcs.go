@@ -29,6 +29,17 @@ type gitAuthorizer interface {
 // gitHostFn is the uniform host-function ABI of the git module.
 type gitHostFn = func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32
 
+// refusedInInitialize wraps a host function that needs no authorization so that it, too, refuses a module that is
+// initializing (WP4-LIFE-4).
+func refusedInInitialize(module string, inner gitHostFn) gitHostFn {
+	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
+		if cabinet.RefusedDuringInitialize(ctx) {
+			return gitWriteError(mod, outPtr, outLen, module+": no host operation during initialization")
+		}
+		return inner(ctx, mod, reqPtr, reqLen, outPtr, outLen)
+	}
+}
+
 // authorized wraps a git host function so that it runs only if the *calling instance* is permitted.
 // The caller's identity is the one the WasmManager attached to the call context when it created the
 // instance (module ID, the artifact compiled for it, a per-instance serial). It is never read from the
@@ -37,6 +48,9 @@ type gitHostFn = func(context.Context, api.Module, uint32, uint32, uint32, uint3
 // runtime reports for the module must agree with the identity; a disagreement is refused as well.
 func authorized(authz gitAuthorizer, op string, inner gitHostFn) gitHostFn {
 	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
+		if cabinet.RefusedDuringInitialize(ctx) {
+			return gitWriteError(mod, outPtr, outLen, "git: no host operation during initialization")
+		}
 		var req gitAuthRequest
 		if !gitReadJSON(mod, reqPtr, reqLen, &req) {
 			return gitWriteError(mod, outPtr, outLen, "bad request JSON")
@@ -91,7 +105,7 @@ func registerGitHostFunctions(ctx context.Context, r wazero.Runtime, gitOps nexu
 		Export("commit")
 
 	b.NewFunctionBuilder().
-		WithFunc(pushDisabledFn).
+		WithFunc(refusedInInitialize("git", pushDisabledFn)).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("push")

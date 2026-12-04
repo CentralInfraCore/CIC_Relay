@@ -406,6 +406,11 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			}
 			defer host.Close(ctx)
 
+			// WP4-LIFE: the initialization the profile asks for, before the operation and without any authority.
+			if ierr := initializeInstance(ctx, host, gate); ierr != nil {
+				return nil, fmt.Errorf("error initializing module of step %q in workflow %q: %w", step.Raw, workflow.ID(), ierr)
+			}
+
 			inputJson, err := json.Marshal(inputData)
 			if err != nil {
 				return nil, fmt.Errorf("failed to marshal input data for WASM module %q: %w", step.ComponentID, err)
