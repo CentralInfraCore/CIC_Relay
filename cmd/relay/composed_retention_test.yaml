@@ -1,0 +1,11 @@
+---
+package: main
+description: Tests that the objects a composed workflow run keeps are stored with the run and that a run whose objects
+  cannot be stored fails.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
