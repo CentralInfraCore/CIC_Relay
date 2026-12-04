@@ -19,6 +19,7 @@ import (
 	"centralrelay/pkg/boundrecord"
 	"centralrelay/pkg/enginecli"
 	"centralrelay/pkg/evalhost"
+	"centralrelay/pkg/o1verify"
 )
 
 // The vertical slice with nothing scripted: the compiled binding module in the production runtime, the production evaluator
@@ -137,6 +138,56 @@ func TestWP4E2E_RealEngineUngrantedModule(t *testing.T) {
 	run, err := runBinding(t, bindingRun{host: host, pin: pin, granted: false, guest: buildBindModule(t), operation: "bind", payload: bindInput("prod-vcn"), mutate: reactorProfile})
 	require.ErrorContains(t, err, evalhost.CodeUnauthorized)
 	assert.Equal(t, cabinet.ExecutionRejected, run.art.Steps[0].Outcome.Execution)
+	assert.Empty(t, run.load(t).verify().Problems, "the refusal verifies")
+}
+
+// Two executions over the same input give the same output under different identities and chains, and both claims stand
+// (WP4-EXEC-3).
+func TestWP4E2E_RealEngineTwoExecutionsOfOneInput(t *testing.T) {
+	host, pin := realEvaluator(t)
+	wasm := buildBindModule(t)
+	var claims []o1verify.ExecutionClaim
+	var outputs []string
+	for range 2 {
+		run, err := runBinding(t, bindingRun{host: host, pin: pin, granted: true, guest: wasm, operation: "bind", payload: bindInput("prod-vcn"), mutate: reactorProfile})
+		require.NoError(t, err)
+		in := run.load(t)
+		require.Empty(t, in.verify().Problems)
+		claim, ok := o1verify.ClaimOf(in.doc, in.contexts)
+		require.True(t, ok)
+		claims, outputs = append(claims, claim), append(outputs, *run.art.Steps[0].OutputDigest)
+	}
+	assert.Equal(t, outputs[0], outputs[1])
+	assert.NotEqual(t, claims[0].ExecutionID, claims[1].ExecutionID)
+	assert.NotEqual(t, claims[0].ChainHash, claims[1].ChainHash)
+	assert.NoError(t, o1verify.CheckExecutionClaims(claims))
+}
+
+// A second evaluator with other bytes is accepted by a policy entry alone and refused without one: here the same engine
+// with a byte appended, which a static executable ignores.
+func TestWP4E2E_RealEngineSecondBinaryNeedsAPolicyEntry(t *testing.T) {
+	_, first := realEvaluator(t)
+	raw, err := os.ReadFile(os.Getenv("CIC_ENGINE_BIN"))
+	require.NoError(t, err)
+	raw = append(raw, 0)
+	bin := filepath.Join(t.TempDir(), "evaluator")
+	require.NoError(t, os.WriteFile(bin, raw, 0o700))
+	second := boundrecord.Digest(raw)
+	require.NotEqual(t, first, second)
+	t.Setenv(evaluatorPathEnv, bin)
+	t.Setenv(evaluatorPinEnv, second)
+	host, err := evalHostFromEnv()
+	require.NoError(t, err)
+	wasm := buildBindModule(t)
+
+	run, err := runBinding(t, bindingRun{host: host, pin: second, granted: true, guest: wasm, operation: "bind", payload: bindInput("prod-vcn"), mutate: reactorProfile})
+	require.NoError(t, err)
+	assert.Empty(t, run.load(t).verify().Problems)
+
+	run, err = runBinding(t, bindingRun{host: host, pin: first, granted: true, guest: wasm, operation: "bind", payload: bindInput("prod-vcn"), mutate: reactorProfile})
+	require.ErrorContains(t, err, "EVALUATOR_UNAUTHORIZED")
+	assert.NotEqual(t, cabinet.ExecutionSucceeded, run.art.Steps[0].Outcome.Execution)
+	assert.Empty(t, run.load(t).verify().Problems, "the refusal is a verified unsuccessful execution")
 }
 
 // evaluateNatively answers the module's call from the same binary, outside the Relay.

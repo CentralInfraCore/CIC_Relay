@@ -416,3 +416,10 @@ func clip(s string) string {
 	}
 	return s
 }
+
+// AcceptResponse applies the contract's checks to the stored answer of a successful protocol 2 run, without running
+// anything: for who verifies evidence. The result names no binary: the bytes do not say which one wrote them.
+func AcceptResponse(request, response []byte) (*Result, error) {
+	c := Client{cfg: Config{Protocol: ProtocolV2, Profile: ProfilePoC}}
+	return c.accept(request, response, 0)
+}

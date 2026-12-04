@@ -2,6 +2,7 @@ package o1verify
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 )
 
@@ -27,6 +28,9 @@ const (
 // authzFields is the fixed order of an authorization record's fields.
 var authzFields = []string{"module_id", "envelope_digest", "profile_id", "profile_digest", "operation", "host_boundary", "effect", "effect_resolved",
 	"principal", "realization_context_digest", "policy_digest", "decision", "reason", "workflow_id", "step_index", "input_digest"}
+
+// hostBoundaries are the boundaries an allowed decision may name; any other is of a kind this verifier does not know.
+var hostBoundaries = []string{"none", "sign+send", "evaluate"}
 
 // ctxFields is the fixed order of an execution-context record's fields.
 var ctxFields = []string{"workflow_id", "trust_mode", "principal", "realization_context_digest"}
@@ -164,6 +168,9 @@ func checkDecisionContent(pos int, st map[string]any, v map[string]string, workf
 		bind("envelope_digest", str(st, "executed.envelope_digest"), "module envelope")
 		bind("profile_digest", str(st, "executed.profile.digest"), "profile digest")
 		bind("profile_id", str(st, "executed.profile.id"), "profile id")
+	}
+	if allowed && !slices.Contains(hostBoundaries, v["host_boundary"]) {
+		fail("%s: step %d: unknown host_boundary %q", codeKindUnknown, pos, v["host_boundary"])
 	}
 	if allowed {
 		for _, f := range []string{"effect", "policy_digest", "realization_context_digest"} {
