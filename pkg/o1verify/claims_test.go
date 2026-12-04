@@ -93,14 +93,14 @@ func TestAnAcceptedOperationIsNotFullyAccepted(t *testing.T) {
 	r := Verify(doc, o)
 	require.Equal(t, AcceptanceAccepted, r.Acceptance)
 	assert.Equal(t, AcceptanceNotAccepted, r.FullAcceptance)
-	require.Len(t, r.Claims, 14)
+	require.Len(t, r.Claims, 15)
 	assert.Equal(t, ClaimEstablished, r.Claims[0].Status)
 	assert.Equal(t, ReasonNoEvaluatedStep, r.Claims[2].Reason)
 }
 
 func TestAnUnreadableArtifactStillCarriesTheWholeList(t *testing.T) {
 	r := Verify([]byte("{"), opts())
-	require.Len(t, r.Claims, 14)
+	require.Len(t, r.Claims, 15)
 	assert.Equal(t, ReasonEvidenceNotVerified, r.Claims[0].Reason)
 	assert.Equal(t, AcceptanceNotEvaluated, r.FullAcceptance)
 }
