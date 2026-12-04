@@ -65,6 +65,8 @@ type evalStep struct {
 	workflowID string
 	opt        Options
 	fail       func(string, ...any)
+	// observed is the observation of the step's bound record once the record verified
+	observed *observed
 }
 
 // refuse reports one problem of the step.
@@ -119,6 +121,7 @@ func (e *evalStep) records() []evalrecord.Record {
 
 // checkEvaluations applies WP4-VER to every step that was evaluated or declares the evaluate boundary.
 func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result, fail func(string, ...any)) {
+	var observations []observed
 	wf, _ := walk(art, "workflow.id")
 	workflowID, _ := wf.(string)
 	for pos, raw := range steps {
@@ -141,8 +144,12 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 		if execution == "SUCCEEDED" {
 			// listed whether or not it passed: a refusal makes the verdict NOT_VERIFIED, and then no claim reads this list
 			res.evaluated = append(res.evaluated, pos)
+			if e.observed != nil {
+				observations = append(observations, *e.observed)
+			}
 		}
 	}
+	res.origin = bindObservations(steps, opt, res.evaluated, observations)
 }
 
 // check applies the rules to a step with records.
@@ -256,6 +263,8 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 		}
 		return
 	}
+	e.observed = &observed{pos: e.pos, result: material.OracleResponse, resourceID: rec.Input.Observation.RequestedResourceID,
+		scope: rec.Input.Observation.RequestedScope}
 	if deref(r.BindingDigest) != rec.Input.Digest() {
 		e.refuse(codeBinding, "the record's input binding is not the bound record's")
 	}

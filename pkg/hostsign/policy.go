@@ -53,6 +53,9 @@ type OperationPolicy struct {
 	Methods      []string `json:"methods"`
 	PathTemplate string   `json:"path_template"` // contains exactly one {resource_id}
 	QueryKeys    []string `json:"query_keys,omitempty"`
+	// RetainResponse is the operator's decision to keep the raw response body of the operation as evidence. The body may
+	// hold sensitive data. Only a GET operation without query keys may be retained: the record names neither.
+	RetainResponse bool `json:"retain_response,omitempty"`
 }
 
 // Policy is the operator-owned deployment policy the host validates every request against.
@@ -102,6 +105,9 @@ func (p Policy) Validate() error {
 				return fmt.Errorf("policy: operation %q: unknown method %q", name, m)
 			}
 		}
+		if op.RetainResponse && (len(op.QueryKeys) != 0 || len(op.Methods) != 1 || op.Methods[0] != "GET") {
+			return fmt.Errorf("policy: operation %q: retain_response needs the method GET alone and no query keys", name)
+		}
 		if strings.Count(op.PathTemplate, resourcePlaceholder) != 1 || !strings.HasPrefix(op.PathTemplate, "/") ||
 			strings.ContainsAny(op.PathTemplate, "?#") {
 			return fmt.Errorf("policy: operation %q: path_template must start with / and hold exactly one %s", name, resourcePlaceholder)
@@ -127,9 +133,9 @@ func (p Policy) Validate() error {
 	return nil
 }
 
-// Digest is the policy digest recorded in every host interaction: sha256 over a domain-separated
-// canonical JSON form (encoding/json sorts map keys; list fields are sorted copies).
-func (p Policy) Digest() string {
+// Bytes is the domain-separated canonical form of the policy (encoding/json sorts map keys; list fields are sorted copies);
+// its content address is the policy digest.
+func (p Policy) Bytes() []byte {
 	c := p
 	c.Hosts = sortedCopy(p.Hosts)
 	c.ResponseHeaderAllowlist = sortedCopy(p.ResponseHeaderAllowlist)
@@ -140,9 +146,17 @@ func (p Policy) Digest() string {
 		c.Operations[k] = op
 	}
 	b, _ := json.Marshal(c)
-	sum := sha256.Sum256(append([]byte("CICHOSTPOLICYv1\n"), b...))
+	return append([]byte(PolicyHeader), b...)
+}
+
+// Digest is the policy digest recorded in every host interaction: sha256 over Bytes.
+func (p Policy) Digest() string {
+	sum := sha256.Sum256(p.Bytes())
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
+
+// PolicyHeader is the domain line of the canonical policy form.
+const PolicyHeader = "CICHOSTPOLICYv1\n"
 
 // sortedCopy is a helper of the cic-flow.send host capability.
 func sortedCopy(in []string) []string {

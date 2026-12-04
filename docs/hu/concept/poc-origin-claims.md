@@ -1,15 +1,15 @@
 # ORIGIN-4: a verifier állításlistája és a teljes elfogadás
 
-**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `3`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as verzió eredményét **nem** fogadja el.
+**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `4`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as és `4`-es verzió eredményét **nem** fogadja el.
 
 ## Mezők
 
 | Mező | Jelentés |
 |---|---|
-| `claims` | rögzített sorrendű lista: `id`, `status` (`ESTABLISHED` / `NOT_ESTABLISHED`), `mandatory`, nem igazolt állításnál `reason`, kiértékelési állításnál `steps` |
+| `claims` | rögzített sorrendű lista: `id`, `status` (`ESTABLISHED` / `NOT_ESTABLISHED`), `mandatory`, nem igazolt állításnál `reason`, kiértékelési és megfigyelési állításnál `steps`, a megfigyelési kötésnél `basis` (az operátori pinek) |
 | `full_acceptance` | `ACCEPTED` csak akkor, ha `acceptance` = `ACCEPTED` **és** minden kötelező állítás igazolt; egyébként `NOT_ACCEPTED`, illetve ha az `acceptance` nem értékelt, `NOT_EVALUATED` |
 
-A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönti el a saját ellenőrzéseiből. Nincs kapcsoló, bemenet vagy artifact-mező, amely állítást hozzáadna, elvenne, lazítana vagy kijelentene. A lista, egy jelentés vagy a kötelezőség változása új verifier-verzió.
+A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönti el a saját ellenőrzéseiből. Nincs kapcsoló, bemenet vagy artifact-mező, amely állítást hozzáadna, elvenne, lazítana vagy kijelentene. A hívó által megadott operátori pinek (kiértékelő policy, küldési policy, realization context) azt mondják meg, mely operátori dokumentumok elfogadottak; nélkülük az állítás nem igazolt. A lista, egy jelentés vagy a kötelezőség változása új verifier-verzió.
 
 ## Állítások
 
@@ -21,7 +21,7 @@ A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönt
 | `intent_origin` | igen | még nincs ellenőrzés |
 | `forms_materialization` | igen | még nincs ellenőrzés (ORIGIN-2) |
 | `schema_release_admission` | igen | még nincs ellenőrzés (ORIGIN-3) |
-| `observation_response_binding` | igen | még nincs ellenőrzés (ORIGIN-1) |
+| `observation_response_binding` | igen | [`poc-observation-origin.md`](poc-observation-origin.md) lánca minden sikeres kiértékelt lépésre fennáll |
 | `observation_effective_config` | nem | még nincs ellenőrzés |
 | `observation_response_headers` | nem | még nincs ellenőrzés |
 | `observation_time` | nem | még nincs ellenőrzés |
@@ -33,3 +33,15 @@ Következmény: ma **egyetlen artifact sem kaphat** `full_acceptance` = `ACCEPTE
 ## Állítási határ
 
 A kiértékelési állítások a `steps`-ben felsorolt lépésekre vonatkoznak. Az eredet-állítások bevezetésekor meg kell kötni, hogy a teljes elfogadáshoz mely lépéseket kell lefedniük. A `proof_chain_integrity` nem mond semmit a bemenetek eredetéről. A verifier saját identitása továbbra is önbevallás (WP4-VER-A).
+
+## Eredményséma-kompatibilitás
+
+A közzétett `cic:o1:verification-result` séma zárt, és **nem változik**: nem lazítjuk.
+
+| Verifier verzió | Eredmény a közzétett sémához képest |
+|---|---|
+| `1`, `2` | elfogadja |
+| `3` | **nem fogadja el:** új tagok `claims`, `full_acceptance`; a `claims` elemei `id`, `status`, `mandatory`, `reason`, `steps` |
+| `4` | **nem fogadja el:** a `3`-as tagjai, továbbá a `claims` elemein `basis`, és új `reason` értékek ([`poc-observation-origin.md`](poc-observation-origin.md)) |
+
+Aki a `3`-as vagy `4`-es eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.

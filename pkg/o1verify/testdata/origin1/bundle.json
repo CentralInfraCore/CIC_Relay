@@ -1,0 +1,1 @@
+{"accepted_evaluator_policies":["sha256:569169d4d768420ba1e389ca31b7519dce3106a58db51c3d2e3499383f95114c"],"accepted_profiles":[],"authorities":[{"key_id":"sha256:6f1dde28aa642441fbe200eb50b6a685c3fbb7cd2686e0dc756b3d3d7f8b5be3","roles":["recorder:attest"]}],"bundle_version":3,"issued_at":"2026-11-28T10:00:00Z","kind":"CICTrustBundle"}

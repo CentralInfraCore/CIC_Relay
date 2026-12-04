@@ -46,6 +46,7 @@ echo "$OUT" | grep -E '^ *--- |^ok|^FAIL'
 if echo "$OUT" | grep -q -- '--- SKIP'; then echo "FAIL: an acceptance test was skipped" >&2; exit 1; fi
 for t in TestWP4E2E_RealEngineBindingModule TestWP4E2E_RealEngineUngrantedModule TestWP4E2E_RealEngineTwoExecutionsOfOneInput \
          TestWP4E2E_RealEngineSecondBinaryNeedsAPolicyEntry TestWP4E2E_RealEngineAnotherInputWithTheSameVerdict \
+         TestWP4E2E_RealEngineObservationOrigin \
          TestTheRecordOfARealEvaluationVerifies; do
   echo "$OUT" | grep -q -- "--- PASS: $t " || { echo "FAIL: $t did not pass" >&2; exit 1; }
 done

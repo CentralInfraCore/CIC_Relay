@@ -1,0 +1,6 @@
+CICEXECCTXv3
+workflow_id=wf.e2e.origin@1.0
+trust_mode=prod
+principal=service:observer-1/bearer
+realization_context_digest=sha256:6d774f491369328be37f03742bf521ae26787dd7d2b50cb0fb3b3e2e8129147d
+execution_id=bfe73ae7-3e62-4f42-9815-c2545315da0a

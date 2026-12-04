@@ -41,8 +41,9 @@ func evaluationRecords(items []hostsign.Item) ([]evalrecord.Record, [][]byte, er
 	return records, raw, nil
 }
 
-// storeEvidence puts the objects of every step that was evaluated into the store under dir, and then requires that every
-// object those steps reference can be read back (WP4-STORE-2). A run without an evaluation stores nothing.
+// storeEvidence puts the objects of every step that was evaluated or collected evidence (a retained response, ORIGIN-1) into
+// the store under dir, and then requires that every object an evaluated step references can be read back (WP4-STORE-2). A
+// run without either stores nothing. A step whose evidence cannot be written makes the whole persistence fail.
 func (s *traceSource) storeEvidence(dir string, a *cabinet.ProofArtifactV2) error {
 	var store *evidencestore.Store
 	for i, st := range a.Steps {
@@ -52,7 +53,8 @@ func (s *traceSource) storeEvidence(dir string, a *cabinet.ProofArtifactV2) erro
 		if err != nil {
 			return fmt.Errorf("step %d: %w", i, err)
 		}
-		if len(records) == 0 {
+		collected := s.collected(digest)
+		if len(records) == 0 && len(collected) == 0 {
 			continue
 		}
 		if store == nil {
@@ -60,7 +62,7 @@ func (s *traceSource) storeEvidence(dir string, a *cabinet.ProofArtifactV2) erro
 				return err
 			}
 		}
-		objects := append(s.collected(digest), sealed...)
+		objects := append(collected, sealed...)
 		s.mu.Lock()
 		if c, ok := s.contexts[st.References.ExecutionContext.Digest]; ok {
 			objects = append(objects, []byte(executionContextText(c)))
@@ -78,6 +80,9 @@ func (s *traceSource) storeEvidence(dir string, a *cabinet.ProofArtifactV2) erro
 			if _, err := store.Put(o); err != nil {
 				return fmt.Errorf("step %d: %w", i, err)
 			}
+		}
+		if len(records) == 0 {
+			continue
 		}
 		if err := requireEvidence(store, st, records); err != nil {
 			return fmt.Errorf("step %d: %w", i, err)

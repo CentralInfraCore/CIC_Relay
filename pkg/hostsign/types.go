@@ -44,6 +44,8 @@ const (
 	CodeRealizationMismatch = "REALIZATION_MISMATCH"
 	// CodeRealizationRequired: the host enforces a realization context and none is configured: nothing may be sent.
 	CodeRealizationRequired = "REALIZATION_REQUIRED"
+	// CodeEvidenceUnavailable: the operator requires the raw response as evidence and it could not be collected: nothing is sent.
+	CodeEvidenceUnavailable = "EVIDENCE_UNAVAILABLE"
 )
 
 // Failure codes: the call was admitted but did not complete.
@@ -54,6 +56,8 @@ const (
 	CodeTransportError = "TRANSPORT_ERROR"
 	// CodeResponseTooLarge is a named denial or failure code of the cic-flow.send host capability (03 section 6, SS-01..05).
 	CodeResponseTooLarge = "RESPONSE_TOO_LARGE"
+	// CodeEvidenceNotKept: the response arrived and could not be kept as evidence: the guest does not get it.
+	CodeEvidenceNotKept = "EVIDENCE_NOT_KEPT"
 	// CodeTimeout is a named denial or failure code of the cic-flow.send host capability (03 section 6, SS-01..05).
 	CodeTimeout = "TIMEOUT"
 )

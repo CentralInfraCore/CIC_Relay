@@ -41,6 +41,9 @@ type Config struct {
 	// (REALIZATION_REQUIRED). The guest never supplies it.
 	Realization *Realization
 	Log         *Log
+	// Evidence is the evidence collection of the call's step, where the operator's retention puts the raw response; nil or
+	// none for the step: an operation that must be retained is not sent.
+	Evidence func(context.Context) (Collector, bool)
 }
 
 // Realization is the part of the realization context the host boundary enforces on every request.
@@ -51,7 +54,17 @@ type Realization struct {
 	Host string
 	// BasePath is the API base path every request path must lie under.
 	BasePath string
+	// Document are the bytes of the admitted context, kept as evidence beside a retained response.
+	Document []byte
 }
+
+// Collector keeps one object of a step's evidence under its content address; it refuses what exceeds its limits.
+type Collector interface {
+	Add(object []byte) (string, error)
+}
+
+// Permits reports whether a request to the host and path lies inside the context.
+func (rz *Realization) Permits(host, path string) bool { return rz.realizationDenial(host, path) == "" }
 
 // realizationDenial returns the denial code for a request that does not fit the realization context, or "".
 func (rz *Realization) realizationDenial(host, path string) string {
@@ -362,6 +375,13 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	if e.cfg.Egress == nil || !e.cfg.Egress(method, rq.Host, 443, rq.Path) {
 		return deny(CodeEgressBlocked, "not permitted by the module manifest")
 	}
+	// 2c. the operator's retention: the evidence is collected before anything leaves, or nothing leaves.
+	var bag Collector
+	if e.cfg.Policy.Operations[w.Intent.Operation].RetainResponse {
+		if bag, err = e.retention(ctx); err != nil {
+			return deny(CodeEvidenceUnavailable, "the response could not be kept as evidence")
+		}
+	}
 	// 3. the signing profile builds the canonical string; the date is the host's.
 	date := e.cfg.Now().UTC().Format(http.TimeFormat)
 	guestHeaders := map[string]string{}
@@ -421,6 +441,11 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	if len(rb) > lim.MaxResponseBytes {
 		return fail(CodeResponseTooLarge, "response exceeds the limit", &status)
 	}
+	if bag != nil {
+		if _, err := bag.Add(rb); err != nil {
+			return fail(CodeEvidenceNotKept, "the response could not be kept as evidence", &status)
+		}
+	}
 	// 6+7. record, then the response: only allowlisted headers, never a signature or Authorization.
 	rd := sha(rb)
 	rec.Decision, rec.Status, rec.ResponseBodySHA256 = "allowed", &status, &rd
@@ -436,6 +461,27 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 		r.HTTP = &HTTPResult{Status: status, Headers: hdrs, BodyBase64: base64.StdEncoding.EncodeToString(rb), BodySHA256: rd}
 		return r
 	})
+}
+
+// retention is the step's evidence collection with the policy and the realization context already in it: the two documents a
+// verifier needs beside a retained response. Without a collection or without the context's bytes there is no retention.
+func (e *Engine) retention(ctx context.Context) (Collector, error) {
+	if e.cfg.Evidence == nil {
+		return nil, errors.New("the host collects no evidence")
+	}
+	bag, ok := e.cfg.Evidence(ctx)
+	if !ok {
+		return nil, errors.New("the step collects no evidence")
+	}
+	if e.cfg.Realization == nil || len(e.cfg.Realization.Document) == 0 {
+		return nil, errors.New("no realization context document")
+	}
+	for _, b := range [][]byte{e.cfg.Policy.Bytes(), e.cfg.Realization.Document} {
+		if _, err := bag.Add(b); err != nil {
+			return nil, err
+		}
+	}
+	return bag, nil
 }
 
 // finish appends the record and marshals the response that references it.

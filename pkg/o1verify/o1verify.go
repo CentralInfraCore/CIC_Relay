@@ -101,6 +101,8 @@ type Result struct {
 	FullAcceptance string `json:"full_acceptance"`
 	// evaluated are the positions of the successful evaluated steps the evidence was checked for.
 	evaluated []int
+	// origin is the outcome of the observation binding over the evaluated steps
+	origin observationOrigin
 }
 
 // Attestation is the persistence attestation as carried by the persistence object.
@@ -151,6 +153,11 @@ type Options struct {
 	Evidence Evidence
 	// AcceptedEvaluatorPolicies are the evaluator policy digests the caller's pinned trust bundle lists (WP4-POL-2).
 	AcceptedEvaluatorPolicies []string
+	// AcceptedSendPolicies are the send policy digests the operator pinned (ORIGIN-1); none: no observation is bound.
+	AcceptedSendPolicies []string
+	// AcceptedRealizationContexts are the realization context digests the operator pinned (ORIGIN-1); none: no observation
+	// is bound.
+	AcceptedRealizationContexts []string
 	// PriorClaims are the execution identities of artifacts the caller verified before (WP4-EXEC-3).
 	PriorClaims []ExecutionClaim
 }
@@ -558,7 +565,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }

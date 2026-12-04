@@ -78,6 +78,8 @@ type Context struct {
 type Admitted struct {
 	Digest  string
 	Context Context
+	// Raw are the admitted bytes.
+	Raw []byte
 }
 
 // Digest is the sha256:<hex> of the raw bytes: the content address.
@@ -119,5 +121,5 @@ func Admit(raw []byte, pinnedDigest string) (*Admitted, error) {
 			return nil, fail(CodeInvalid, "%s", chk.msg)
 		}
 	}
-	return &Admitted{Digest: got, Context: c}, nil
+	return &Admitted{Digest: got, Context: c, Raw: append([]byte(nil), raw...)}, nil
 }

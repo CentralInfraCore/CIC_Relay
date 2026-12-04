@@ -55,6 +55,11 @@ func exportRun(t *testing.T, name string, run *e2eRun, acceptance string) {
 	write("bundle.json", bundle)
 	write("bundle.pin", []byte(trustbundle.Digest(bundle)))
 	write("expect", []byte(acceptance))
+	if len(run.sendPolicies) > 0 {
+		pins, err := json.Marshal(map[string]any{"send_policies": run.sendPolicies, "realization_contexts": run.realizations})
+		require.NoError(t, err)
+		write("pins.json", pins)
+	}
 }
 
 // exportModule records the digest of the binding module the exported runs executed.

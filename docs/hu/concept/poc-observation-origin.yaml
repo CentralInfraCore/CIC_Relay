@@ -1,0 +1,14 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/poc-origin-claims
+  - docs/hu/concept/poc-origin-binding
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  ORIGIN-1: a nyers szolgáltatói válasz host oldali megőrzése és a megfigyelés kötése hozzá.
