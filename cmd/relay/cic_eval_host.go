@@ -123,6 +123,9 @@ func makeCICEvalHostSetupFn(host *evalhost.Host) func(ctx context.Context, r waz
 // guest. A call outside a recorded step is refused and can not be recorded; every other call is.
 func makeEvaluateFn(host *evalhost.Host) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
 	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
+		if cabinet.RefusedDuringInitialize(ctx) {
+			return gitWriteJSON(mod, outPtr, outLen, evalhost.Answer{Code: evalhost.CodeUnauthorized})
+		}
 		scope, ok := cabinet.EvaluationScopeFrom(ctx)
 		if !ok {
 			return gitWriteJSON(mod, outPtr, outLen, evalhost.Answer{Code: evalhost.CodeUnauthorized})

@@ -205,3 +205,35 @@ func TestO1E2E_AGuestRequestOutsideTheRealizationContextIsDeniedAndRecorded(t *t
 	_, err := os.Stat(filepath.Join(run.dir, strings.TrimPrefix(run.chain, "sha256:")+".persistence.json"))
 	assert.NoError(t, err)
 }
+
+// reactorGuestWasm is callingGuestWasm with an "_initialize" export. hostModule.hostFn is imported; it is called by the
+// initialization if inInit, else never. Call answers with the fixed response.
+func reactorGuestWasm(hostModule, hostFn, response string, inInit bool) []byte {
+	code := func(body ...byte) []byte { return append(uleb(len(body)), body...) }
+	initBody := []byte{0x00}
+	if inInit {
+		for _, v := range []int{0, 2, 8192, 4096} {
+			initBody = append(initBody, 0x41)
+			initBody = append(initBody, sleb(v)...)
+		}
+		initBody = append(initBody, 0x10, 0x00, 0x1a)
+	}
+	initBody = append(initBody, 0x0b)
+	callBody := append([]byte{0x00, 0x42}, sleb(len(response)<<32|4096)...)
+	callBody = append(callBody, 0x0b)
+	imp := append(append(name(hostModule), name(hostFn)...), 0x00, 3)
+	m := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+	m = append(m, section(1, vec(
+		[]byte{0x60, 1, 0x7e, 1, 0x7e}, []byte{0x60, 2, 0x7e, 0x7e, 0},
+		[]byte{0x60, 6, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 1, 0x7e}, []byte{0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f}, []byte{0x60, 0, 0}))...)
+	m = append(m, section(2, vec(imp))...)
+	m = append(m, section(3, []byte{4, 0, 1, 2, 4})...)
+	m = append(m, section(5, []byte{1, 0x00, 0x01})...)
+	m = append(m, section(7, vec(append(name("memory"), 0x02, 0), append(name("allocate"), 0x00, 1), append(name("deallocate"), 0x00, 2),
+		append(name("Call"), 0x00, 3), append(name("_initialize"), 0x00, 4)))...)
+	m = append(m, section(10, vec(code(append(append([]byte{0x00, 0x42}, sleb(16384)...), 0x0b)...), code(0x00, 0x0b), code(callBody...), code(initBody...)))...)
+	seg := func(off int, data string) []byte {
+		return append(append(append([]byte{0x00, 0x41}, sleb(off)...), 0x0b), append(uleb(len(data)), data...)...)
+	}
+	return append(m, section(11, vec(seg(0, "{}"), seg(4096, response)))...)
+}

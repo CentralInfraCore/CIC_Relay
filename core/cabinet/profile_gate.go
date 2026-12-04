@@ -106,6 +106,7 @@ type profileGate struct {
 	validator   PayloadValidator
 	module      evalpolicy.Module  // the bound module release
 	grant       *evalpolicy.Policy // set only for an evaluate operation that was granted
+	initialize  bool               // the profile asks for the reactor initialization before the operation
 }
 
 // authzDecision is the recorded decision of a step: the outcome and the full record the digest is taken over.
@@ -209,7 +210,7 @@ func (c *cabinetService) profileGateFor(ctx context.Context, m *ModuleDescriptor
 
 // gateLimits applies the profile's request ceiling and returns the response ceiling and the timeout for the run.
 func (c *cabinetService) gateLimits(b *ModuleProfileBinding, op AbiOperation, input interface{}) (*profileGate, error) {
-	g := &profileGate{op: op, validator: c.payloadValidator, module: moduleOf(b)}
+	g := &profileGate{op: op, validator: c.payloadValidator, module: moduleOf(b), initialize: b.Profile.Lifecycle != nil}
 	if c.payloadValidator == nil {
 		return nil, &ProfileGateError{Phase: RejectionPhasePolicy, Code: CodeSchemaValidationUnconfigured, base: ErrInvalid,
 			Detail: fmt.Sprintf("operation %q needs its request and response validated against the profile's schemas and no payload validator is configured", op.Name)}

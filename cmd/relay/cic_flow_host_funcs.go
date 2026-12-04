@@ -110,6 +110,9 @@ func registerCICFlowHostFunctions(ctx context.Context, r wazero.Runtime, reg *ci
 // authenticated capability for exactly that instance is denied — fail-closed.
 func perModule(reg *cicFlowRegistry, make func(cicFlowDeps) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
 	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
+		if cabinet.RefusedDuringInitialize(ctx) {
+			return gitWriteError(mod, outPtr, outLen, "cic-flow: no host operation during initialization")
+		}
 		id, _ := cabinet.InstanceIdentityFrom(ctx)
 		deps, ok := reg.lookupFor(id)
 		if !ok || id.Name != mod.Name() {
