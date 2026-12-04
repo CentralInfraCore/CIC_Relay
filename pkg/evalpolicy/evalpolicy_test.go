@@ -12,7 +12,7 @@ func d(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 
 func valid() string {
 	return `{"kind":"CICEvaluatorPolicy","version":1,` +
-		`"binding_modules":[{"envelope_digest":"` + d("1") + `","profile_id":"cic-bind","profile_digest":"` + d("2") + `"}],` +
+		`"binding_modules":[{"envelope_digest":"` + d("1") + `","profile_id":"cic:bind@0.1.0","profile_digest":"` + d("2") + `"}],` +
 		`"contracts":[{"contract_id":"cic-eval/engine-process@2","evaluators":[{"binary_sha256":"` + d("3") + `","label":"a"},` +
 		`{"binary_sha256":"` + d("4") + `","label":"another implementation"}]},` +
 		`{"contract_id":"cic-eval/other@1","evaluators":[{"binary_sha256":"` + d("5") + `","label":"b"}]}]}`
@@ -25,11 +25,11 @@ func TestAdmittedPolicyAnswersExactly(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, Digest([]byte(valid())), p.Digest())
 
-	m := Module{EnvelopeDigest: d("1"), ProfileID: "cic-bind", ProfileDigest: d("2")}
+	m := Module{EnvelopeDigest: d("1"), ProfileID: "cic:bind@0.1.0", ProfileDigest: d("2")}
 	assert.True(t, p.MayEvaluate(m))
 	for _, other := range []Module{
 		{EnvelopeDigest: d("9"), ProfileID: m.ProfileID, ProfileDigest: m.ProfileDigest},
-		{EnvelopeDigest: m.EnvelopeDigest, ProfileID: "cic-bind2", ProfileDigest: m.ProfileDigest},
+		{EnvelopeDigest: m.EnvelopeDigest, ProfileID: "cic:bind2@0.1.0", ProfileDigest: m.ProfileDigest},
 		{EnvelopeDigest: m.EnvelopeDigest, ProfileID: m.ProfileID, ProfileDigest: d("9")},
 	} {
 		assert.False(t, p.MayEvaluate(other), "%+v", other)
@@ -56,7 +56,7 @@ func TestPolicyIsAcceptedOnlyThroughThePinnedList(t *testing.T) {
 }
 
 func TestMalformedPoliciesAreRefused(t *testing.T) {
-	module := `{"envelope_digest":"` + d("1") + `","profile_id":"cic-bind","profile_digest":"` + d("2") + `"}`
+	module := `{"envelope_digest":"` + d("1") + `","profile_id":"cic:bind@0.1.0","profile_digest":"` + d("2") + `"}`
 	cases := map[string]string{
 		"unknown key":         strings.Replace(valid(), `"version":1,`, `"version":1,"extra":true,`, 1),
 		"repeated key":        strings.Replace(valid(), `"version":1,`, `"version":1,"version":1,`, 1),

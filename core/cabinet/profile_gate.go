@@ -102,6 +102,7 @@ type profileGate struct {
 	maxResponse int
 	timeout     time.Duration
 	validator   PayloadValidator
+	grant       *EvaluationGrant // set only for an evaluate operation that was granted
 }
 
 // authzDecision is the recorded decision of a step: the outcome and the full record the digest is taken over.
@@ -186,8 +187,21 @@ func (c *cabinetService) profileGateFor(ctx context.Context, m *ModuleDescriptor
 		return nil, &ProfileGateError{Phase: RejectionPhasePolicy, Code: CodeEffectNotAuthorized, base: ErrInvalid,
 			Detail: fmt.Sprintf("operation %q has effect %q (%s), which the operator's policy %v does not allow", op.Name, effect, via, allowed)}
 	}
-	rec.stepDecision(c.decisionRecord(ctx, m, b, op, effect, via, allowed, AuthorizationAllowed, "effect_allowed", ex))
-	return c.gateLimits(b, op, input)
+	reason := "effect_allowed"
+	var grant *EvaluationGrant
+	if op.HostBoundary == HostBoundaryEvaluate {
+		if grant, reason = c.grantEvaluation(ctx, m, b, op, ex); grant == nil {
+			rec.stepDecision(c.decisionRecord(ctx, m, b, op, effect, via, allowed, AuthorizationDenied, reason, ex))
+			return nil, &ProfileGateError{Phase: RejectionPhasePolicy, Code: CodeBindingModuleUnauthorized, base: ErrInvalid,
+				Detail: fmt.Sprintf("operation %q may not ask for an evaluation: %s", op.Name, reason)}
+		}
+	}
+	rec.stepDecision(c.decisionRecord(ctx, m, b, op, effect, via, allowed, AuthorizationAllowed, reason, ex))
+	g, err := c.gateLimits(b, op, input)
+	if g != nil {
+		g.grant = grant
+	}
+	return g, err
 }
 
 // gateLimits applies the profile's request ceiling and returns the response ceiling and the timeout for the run.
