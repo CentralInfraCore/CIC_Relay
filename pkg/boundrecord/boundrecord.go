@@ -243,6 +243,9 @@ func bindingDigest(in InputBinding, res ResultBinding) string {
 	return Digest(canonical(map[string]any{"input_binding": in, "result_binding": res}))
 }
 
+// Bytes is the canonical form of the record: what a record digest is computed over.
+func (r Record) Bytes() []byte { return canonical(r) }
+
 // Seal fills the record's binding digest.
 func Seal(in InputBinding, res ResultBinding) Record {
 	return Record{Version: Version, Input: in, Result: res, BindingDigest: bindingDigest(in, res)}
