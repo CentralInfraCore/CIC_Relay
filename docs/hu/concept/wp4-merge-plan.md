@@ -1,6 +1,6 @@
 # WP4 — merge-sorrend és a `wp4-acceptance` bevezetése
 
-**Státusz: terv.** A `wp4-acceptance` bevezetési sorrendjét a tulajdonos 2026-12-04-én elfogadta; main merge nincs engedélyezve, a ruleset a main-integráció és a sikeres próba-PR előtt nem módosul. A mért állapot 2026-12-04-i.
+**Státusz: végrehajtva (merge), 2026-12-04.** Az O-1 baseline és a WP4 lánc az újraépített ágakon a `main` ágra került; az alábbi sorrend a tényleges végrehajtás előtti terv, a commitazonosítók az újraépítés előttiek. A `#279` és `#267` egy egységben ment. A `wp4-acceptance` kötelezővé tétele a próba-PR utáni lépés.
 
 ## Kiindulás
 
