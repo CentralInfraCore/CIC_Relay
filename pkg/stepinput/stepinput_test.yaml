@@ -1,0 +1,10 @@
+---
+package: stepinput
+description: Tests of the composed step input - grammar, data path, numeric and text admission, composition and limits.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
