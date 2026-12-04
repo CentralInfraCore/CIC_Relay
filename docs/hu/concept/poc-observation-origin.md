@@ -48,6 +48,15 @@ Az állítás nem módosítja az `evidence_verdict` és az `acceptance` érték�
 
 Ezen felül a megfigyelés befogadása (`pkg/observation`) az ismételt kulcsot tartalmazó választ elutasítja, tehát az ilyen bemenet kiértékelésig sem jut el a kötési modulban.
 
+## A valódi Oracle modul a küldési határon
+
+Az `o1-cross-repo` kapu a pinelt modul commitolt wasm-ját (a Relay által fordított alakban) futtatja a küldési határon át: stub szolgáltató, stub aláíró, a modul saját `project.yaml`-ja mint grant, a pinelt provider sémák (`TestRealOracleModule_*`). Igazolja: a host a modul kérését elküldi és aláíratja, a pontos választ megőrzi, a bizonyíték ellenőrizhető; nem kötött objektumra nem megy ki kérés. Nem igazolja: a release admissziót ezen az úton (azt a producer-to-admission teszt fedi), a valódi szolgáltatót, és a megfigyelés kötését egy kiértékeléshez.
+
+Két következmény a fogyasztóknak:
+
+- a modul válasza `providerResult` (`{"status":…,"result":{…}}`): a kötési modul `observation_b64` bemenete a `result` tag, nem a lépés teljes kimenete;
+- a szolgáltatói vagy host-oldali hiba (például `send denied: POLICY_TARGET`) a modul **domain hibája egy sikeres lépésben**: a lépés `SUCCEEDED` kimenetele nem azt mondja, hogy olvasás történt. Azt a válasz `status` mezője és a host küldési rekordja mondja meg; az ORIGIN-1 kötés a rekordra (engedett GET, 200) épül.
+
 ## Amit nem igazol
 
 `effective_config`, `provider_metadata`, válaszfejléc-értékek (etag, request id) és időpontok: nem igazolt állítások maradnak. A kérés vendég által megadott fejlécei nincsenek a rekordban. A szolgáltató nem tanúsít semmit: a válasz hitelessége a Relay host rögzítésén és a TLS-kapcsolaton múlik. A `compartmentId` és `id` mezőnév a mai realization context és a VCN megfigyelés alakját követi.

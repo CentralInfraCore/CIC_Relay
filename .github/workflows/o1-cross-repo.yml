@@ -6,7 +6,8 @@ name: o1-cross-repo
 # the ten with their named codes. The test is skipped in the ordinary Go run because the bundle is another repository's output;
 # here the bundle is always produced, and scripts/o1_int04_acceptance.sh FAILS (never skips) if the test did not run, did not
 # pass, or ran fewer than the 12 cases. Everything runs in images pinned by digest; the module commit is pinned below; no key,
-# token or credential is used (both repositories are public; the test keys are public constants).
+# token or credential is used (both repositories are public; the test keys are public constants). The same script then runs the
+# module's committed wasm through this repository's send boundary (cmd/relay TestRealOracleModule_*, a stub provider).
 on:
   push:
     branches: ["main"]
@@ -19,7 +20,7 @@ permissions:
 env:
   # The module checkout this gate runs against. Moving it is a reviewed change to this file.
   MODULE_REPOSITORY: CentralInfraCore/cic-module-oracle-cloud
-  MODULE_COMMIT: 6f59c5efa02f589cba5fb94655a4ab7352105d52
+  MODULE_COMMIT: a59e0fc473dbc8073dba64c5ba7caf9bf48d69c3
 
 jobs:
   producer-to-admission:
