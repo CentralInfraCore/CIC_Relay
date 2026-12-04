@@ -1,0 +1,304 @@
+---
+package: boundrecord
+description: 'Package boundrecord is the Go implementation of the bound request record
+  (cic-factory docs/wp4/bound-request-record-contract-draft.md): the record that ties
+  a keyed object, its receipt and element evidence, the Oracle''s raw answer, the
+  Engine protocol 2 request and the Engine''s verdict into links that an independent
+  party can RECOMPUTE, not merely read. The record has two parts that are verified
+  separately. The INPUT binding is closed before the request is sent: schema, object,
+  receipt, evidence, the object-to-request map, the Oracle observation and the request
+  bytes. The RESULT binding is closed after the verdict: it names the input binding
+  it answers, the request digest, the verdict, the Engine''s own digests and the pinned
+  binary. The binding digest covers both. What this package recomputes itself: every
+  sha256 over bytes it is handed; the object-to-request map (package objreqmap); the
+  observation admission, identity and coverage (package observation); the relations
+  between receipt, evidence and object digest. What it takes on the word of another
+  verifier, named in the link: the Forms output_digest of the object (Forms'' canonical
+  digest) and the Engine''s conformance_plan_digest and observation_digest (Engine-owned
+  recomputations; this module cannot import the Engine). The record says which.'
+tags:
+- schema
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: Error
+  kind: struct
+  description: Error is a refusal with its stable code; Cause carries the code of
+    a lower layer where one decided (for example OBSERVATION_RESOURCE_MISMATCH).
+  implements: []
+  references: []
+- name: Verifier
+  kind: struct
+  description: 'Verifier names who recomputes a link and from what: a link without
+    one is not a link.'
+  implements: []
+  references: []
+- name: Link
+  kind: struct
+  description: 'Link is one verifiable relation: a digest, where the bytes can be
+    fetched again, and who verified it with what result.'
+  implements: []
+  references: []
+- name: ObjectLink
+  kind: struct
+  description: 'ObjectLink is the object: Digest is the Forms output_digest (taken
+    from the receipt, verified by the Forms verifier), ProjectionDigest is the sha256
+    of the projection bytes the map consumed (recomputed here).'
+  implements: []
+  references: []
+- name: SchemaLink
+  kind: struct
+  description: 'SchemaLink is the schema: Digest is the sha256 of the schema bytes;
+    RegistryCommit names the registry release it came from.'
+  implements: []
+  references: []
+- name: ObservationLink
+  kind: struct
+  description: 'ObservationLink is the Oracle''s answer: Digest is the sha256 of the
+    exact raw result bytes, with the identity evidence and the derivation.'
+  implements: []
+  references: []
+- name: InputBinding
+  kind: struct
+  description: InputBinding is closed before the request is sent.
+  implements: []
+  references: []
+- name: ResultBinding
+  kind: struct
+  description: ResultBinding is closed after the verdict.
+  implements: []
+  references: []
+- name: Record
+  kind: struct
+  description: Record is the whole bound request record.
+  implements: []
+  references: []
+- name: InputMaterial
+  kind: struct
+  description: InputMaterial is every byte the input binding is recomputed from.
+  implements: []
+  references:
+  - observation.Rules
+  - realization.Context
+- name: ResultMaterial
+  kind: struct
+  description: ResultMaterial is every byte and pin the result binding is recomputed
+    from.
+  implements: []
+  references: []
+- name: Error
+  kind: method
+  receiver: Error
+  description: Error renders the code, the cause and the detail.
+  references: []
+  calls: []
+- name: fail
+  kind: func
+  description: fail builds a refusal with its code.
+  references: []
+  calls: []
+- name: Digest
+  kind: func
+  description: Digest is the sha256:<hex> of bytes.
+  references: []
+  calls: []
+- name: canonical
+  kind: func
+  description: canonical writes a value in the canonical form of objreqmap (sorted
+    keys, no spaces) through its JSON encoding.
+  references:
+  - objreqmap.CanonicalJSON
+  calls:
+  - Decode
+  - UseNumber
+  - objreqmap.CanonicalJSON
+- name: Digest
+  kind: method
+  receiver: InputBinding
+  description: 'Digest of the input binding: what a result binding names.'
+  references: []
+  calls:
+  - Digest
+- name: bindingDigest
+  kind: func
+  description: bindingDigest covers both parts.
+  references: []
+  calls:
+  - Digest
+- name: Seal
+  kind: func
+  description: Seal fills the record's binding digest.
+  references: []
+  calls: []
+- name: incomplete
+  kind: func
+  description: incomplete is the refusal for a missing part of the record.
+  references: []
+  calls: []
+- name: complete
+  kind: method
+  receiver: Link
+  description: complete checks that a link has its kind, digest, locator, verifier
+    and a verified outcome.
+  references: []
+  calls: []
+- name: receiptOutputDigest
+  kind: func
+  description: receiptOutputDigest reads materialization.output_digest of an engine-form
+    receipt document.
+  references: []
+  calls: []
+- name: evidenceDigests
+  kind: func
+  description: evidenceDigests reads output_digest and receipt_digest of an element
+    evidence document.
+  references: []
+  calls: []
+- name: VerifyInput
+  kind: func
+  description: 'VerifyInput recomputes the input binding from the material. The order
+    is fixed: completeness, schema, object, receipt, evidence, map, observation, request;
+    the first thing that does not hold decides the code.'
+  references:
+  - objreqmap.MapID
+  - objreqmap.Map
+  - observation.Accept
+  - observation.Outcome
+  calls:
+  - Canonical
+  - Coverage
+  - Digest
+  - objreqmap.Map
+  - observation.Accept
+- name: relayPath
+  kind: func
+  description: relayPath bridges the Engine's path ($.name) to the Relay's coverage
+    path (/name) for a top-level scalar; anything else has no Relay path.
+  references: []
+  calls: []
+- name: unquote
+  kind: func
+  description: unquote reads a raw JSON string, or returns the text unchanged when
+    it is not one.
+  references: []
+  calls: []
+- name: causeOf
+  kind: func
+  description: causeOf finds the code of the lower layer in an error text, or "".
+  references:
+  - realization.CodeObservationIdentityMissing
+  - realization.CodeObservationResourceMismatch
+  - realization.CodeObservationScopeMismatch
+  - observation.CodeKindUnknown
+  - observation.CodeResultInvalid
+  calls:
+  - Error
+- name: sameCanonical
+  kind: func
+  description: sameCanonical compares a raw JSON member to a decoded value in canonical
+    bytes.
+  references:
+  - objreqmap.CanonicalJSON
+  calls:
+  - Decode
+  - UseNumber
+  - objreqmap.CanonicalJSON
+- name: verdictFacts
+  kind: func
+  description: verdictFacts reads what the record repeats from the verdict.
+  references: []
+  calls: []
+- name: VerifyResult
+  kind: func
+  description: VerifyResult recomputes the result binding against the input binding
+    it answers and the material.
+  references: []
+  calls:
+  - Digest
+  - InputBinding.Digest
+- name: Verify
+  kind: func
+  description: 'Verify checks a whole record: the input binding, the result binding,
+    then the binding digest that covers both.'
+  references: []
+  calls:
+  - VerifyInput
+  - VerifyResult
+- name: ResultFrom
+  kind: func
+  description: ResultFrom builds the result binding from an accepted Engine evaluation
+    (package enginecli) and the input binding it answers.
+  references:
+  - enginecli.Result
+  calls:
+  - InputBinding.Digest
+- name: Version
+  kind: const
+  description: Version names the record format; a change of any rule is a new identifier.
+  references: []
+- name: CodeIncomplete
+  kind: const
+  description: 'CodeIncomplete: a link, a locator, a verifier or a required field
+    is missing.'
+  references: []
+- name: CodeSchema
+  kind: const
+  description: 'CodeSchema: the schema bytes are not the ones the record names.'
+  references: []
+- name: CodeObject
+  kind: const
+  description: 'CodeObject: the object projection is not the one the record names.'
+  references: []
+- name: CodeReceipt
+  kind: const
+  description: 'CodeReceipt: the receipt is not the recorded one, or it belongs to
+    another object.'
+  references: []
+- name: CodeEvidence
+  kind: const
+  description: 'CodeEvidence: the element evidence is not the recorded one, or it
+    belongs to another object or receipt.'
+  references: []
+- name: CodeMap
+  kind: const
+  description: 'CodeMap: the map identifier or the mapped intent/plan is not what
+    the object gives.'
+  references: []
+- name: CodeObservation
+  kind: const
+  description: 'CodeObservation: the Oracle''s raw answer, its identity evidence or
+    the derivation is not the recorded one.'
+  references: []
+- name: CodeCoverage
+  kind: const
+  description: 'CodeCoverage: the request''s observation entries are not the coverage
+    the Relay derives from the raw answer.'
+  references: []
+- name: CodeRequest
+  kind: const
+  description: 'CodeRequest: the request bytes are not the ones the record names.'
+  references: []
+- name: CodeInputOfResult
+  kind: const
+  description: 'CodeInputOfResult: the result binding answers another input binding.'
+  references: []
+- name: CodeRequestDigest
+  kind: const
+  description: 'CodeRequestDigest: the Engine''s answer is bound to another request
+    than the input binding''s.'
+  references: []
+- name: CodeVerdict
+  kind: const
+  description: 'CodeVerdict: the verdict bytes, or the digests and outcome read from
+    them, are not the recorded ones.'
+  references: []
+- name: CodeEngine
+  kind: const
+  description: 'CodeEngine: the binary that answered is not the pinned one.'
+  references: []
+- name: CodeRecordDigest
+  kind: const
+  description: 'CodeRecordDigest: the binding digest does not cover the two parts.'
+  references: []

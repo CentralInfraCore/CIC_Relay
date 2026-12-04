@@ -1,0 +1,37 @@
+---
+package: boundrecord
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: Meta
+  kind: struct
+  description: 'Meta is what the material cannot say about itself: where each piece
+    can be fetched again, who verified it, and what was asked.'
+  implements: []
+  references: []
+- name: link
+  kind: method
+  receiver: Meta
+  description: link builds one link of a kind from its digest and the meta.
+  references: []
+  calls: []
+- name: NewInput
+  kind: func
+  description: 'NewInput builds the input binding from the material by recomputing
+    every digest and the observation admission itself, and then verifies it against
+    the same material: a binding that does not verify is never returned.'
+  references:
+  - objreqmap.Map
+  - observation.Accept
+  - observation.Outcome
+  - objreqmap.MapID
+  calls:
+  - Canonical
+  - Digest
+  - VerifyInput
+  - objreqmap.Map
+  - observation.Accept

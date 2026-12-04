@@ -109,6 +109,8 @@ var bundleShape = &strictjson.Shape{
 		"kind": nil, "bundle_version": nil, "issued_at": nil,
 		"authorities":       {Elem: &strictjson.Shape{Keys: map[string]*strictjson.Shape{"key_id": nil, "roles": nil}, Required: []string{"key_id", "roles"}}},
 		"accepted_profiles": {Elem: &strictjson.Shape{Keys: map[string]*strictjson.Shape{"id": nil, "digest": nil}, Required: []string{"id", "digest"}}},
+		// optional: a bundle without the member accepts no evaluator policy; a reader that does not know it refuses the bundle
+		"accepted_evaluator_policies": nil,
 	},
 	Required: []string{"kind", "bundle_version", "issued_at", "authorities", "accepted_profiles"},
 }
@@ -150,6 +152,8 @@ type Admitted struct {
 	// ReleaseStatusIssue holds, per signer key_id, whether release-status:issue is granted.
 	ReleaseStatusIssue map[string]bool
 	Profiles           []Profile
+	// EvaluatorPolicies are the digests of the evaluator policies this bundle accepts (WP4-POL-2).
+	EvaluatorPolicies []string
 }
 
 // wire is the decoded bundle, read only after the strict scan.
@@ -165,6 +169,7 @@ type wire struct {
 		ID     string `json:"id"`
 		Digest string `json:"digest"`
 	} `json:"accepted_profiles"`
+	EvaluatorPolicies []string `json:"accepted_evaluator_policies"`
 }
 
 // Digest is the sha256:<hex> of the raw bundle bytes.
@@ -248,6 +253,14 @@ func Admit(raw []byte, pol Policy, st State, now time.Time) (*Admitted, error) {
 		}
 		seen[p.ID] = true
 		out.Profiles = append(out.Profiles, Profile{ID: p.ID, Digest: p.Digest})
+	}
+	seenPolicy := map[string]bool{}
+	for i, d := range w.EvaluatorPolicies {
+		if !digestRE.MatchString(d) || seenPolicy[d] {
+			return nil, fail(CodeInvalid, "accepted_evaluator_policies[%d]: not sha256:<64 lowercase hex>, or listed twice", i)
+		}
+		seenPolicy[d] = true
+		out.EvaluatorPolicies = append(out.EvaluatorPolicies, d)
 	}
 	if w.Version < pol.MinVersion {
 		return nil, fail(CodeStale, "bundle_version %d is below the minimum %d", w.Version, pol.MinVersion)

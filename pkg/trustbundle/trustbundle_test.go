@@ -361,3 +361,25 @@ func TestClip(t *testing.T) {
 	assert.Equal(t, strings.Repeat("r", 64), clip(strings.Repeat("r", 64)))
 	assert.Equal(t, strings.Repeat("r", 64)+"...", clip(strings.Repeat("r", 65)))
 }
+
+// accepted_evaluator_policies is optional, lists digests only, and each once.
+func TestTheBundleListsTheAcceptedEvaluatorPolicies(t *testing.T) {
+	a, err := Admit([]byte(good), pol(good), State{}, now)
+	require.NoError(t, err)
+	assert.Empty(t, a.EvaluatorPolicies, "a bundle without the member accepts no evaluator policy")
+
+	d := "sha256:" + strings.Repeat("7", 64)
+	with := func(list string) string {
+		return strings.Replace(good, `"accepted_profiles":`, `"accepted_evaluator_policies":`+list+`,"accepted_profiles":`, 1)
+	}
+	raw := with(`["` + d + `"]`)
+	require.NotEqual(t, good, raw)
+	a, err = Admit([]byte(raw), pol(raw), State{}, now)
+	require.NoError(t, err)
+	assert.Equal(t, []string{d}, a.EvaluatorPolicies)
+
+	for _, bad := range []string{`["` + d + `","` + d + `"]`, `["sha256:7"]`, `[7]`, `"` + d + `"`, `[{"digest":"` + d + `"}]`} {
+		raw := with(bad)
+		assert.Equal(t, CodeInvalid, code(t, raw, pol(raw), State{}), bad)
+	}
+}
