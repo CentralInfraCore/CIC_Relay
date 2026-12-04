@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,4 +118,64 @@ func TestAProtocol1AnswerMayNotCarryProtocol2Members(t *testing.T) {
 	_, err := client(t, body, nil).Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	cd, _ := code(t, err)
 	assert.Equal(t, CodeMalformed, cd)
+}
+
+// v2Raw is a protocol 2 engine whose answer members the test spells out, so that any single binding of the answer can be broken alone;
+// $d is the digest of the request actually received and $vd the digest of the verdict delivered, both expanded by the shell by name.
+func v2Raw(member func(key string) string) string {
+	return `req=$(cat); d=$(printf %s "$req" | sha256sum | cut -d' ' -f1); verdict='` + v2Verdict + `'
+vd=$(printf %s "$verdict" | sha256sum | cut -d' ' -f1)
+cat <<EOF
+{` + member("protocol") + member("engine") + member("request_digest") + member("path_scheme") + member("identity_scheme") + member("profile") +
+		`"verdict":$verdict,` + member("verdict_digest") + `}
+EOF`
+}
+
+// Every binding of a protocol 2 answer is checked, one at a time: an answer bound to another request, a verdict digest that does not cover
+// the verdict, an answer with a mandatory member removed, and an answer of another engine. Each is refused without a verdict (the protocol 1
+// client has the same checks in TestEveryBindingOfTheAnswerIsChecked; this is the protocol 2 peer).
+func TestEveryBindingOfAProtocol2AnswerIsChecked(t *testing.T) {
+	zero := "sha256:" + strings.Repeat("0", 64)
+	full := map[string]string{
+		"protocol":        `"protocol":2,`,
+		"engine":          `"engine":{"name":"cic-primitive-eval","version":"0.1.0","source":"x"},`,
+		"request_digest":  `"request_digest":"sha256:$d",`,
+		"path_scheme":     `"path_scheme":"cic-path/1",`,
+		"identity_scheme": `"identity_scheme":"cic-elemid/1",`,
+		"profile":         `"profile":"cic-poc-numeric/1",`,
+		"verdict_digest":  `"verdict_digest":"sha256:$vd"`,
+	}
+	with := func(over map[string]string, drop string) string {
+		return v2Raw(func(k string) string {
+			if k == drop {
+				return ""
+			}
+			if v, ok := over[k]; ok {
+				return v
+			}
+			return full[k]
+		})
+	}
+	cases := map[string]struct {
+		body  string
+		codes []string
+	}{
+		"an answer bound to another request":               {with(map[string]string{"request_digest": `"request_digest":"` + zero + `",`}, ""), []string{CodeDigestMismatch}},
+		"a verdict digest that does not cover the verdict": {with(map[string]string{"verdict_digest": `"verdict_digest":"` + zero + `"`}, ""), []string{CodeDigestMismatch}},
+		"another engine name":                              {with(map[string]string{"engine": `"engine":{"name":"something-else","version":"0.1.0","source":"x"},`}, ""), []string{CodeIdentity}},
+		"a missing path_scheme":                            {with(nil, "path_scheme"), []string{CodeProtocol, CodeMalformed}},
+		"a missing identity_scheme":                        {with(nil, "identity_scheme"), []string{CodeProtocol, CodeMalformed}},
+		"a missing profile":                                {with(nil, "profile"), []string{CodeProtocol, CodeMalformed}},
+	}
+	for name, c := range cases {
+		res, err := clientV2(t, c.body, nil).Evaluate(context.Background(), []byte(v2Req))
+		require.Error(t, err, name)
+		assert.Nil(t, res, name)
+		cd, _ := code(t, err)
+		assert.Contains(t, c.codes, cd, name)
+	}
+	// the control: the same builder with nothing broken is accepted, so a refusal above is the broken binding and not the builder
+	res, err := clientV2(t, with(nil, ""), nil).Evaluate(context.Background(), []byte(v2Req))
+	require.NoError(t, err)
+	assert.NotNil(t, res)
 }
