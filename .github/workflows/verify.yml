@@ -330,6 +330,33 @@ jobs:
         with:
           command: check
 
+      # The gate has to be able to fail: the same check on a crate with a withdrawn dependency must be refused, and on its
+      # twin with a good version accepted (testdata/cargo-deny-probe/README.md).
+      - name: cargo-deny probe, control must pass
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          command-arguments: advisories
+          arguments: --all-features --config deny.toml
+          manifest-path: testdata/cargo-deny-probe/control/Cargo.toml
+
+      - name: cargo-deny probe, withdrawn dependency
+        id: deny_probe
+        continue-on-error: true
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          command-arguments: advisories
+          arguments: --all-features --config deny.toml
+          manifest-path: testdata/cargo-deny-probe/yanked/Cargo.toml
+
+      - name: cargo-deny probe, the refusal is required
+        env:
+          PROBE: ${{ steps.deny_probe.outcome }}
+        run: |
+          echo "probe outcome: $PROBE"
+          test "$PROBE" = failure
+
   ffi:
     # Live Rust↔Go FFI bridge gate: builds the cic-ffi staticlib and links it
     # into the Go cgo consumer (pkg/cicffi), exercising the real Go→Rust→Go

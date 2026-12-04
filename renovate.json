@@ -41,6 +41,11 @@
       "matchManagers": ["cargo"],
       "matchDepNames": ["vault-client-rs", "vault-client-rs-test"],
       "groupName": "vault-client-rs fork"
+    },
+    {
+      "description": "The cargo-deny probe pins versions on purpose",
+      "matchFileNames": ["testdata/cargo-deny-probe/**"],
+      "enabled": false
     }
   ]
 }
