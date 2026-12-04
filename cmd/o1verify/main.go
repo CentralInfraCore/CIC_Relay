@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
 	"centralrelay/pkg/trustbundle"
@@ -62,6 +63,8 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	bundlePin := fs.String("bundle-pin", "", "the sha256:<hex> of the exact bundle bytes the operator pinned")
 	policy := fs.String("policy-digest", "", "the acceptance policy digest (empty: acceptance is not evaluated)")
 	requirePersist := fs.Bool("require-persistence", false, "the policy requires an attested persistence")
+	evidence := fs.String("evidence", "", "the content-addressed evidence directory of evaluated steps (the trace directory's objects/)")
+	claims := fs.String("claims", "", "execution identities verified before (JSON list of {execution_id, chain_hash}); a reuse fails")
 	signKey := fs.String("sign-key", "", "a PKCS#8 PEM ed25519 key to sign the result with (it must hold verifier:attest in the bundle)")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
@@ -104,6 +107,22 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 			opt.HostInteractions[emptyDigest] = []map[string]any{}
 		}
 	}
+	if *evidence != "" {
+		// the verifier reads evidence; it does not make a store where there is none
+		if info, err := os.Stat(*evidence); err != nil || !info.IsDir() {
+			return fail("--evidence %s is not a directory", *evidence)
+		}
+		store, err := evidencestore.Open(*evidence)
+		if err != nil {
+			return fail("%v", err)
+		}
+		opt.Evidence = store
+	}
+	if *claims != "" {
+		if err := readJSON(*claims, &opt.PriorClaims); err != nil {
+			return fail("%v", err)
+		}
+	}
 	var adm *trustbundle.Admitted
 	if *bundlePath != "" {
 		raw, err := os.ReadFile(*bundlePath) // #nosec G304 -- operator-supplied trust-domain path
@@ -113,6 +132,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 		if adm, err = trustbundle.Admit(raw, trustbundle.Policy{PinnedDigest: *bundlePin}, trustbundle.State{}, now); err != nil {
 			return fail("the trust bundle is not admitted: %v", err)
 		}
+		opt.AcceptedEvaluatorPolicies = adm.EvaluatorPolicies
 	}
 	if *persistence != "" {
 		var p o1verify.Persistence
@@ -144,6 +164,10 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 
 	res := o1verify.Verify(doc, opt)
 	out := map[string]any{"result": res}
+	// what the caller adds to its claims list once it accepted this artifact
+	if claim, ok := o1verify.ClaimOf(doc, opt.ExecutionContexts); ok {
+		out["execution_claim"] = claim
+	}
 	if *signKey != "" {
 		if adm == nil {
 			return fail("--sign-key needs --bundle: the signer's authority comes from the bundle")

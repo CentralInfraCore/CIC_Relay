@@ -123,7 +123,7 @@ func runBinding(t *testing.T, o bindingRun) (*e2eRun, error) {
 	reg := newIdentityRegistry()
 	reg.set(mod.ID(), mod.Checksum(), executedIdentityOf(strings.Repeat("ab", 32), mod, []byte("manifest"), envDigest, binding))
 	src := newTraceSource(reg, "prod", nil)
-	run := &e2eRun{dir: t.TempDir(), rec: newE2EKey(t)}
+	run := &e2eRun{dir: t.TempDir(), rec: newE2EKey(t), accepted: []string{evalpolicy.Digest(policyDoc)}}
 	sink := src.traceSink(run.dir, &recorderKey{priv: run.rec.priv, spki: run.rec.spki, id: run.rec.id}, logrus.New())
 	if o.prepare != nil {
 		o.prepare(run.dir)
@@ -188,9 +188,11 @@ func TestWP4E2E_AGuestEvaluationIsRecordedInTheProofChain(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, runner.requests, 1)
 	in := run.load(t)
+	// the chain and the records hold, but a hand-written guest's output binds nothing: the evaluation does not support it
 	res := in.verify()
-	require.Empty(t, res.Problems, problems(res))
-	assert.Equal(t, o1verify.VerificationComplete, res.Dimensions.Verification)
+	require.Len(t, res.Problems, 1, problems(res))
+	assert.Contains(t, res.Problems[0], "EVIDENCE_KIND_UNKNOWN")
+	assert.Equal(t, o1verify.VerificationFailed, res.Dimensions.Verification)
 	rec := onlyEvaluation(t, in, run)
 	assert.Equal(t, evalrecord.Allowed, rec.Decision)
 	claim, ok := o1verify.ClaimOf(in.doc, in.contexts)

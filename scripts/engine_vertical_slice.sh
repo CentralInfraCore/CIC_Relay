@@ -21,7 +21,8 @@ OUT=$(docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -e GOFLAGS=-buildvcs=f
       sh -c 'go test -count=1 -v -run "TestWP4E2E_RealEngine" ./cmd/relay/ && go test -count=1 -v -run "TestTheRecordOfARealEvaluationVerifies" ./pkg/boundrecord/' 2>&1) || { echo "$OUT"; exit 1; }
 echo "$OUT" | grep -E '^ *--- |^ok|^FAIL'
 if echo "$OUT" | grep -q -- '--- SKIP'; then echo "FAIL: an acceptance test was skipped" >&2; exit 1; fi
-for t in TestWP4E2E_RealEngineBindingModule TestWP4E2E_RealEngineUngrantedModule TestTheRecordOfARealEvaluationVerifies; do
+for t in TestWP4E2E_RealEngineBindingModule TestWP4E2E_RealEngineUngrantedModule TestWP4E2E_RealEngineTwoExecutionsOfOneInput \
+         TestWP4E2E_RealEngineSecondBinaryNeedsAPolicyEntry TestTheRecordOfARealEvaluationVerifies; do
   echo "$OUT" | grep -q -- "--- PASS: $t " || { echo "FAIL: $t did not pass" >&2; exit 1; }
 done
 echo "WP4 VERTICAL SLICE ACCEPTANCE: PASS"

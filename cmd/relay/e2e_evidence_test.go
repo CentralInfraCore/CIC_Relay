@@ -105,6 +105,10 @@ func TestWP4Store_ABoundOutputNeedsItsRecordAndEveryLink(t *testing.T) {
 		d := put(b)
 		return &d
 	}
+	rules := []byte("rules")
+	in.Observation.RulesDigest = boundrecord.Digest(rules)
+	assert.ErrorContains(t, requireBoundOutput(store, output(stored(put, rec.Bytes()))), evidencestore.CodeMissing, "the rules are evidence")
+	put(rules)
 	good := rec.Bytes()
 	put(good)
 	require.NoError(t, requireBoundOutput(store, output(good)))
@@ -173,4 +177,10 @@ func keepingGuestWasm(length int) []byte {
 		return append(append(append([]byte{0x00, 0x41}, sleb(off)...), 0x0b), append(uleb(len(data)), data...)...)
 	}
 	return append(m, section(11, vec(seg(0, "abc"), seg(4096, response)))...)
+}
+
+// stored puts b and returns it.
+func stored(put func([]byte) string, b []byte) []byte {
+	put(b)
+	return b
 }
