@@ -11,4 +11,4 @@ entrypoint: false
 used_in:
   - design-review
 description: |
-  WP-4 normatív kiegészítés (concept, kód nélkül): a WASM kötési modul minimális jogosultsága, implementációfüggetlen kiértékelési szerződés és operátori policy, az evaluate host-határ és a CICEVALINTv1 rekord, a végrehajtási identitás a tartalomidentitástól elkülönítve (CICEXECCTXv3), tartalom szerint címzett bizonyítéktár és a kötelező elutasítások.
+  WP-4 normatív kiegészítés (a draft PR-láncon megvalósítva a megfeleltetés szerinti hatókörben, a main ágon még nem): a WASM kötési modul minimális jogosultsága, implementációfüggetlen kiértékelési szerződés és operátori policy, az evaluate host-határ és a CICEVALINTv1 rekord, a végrehajtási identitás a tartalomidentitástól elkülönítve (CICEXECCTXv3), tartalom szerint címzett bizonyítéktár és a kötelező elutasítások.

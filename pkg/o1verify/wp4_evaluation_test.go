@@ -212,6 +212,7 @@ func TestEveryRowOfTheEvaluationBindingIsRefusedOnItsOwn(t *testing.T) {
 			r.set("executed.envelope_digest", other)
 			r.alter(t, func(e *evalrecord.Record) { e.ModuleEnvelopeDigest = ptr(other) })
 		}},
+		"another profile id":     {codeModule, func(_ *testing.T, r *wp4Run) { r.set("executed.profile.id", "cic:other@1") }},
 		"unauthenticated module": {codeModule, func(_ *testing.T, r *wp4Run) { r.set("executed.trust_state", "unauthenticated") }},
 		"no envelope": {codeModule, func(t *testing.T, r *wp4Run) {
 			r.set("executed.envelope_digest", "")

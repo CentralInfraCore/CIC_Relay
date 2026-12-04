@@ -1,0 +1,50 @@
+name: wp4-acceptance
+
+# The WP4 acceptance gate: the REAL evaluator, built from the Engine repository at the pinned commit (twice, to one binary
+# with the pinned digest), the binding module in the Relay's production runtime, signed proof chains made with keys that
+# live only in the test process, and the o1verify command judging the exported runs in separate processes without network.
+# scripts/engine_vertical_slice.sh FAILS (never skips) if a test did not run or a package is missing. No Vault, no
+# developer key, no cloud access and no repository secret is used (the Engine repository is public).
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  # Moving the Engine pin or its binary digest is a reviewed change to this file, followed by a fresh run of this gate.
+  ENGINE_REPOSITORY: CentralInfraCore/cic-primitive-engine
+  ENGINE_COMMIT: 109d3e2b57b7b21bef3c5e29e2f2335e422b9860
+  ENGINE_SHA256: sha256:758b214766992984fd93e0a88c266bc163395532ac4f11d5e943b8898f10268a
+
+jobs:
+  wp4-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: ${{ env.ENGINE_REPOSITORY }}
+          ref: ${{ env.ENGINE_COMMIT }}
+          path: engine-repo
+          persist-credentials: false
+      - name: Both commits are the pinned ones
+        run: |
+          set -eu
+          echo "relay  $(git rev-parse HEAD)"
+          echo "engine $(git -C engine-repo rev-parse HEAD)"
+          [ "$(git -C engine-repo rev-parse HEAD)" = "$ENGINE_COMMIT" ]
+      - name: Real evaluator, binding module, signed chain, separate verifier
+        run: WP4_OUT="$RUNNER_TEMP/wp4-acceptance" scripts/engine_vertical_slice.sh engine-repo "$ENGINE_COMMIT"
+      - name: Keep the evidence of the run
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: wp4-acceptance
+          path: ${{ runner.temp }}/wp4-acceptance
+          if-no-files-found: error
+          retention-days: 90
