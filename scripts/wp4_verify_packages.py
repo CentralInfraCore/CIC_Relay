@@ -83,6 +83,15 @@ def verify(package, binary, image, extra=()):
     return run.returncode, json.loads(run.stdout)
 
 
+EVALUATION = ("proof_chain_integrity", "evaluator_authorization", "evaluation_binding")
+ORIGIN = (
+    "intent_origin",
+    "forms_materialization",
+    "schema_release_admission",
+    "observation_response_binding",
+)
+
+
 def expect(what, ok, detail):
     """Print one judged line; stop at the first failure."""
     if not ok:
@@ -111,6 +120,19 @@ def main():
             got == (0, "VERIFIED", want),
             f"{got} {result.get('problems')}",
         )
+        claim = {c["id"]: c["status"] for c in result["claims"]}
+        expect(
+            f"{name}: no origin is established and the full acceptance is refused",
+            result["full_acceptance"] == "NOT_ACCEPTED"
+            and all(claim[i] == "NOT_ESTABLISHED" for i in ORIGIN),
+            result,
+        )
+        if want == "ACCEPTED":
+            expect(
+                f"{name}: the evaluation is established",
+                all(claim[i] == "ESTABLISHED" for i in EVALUATION),
+                result,
+            )
         claims[name] = doc["execution_claim"]
     with tempfile.TemporaryDirectory() as work:
         damaged = pathlib.Path(work) / "damaged"

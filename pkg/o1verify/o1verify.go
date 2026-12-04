@@ -94,6 +94,13 @@ type Result struct {
 	EvidenceVerdict        string       `json:"evidence_verdict"`
 	Acceptance             string       `json:"acceptance"`
 	AcceptancePolicyDigest string       `json:"acceptance_policy_digest,omitempty"`
+	// Claims names what was established and what was not (ORIGIN-4).
+	Claims []Claim `json:"claims"`
+	// FullAcceptance is Acceptance with every mandatory claim required. Acceptance alone says nothing about the origin of
+	// the inputs.
+	FullAcceptance string `json:"full_acceptance"`
+	// evaluated are the positions of the successful evaluated steps the evidence was checked for.
+	evaluated []int
 }
 
 // Attestation is the persistence attestation as carried by the persistence object.
@@ -551,5 +558,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated)
+	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }

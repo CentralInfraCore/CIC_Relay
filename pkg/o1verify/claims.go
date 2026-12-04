@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2025-2026 Sinkó Gábor Zoltán / CentralInfraCore
+
+package o1verify
+
+// ORIGIN-4: the result names, one by one, what was established and what was not. The list, the order, which claims are
+// mandatory and every status are decided here, from this verifier's own checks. No option, input or artifact member adds,
+// removes, relaxes or asserts a claim.
+
+// The statuses of a claim.
+const (
+	// ClaimEstablished: this verifier checked it for the listed scope and it holds.
+	ClaimEstablished = "ESTABLISHED"
+	// ClaimNotEstablished: nothing here shows it; the reason says why.
+	ClaimNotEstablished = "NOT_ESTABLISHED"
+)
+
+// The reasons of a claim that is not established.
+const (
+	// ReasonEvidenceNotVerified: the evidence verdict is not VERIFIED, so nothing is derived from it.
+	ReasonEvidenceNotVerified = "EVIDENCE_NOT_VERIFIED"
+	// ReasonNoEvaluatedStep: no successful step of the artifact was evaluated.
+	ReasonNoEvaluatedStep = "NO_EVALUATED_STEP"
+	// ReasonNoCheck: this verifier has no check that could establish it.
+	ReasonNoCheck = "NO_CHECK_IMPLEMENTED"
+	// ReasonNeverClaimed: the PoC does not claim it at all (a provider's own cryptographic attestation).
+	ReasonNeverClaimed = "NOT_CLAIMED"
+	// ReasonOwnerDecision: whether and how it is required is an owner decision that has not been taken.
+	ReasonOwnerDecision = "OWNER_DECISION_PENDING"
+)
+
+// The claim identifiers. A change of the list, of a meaning or of what is mandatory is a new verifier version.
+const (
+	// ClaimProofChain: the proof chain and the evidence it names are authentic and complete.
+	ClaimProofChain = "proof_chain_integrity"
+	// ClaimEvaluator: the module, the evaluator and its policy of every successful evaluated step were authorised.
+	ClaimEvaluator = "evaluator_authorization"
+	// ClaimEvaluationBinding: the output of every successful evaluated step is bound to its inputs, request and verdict.
+	ClaimEvaluationBinding = "evaluation_binding"
+	// ClaimIntentOrigin: the authored intent comes from an authenticated source.
+	ClaimIntentOrigin = "intent_origin"
+	// ClaimMaterialization: object, receipt and element evidence derive from authenticated materialization inputs.
+	ClaimMaterialization = "forms_materialization"
+	// ClaimSchemaAdmission: the schema is an admitted release.
+	ClaimSchemaAdmission = "schema_release_admission"
+	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
+	ClaimObservationResponse = "observation_response_binding"
+	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
+	ClaimEffectiveConfig = "observation_effective_config"
+	// ClaimResponseHeaders: response header values of the observation (etag, request id) are the provider's.
+	ClaimResponseHeaders = "observation_response_headers"
+	// ClaimObservationTime: the observation time is a trustworthy time.
+	ClaimObservationTime = "observation_time"
+	// ClaimProviderAttestation: the provider itself attested the observation.
+	ClaimProviderAttestation = "provider_attestation"
+	// ClaimIndependentTime: an independent party shows when the signatures existed.
+	ClaimIndependentTime = "independent_time_evidence"
+)
+
+// Claim is one statement of the result.
+type Claim struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	// Mandatory claims must all be established for the full acceptance.
+	Mandatory bool `json:"mandatory"`
+	// Reason is set exactly when the claim is not established.
+	Reason string `json:"reason,omitempty"`
+	// Steps are the positions of the steps an established evaluation claim covers.
+	Steps []int `json:"steps,omitempty"`
+}
+
+// claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
+func claims(verdict string, evaluated []int) []Claim {
+	verified := verdict == VerdictVerified
+	fromEvidence := func(id string) Claim {
+		if !verified {
+			return Claim{ID: id, Status: ClaimNotEstablished, Mandatory: true, Reason: ReasonEvidenceNotVerified}
+		}
+		return Claim{ID: id, Status: ClaimEstablished, Mandatory: true}
+	}
+	fromEvaluation := func(id string) Claim {
+		c := fromEvidence(id)
+		if !verified {
+			return c
+		}
+		if len(evaluated) == 0 {
+			return Claim{ID: id, Status: ClaimNotEstablished, Mandatory: true, Reason: ReasonNoEvaluatedStep}
+		}
+		c.Steps = evaluated
+		return c
+	}
+	open := func(id string, mandatory bool, reason string) Claim {
+		return Claim{ID: id, Status: ClaimNotEstablished, Mandatory: mandatory, Reason: reason}
+	}
+	return []Claim{
+		fromEvidence(ClaimProofChain),
+		fromEvaluation(ClaimEvaluator),
+		fromEvaluation(ClaimEvaluationBinding),
+		open(ClaimIntentOrigin, true, ReasonNoCheck),
+		open(ClaimMaterialization, true, ReasonNoCheck),
+		open(ClaimSchemaAdmission, true, ReasonNoCheck),
+		open(ClaimObservationResponse, true, ReasonNoCheck),
+		open(ClaimEffectiveConfig, false, ReasonNoCheck),
+		open(ClaimResponseHeaders, false, ReasonNoCheck),
+		open(ClaimObservationTime, false, ReasonNoCheck),
+		open(ClaimProviderAttestation, false, ReasonNeverClaimed),
+		open(ClaimIndependentTime, false, ReasonOwnerDecision),
+	}
+}
+
+// fullAcceptance is the acceptance of the whole claim: the operation is accepted and every mandatory claim is established.
+func fullAcceptance(acceptance string, list []Claim) string {
+	if acceptance != AcceptanceAccepted {
+		return acceptance
+	}
+	for _, c := range list {
+		if c.Mandatory && c.Status != ClaimEstablished {
+			return AcceptanceNotAccepted
+		}
+	}
+	return AcceptanceAccepted
+}
