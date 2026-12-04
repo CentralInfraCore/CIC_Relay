@@ -139,6 +139,33 @@ func TestAnAcceptedEvaluationIsRecordedAndASecondCallFailsTheStep(t *testing.T) 
 	assert.Equal(t, producer, verifier, "producer and verifier compute the same list digest")
 }
 
+// WP4-FAIL-1a: a second call fails the step whatever became of the first.
+func TestASecondCallFailsTheStepAfterADeniedAndAFailedOne(t *testing.T) {
+	in := binding(request)
+	for name, c := range map[string]struct {
+		runner *fakeRunner
+		first  []byte
+		runs   int
+	}{
+		"after a denied call": {&fakeRunner{res: accepted()}, []byte("{"), 0},
+		"after a failed run":  {&fakeRunner{err: &enginecli.Error{Code: enginecli.CodeTimeout}}, nil, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, s, log := host(t, c.runner, binary), scope(policy(t)), hostsign.NewLog()
+			first := c.first
+			if first == nil {
+				first = wire(t, contract, in.Bytes(), request)
+			}
+			require.False(t, h.Evaluate(context.Background(), s, log, first).OK)
+			again := h.Evaluate(context.Background(), s, log, wire(t, contract, in.Bytes(), request))
+			assert.Equal(t, Answer{Code: CodeAlreadyAttempted}, again)
+			assert.NotEmpty(t, s.Failure())
+			assert.Equal(t, c.runs, c.runner.calls, "the second call runs nothing")
+			assert.Len(t, records(t, log), 2)
+		})
+	}
+}
+
 func TestEveryRefusalIsRecordedAsDeniedAndRunsNothing(t *testing.T) {
 	in := binding(request)
 	good := func(t *testing.T) []byte { return wire(t, contract, in.Bytes(), request) }
