@@ -56,7 +56,7 @@ func artifact(t *testing.T) *cabinet.ProofArtifactV2 {
 	mods.Put(mod)
 	var sealed []*cabinet.ProofArtifactV2
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(), cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1},
-		cabinet.WithTraceV2(src{}, func(_ context.Context, a *cabinet.ProofArtifactV2) { sealed = append(sealed, a) }))
+		cabinet.WithTraceV2(src{}, func(_ context.Context, a *cabinet.ProofArtifactV2) error { sealed = append(sealed, a); return nil }))
 	require.NoError(t, err)
 	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.cli", Steps: []string{"echo@1.0.echo(input) -> out"}}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)

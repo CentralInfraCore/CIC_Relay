@@ -252,7 +252,7 @@ func newV2Run(t *testing.T, src TraceV2Source, fn interface{}, protected ...stri
 		r.svc.protected = map[string]bool{protected[0]: true}
 	}
 	if src != nil {
-		WithTraceV2(src, func(_ context.Context, a *ProofArtifactV2) { r.arts = append(r.arts, a) })(r.svc)
+		WithTraceV2(src, func(_ context.Context, a *ProofArtifactV2) error { r.arts = append(r.arts, a); return nil })(r.svc)
 	}
 	return r
 }
@@ -394,7 +394,7 @@ func TestV1IsUnchangedByV2Recording(t *testing.T) {
 }
 
 func TestWithTraceV2NeedsASourceAndASink(t *testing.T) {
-	assert.Panics(t, func() { WithTraceV2(nil, func(context.Context, *ProofArtifactV2) {}) })
+	assert.Panics(t, func() { WithTraceV2(nil, func(context.Context, *ProofArtifactV2) error { return nil }) })
 	assert.Panics(t, func() { WithTraceV2(fakeSource{}, nil) })
 }
 

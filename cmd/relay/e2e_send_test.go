@@ -25,6 +25,12 @@ import (
 // sendGuestWasm is a guest with the cic ABI that, on Call, sends `request` through cic-flow.send (request at memory 0, the
 // answer into a buffer at 8192) and returns the fixed document `response` stored at 4096.
 func sendGuestWasm(request, response string) []byte {
+	return callingGuestWasm("cic-flow", "send", request, response)
+}
+
+// callingGuestWasm is a guest whose Call hands the fixed request to one host function and then answers with the fixed
+// response, whatever the host said.
+func callingGuestWasm(hostModule, hostFn, request, response string) []byte {
 	code := func(body ...byte) []byte { return append(uleb(len(body)), body...) }
 	callBody := []byte{0x00}
 	for _, v := range []int{0, len(request), 8192, 4096} {
@@ -34,7 +40,7 @@ func sendGuestWasm(request, response string) []byte {
 	callBody = append(callBody, 0x10, 0x00, 0x1a, 0x42) // call send; drop its result; i64.const packed
 	callBody = append(callBody, sleb(len(response)<<32|4096)...)
 	callBody = append(callBody, 0x0b)
-	imp := append(append(name("cic-flow"), name("send")...), 0x00, 3) // func import of type 3
+	imp := append(append(name(hostModule), name(hostFn)...), 0x00, 3) // func import of type 3
 	m := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
 	m = append(m, section(1, vec(
 		[]byte{0x60, 1, 0x7e, 1, 0x7e}, []byte{0x60, 2, 0x7e, 0x7e, 0},
@@ -112,7 +118,7 @@ func runSendE2E(t *testing.T, realizationHost string) (*e2eRun, *stubDoer, *stub
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 5, HostSetupFn: makeCICFlowHostSetupFn(reg), InstanceBinding: reg.bindingFor},
 		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal, cabinet.EffectExternalRead), cabinet.WithPayloadValidator(operatorValidator{}),
 		cabinet.WithRealizationContext(realizationDigest),
-		cabinet.WithTraceV2(src, func(c context.Context, a *cabinet.ProofArtifactV2) { run.art = a; sink(c, a) }))
+		cabinet.WithTraceV2(src, func(c context.Context, a *cabinet.ProofArtifactV2) error { run.art = a; return sink(c, a) }))
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.(interface {
@@ -198,4 +204,36 @@ func TestO1E2E_AGuestRequestOutsideTheRealizationContextIsDeniedAndRecorded(t *t
 	// the artifact files really are on disk (the run is persisted)
 	_, err := os.Stat(filepath.Join(run.dir, strings.TrimPrefix(run.chain, "sha256:")+".persistence.json"))
 	assert.NoError(t, err)
+}
+
+// reactorGuestWasm is callingGuestWasm with an "_initialize" export. hostModule.hostFn is imported; it is called by the
+// initialization if inInit, else never. Call answers with the fixed response.
+func reactorGuestWasm(hostModule, hostFn, response string, inInit bool) []byte {
+	code := func(body ...byte) []byte { return append(uleb(len(body)), body...) }
+	initBody := []byte{0x00}
+	if inInit {
+		for _, v := range []int{0, 2, 8192, 4096} {
+			initBody = append(initBody, 0x41)
+			initBody = append(initBody, sleb(v)...)
+		}
+		initBody = append(initBody, 0x10, 0x00, 0x1a)
+	}
+	initBody = append(initBody, 0x0b)
+	callBody := append([]byte{0x00, 0x42}, sleb(len(response)<<32|4096)...)
+	callBody = append(callBody, 0x0b)
+	imp := append(append(name(hostModule), name(hostFn)...), 0x00, 3)
+	m := []byte{0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00}
+	m = append(m, section(1, vec(
+		[]byte{0x60, 1, 0x7e, 1, 0x7e}, []byte{0x60, 2, 0x7e, 0x7e, 0},
+		[]byte{0x60, 6, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 1, 0x7e}, []byte{0x60, 4, 0x7f, 0x7f, 0x7f, 0x7f, 1, 0x7f}, []byte{0x60, 0, 0}))...)
+	m = append(m, section(2, vec(imp))...)
+	m = append(m, section(3, []byte{4, 0, 1, 2, 4})...)
+	m = append(m, section(5, []byte{1, 0x00, 0x01})...)
+	m = append(m, section(7, vec(append(name("memory"), 0x02, 0), append(name("allocate"), 0x00, 1), append(name("deallocate"), 0x00, 2),
+		append(name("Call"), 0x00, 3), append(name("_initialize"), 0x00, 4)))...)
+	m = append(m, section(10, vec(code(append(append([]byte{0x00, 0x42}, sleb(16384)...), 0x0b)...), code(0x00, 0x0b), code(callBody...), code(initBody...)))...)
+	seg := func(off int, data string) []byte {
+		return append(append(append([]byte{0x00, 0x41}, sleb(off)...), 0x0b), append(uleb(len(data)), data...)...)
+	}
+	return append(m, section(11, vec(seg(0, "{}"), seg(4096, response)))...)
 }

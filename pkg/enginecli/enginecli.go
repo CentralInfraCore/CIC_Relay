@@ -3,8 +3,8 @@
 // whether the answer is bound to the question. The Engine is the SEMANTIC authority: the verdict comes from it and from nowhere else.
 // This package therefore does no evaluation; it only runs the process and refuses anything it cannot bind.
 //
-// What it enforces: the executable is pinned by the sha256 of its bytes and the bytes that were hashed are the bytes that run (the
-// verified copy is executed, not the path); the process gets an empty environment, no inherited descriptors and its own process
+// What it enforces: the executable is pinned by the sha256 of its bytes and the bytes that were hashed are the bytes that run (they
+// are copied into a write-sealed memory object, digested after sealing and executed from it, never from a path); the process gets an empty environment, no inherited descriptors and its own process
 // group, which is killed on timeout; request and response are size-bounded; the response is read strictly (no unknown or repeated
 // keys); the protocol number, the request digest and the verdict digest must all match what this client computed itself.
 package enginecli
@@ -13,14 +13,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"debug/elf"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"syscall"
 	"time"
 
 	"centralrelay/pkg/strictjson"
@@ -68,6 +67,8 @@ const (
 	CodeMalformed = "ENGINE_RESPONSE_MALFORMED"
 	// CodeDigestMismatch: the response is not bound to the request sent, or its verdict digest does not cover its verdict.
 	CodeDigestMismatch = "ENGINE_DIGEST_MISMATCH"
+	// CodeNotSelfContained: a self-contained executable was required and this one needs a loader or a shared library.
+	CodeNotSelfContained = "ENGINE_NOT_SELF_CONTAINED"
 	// CodeIdentity: the process is not the engine program the operator expects.
 	CodeIdentity = "ENGINE_IDENTITY_MISMATCH"
 )
@@ -82,6 +83,8 @@ type Error struct {
 	Side string
 	// Detail is a human-readable explanation; it carries no engine-controlled data beyond a clipped message.
 	Detail string
+	// Response is the raw answer that was refused; nil when the process did not finish with one.
+	Response []byte
 }
 
 // Error renders the refusal.
@@ -112,6 +115,9 @@ type Config struct {
 	AllowLegacy bool
 	// Profile is the numeric profile a protocol 2 answer must echo (cic-poc-numeric/1).
 	Profile string
+	// RequireSelfContained refuses an executable that is not a statically linked ELF: the pin would not cover its loader and
+	// libraries (evaluator contract cic-eval/engine-process@2).
+	RequireSelfContained bool
 	// Timeout bounds the whole run; required.
 	Timeout time.Duration
 	// MaxRequestBytes and MaxResponseBytes bound the two directions; both required.
@@ -171,6 +177,8 @@ type Result struct {
 	Engine Identity
 	// Protocol is the protocol of the accepted answer (what the client was configured for).
 	Protocol int
+	// Response is the raw answer, exactly as the process wrote it.
+	Response []byte
 }
 
 // envelope is the response document.
@@ -234,25 +242,54 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 	return l.buf.Write(p)
 }
 
-// stage copies the verified bytes of the executable into a private directory and returns the copy's path.
-func (c *Client) stage() (path, dir string, err *Error) {
+// stage seals the executable's bytes, checks the pin against the sealed content and makes the empty private working directory.
+func (c *Client) stage() (exe *os.File, dir string, err *Error) {
 	raw, rerr := os.ReadFile(c.cfg.Path)
 	if rerr != nil {
-		return "", "", fail(CodeBinaryNotPinned, "cannot read the executable: %v", rerr)
+		return nil, "", fail(CodeBinaryNotPinned, "cannot read the executable: %v", rerr)
 	}
-	if got := digest(raw); got != c.cfg.PinnedSHA256 {
-		return "", "", fail(CodeBinaryNotPinned, "the executable is %s, the operator pinned %s", got, c.cfg.PinnedSHA256)
+	f, content, serr := sealed(raw)
+	if serr != nil {
+		return nil, "", fail(CodeStart, "cannot seal the executable: %v", serr)
+	}
+	refuse := func(e *Error) (*os.File, string, *Error) {
+		_ = f.Close()
+		return nil, "", e
+	}
+	if got := digest(content); got != c.cfg.PinnedSHA256 {
+		return refuse(fail(CodeBinaryNotPinned, "the executable is %s, the operator pinned %s", got, c.cfg.PinnedSHA256))
+	}
+	if c.cfg.RequireSelfContained {
+		if cerr := selfContained(content); cerr != nil {
+			return refuse(fail(CodeNotSelfContained, "%v", cerr))
+		}
 	}
 	d, merr := os.MkdirTemp("", "cic-engine-*")
 	if merr != nil {
-		return "", "", fail(CodeStart, "no private directory: %v", merr)
+		return refuse(fail(CodeStart, "no private directory: %v", merr))
 	}
-	p := filepath.Join(d, "engine")
-	if werr := os.WriteFile(p, raw, 0o500); werr != nil { // #nosec G306 -- executable copy in a private directory
-		_ = os.RemoveAll(d)
-		return "", "", fail(CodeStart, "cannot stage the executable: %v", werr)
+	return f, d, nil
+}
+
+// selfContained accepts only an ELF executable that names no interpreter and imports no library.
+func selfContained(content []byte) error {
+	f, err := elf.NewFile(bytes.NewReader(content))
+	if err != nil {
+		return fmt.Errorf("not an ELF executable: %w", err)
 	}
-	return p, d, nil
+	for _, p := range f.Progs {
+		if p.Type == elf.PT_INTERP {
+			return errors.New("the executable names a program interpreter")
+		}
+	}
+	libs, err := f.ImportedLibraries()
+	if err != nil {
+		return fmt.Errorf("the imported libraries cannot be read: %w", err)
+	}
+	if len(libs) > 0 {
+		return fmt.Errorf("the executable imports %d shared libraries", len(libs))
+	}
+	return nil
 }
 
 // Evaluate sends one request and returns the engine's verdict if, and only if, every binding holds.
@@ -266,20 +303,20 @@ func (c *Client) Evaluate(ctx context.Context, request []byte) (*Result, error) 
 	if int64(len(request)) > c.cfg.MaxRequestBytes {
 		return nil, fail(CodeRequestTooLarge, "the request is %d bytes, the limit is %d", len(request), c.cfg.MaxRequestBytes)
 	}
-	path, dir, serr := c.stage()
+	exe, dir, serr := c.stage()
 	if serr != nil {
 		return nil, serr
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { _ = exe.Close(); _ = os.RemoveAll(dir) }()
 
 	ctx, cancel := context.WithTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path) // #nosec G204 -- the path is the staged, digest-verified copy
+	cmd := exec.CommandContext(ctx, sealedPath) // #nosec G204 -- the sealed, digest-verified object, passed as descriptor 3
+	cmd.ExtraFiles = []*os.File{exe}
 	cmd.Env = []string{}
 	cmd.Dir = dir
 	cmd.Stdin = bytes.NewReader(request)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	ownGroup(cmd)
 	cmd.WaitDelay = waitDelay
 	out := &limitedBuffer{max: c.cfg.MaxResponseBytes}
 	out.onExceed = func() { cancel() }
@@ -291,7 +328,7 @@ func (c *Client) Evaluate(ctx context.Context, request []byte) (*Result, error) 
 	}
 	werr := cmd.Wait()
 	// a leftover child of the engine must not survive it
-	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	_ = killGroup(cmd)
 	if out.exceeded {
 		return nil, fail(CodeResponseTooLarge, "the engine wrote more than %d bytes", c.cfg.MaxResponseBytes)
 	}
@@ -306,7 +343,17 @@ func (c *Client) Evaluate(ctx context.Context, request []byte) (*Result, error) 
 		}
 		exit = ee.ExitCode()
 	}
-	return c.accept(request, out.buf.Bytes(), exit)
+	raw := out.buf.Bytes()
+	res, err := c.accept(request, raw, exit)
+	if err != nil {
+		var refused *Error
+		if errors.As(err, &refused) {
+			refused.Response = raw
+		}
+		return nil, err
+	}
+	res.Response = raw
+	return res, nil
 }
 
 // accept reads the response strictly and checks every binding.
@@ -368,4 +415,11 @@ func clip(s string) string {
 		return s[:max] + "..."
 	}
 	return s
+}
+
+// AcceptResponse applies the contract's checks to the stored answer of a successful protocol 2 run, without running
+// anything: for who verifies evidence. The result names no binary: the bytes do not say which one wrote them.
+func AcceptResponse(request, response []byte) (*Result, error) {
+	c := Client{cfg: Config{Protocol: ProtocolV2, Profile: ProfilePoC}}
+	return c.accept(request, response, 0)
 }

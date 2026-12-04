@@ -1,0 +1,13 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/wp4-merge-plan
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  Terv jóváhagyásra: az aláírt O-1 baseline kontrollált újraépítése négy új aláírással, a leszármazottak eredeti aláírásainak megtartásával, fa-azonosság ellenőrzéssel, pin- és bizonyíték-inventárral.

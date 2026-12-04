@@ -1,0 +1,122 @@
+---
+package: objreqmap
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: vector
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: vectorFile
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: loadVectors
+  kind: func
+  description: loadVectors reads the vectors the Python reference (tools/poc-measure/objreq_map.py
+    in cic-factory) wrote; the canonical member is ITS bytes.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestTheVectorsBelongToThisMap
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Len
+  calls:
+  - assert.Equal
+  - assert.Len
+- name: TestEveryPositiveVectorIsByteIdenticalToTheReference
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Canonical
+  - Map
+  - assert.Equal
+  - require.NoError
+- name: TestEveryNegativeVectorIsRefusedWithItsCode
+  kind: func
+  description: ''
+  references:
+  - require.Error
+  - assert.Nil
+  - require.ErrorAs
+  - assert.Equal
+  calls:
+  - Map
+  - assert.Equal
+  - assert.Nil
+  - require.Error
+  - require.ErrorAs
+- name: TestTheRefusalsOfTheInputs
+  kind: func
+  description: ''
+  references:
+  - require.ErrorAs
+  - assert.Equal
+  calls:
+  - Map
+  - assert.Equal
+  - require.ErrorAs
+- name: TestAnOmittedListIsNotInThePlanAndAnEmptyOrAbsentOneIs
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Empty
+  - assert.Equal
+  calls:
+  - Map
+  - assert.Empty
+  - assert.Equal
+  - require.NoError
+- name: TestAScalarWithoutAValueIsInThePlanButNotInTheIntent
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Map
+  - assert.Equal
+  - require.NoError
+- name: TestTheJSONStringEscapesAreTheDecidedOnes
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - JSONString
+  - assert.Equal
+- name: TestTheRequestIsCanonicalAndCarriesTheFixedMembers
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.JSONEq
+  - assert.Equal
+  - require.Error
+  calls:
+  - BuildRequest
+  - Map
+  - assert.Equal
+  - assert.JSONEq
+  - require.Error
+  - require.NoError
+- name: want
+  kind: var
+  description: 'want gives the code of every negative vector: a refusal for a wrong
+    reason is a defect too.'
+  references: []

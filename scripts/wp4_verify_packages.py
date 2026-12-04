@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# SPDX-FileCopyrightText: 2025-2026 Sinkó Gábor Zoltán / CentralInfraCore
+"""Judge the exported WP4 acceptance packages with the o1verify command, each in a process of its own.
+
+usage: wp4_verify_packages.py <packages-dir> <o1verify-binary> <image>
+
+Every package is verified in a container without network that sees the package and the verifier read-only. It fails if a
+required package is missing, if a verification does not reach the expected result, if a damaged copy is accepted, or if a
+reused execution identity passes.
+"""
+
+import hashlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tempfile
+
+REQUIRED = [
+    "conformant",
+    "drift",
+    "ungranted-module",
+    "same-input-0",
+    "same-input-1",
+    "second-evaluator",
+    "second-evaluator-refused",
+]
+POLICY = "sha256:" + hashlib.sha256(b"cic-wp4-acceptance-policy/1").hexdigest()
+
+
+def verify(package, binary, image, extra=()):
+    """Run o1verify over one package; return its exit code and result."""
+    files = [
+        "--artifact",
+        "artifact.json",
+        "--interactions",
+        "interactions.json",
+        "--decisions",
+        "decisions.json",
+        "--contexts",
+        "contexts.json",
+        "--persistence",
+        "persistence.json",
+        "--attestation-material",
+        "attestation.json",
+        "--bundle",
+        "bundle.json",
+        "--evidence",
+        "objects",
+    ]
+    args = [a if a.startswith("--") else "/p/" + a for a in files]
+    command = [
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--read-only",
+        "-u",
+        f"{os.getuid()}:{os.getgid()}",
+        "-v",
+        f"{package}:/p:ro",
+        "-v",
+        f"{binary}:/o1verify:ro",
+        image,
+        "/o1verify",
+        *args,
+        "--bundle-pin",
+        (package / "bundle.pin").read_text(),
+        "--require-persistence",
+        "--policy-digest",
+        POLICY,
+        *extra,
+    ]
+    run = subprocess.run(command, capture_output=True, text=True, check=False)
+    if run.returncode not in (0, 1):
+        sys.exit(
+            f"FAIL: {package.name}: o1verify exited {run.returncode}: {run.stderr}"
+        )
+    return run.returncode, json.loads(run.stdout)
+
+
+def expect(what, ok, detail):
+    """Print one judged line; stop at the first failure."""
+    if not ok:
+        sys.exit(f"FAIL: {what}: {detail}")
+    print(f"PASS: {what}")
+
+
+def main():
+    """Judge every package, then the damaged copy and the claims."""
+    root, binary, image = (
+        pathlib.Path(sys.argv[1]).resolve(),
+        pathlib.Path(sys.argv[2]).resolve(),
+        sys.argv[3],
+    )
+    missing = [n for n in REQUIRED if not (root / n / "artifact.json").is_file()]
+    expect("every required package was exported", not missing, f"missing {missing}")
+    claims = {}
+    for name in REQUIRED:
+        package = root / name
+        code, doc = verify(package, binary, image)
+        result = doc["result"]
+        want = (package / "expect").read_text()
+        got = (code, result["evidence_verdict"], result["acceptance"])
+        expect(
+            f"{name}: verified, {want}",
+            got == (0, "VERIFIED", want),
+            f"{got} {result.get('problems')}",
+        )
+        claims[name] = doc["execution_claim"]
+    with tempfile.TemporaryDirectory() as work:
+        damaged = pathlib.Path(work) / "damaged"
+        shutil.copytree(root / "conformant", damaged)
+        step = json.loads((damaged / "artifact.json").read_text())["steps"][0]
+        (damaged / "objects" / step["output_digest"].removeprefix("sha256:")).unlink()
+        code, doc = verify(damaged, binary, image)
+        expect(
+            "a package without its step output is refused",
+            code == 1
+            and any(
+                p.startswith("EVIDENCE_MISSING") for p in doc["result"]["problems"]
+            ),
+            doc["result"],
+        )
+        reused = pathlib.Path(work) / "reused"
+        shutil.copytree(root / "same-input-1", reused)
+        (reused / "claims.json").write_text(
+            json.dumps(
+                [
+                    {
+                        "execution_id": claims["same-input-1"]["execution_id"],
+                        "chain_hash": claims["same-input-0"]["chain_hash"],
+                    }
+                ]
+            )
+        )
+        code, doc = verify(reused, binary, image, ["--claims", "/p/claims.json"])
+        expect(
+            "a reused execution identity is refused",
+            code == 1
+            and any("EXECUTION_ID_REUSED" in p for p in doc["result"]["problems"]),
+            doc["result"],
+        )
+        (reused / "claims.json").write_text(json.dumps([claims["same-input-0"]]))
+        code, doc = verify(reused, binary, image, ["--claims", "/p/claims.json"])
+        expect(
+            "two executions of one input claim different identities",
+            code == 0,
+            doc["result"],
+        )
+
+
+if __name__ == "__main__":
+    main()

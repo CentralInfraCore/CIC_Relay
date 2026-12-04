@@ -1,0 +1,14 @@
+tags:
+  - doc
+  - security
+  - wasm
+related_nodes:
+  - docs/hu/concept/artifact-authentication
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  WP-4 normatív kiegészítés (a main ágon megvalósítva a megfeleltetés szerinti hatókörben): a WASM kötési modul minimális jogosultsága, implementációfüggetlen kiértékelési szerződés és operátori policy, az evaluate host-határ és a CICEVALINTv1 rekord, a végrehajtási identitás a tartalomidentitástól elkülönítve (CICEXECCTXv3), tartalom szerint címzett bizonyítéktár és a kötelező elutasítások.

@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"centralrelay/core/cabinet"
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
 	"centralrelay/pkg/realization"
@@ -65,6 +66,8 @@ type e2eRun struct {
 	art   *cabinet.ProofArtifactV2
 	rec   e2eKey
 	chain string
+	// accepted are the evaluator policies the run's trust bundle lists
+	accepted []string
 }
 
 const realizationDoc = `{"kind":"CICRealizationContext","version":1,"context_id":"oci-fra-obs","provider":"oci","region":"eu-frankfurt-1",` +
@@ -110,7 +113,7 @@ func runE2E(t *testing.T, withPrincipal, withRealization bool, wrap func(*traceS
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 5},
 		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal, cabinet.EffectExternalRead), cabinet.WithPayloadValidator(operatorValidator{}),
 		cabinet.WithRealizationContext(realizationDigest),
-		cabinet.WithTraceV2(source, func(c context.Context, a *cabinet.ProofArtifactV2) { run.art = a; sink(c, a) }))
+		cabinet.WithTraceV2(source, func(c context.Context, a *cabinet.ProofArtifactV2) error { run.art = a; return sink(c, a) }))
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.(interface {
@@ -140,6 +143,8 @@ type inputs struct {
 	persistence  *o1verify.Persistence
 	recorderAuth map[string]bool
 	material     attest.Material
+	evidence     o1verify.Evidence
+	accepted     []string
 }
 
 func readJSONFile(t *testing.T, path string, into any) {
@@ -159,6 +164,12 @@ func (r *e2eRun) load(t *testing.T) *inputs {
 	readJSONFile(t, filepath.Join(r.dir, name+".interactions.json"), &in.interactions)
 	readJSONFile(t, filepath.Join(r.dir, name+".decisions.json"), &in.decisions)
 	readJSONFile(t, filepath.Join(r.dir, name+".contexts.json"), &in.contexts)
+	if objects := filepath.Join(r.dir, evidenceObjectsDir); isDir(objects) {
+		store, serr := evidencestore.Open(objects)
+		require.NoError(t, serr)
+		in.evidence = store
+	}
+	in.accepted = r.accepted
 	var p o1verify.Persistence
 	readJSONFile(t, filepath.Join(r.dir, name+".persistence.json"), &p)
 	in.persistence = &p
@@ -182,7 +193,12 @@ func (in *inputs) verify() o1verify.Result {
 		Verifier:         o1verify.VerifierInfo{ID: "o1verify", Version: "1", ImplementationDigest: d64("ab")},
 		HostInteractions: in.interactions, AuthorizationDecisions: in.decisions, ExecutionContexts: in.contexts, Persistence: in.persistence,
 		Attestations: attest.RecorderVerifier{Authorities: in.recorderAuth, Lookup: func(string) (attest.Material, bool) { return in.material, true }},
-		PolicyDigest: d64("cc"), PersistenceRequired: true})
+		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted})
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 func problems(res o1verify.Result) string { return strings.Join(res.Problems, " | ") }
@@ -336,7 +352,8 @@ func (l *lyingSource) ExecutedIdentity(m *cabinet.ModuleDescriptor, dispatched s
 
 func (l *lyingSource) ExecutionContext(ctx context.Context, workflowID string) string {
 	p, ok := cabinet.PrincipalFrom(ctx)
-	f := map[string]string{"workflow_id": workflowID, "trust_mode": "prod", "principal": cabinet.PrincipalString(p, ok), "realization_context_digest": realizationDigest()}
+	executionID, _ := cabinet.ExecutionIDFrom(ctx)
+	f := map[string]string{"workflow_id": workflowID, "trust_mode": "prod", "principal": cabinet.PrincipalString(p, ok), "realization_context_digest": realizationDigest(), "execution_id": executionID}
 	if l.principal != "" {
 		f["principal"] = l.principal
 	}
@@ -362,4 +379,36 @@ func TestDumpO1Fixtures(t *testing.T) {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), b, 0o644))
 	}
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "artifact.json"), in.doc, 0o644))
+}
+
+// Two executions of the same workflow on the same input: the content digests are the same, the execution identity, and with
+// it the context digest and the chain, differ (WP4-EXEC-4). Both verify, and as a set they claim two executions.
+func TestO1E2E_TwoIdenticalExecutionsShareContentAndNotIdentity(t *testing.T) {
+	first, second := runE2E(t, true, true, nil), runE2E(t, true, true, nil)
+	a, b := first.art.Steps[0], second.art.Steps[0]
+	assert.Equal(t, a.InputDigest, b.InputDigest)
+	require.NotNil(t, a.OutputDigest)
+	require.NotNil(t, b.OutputDigest)
+	assert.Equal(t, *a.OutputDigest, *b.OutputDigest)
+	assert.NotEqual(t, a.References.ExecutionContext.Digest, b.References.ExecutionContext.Digest)
+	assert.NotEqual(t, first.chain, second.chain)
+
+	var claims []o1verify.ExecutionClaim
+	for _, r := range []*e2eRun{first, second} {
+		in := r.load(t)
+		res := in.verify()
+		// the two runs have their own recorder keys: each verifies on its own
+		require.Empty(t, res.Problems, problems(res))
+		claim, ok := o1verify.ClaimOf(in.doc, in.contexts)
+		require.True(t, ok, "a new execution carries an execution identity")
+		claims = append(claims, claim)
+	}
+	assert.NotEqual(t, claims[0].ExecutionID, claims[1].ExecutionID)
+	assert.NoError(t, o1verify.CheckExecutionClaims(claims))
+
+	// the context of one execution cannot stand in for the other's
+	in := first.load(t)
+	in.contexts[a.References.ExecutionContext.Digest] = second.load(t).contexts[b.References.ExecutionContext.Digest]
+	res := in.verify()
+	assert.Contains(t, problems(res), "EXECUTION_CONTEXT_DIGEST_MISMATCH")
 }

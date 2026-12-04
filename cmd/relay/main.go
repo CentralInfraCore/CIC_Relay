@@ -33,6 +33,7 @@ import (
 	"centralrelay/core/nexus/isolation"
 	"centralrelay/core/nexus/operator"
 	"centralrelay/core/nexus/recorder"
+	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/merkle"
 	"centralrelay/pkg/obs"
 )
@@ -779,7 +780,12 @@ func main() {
 	commitModuleCapability = cicFlowReg.commitGrant
 	wasmConfig.InstanceBinding = cicFlowReg.bindingFor
 	revokeModuleCapability = cicFlowReg.revoke
-	wasmConfig.HostSetupFn = productionHostSetup(gitOps, cicFlowReg)
+	// cic-eval: the evaluator host; without a configured executable it refuses every contract.
+	evalHost, err := evalHostFromEnv()
+	if err != nil {
+		logger.WithError(err).Fatal("FATAL: invalid evaluator configuration")
+	}
+	wasmConfig.HostSetupFn = productionHostSetup(gitOps, cicFlowReg, evalHost)
 
 	logrusSink := obs.NewLogrusSink(logger)
 	// promSink aggregates the same metric points for the /metrics endpoint,
@@ -830,6 +836,12 @@ func main() {
 	// INT-12: the operator-pinned trust bundle, when configured, is the one source of the authority bindings.
 	if err := loadTrustBundle(pkiAssets, logger, time.Now()); err != nil {
 		logger.WithError(err).Fatal("FATAL: trust bundle admission failed")
+	}
+	// WP4: the evaluator policy, accepted only if the pinned trust bundle lists it. Before any module is loaded.
+	if p, err := installEvaluatorPolicy(cabinetSvc, pkiAssets.EvaluatorPolicies); err != nil {
+		logger.WithError(err).Fatal("FATAL: evaluator policy admission failed")
+	} else if p != nil {
+		logger.WithField("digest", p.Digest()).Info("evaluator policy admitted")
 	}
 	// G-3: the operator's pinned realization context (absent: the records say none).
 	if err := loadRealizationContext(); err != nil {
@@ -921,11 +933,12 @@ func main() {
 }
 
 // productionHostSetup is the one place that decides which host modules a guest can import besides WASI:
-// "git" and "cic-flow". main uses it, and the host-function enumeration test runs the very same function,
+// "git", "cic-flow" and "cic-eval". main uses it, and the host-function enumeration test runs the very same function,
 // so a host module added here is seen by that test and must be classified there.
-func productionHostSetup(gitOps git.GitOps, reg *cicFlowRegistry) func(context.Context, wazero.Runtime) error {
+func productionHostSetup(gitOps git.GitOps, reg *cicFlowRegistry, eval *evalhost.Host) func(context.Context, wazero.Runtime) error {
 	return combineHostSetups(
 		makeGitHostSetupFn(gitOps, reg),
 		makeCICFlowHostSetupFn(reg),
+		makeCICEvalHostSetupFn(eval),
 	)
 }

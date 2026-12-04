@@ -24,8 +24,11 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+
+	"centralrelay/pkg/evalrecord"
 )
 
 // Dimension values of a VerificationResult.
@@ -137,6 +140,12 @@ type Options struct {
 	PolicyDigest string
 	// PersistenceRequired is the policy's evidence condition.
 	PersistenceRequired bool
+	// Evidence resolves the objects an evaluated step references (WP4-VER); nil: an evaluated step cannot verify.
+	Evidence Evidence
+	// AcceptedEvaluatorPolicies are the evaluator policy digests the caller's pinned trust bundle lists (WP4-POL-2).
+	AcceptedEvaluatorPolicies []string
+	// PriorClaims are the execution identities of artifacts the caller verified before (WP4-EXEC-3).
+	PriorClaims []ExecutionClaim
 }
 
 var (
@@ -293,10 +302,35 @@ func ChainHash(doc []byte) (string, error) {
 	return sha(in), nil
 }
 
+// evaluationDigest reads one archived evaluation record, {"CICEVALINTv1": "<exact bytes>"}, at position want and returns
+// the digest of its bytes. Anything else under that member, or a record that names another position, is refused.
+func evaluationDigest(want int, raw any, members int) (string, error) {
+	text, ok := raw.(string)
+	if !ok || members != 1 {
+		return "", fmt.Errorf("record %d: an archived %s record is that one member holding its bytes", want, evalrecord.Header)
+	}
+	rec, err := evalrecord.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("record %d: %w", want, err)
+	}
+	if rec.Seq != want {
+		return "", fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
+	}
+	return sha([]byte(text)), nil
+}
+
 // InteractionsDigest recomputes the CICHOSTINTv1 list digest from the records (sequence contiguous from 0).
 func InteractionsDigest(records []map[string]any) (string, error) {
 	lines := []string{"CICHOSTINTv1", "count=" + strconv.Itoa(len(records))}
 	for want, r := range records {
+		if raw, sealed := r[evalrecord.Header]; sealed {
+			d, err := evaluationDigest(want, raw, len(r))
+			if err != nil {
+				return "", err
+			}
+			lines = append(lines, fmt.Sprintf("%d:%s", want, d))
+			continue
+		}
 		seq, _ := walk(r, "seq")
 		s, err := scalar(seq, seq != nil)
 		if err != nil || s != strconv.Itoa(want) {
@@ -388,6 +422,13 @@ func Verify(doc []byte, opt Options) Result {
 		}
 	}
 	checkDecisions(art, steps, opt, &res, fail)
+	checkExecutionIdentity(steps, opt, &res, fail)
+	checkEvaluations(art, steps, opt, &res, fail)
+	if claim, ok := ClaimOf(doc, opt.ExecutionContexts); ok {
+		if err := CheckExecutionClaims(append(slices.Clone(opt.PriorClaims), claim)); err != nil {
+			fail("%v", err)
+		}
+	}
 	checkPersistence(&res, opt, claimed)
 	return finish(&res, opt)
 }

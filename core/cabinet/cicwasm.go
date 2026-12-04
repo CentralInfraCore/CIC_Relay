@@ -34,6 +34,27 @@ type WasmManagerConfig struct {
 	InstanceBinding func(moduleID string) string `yaml:"-"`
 }
 
+// The memory bound of an instance, in 64 KiB pages (WP4-LIFE-5).
+const (
+	// DefaultWasmMemoryPages is the bound of a manager configured with none: 256 MiB.
+	DefaultWasmMemoryPages uint32 = 4096
+	// maxWasmMemoryPages is all a 32 bit memory can address.
+	maxWasmMemoryPages uint32 = 65536
+)
+
+// runtimeConfigFor is the runtime configuration of the manager: calls end with their context, and no memory grows beyond
+// the configured pages, in the initialization or after it.
+func runtimeConfigFor(config WasmManagerConfig) (wazero.RuntimeConfig, error) {
+	pages := config.DefaultMemoryPages
+	if pages == 0 {
+		pages = DefaultWasmMemoryPages
+	}
+	if pages > maxWasmMemoryPages {
+		return nil, fmt.Errorf("default_memory_pages %d is above %d", pages, maxWasmMemoryPages)
+	}
+	return wazero.NewRuntimeConfig().WithCloseOnContextDone(true).WithMemoryLimitPages(pages), nil
+}
+
 // --- WasmManager: The Caching Compiler and Instance Factory ---
 
 // WasmManager is responsible for the entire WASM lifecycle management including compilation caching,
@@ -64,7 +85,10 @@ func NewWasmManager(ctx context.Context, modules ModuleStore, config WasmManager
 		return nil, fmt.Errorf("cannot create WasmManager with a canceled context: %w", err)
 	}
 
-	runtimeConfig := wazero.NewRuntimeConfig().WithCloseOnContextDone(true)
+	runtimeConfig, err := runtimeConfigFor(config)
+	if err != nil {
+		return nil, err
+	}
 	r := wazero.NewRuntimeWithConfig(ctx, runtimeConfig)
 
 	// Instantiate the WASI module, which is required for WASM modules compiled from Go.
@@ -264,6 +288,8 @@ type CicWasmHost struct {
 	timeout      time.Duration
 	logSink      obs.LogSink
 	identity     InstanceIdentity // carried on every call into the instance; zero for a host built outside the manager
+	initialized  bool             // Initialize succeeded (WP4-LIFE)
+	unusable     bool             // Initialize was refused or failed: nothing runs in the instance any more
 }
 
 // newCicWasmHost creates a CicWasmHost from a wazero module instance after verifying that required ABI functions
@@ -333,6 +359,9 @@ func (h *CicWasmHost) Call(ctx context.Context, op, authContextJson, inputJson s
 // callGuest invokes a named guest function with auth context and input JSON, handling memory allocation,
 // timeout enforcement, and response parsing. It returns data and error JSON strings.
 func (h *CicWasmHost) callGuest(ctx context.Context, op, authContextJson, inputJson string) (string, string) {
+	if h.unusable {
+		return "", formatErrorJson("HOST_ERROR", "the instance failed its initialization and can not be used", nil)
+	}
 	callCtx, cancel := context.WithTimeout(ctx, h.timeout)
 	defer cancel()
 	// Whatever the caller put on ctx, host functions called from inside this instance see this instance's

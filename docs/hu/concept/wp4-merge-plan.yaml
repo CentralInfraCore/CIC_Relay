@@ -1,0 +1,13 @@
+tags:
+  - doc
+  - testing
+related_nodes:
+  - docs/hu/concept/wp4-evaluation-evidence
+category:
+  - concept
+  - testing
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  A WP4 draft PR-lánc merge-sorrendje a main ág felé és a wp4-acceptance kötelező ellenőrzés bevezetési sorrendje; végrehajtás tulajdonosi döntéssel.

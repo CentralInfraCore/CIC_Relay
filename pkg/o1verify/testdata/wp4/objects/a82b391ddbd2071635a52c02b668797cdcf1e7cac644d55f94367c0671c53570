@@ -1,0 +1,1 @@
+{"intent":{"displayName":"prod-vcn","dnsLabel":"prod"},"leaf_paths":["$.displayName","$.dnsLabel"],"plan":{"collections":[],"scalars":[{"compare":"exact","path":"$.displayName"},{"compare":"exact","path":"$.dnsLabel"}]},"plan_paths":["$.displayName","$.dnsLabel"]}

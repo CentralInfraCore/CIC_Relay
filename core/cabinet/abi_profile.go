@@ -65,6 +65,14 @@ type AbiProfile struct {
 	Operations               []AbiOperation `json:"operations"`
 	RequiredHostCapabilities []string       `json:"required_host_capabilities"`
 	Limits                   *AbiLimits     `json:"limits,omitempty"`
+	// Lifecycle asks for life cycle operations on every instance that runs an operation of the profile (WP4-LIFE).
+	Lifecycle *AbiLifecycle `json:"lifecycle,omitempty"`
+}
+
+// AbiLifecycle is the life cycle an AbiProfile asks for.
+type AbiLifecycle struct {
+	// Initialize names the initialization: LifecycleWASIReactor.
+	Initialize string `json:"initialize"`
 }
 
 // FindOperation returns the named operation, if the profile declares it.
@@ -125,6 +133,9 @@ func ParseProfile(raw []byte) (*AbiProfile, error) {
 	if !profileIDPattern.MatchString(p.ProfileID) {
 		return nil, fmt.Errorf("%w: abi profile: profile_id %q does not match <namespace>:<name>@<semver>", ErrInvalid, p.ProfileID)
 	}
+	if p.Lifecycle != nil && p.Lifecycle.Initialize != LifecycleWASIReactor {
+		return nil, fmt.Errorf("%w: abi profile: lifecycle.initialize %q is not %s", ErrInvalid, p.Lifecycle.Initialize, LifecycleWASIReactor)
+	}
 	if len(p.Operations) == 0 {
 		return nil, fmt.Errorf("%w: abi profile: operations must be non-empty", ErrInvalid)
 	}
@@ -155,9 +166,9 @@ func validateOperationShape(op AbiOperation) error {
 		return fmt.Errorf("name %q does not match ^[a-z][a-z0-9_]*$", op.Name)
 	}
 	switch op.HostBoundary {
-	case "none", "sign+send":
+	case "none", "sign+send", HostBoundaryEvaluate:
 	default:
-		return fmt.Errorf("host_boundary %q is not one of none, sign+send", op.HostBoundary)
+		return fmt.Errorf("host_boundary %q is not one of none, sign+send, evaluate", op.HostBoundary)
 	}
 	switch op.Effect {
 	case "local", "external-read", "external-write", "contract-dependent":
@@ -170,8 +181,8 @@ func validateOperationShape(op AbiOperation) error {
 	if op.Effect != "contract-dependent" && op.EffectResolution != nil {
 		return fmt.Errorf("effect_resolution is not allowed when effect is %q", op.Effect)
 	}
-	if op.HostBoundary == "none" && op.Effect != "local" {
-		return fmt.Errorf("host_boundary \"none\" requires effect \"local\", got %q", op.Effect)
+	if (op.HostBoundary == "none" || op.HostBoundary == HostBoundaryEvaluate) && op.Effect != "local" {
+		return fmt.Errorf("host_boundary %q requires effect \"local\", got %q", op.HostBoundary, op.Effect)
 	}
 	if op.EffectResolution != nil {
 		er := op.EffectResolution

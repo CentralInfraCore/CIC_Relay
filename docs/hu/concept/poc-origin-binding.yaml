@@ -1,0 +1,13 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/wp4-evaluation-evidence
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  Concept: a következő PoC-munkacsomag előkészítése, a Forms-kimenet és az Oracle-megfigyelés hiteles eredetének bekötése a kötési láncba.

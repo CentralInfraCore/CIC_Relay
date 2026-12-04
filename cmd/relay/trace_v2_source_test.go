@@ -59,7 +59,7 @@ func TestTraceSourceHostInteractionsAreScopedPerStep(t *testing.T) {
 
 	recs, ok := src.Interactions(dA)
 	require.True(t, ok)
-	want, err := hostsign.InteractionsDigest(recs)
+	want, err := hostsign.ItemsDigest(recs)
 	require.NoError(t, err)
 	assert.Equal(t, want, dA)
 
@@ -159,7 +159,7 @@ func TestProductionSourceEndToEndWithTheIndependentVerifier(t *testing.T) {
 
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1},
-		cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) { sealed = append(sealed, a) }))
+		cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) error { sealed = append(sealed, a); return nil }))
 	require.NoError(t, err)
 	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e", Steps: []string{"echo@1.0.echo(input) -> out"}}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)
@@ -251,7 +251,7 @@ func productionArtifact(t *testing.T) (*cabinet.ProofArtifactV2, map[string][]ma
 		&cabinet.ModuleProfileBinding{ProfileID: "cic:provider@0.1.0", ProfileDigest: d64("34")}))
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1},
-		cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) { sealed = append(sealed, a) }))
+		cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) error { sealed = append(sealed, a); return nil }))
 	require.NoError(t, err)
 	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.int10", Steps: []string{"echo@1.0.echo(input) -> out"}}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)

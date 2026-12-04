@@ -1,0 +1,209 @@
+---
+package: boundrecord
+description: ''
+tags:
+- schema
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: fixture
+  kind: struct
+  description: fixture is a consistent record and every byte it is recomputed from.
+  implements: []
+  references: []
+- name: tamper
+  kind: struct
+  description: 'tamper is one swap: what is changed, and the code and cause it must
+    give. The change is made on a fresh fixture, on the record or on the material.'
+  implements: []
+  references: []
+- name: rules
+  kind: func
+  description: ''
+  references:
+  - observation.Rules
+  - require.NoError
+  - observation.ParseRules
+  calls:
+  - Digest
+  - observation.ParseRules
+  - require.NoError
+- name: answer
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: goodState
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: receiptFor
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: evidenceFor
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: requestFor
+  kind: func
+  description: 'requestFor builds the request of a projection and an answer, the way
+    the Relay does: intent and plan from the map, coverage from the derivation.'
+  references:
+  - objreqmap.Map
+  - require.NoError
+  - observation.Accept
+  - realization.Context
+  - observation.Outcome
+  - objreqmap.Coverage
+  - objreqmap.BuildRequest
+  calls:
+  - Coverage
+  - objreqmap.BuildRequest
+  - objreqmap.Map
+  - observation.Accept
+  - require.NoError
+- name: newFixture
+  kind: func
+  description: ''
+  references:
+  - realization.Context
+  - require.NoError
+  - enginecli.Result
+  - enginecli.Identity
+  calls:
+  - Digest
+  - NewInput
+  - ResultFrom
+  - Seal
+  - require.NoError
+- name: code
+  kind: func
+  description: ''
+  references:
+  - require.ErrorAs
+  calls:
+  - require.ErrorAs
+- name: TestAConsistentRecordVerifiesAsAWholeAndInItsTwoParts
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Verify
+  - VerifyInput
+  - VerifyResult
+  - assert.Equal
+  - require.NoError
+- name: reseal
+  kind: func
+  description: reseal keeps a record consistent after a record-side change so that
+    only the intended link is wrong.
+  references: []
+  calls:
+  - Seal
+- name: other
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestEverySwappedLinkIsRefusedWithItsOwnCode
+  kind: func
+  description: ''
+  references:
+  - realization.CodeObservationResourceMismatch
+  - realization.CodeObservationScopeMismatch
+  - realization.CodeObservationIdentityMissing
+  - assert.Equal
+  calls:
+  - Digest
+  - Verify
+  - assert.Equal
+- name: TestAResultOfAnotherRecordIsNotAcceptedForThisInput
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - VerifyResult
+  - assert.Equal
+- name: TestTheInputBindingDigestCoversEveryLink
+  kind: func
+  description: ''
+  references:
+  - assert.NotEqual
+  calls:
+  - Digest
+  - assert.NotEqual
+- name: TestTheBuilderRefusesWhatDoesNotVerify
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - realization.CodeObservationResourceMismatch
+  calls:
+  - NewInput
+  - assert.Equal
+- name: TestTheResultBuilderRefusesAnUnreadableVerdict
+  kind: func
+  description: ''
+  references:
+  - enginecli.Result
+  - assert.Equal
+  calls:
+  - ResultFrom
+  - assert.Equal
+- name: TestTheRelayPathBridgeCoversOnlyTopLevelScalars
+  kind: func
+  description: ''
+  references:
+  - assert.True
+  - assert.Equal
+  - assert.False
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.True
+- name: meta
+  kind: var
+  description: ''
+  references: []
+- name: vcnKind
+  kind: const
+  description: ''
+  references: []
+- name: vcnID
+  kind: const
+  description: ''
+  references: []
+- name: vcnScope
+  kind: const
+  description: ''
+  references: []
+- name: schema
+  kind: const
+  description: ''
+  references: []
+- name: projection
+  kind: const
+  description: ''
+  references: []
+- name: objDigest
+  kind: const
+  description: ''
+  references: []
+- name: pin
+  kind: const
+  description: ''
+  references: []
+- name: verdict
+  kind: const
+  description: ''
+  references: []

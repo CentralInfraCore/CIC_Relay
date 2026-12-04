@@ -11,6 +11,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/obs"
 )
 
@@ -125,6 +126,8 @@ type cabinetService struct {
 	profileMu sync.RWMutex
 	// effectPolicy is the operator's allowed effect classes for profile-bound operations (WithEffectPolicy); nil = not configured.
 	effectPolicy map[string]bool
+	// evaluatorPolicy is the operator's admitted evaluator policy (WithEvaluatorPolicy); nil refuses every evaluation.
+	evaluatorPolicy *evalpolicy.Policy
 	// realizationDigest yields the digest of the operator's realization context (WithRealizationContext).
 	realizationDigest func() string
 	// payloadValidator validates the request and response of profile-bound operations against the schema bodies (WithPayloadValidator).
@@ -278,8 +281,9 @@ func NewCabinetService(ctx context.Context, schemas SchemaStore, modules ModuleS
 // dispatching to native or WASM implementations, and recording ProofTrace steps with input/output hashing.
 func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse, error) {
 	if c.traceV2 == nil {
-		return c.setxRun(ctx, in, nil)
+		return c.setxRun(ctx, in, nil) // no evidence is recorded, so there is no execution to identify
 	}
+	ctx = newExecution(ctx) // one identity per recorded execution, before the first authorization
 	// V2 trace recording is on: the run's result and error are returned exactly as without it; the V2 artifact is an
 	// additional evidence stream for the sink, for a failed run too (trace-on-failure).
 	rec := &traceV2Recorder{}
@@ -287,7 +291,10 @@ func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse
 	if art, aerr := rec.build(ctx, c.traceV2, in.WorkflowID, in.SourceDigest, err); aerr != nil {
 		logrus.WithFields(logrus.Fields{"workflow_id": in.WorkflowID, "error": aerr}).Warn("ProofTrace V2 not recorded")
 	} else {
-		c.traceV2.sink(ctx, art)
+		if serr := c.traceV2.sink(ctx, art); serr != nil && err == nil && rec.evaluated && c.evidenceRequired {
+			// the run happened and its evidence did not survive: say both (WP4-FAIL-4)
+			return nil, &EvidenceRequiredError{WorkflowID: in.WorkflowID, ChainHash: art.ChainHash, ErrorCode: ProofErrEvidenceNotStored}
+		}
 	}
 	return resp, err
 }
@@ -402,6 +409,11 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			}
 			defer host.Close(ctx)
 
+			// WP4-LIFE: the initialization the profile asks for, before the operation and without any authority.
+			if ierr := initializeInstance(ctx, host, gate); ierr != nil {
+				return nil, fmt.Errorf("error initializing module of step %q in workflow %q: %w", step.Raw, workflow.ID(), ierr)
+			}
+
 			inputJson, err := json.Marshal(inputData)
 			if err != nil {
 				return nil, fmt.Errorf("failed to marshal input data for WASM module %q: %w", step.ComponentID, err)
@@ -411,14 +423,16 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			normalizedFn := strings.ToLower(step.FunctionName)
 
 			var dataResult, errorResult string
+			scope := evaluationScope(ctx, normalizedFn, gate, gateEnvelope{workflowID: in.WorkflowID, stepIndex: stepIndex, inputDigest: "sha256:" + inputHash})
+			stepCtx := withEvaluationScope(ctx, scope)
 			if gate != nil {
 				// --- PROFILE-DRIVEN GENERIC DISPATCH (WP-03, off unless WithGenericDispatch(true)) ---
 				// Exact operation identity (D-7); the gate already checked the manifest op-set, the effect and the request
 				// ceiling. The response ceiling and the timeout are enforced around the call.
-				runCtx := ctx
+				runCtx := stepCtx
 				if gate.timeout > 0 {
 					var cancel context.CancelFunc
-					runCtx, cancel = context.WithTimeout(ctx, gate.timeout)
+					runCtx, cancel = context.WithTimeout(runCtx, gate.timeout)
 					defer cancel()
 				}
 				dataResult, errorResult = host.Call(runCtx, gate.op.Name, authContextJson, string(inputJson))
@@ -434,16 +448,20 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 				// --- LEGACY FOUR-OP DISPATCH (the Relay's built-in core lifecycle profile) ---
 				switch normalizedFn {
 				case "init":
-					dataResult, errorResult = host.Init(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Init(stepCtx, authContextJson, string(inputJson))
 				case "process":
-					dataResult, errorResult = host.Process(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Process(stepCtx, authContextJson, string(inputJson))
 				case "get":
-					dataResult, errorResult = host.Get(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Get(stepCtx, authContextJson, string(inputJson))
 				case "notify":
-					dataResult, errorResult = host.Notify(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Notify(stepCtx, authContextJson, string(inputJson))
 				default:
 					execErr = fmt.Errorf("WASM module %q does not support operation %q", step.ComponentID, step.FunctionName)
 				}
+			}
+
+			if everr := evaluationFailure(scope); everr != nil {
+				execErr, dataResult, errorResult = everr, "", ""
 			}
 
 			if execErr == nil {
@@ -476,6 +494,9 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			return nil, fmt.Errorf("failed to hash output at step %q: %w", step.Raw, err)
 		}
 		rec.stepDone(outputHash)
+		if err := keepOutput(ctx, rec, gate, result); err != nil {
+			return nil, fmt.Errorf("failed to keep the output of step %q: %w", step.Raw, err)
+		}
 		traceSteps = append(traceSteps, ProofTraceStep{
 			Name:       step.Raw,
 			Module:     step.ComponentID,

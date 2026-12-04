@@ -24,6 +24,7 @@ import (
 const (
 	classGitCapability     = "git: per-module capability (staged/commit grant); no grant = denied"
 	classCICFlowCapability = "cic-flow: per-module capability; no grant = denied"
+	classCICEvalScope      = "cic-eval: the step's evaluation scope from the cabinet; no grant = denied"
 
 	// The guest module config (core/cabinet/cicwasm.go) mounts no filesystem, passes no arguments or
 	// environment and opens no sockets, so these WASI calls act on nothing the relay owns.
@@ -67,6 +68,10 @@ var expectedHostSurface = map[string]map[string]string{
 		"actuate": classCICFlowCapability,
 		"send":    classCICFlowCapability, // O-1 WP-04: host-side sign+send; same per-module grant, no grant = denied
 	},
+	"cic-eval": {
+		"evaluate": classCICEvalScope, // WP4: runs only for a step granted binding:evaluate; every recorded call leaves a record
+		"keep":     classCICEvalScope, // WP4-STORE: collects bytes into the step's evidence; granted steps only, bounded
+	},
 	"wasi_snapshot_preview1": wasiClasses(),
 }
 
@@ -103,7 +108,7 @@ func enumerateHostSurface(t *testing.T) (map[string][]string, *recordingRuntime)
 	t.Helper()
 	surface := map[string][]string{}
 	rec := &recordingRuntime{}
-	setup := productionHostSetup(&stubGitOps{}, newCICFlowRegistry(nil, nil))
+	setup := productionHostSetup(&stubGitOps{}, newCICFlowRegistry(nil, nil), nil)
 	cfg := cabinet.WasmManagerConfig{LRUCacheSize: 4, HostSetupFn: func(ctx context.Context, r wazero.Runtime) error {
 		rec.Runtime = r
 		if err := setup(ctx, rec); err != nil {

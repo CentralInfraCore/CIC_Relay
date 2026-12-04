@@ -95,6 +95,10 @@ func (p *AbiProfile) snapshot() *AbiProfile {
 		l := *p.Limits
 		c.Limits = &l
 	}
+	if p.Lifecycle != nil {
+		l := *p.Lifecycle
+		c.Lifecycle = &l
+	}
 	c.Operations = make([]AbiOperation, len(p.Operations))
 	for i, op := range p.Operations {
 		if op.EffectResolution != nil {
