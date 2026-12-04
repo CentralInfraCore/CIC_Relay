@@ -15,6 +15,11 @@ import (
 // wasm builds a module with the CIC ABI exports and, if initType is 0 (() -> ()) or 1 ((i32) -> ()), an "_initialize" with
 // the given instructions. It imports env.touch, which the initialization may call (function index 0).
 func lifecycleWasm(initType int, instructions ...byte) []byte {
+	return abiWasm(1, initType, instructions, nil)
+}
+
+// abiWasm is lifecycleWasm with the declared initial memory pages and the instructions of Call open too.
+func abiWasm(pages, initType int, instructions, call []byte) []byte {
 	vec := func(items ...[]byte) []byte {
 		out := []byte{byte(len(items))}
 		for _, i := range items {
@@ -26,7 +31,7 @@ func lifecycleWasm(initType int, instructions ...byte) []byte {
 	name := func(s string) []byte { return append([]byte{byte(len(s))}, s...) }
 	body := func(b ...byte) []byte { return append([]byte{byte(len(b))}, b...) }
 	exports := [][]byte{append(name("memory"), 0x02, 0), append(name("allocate"), 0x00, 1), append(name("deallocate"), 0x00, 2), append(name("Call"), 0x00, 3)}
-	funcs, bodies := []byte{3, 2, 3, 4}, [][]byte{body(0x00, 0x42, 0x00, 0x0b), body(0x00, 0x0b), body(0x00, 0x42, 0x00, 0x0b)}
+	funcs, bodies := []byte{3, 2, 3, 4}, [][]byte{body(0x00, 0x42, 0x00, 0x0b), body(0x00, 0x0b), body(append(append([]byte{0x00}, call...), 0x42, 0x00, 0x0b)...)}
 	if initType >= 0 {
 		exports = append(exports, append(name("_initialize"), 0x00, 4))
 		funcs = []byte{4, 2, 3, 4, byte(initType)}
@@ -37,7 +42,11 @@ func lifecycleWasm(initType int, instructions ...byte) []byte {
 		[]byte{0x60, 2, 0x7e, 0x7e, 0}, []byte{0x60, 6, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 0x7e, 1, 0x7e}))...)
 	m = append(m, section(2, vec(append(append(name("env"), name("touch")...), 0x00, 0)))...)
 	m = append(m, section(3, funcs)...)
-	m = append(m, section(5, []byte{1, 0x00, 0x01})...)
+	initial := []byte{1, 0x00}
+	for pages >= 0x80 {
+		initial, pages = append(initial, byte(pages)|0x80), pages>>7
+	}
+	m = append(m, section(5, append(initial, byte(pages)))...)
 	m = append(m, section(7, vec(exports...))...)
 	return append(m, section(10, vec(bodies...))...)
 }
