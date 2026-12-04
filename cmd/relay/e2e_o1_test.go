@@ -68,6 +68,8 @@ type e2eRun struct {
 	chain string
 	// accepted are the evaluator policies the run's trust bundle lists
 	accepted []string
+	// sendPolicies and realizations are the pins the run's operator gives the verifier for the observation binding
+	sendPolicies, realizations []string
 }
 
 const realizationDoc = `{"kind":"CICRealizationContext","version":1,"context_id":"oci-fra-obs","provider":"oci","region":"eu-frankfurt-1",` +
@@ -145,6 +147,8 @@ type inputs struct {
 	material     attest.Material
 	evidence     o1verify.Evidence
 	accepted     []string
+	sendPolicies []string
+	realizations []string
 }
 
 func readJSONFile(t *testing.T, path string, into any) {
@@ -170,6 +174,7 @@ func (r *e2eRun) load(t *testing.T) *inputs {
 		in.evidence = store
 	}
 	in.accepted = r.accepted
+	in.sendPolicies, in.realizations = r.sendPolicies, r.realizations
 	var p o1verify.Persistence
 	readJSONFile(t, filepath.Join(r.dir, name+".persistence.json"), &p)
 	in.persistence = &p
@@ -193,7 +198,8 @@ func (in *inputs) verify() o1verify.Result {
 		Verifier:         o1verify.VerifierInfo{ID: "o1verify", Version: "1", ImplementationDigest: d64("ab")},
 		HostInteractions: in.interactions, AuthorizationDecisions: in.decisions, ExecutionContexts: in.contexts, Persistence: in.persistence,
 		Attestations: attest.RecorderVerifier{Authorities: in.recorderAuth, Lookup: func(string) (attest.Material, bool) { return in.material, true }},
-		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted})
+		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted,
+		AcceptedSendPolicies: in.sendPolicies, AcceptedRealizationContexts: in.realizations})
 }
 
 func isDir(p string) bool {

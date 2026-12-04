@@ -1,0 +1,17 @@
+CICAUTHZv2
+module_id=e2e.read@1.0
+envelope_digest=sha256:1212121212121212121212121212121212121212121212121212121212121212
+profile_id=cic:provider@0.1.0
+profile_digest=sha256:7bb9008fe0685ab153aacb078f6b751bdc9291c9b59c4c2d3cd40e2bf4590d6f
+operation=observe
+host_boundary=sign+send
+effect=external-read
+effect_resolved=static
+principal=service:observer-1/bearer
+realization_context_digest=sha256:6d774f491369328be37f03742bf521ae26787dd7d2b50cb0fb3b3e2e8129147d
+policy_digest=sha256:5a33651bea4b8e20943749099d5825a60b41d5d5a41c375815733621cf3bce66
+decision=ALLOWED
+reason=effect_allowed
+workflow_id=wf.e2e.origin@1.0
+step_index=0
+input_digest=sha256:a9350ca159863145a4860e0821e20f4c92884aa7a5d656d6b6b6eb2c9b92e8a3

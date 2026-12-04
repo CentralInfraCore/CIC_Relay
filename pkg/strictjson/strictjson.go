@@ -13,6 +13,7 @@ package strictjson
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 )
@@ -110,4 +111,63 @@ func scanValue(dec *json.Decoder, sh *Shape, path string) error {
 		}
 	}
 	return nil
+}
+
+// MaxDepth bounds the nesting Unique walks; it is the bound of encoding/json itself.
+const MaxDepth = 10000
+
+// The refusals of Unique a caller decides on.
+var (
+	// ErrDuplicate: an object holds one key twice, so readers may see different documents in the same bytes.
+	ErrDuplicate = errors.New("duplicate key")
+	// ErrDepth: the document is nested deeper than MaxDepth, so it was not walked to the end.
+	ErrDepth = errors.New("nested too deeply")
+)
+
+// Unique walks a document whose shape is not closed and refuses a key that occurs twice in one object, at any depth, and
+// anything after the first value.
+func Unique(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := uniqueValue(dec, 0); err != nil {
+		return err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return fmt.Errorf("unexpected data after the JSON value")
+	}
+	return nil
+}
+
+// uniqueValue consumes one value at the given depth.
+func uniqueValue(dec *json.Decoder, depth int) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	delim, ok := tok.(json.Delim)
+	if !ok {
+		return nil
+	}
+	if depth >= MaxDepth {
+		return ErrDepth
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		if delim == '{' {
+			kt, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			key, _ := kt.(string)
+			if seen[key] {
+				return fmt.Errorf("%w %q", ErrDuplicate, clip(key))
+			}
+			seen[key] = true
+		}
+		if err := uniqueValue(dec, depth+1); err != nil {
+			return err
+		}
+	}
+	_, err = dec.Token()
+	return err
 }

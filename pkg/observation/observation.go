@@ -383,6 +383,10 @@ func Accept(rules *Rules, kind, requestedResourceID string, scope realization.Co
 	}
 	sum := sha256.Sum256(o.Result)
 	acc.ObservationDigest = "sha256:" + hex.EncodeToString(sum[:])
+	// a key that occurs twice gives different readers different documents: nothing is derived from such an answer
+	if err := strictjson.Unique(o.Result); errors.Is(err, strictjson.ErrDuplicate) || errors.Is(err, strictjson.ErrDepth) {
+		return nil, fmt.Errorf("%s: the observe result is ambiguous: %v", CodeResultInvalid, err)
+	}
 	if err := scope.CheckObservation(requestedResourceID, o.Result); err != nil {
 		return nil, err
 	}

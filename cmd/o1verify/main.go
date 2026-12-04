@@ -67,6 +67,8 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	evidence := fs.String("evidence", "", "the content-addressed evidence directory of evaluated steps (the trace directory's objects/)")
 	claims := fs.String("claims", "", "execution identities verified before (JSON list of {execution_id, chain_hash}); a reuse fails")
 	signKey := fs.String("sign-key", "", "a PKCS#8 PEM ed25519 key to sign the result with (it must hold verifier:attest in the bundle)")
+	sendPolicies := fs.String("accept-send-policy", "", "comma-separated send policy digests the operator pinned (observation binding)")
+	realizations := fs.String("accept-realization-context", "", "comma-separated realization context digests the operator pinned (observation binding)")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -84,7 +86,9 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "3", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "4", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+
+	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
 
 	if *interactions != "" {
 		if err := readJSON(*interactions, &opt.HostInteractions); err != nil {
@@ -217,3 +221,11 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 
 // main runs the command against the process streams.
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, time.Now())) }
+
+// list splits a comma-separated flag; unset is no entry.
+func list(v string) []string {
+	if v == "" {
+		return nil
+	}
+	return strings.Split(v, ",")
+}

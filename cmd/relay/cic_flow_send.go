@@ -12,6 +12,7 @@ import (
 
 	"github.com/tetratelabs/wazero/api"
 
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/hostsign/ociprofile"
 )
@@ -122,6 +123,8 @@ func (r *cicFlowRegistry) bindSend(m capabilityManifest, projectYAML []byte) (*h
 			return m.Egress.allows(method, host, port, path)
 		},
 		Doer: r.doer,
+		// the raw response of a retained operation goes into the step's own evidence collection
+		Evidence: stepEvidence,
 		// the host boundary enforces the operator's authenticated realization context; with none configured every send is denied
 		Realization: engineRealization(),
 		// INTERIM: the digest of the verified project.yaml stands in for the ABI profile digest until the
@@ -147,6 +150,15 @@ func makeSendFn(deps cicFlowDeps) func(context.Context, api.Module, uint32, uint
 	}
 }
 
+// stepEvidence is the evidence collection of the step a call belongs to.
+func stepEvidence(ctx context.Context) (hostsign.Collector, bool) {
+	bag, ok := evidencestore.BagFrom(ctx)
+	if !ok {
+		return nil, false
+	}
+	return bag, true
+}
+
 // engineRealization is the realization binding of the send engines: the admitted context's host and API base path, or, with no
 // context admitted, the fail-closed marker that denies every request (REALIZATION_REQUIRED).
 func engineRealization() *hostsign.Realization {
@@ -154,5 +166,5 @@ func engineRealization() *hostsign.Realization {
 		return &hostsign.Realization{}
 	}
 	c := admittedRealization.Context
-	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath}
+	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath, Document: admittedRealization.Raw}
 }

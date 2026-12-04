@@ -27,8 +27,29 @@ REQUIRED = [
     "same-input-1",
     "second-evaluator",
     "second-evaluator-refused",
+    "observed",
+    "observed-foreign",
 ]
+# what observation_response_binding must say where the operator pins are given
+BOUND = {
+    "observed": ("ESTABLISHED", None),
+    "observed-foreign": ("NOT_ESTABLISHED", "STATE_MISMATCH"),
+}
 POLICY = "sha256:" + hashlib.sha256(b"cic-wp4-acceptance-policy/1").hexdigest()
+
+
+def pins(package):
+    """The operator pins of the observation binding, where the package has them."""
+    path = package / "pins.json"
+    if not path.is_file():
+        return []
+    given = json.loads(path.read_text())
+    return [
+        "--accept-send-policy",
+        ",".join(given["send_policies"]),
+        "--accept-realization-context",
+        ",".join(given["realization_contexts"]),
+    ]
 
 
 def verify(package, binary, image, extra=()):
@@ -73,6 +94,7 @@ def verify(package, binary, image, extra=()):
         "--require-persistence",
         "--policy-digest",
         POLICY,
+        *pins(package),
         *extra,
     ]
     run = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -121,12 +143,26 @@ def main():
             f"{got} {result.get('problems')}",
         )
         claim = {c["id"]: c["status"] for c in result["claims"]}
+        unproven = [
+            i
+            for i in ORIGIN
+            if i != "observation_response_binding" or name != "observed"
+        ]
         expect(
-            f"{name}: no origin is established and the full acceptance is refused",
+            f"{name}: the unproven origins stay open and the full acceptance is refused",
             result["full_acceptance"] == "NOT_ACCEPTED"
-            and all(claim[i] == "NOT_ESTABLISHED" for i in ORIGIN),
+            and all(claim[i] == "NOT_ESTABLISHED" for i in unproven),
             result,
         )
+        if name in BOUND:
+            bound = next(
+                c for c in result["claims"] if c["id"] == "observation_response_binding"
+            )
+            expect(
+                f"{name}: the observation binding is {BOUND[name][0]}",
+                (bound["status"], bound.get("reason")) == BOUND[name],
+                bound,
+            )
         if want == "ACCEPTED":
             expect(
                 f"{name}: the evaluation is established",

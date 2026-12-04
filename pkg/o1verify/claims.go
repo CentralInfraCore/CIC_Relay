@@ -65,12 +65,14 @@ type Claim struct {
 	Mandatory bool `json:"mandatory"`
 	// Reason is set exactly when the claim is not established.
 	Reason string `json:"reason,omitempty"`
-	// Steps are the positions of the steps an established evaluation claim covers.
+	// Steps are the positions of the steps an established evaluation or observation claim covers.
 	Steps []int `json:"steps,omitempty"`
+	// Basis names the operator pins an established claim rests on.
+	Basis []string `json:"basis,omitempty"`
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -92,6 +94,14 @@ func claims(verdict string, evaluated []int) []Claim {
 	open := func(id string, mandatory bool, reason string) Claim {
 		return Claim{ID: id, Status: ClaimNotEstablished, Mandatory: mandatory, Reason: reason}
 	}
+	observation := fromEvaluation(ClaimObservationResponse)
+	if observation.Status == ClaimEstablished {
+		if origin.reason == "" {
+			observation.Basis = origin.basis
+		} else {
+			observation = open(ClaimObservationResponse, true, origin.reason)
+		}
+	}
 	return []Claim{
 		fromEvidence(ClaimProofChain),
 		fromEvaluation(ClaimEvaluator),
@@ -99,7 +109,7 @@ func claims(verdict string, evaluated []int) []Claim {
 		open(ClaimIntentOrigin, true, ReasonNoCheck),
 		open(ClaimMaterialization, true, ReasonNoCheck),
 		open(ClaimSchemaAdmission, true, ReasonNoCheck),
-		open(ClaimObservationResponse, true, ReasonNoCheck),
+		observation,
 		open(ClaimEffectiveConfig, false, ReasonNoCheck),
 		open(ClaimResponseHeaders, false, ReasonNoCheck),
 		open(ClaimObservationTime, false, ReasonNoCheck),

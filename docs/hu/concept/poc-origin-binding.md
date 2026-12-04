@@ -39,12 +39,11 @@ A felmérés: `cic-factory` `docs/poc-origin/contract-survey-2026-12-04.md`. Eze
 | D5 | az Oracle modul `cic-flow.send` migrációja a `devel` ágra, utána pin-emelés; a régi pin megmarad |
 | D6 | a nyers választ a host tárolja, tartalom szerint címezve, méretkorláttal, érzékeny adatként kezelve; hiányzó bizonyíték elutasítás |
 
-Sorrend: ORIGIN-4 ([`poc-origin-claims.md`](poc-origin-claims.md)), ORIGIN-1, a Forms és Oracle verem befogadása (párhuzamosan D3), ORIGIN-3, ORIGIN-2, teljes PoC. Az evaluator replay HOLD.
+Sorrend: ORIGIN-4 ([`poc-origin-claims.md`](poc-origin-claims.md)), ORIGIN-1 ([`poc-observation-origin.md`](poc-observation-origin.md)), a Forms és Oracle verem befogadása (párhuzamosan D3), ORIGIN-3, ORIGIN-2, teljes PoC. Az evaluator replay HOLD.
 
 ## Nyitott a szerződéses előkészítésben
 
 - A meglévő Forms receipt-, release- és trust-szerződések felmérése a 3. döntéshez.
-- A rögzített host-interakció ma a válasz mely bájtjait köti, és ezek a bizonyítéktárba kerülnek-e.
 - A tanúsítványlánc 2026-12-31-i lejárata és a kulcsőrzés tulajdonosi ügy.
 
 Valódi OCI-hozzáférés az első elfogadási vektorokhoz nem szükséges; a valódi infrastruktúrán futó PoC-hoz igen.
