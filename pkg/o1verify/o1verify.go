@@ -388,6 +388,7 @@ func Verify(doc []byte, opt Options) Result {
 		}
 	}
 	checkDecisions(art, steps, opt, &res, fail)
+	checkExecutionIdentity(steps, opt, &res, fail)
 	checkPersistence(&res, opt, claimed)
 	return finish(&res, opt)
 }
