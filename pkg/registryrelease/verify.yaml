@@ -1,0 +1,10 @@
+---
+package: registryrelease
+description: Judges a signed registry file requirement by requirement against the pinned policy - content, both signatures, chains, authorization, revocation, time semantics.
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []

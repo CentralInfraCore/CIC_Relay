@@ -1,0 +1,10 @@
+---
+package: registryrelease
+description: Tests of the registry release verification against independently produced reference vectors and of the policy admission.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
