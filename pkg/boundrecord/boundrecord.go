@@ -423,6 +423,7 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 	var req struct {
 		Intent      json.RawMessage `json:"intent"`
 		Plan        json.RawMessage `json:"plan"`
+		Observed    json.RawMessage `json:"observed"`
 		Observation []struct {
 			Path     string `json:"path"`
 			Coverage string `json:"coverage"`
@@ -441,6 +442,16 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 		if !ok || !found || string(got) != e.Coverage {
 			return fail(CodeCoverage, "the request says %s is %s, the answer gives %q (relay path %q)", e.Path, e.Coverage, got, relay)
 		}
+	}
+	observed, derived, derr := derivedRequest(mapped, acc)
+	if derr != nil {
+		return derr
+	}
+	if !sameBytes(req.Observed, observed) {
+		return fail(CodeObservation, "the request's observed side is not the answer's values of the paths covered observed")
+	}
+	if !bytes.Equal(m.Request, derived) {
+		return fail(CodeRequest, "the request is not, byte for byte, the one the object and the answer give")
 	}
 	return nil
 }
@@ -472,6 +483,17 @@ func causeOf(err error) string {
 		}
 	}
 	return ""
+}
+
+// sameBytes reports whether a raw JSON member has the given canonical bytes.
+func sameBytes(raw json.RawMessage, want []byte) bool {
+	var generic any
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.UseNumber()
+	if dec.Decode(&generic) != nil {
+		return false
+	}
+	return bytes.Equal(objreqmap.CanonicalJSON(generic), want)
 }
 
 // sameCanonical compares a raw JSON member to a decoded value in canonical bytes.
