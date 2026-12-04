@@ -291,7 +291,10 @@ func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse
 	if art, aerr := rec.build(ctx, c.traceV2, in.WorkflowID, in.SourceDigest, err); aerr != nil {
 		logrus.WithFields(logrus.Fields{"workflow_id": in.WorkflowID, "error": aerr}).Warn("ProofTrace V2 not recorded")
 	} else {
-		c.traceV2.sink(ctx, art)
+		if serr := c.traceV2.sink(ctx, art); serr != nil && err == nil && rec.evaluated && c.evidenceRequired {
+			// the run happened and its evidence did not survive: say both (WP4-FAIL-4)
+			return nil, &EvidenceRequiredError{WorkflowID: in.WorkflowID, ChainHash: art.ChainHash, ErrorCode: ProofErrEvidenceNotStored}
+		}
 	}
 	return resp, err
 }
@@ -491,6 +494,9 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			return nil, fmt.Errorf("failed to hash output at step %q: %w", step.Raw, err)
 		}
 		rec.stepDone(outputHash)
+		if err := keepOutput(ctx, rec, gate, result); err != nil {
+			return nil, fmt.Errorf("failed to keep the output of step %q: %w", step.Raw, err)
+		}
 		traceSteps = append(traceSteps, ProofTraceStep{
 			Name:       step.Raw,
 			Module:     step.ComponentID,

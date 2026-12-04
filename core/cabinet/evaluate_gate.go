@@ -6,8 +6,10 @@ package cabinet
 import (
 	"context"
 
+	"centralrelay/pkg/canonicaljson"
 	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalpolicy"
+	"centralrelay/pkg/evidencestore"
 )
 
 // WP4-AUTH: the "evaluate" host boundary. An operation with it is dispatched only for a module release the operator's
@@ -117,4 +119,25 @@ func (c *cabinetService) grantEvaluation(ctx context.Context, m *ModuleDescripto
 		return nil, reasonNotGranted
 	}
 	return c.evaluatorPolicy, reasonEvaluateGranted
+}
+
+// ProofErrEvidenceNotStored is the evidence error of an evaluated run whose V2 artifact or evidence objects were not stored.
+const ProofErrEvidenceNotStored = "EVIDENCE_NOT_STORED"
+
+// keepOutput adds the output of a completed evaluate step, in the bytes its output digest is over, to the step's evidence.
+func keepOutput(ctx context.Context, rec *traceV2Recorder, gate *profileGate, result any) error {
+	if rec == nil || gate == nil || gate.grant == nil {
+		return nil
+	}
+	rec.evaluated = true
+	bag, ok := evidencestore.BagFrom(ctx)
+	if !ok {
+		return nil
+	}
+	b, err := canonicaljson.ToJSON(result)
+	if err != nil {
+		return err
+	}
+	_, err = bag.Add(b)
+	return err
 }

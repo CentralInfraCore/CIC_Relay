@@ -16,6 +16,9 @@ const Operation = "bind"
 // AnswerLimit is the buffer the module offers for the host's answer to an evaluation.
 const AnswerLimit = 8 << 20
 
+// KeepAnswerLimit is the buffer it offers for the answer of a keep call.
+const KeepAnswerLimit = 512
+
 // Buffers keeps every buffer the host was given alive until it is released.
 type Buffers struct {
 	address func([]byte) uint64
@@ -63,7 +66,7 @@ func HostAnswer(n int32, out []byte) ([]byte, error) {
 }
 
 // Serve runs one call of the module and returns the guest result document.
-func Serve(op string, input []byte, evaluate Evaluate) []byte {
+func Serve(op string, input []byte, evaluate Evaluate, keep Keep) []byte {
 	var result struct {
 		Data  any `json:"data"`
 		Error any `json:"error"`
@@ -71,7 +74,7 @@ func Serve(op string, input []byte, evaluate Evaluate) []byte {
 	fail := func(code, detail string) { result.Error = map[string]string{"code": code, "detail": detail} }
 	if op != Operation {
 		fail(CodeInputInvalid, "the module has the operation "+Operation+" only")
-	} else if bound, err := Bind(input, evaluate); err != nil {
+	} else if bound, err := Bind(input, evaluate, keep); err != nil {
 		fail(err.Code, err.Detail)
 	} else {
 		result.Data = bound.Output

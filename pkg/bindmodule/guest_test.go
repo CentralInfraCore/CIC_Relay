@@ -49,7 +49,7 @@ func TestServeRunsTheOneOperation(t *testing.T) {
 		Data  *Output
 		Error map[string]string
 	}
-	require.NoError(t, json.Unmarshal(Serve(Operation, input(t, nil), honest(t, &calls, nil)), &doc))
+	require.NoError(t, json.Unmarshal(Serve(Operation, input(t, nil), honest(t, &calls, nil), holding(nil)), &doc))
 	require.NotNil(t, doc.Data)
 	assert.Nil(t, doc.Error)
 	assert.Equal(t, "CONFORMANT", doc.Data.VerdictObject)
@@ -60,7 +60,7 @@ func TestServeRunsTheOneOperation(t *testing.T) {
 	} {
 		calls = nil
 		doc.Data, doc.Error = nil, nil
-		require.NoError(t, json.Unmarshal(Serve(c.op, []byte(c.input), honest(t, &calls, nil)), &doc), name)
+		require.NoError(t, json.Unmarshal(Serve(c.op, []byte(c.input), honest(t, &calls, nil), holding(nil)), &doc), name)
 		assert.Nil(t, doc.Data, name)
 		assert.Equal(t, c.code, doc.Error["code"], name)
 		assert.NotEmpty(t, doc.Error["detail"], name)
