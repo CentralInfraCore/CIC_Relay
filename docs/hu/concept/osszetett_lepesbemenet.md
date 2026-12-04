@@ -59,12 +59,22 @@ igazolja. Az eredeti számtokenekről a verifier nem állít semmit.
 | hiányzó pin a termelőn vagy az összeállítón | `STEP_TEXT_NOT_PINNED` |
 | `2^53`-nál nagyobb szám a válaszban | a futás a kiértékelés előtt megáll: `COMPOSE_NUMERIC_PROFILE` |
 
-**Ez helyi futás: a CI-ban a teszt kimarad**, mert nincs olyan kapu, amely a modult és az Engine-t együtt adja.
+**CI:** a `wp4-acceptance` kapu futtatja (`scripts/engine_vertical_slice.sh`), mindkét komponens pinelt commitról; ha az
+Oracle-modul vagy az Engine hiányzik, a script hibával áll meg, kimaradt teszt is bukás. A két futás csomagját a
+`o1verify` külön, hálózat nélküli folyamatban is megítéli, a lépésszöveg-pinekkel és nélkülük. A rendes Go futásban a
+teszt kimarad. A hatókör valódi komponensek integrációja **csonk szolgáltatóval**, nem éles Oracle-infrastruktúra.
 
-**Lelet:** sem az Oracle `observe` kérés sémája (zárt), sem a kötési modul nem fogadja a teljes workflow inputot, ezért
-az IC-11 referencialépése a próbában egy kézzel írt vendég. Valódi workflow-hoz referencialépést adó modul vagy
-szerződésmódosítás kell (nyitott döntés). A referencialépés szövegének pinje ma nem követelmény: nem forrása
-összeállításnak, az `input_digest`-je köti a `caller` tagokat.
+### A referencialépés (PoC-megoldás)
+
+Sem az Oracle `observe` kérés sémája (zárt), sem a kötési modul nem fogadja a teljes workflow inputot, ezért az IC-11
+referencialépését a **referenciamodul** adja (`cmd/cic-reference-module`, `pkg/refmodule`): egy `accept` művelet,
+hosztimport, olvasás és tárolás nélkül, állandó válasszal. A meglévő modulok sémái nem lazultak.
+
+**Nem hitelesíti a hívó bemenetének külső eredetét**; a kötést a hoszt lépésrekordja adja (`input_digest`), nem a modul
+állítása. A referencialépés szövegének pinje ma nem követelmény: nem forrása összeállításnak.
+
+**Későbbi általánosítás (nincs ütemezve):** az eredeti workflow inputot a hoszt rögzítse közvetlenül, az execution
+contexthez kötve, külön modul futtatása nélkül. Ehhez artifact-formátum változás kell, ami most nincs.
 
 ## Nyitott
 

@@ -3,8 +3,10 @@ name: wp4-acceptance
 # The WP4 acceptance gate: the REAL evaluator, built from the Engine repository at the pinned commit (twice, to one binary
 # with the pinned digest), the binding module in the Relay's production runtime, signed proof chains made with keys that
 # live only in the test process, and the o1verify command judging the exported runs in separate processes without network.
-# scripts/engine_vertical_slice.sh FAILS (never skips) if a test did not run or a package is missing. No Vault, no
-# developer key, no cloud access and no repository secret is used (the Engine repository is public).
+# The composed-input acceptance runs in the same gate: the REAL Oracle module (its committed wasm at the pinned commit)
+# reads from a deterministic stub provider, and the evaluator decides on the input the host composed from its answer.
+# scripts/engine_vertical_slice.sh FAILS (never skips) if a component is missing, a test did not run or a package is
+# missing. No Vault, no developer key, no cloud access and no repository secret is used (both repositories are public).
 on:
   push:
     branches: ["main"]
@@ -18,6 +20,9 @@ env:
   ENGINE_REPOSITORY: CentralInfraCore/cic-primitive-engine
   ENGINE_COMMIT: 109d3e2b57b7b21bef3c5e29e2f2335e422b9860
   ENGINE_SHA256: sha256:758b214766992984fd93e0a88c266bc163395532ac4f11d5e943b8898f10268a
+  # Moving the module pin is likewise a reviewed change to this file.
+  MODULE_REPOSITORY: CentralInfraCore/cic-module-oracle-cloud
+  MODULE_COMMIT: a59e0fc473dbc8073dba64c5ba7caf9bf48d69c3
 
 jobs:
   wp4-acceptance:
@@ -33,14 +38,24 @@ jobs:
           ref: ${{ env.ENGINE_COMMIT }}
           path: engine-repo
           persist-credentials: false
-      - name: Both commits are the pinned ones
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          repository: ${{ env.MODULE_REPOSITORY }}
+          ref: ${{ env.MODULE_COMMIT }}
+          path: module-repo
+          persist-credentials: false
+      - name: The commits are the pinned ones
         run: |
           set -eu
           echo "relay  $(git rev-parse HEAD)"
           echo "engine $(git -C engine-repo rev-parse HEAD)"
           [ "$(git -C engine-repo rev-parse HEAD)" = "$ENGINE_COMMIT" ]
-      - name: Real evaluator, binding module, signed chain, separate verifier
-        run: WP4_OUT="$RUNNER_TEMP/wp4-acceptance" scripts/engine_vertical_slice.sh engine-repo "$ENGINE_COMMIT"
+          echo "module $(git -C module-repo rev-parse HEAD)"
+          [ "$(git -C module-repo rev-parse HEAD)" = "$MODULE_COMMIT" ]
+      - name: Real evaluator, binding module, Oracle module, signed chain, separate verifier
+        run: >-
+          WP4_OUT="$RUNNER_TEMP/wp4-acceptance" ORACLE_MODULE_DIR=module-repo ORACLE_MODULE_COMMIT="$MODULE_COMMIT"
+          scripts/engine_vertical_slice.sh engine-repo "$ENGINE_COMMIT"
       - name: Keep the evidence of the run
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:

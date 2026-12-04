@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"centralrelay/core/cabinet"
+	"centralrelay/pkg/boundrecord"
 	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/evidencestore"
@@ -27,8 +29,8 @@ import (
 // The composed step input with the real parts: the pinned Oracle module reads the object through the host's send
 // boundary, the real binding module and the real evaluator decide on an input the host composed from that answer and the
 // workflow input, and the verifier composes it again. The provider is a stub; no key, no cloud and no network are used.
-// The step that reads the workflow input whole is a hand-written guest: neither real module accepts the whole input.
-// It runs where both CIC_ENGINE_BIN and CIC_ORACLE_MODULE are given, and is skipped elsewhere.
+// The step that reads the workflow input whole runs the reference module: neither of the other two accepts the whole
+// input. It runs where both CIC_ENGINE_BIN and CIC_ORACLE_MODULE are given, and is skipped elsewhere.
 
 // eitherValidator judges a payload by the operator's real schemas, and by the test fixtures for the stand-in profiles.
 type eitherValidator struct{ real, fixture *profileOperatorConfig }
@@ -42,6 +44,23 @@ func (v eitherValidator) ValidatePayload(id, digest string, payload []byte) erro
 	return errors.Join(cabinet.ErrSchemaUnavailable, errors.New(id))
 }
 
+// buildReferenceModule compiles the reference module as its documentation says.
+func buildReferenceModule(t *testing.T) []byte {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "reference.wasm")
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-buildmode=c-shared", "-o", out, "../cic-reference-module")
+	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
+	log, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(log))
+	raw, err := os.ReadFile(out)
+	require.NoError(t, err)
+	if root := os.Getenv(wp4ExportEnv); root != "" {
+		require.NoError(t, os.MkdirAll(root, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "reference-module.sha256"), []byte(boundrecord.Digest(raw)), 0o644))
+	}
+	return raw
+}
+
 // composedProvider is what the stub provider answers for the bound object.
 func composedProvider(displayName string) string {
 	return `{"id":"` + bindVCN + `","compartmentId":"` + bindScope + `","displayName":"` + displayName + `","dnsLabel":"prod","cidrBlocks":["10.0.0.0/16"],"lifecycleState":"AVAILABLE"}`
@@ -50,7 +69,7 @@ func composedProvider(displayName string) string {
 const (
 	composedObserve = "oracle-cloud@0.1.0.observe({binding=input.binding, kind=input.observed_kind}) -> observed"
 	composedBind    = "e2e.bind@1.0.bind({evidence_b64=input.evidence_b64, object_projection_b64=input.object_projection_b64, observation_b64=observed.result#b64, observed_kind=input.observed_kind, receipt_b64=input.receipt_b64, registry_commit=input.registry_commit, requested_resource_id=input.requested_resource_id, schema_b64=input.schema_b64, scope_id=input.scope_id, verifiers=input.verifiers})"
-	composedRead    = "e2e.ref@1.0.accept(input) -> accepted"
+	composedRead    = "cic.reference@1.0.accept(input) -> accepted"
 )
 
 // composedInput is the workflow input: everything the binding needs except the observation.
@@ -123,10 +142,11 @@ func runComposed(t *testing.T, root string, host *evalhost.Host, pin string, was
 		bindings[mod.ID()] = binding
 		return mod, cabinet.ProfileDigest(doc)
 	}
-	load("e2e.ref", "1.0", "accept", d64("56"), responseWasm(`{"data":{"status":"accepted"},"error":null}`), []byte("manifest"), func(p map[string]any) {
+	load("cic.reference", "1.0", "accept", d64("56"), buildReferenceModule(t), []byte("manifest"), func(p map[string]any) {
 		describe := p["operations"].([]any)[0].(map[string]any)
 		describe["name"] = "accept"
 		p["operations"], p["required_host_capabilities"] = []any{describe}, []any{}
+		reactorProfile(p)
 	})
 	oracle, _ := load("oracle-cloud", "0.1.0", "observe", d64("12"), executed, manifest, func(p map[string]any) {
 		ref := func(id, d string) map[string]any { return map[string]any{"id": id, "digest": d} }
@@ -208,6 +228,8 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
 			composition := claimOf(t, res, o1verify.ClaimInputComposition)
 			require.Equal(t, o1verify.ClaimEstablished, composition.Status, composition.Reason)
+			run.stepTexts = pins
+			exportRun(t, "composed-"+strings.ToLower(verdict.want), run, o1verify.AcceptanceAccepted)
 			assert.Equal(t, []int{1, 2}, composition.Steps)
 			observation := claimOf(t, res, o1verify.ClaimObservationResponse)
 			assert.Equal(t, o1verify.ClaimEstablished, observation.Status, observation.Reason)

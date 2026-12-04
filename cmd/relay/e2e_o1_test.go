@@ -68,6 +68,8 @@ type e2eRun struct {
 	chain string
 	// accepted are the evaluator policies the run's trust bundle lists
 	accepted []string
+	// stepTexts are the step text pins of a run with composed inputs
+	stepTexts []string
 	// sendPolicies and realizations are the pins the run's operator gives the verifier for the observation binding
 	sendPolicies, realizations []string
 }

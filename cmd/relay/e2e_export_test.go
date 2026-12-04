@@ -56,7 +56,11 @@ func exportRun(t *testing.T, name string, run *e2eRun, acceptance string) {
 	write("bundle.pin", []byte(trustbundle.Digest(bundle)))
 	write("expect", []byte(acceptance))
 	if len(run.sendPolicies) > 0 {
-		pins, err := json.Marshal(map[string]any{"send_policies": run.sendPolicies, "realization_contexts": run.realizations})
+		given := map[string]any{"send_policies": run.sendPolicies, "realization_contexts": run.realizations}
+		if len(run.stepTexts) > 0 {
+			given["step_texts"] = run.stepTexts
+		}
+		pins, err := json.Marshal(given)
 		require.NoError(t, err)
 		write("pins.json", pins)
 	}
