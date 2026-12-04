@@ -2,7 +2,7 @@
 //
 //	o1verify --artifact A.json [--interactions I.json] [--decisions D.json] [--contexts C.json] [--persistence P.json --attestation-material M.json]
 //	         [--bundle B.json --bundle-pin sha256:… ] [--policy-digest sha256:… --require-persistence]
-//	         [--sign-key K.pem] [--pinned-implementation sha256:…,…]
+//	         [--accept-step-text sha256:…,…] [--sign-key K.pem] [--pinned-implementation sha256:…,…]
 //
 // It reads the artifact as generic JSON and shares no code with the cabinet that produced it. The trust inputs are the
 // operator's: the trust bundle (admitted by its pinned digest) says which keys may attest persistence and sign verifier
@@ -69,6 +69,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	signKey := fs.String("sign-key", "", "a PKCS#8 PEM ed25519 key to sign the result with (it must hold verifier:attest in the bundle)")
 	sendPolicies := fs.String("accept-send-policy", "", "comma-separated send policy digests the operator pinned (observation binding)")
 	realizations := fs.String("accept-realization-context", "", "comma-separated realization context digests the operator pinned (observation binding)")
+	stepTexts := fs.String("accept-step-text", "", "comma-separated sha256 digests of the step texts the operator pinned (input composition)")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -86,9 +87,10 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "4", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "5", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
 
 	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
+	opt.AcceptedStepTexts = list(*stepTexts)
 
 	if *interactions != "" {
 		if err := readJSON(*interactions, &opt.HostInteractions); err != nil {

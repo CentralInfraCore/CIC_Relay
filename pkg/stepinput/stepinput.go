@@ -468,3 +468,18 @@ func Canonical(v any) ([]byte, error) {
 	}
 	return b, nil
 }
+
+// FromText reads the variables of a step text, `component.function(input) -> output`, split the way the workflow graph
+// splits it: the output defaults to "result", the input is what stands between the first parenthesis and the closing one.
+func FromText(text string) (Step, error) {
+	core, output := text, "result"
+	if before, after, arrow := strings.Cut(text, " -> "); arrow {
+		core, output = before, strings.TrimSpace(after)
+	}
+	_, args, open := strings.Cut(core, "(")
+	input, closed := strings.CutSuffix(args, ")")
+	if !open || !closed || output == "" {
+		return Step{}, refuse(CodeSyntax, "%q is not a step text", text)
+	}
+	return Step{Input: input, Output: output}, nil
+}
