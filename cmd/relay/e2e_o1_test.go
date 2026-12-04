@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"centralrelay/core/cabinet"
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
 	"centralrelay/pkg/realization"
@@ -65,6 +66,8 @@ type e2eRun struct {
 	art   *cabinet.ProofArtifactV2
 	rec   e2eKey
 	chain string
+	// accepted are the evaluator policies the run's trust bundle lists
+	accepted []string
 }
 
 const realizationDoc = `{"kind":"CICRealizationContext","version":1,"context_id":"oci-fra-obs","provider":"oci","region":"eu-frankfurt-1",` +
@@ -140,6 +143,8 @@ type inputs struct {
 	persistence  *o1verify.Persistence
 	recorderAuth map[string]bool
 	material     attest.Material
+	evidence     o1verify.Evidence
+	accepted     []string
 }
 
 func readJSONFile(t *testing.T, path string, into any) {
@@ -159,6 +164,12 @@ func (r *e2eRun) load(t *testing.T) *inputs {
 	readJSONFile(t, filepath.Join(r.dir, name+".interactions.json"), &in.interactions)
 	readJSONFile(t, filepath.Join(r.dir, name+".decisions.json"), &in.decisions)
 	readJSONFile(t, filepath.Join(r.dir, name+".contexts.json"), &in.contexts)
+	if objects := filepath.Join(r.dir, evidenceObjectsDir); isDir(objects) {
+		store, serr := evidencestore.Open(objects)
+		require.NoError(t, serr)
+		in.evidence = store
+	}
+	in.accepted = r.accepted
 	var p o1verify.Persistence
 	readJSONFile(t, filepath.Join(r.dir, name+".persistence.json"), &p)
 	in.persistence = &p
@@ -182,7 +193,12 @@ func (in *inputs) verify() o1verify.Result {
 		Verifier:         o1verify.VerifierInfo{ID: "o1verify", Version: "1", ImplementationDigest: d64("ab")},
 		HostInteractions: in.interactions, AuthorizationDecisions: in.decisions, ExecutionContexts: in.contexts, Persistence: in.persistence,
 		Attestations: attest.RecorderVerifier{Authorities: in.recorderAuth, Lookup: func(string) (attest.Material, bool) { return in.material, true }},
-		PolicyDigest: d64("cc"), PersistenceRequired: true})
+		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted})
+}
+
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 func problems(res o1verify.Result) string { return strings.Join(res.Problems, " | ") }

@@ -24,6 +24,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -139,6 +140,12 @@ type Options struct {
 	PolicyDigest string
 	// PersistenceRequired is the policy's evidence condition.
 	PersistenceRequired bool
+	// Evidence resolves the objects an evaluated step references (WP4-VER); nil: an evaluated step cannot verify.
+	Evidence Evidence
+	// AcceptedEvaluatorPolicies are the evaluator policy digests the caller's pinned trust bundle lists (WP4-POL-2).
+	AcceptedEvaluatorPolicies []string
+	// PriorClaims are the execution identities of artifacts the caller verified before (WP4-EXEC-3).
+	PriorClaims []ExecutionClaim
 }
 
 var (
@@ -416,6 +423,12 @@ func Verify(doc []byte, opt Options) Result {
 	}
 	checkDecisions(art, steps, opt, &res, fail)
 	checkExecutionIdentity(steps, opt, &res, fail)
+	checkEvaluations(art, steps, opt, &res, fail)
+	if claim, ok := ClaimOf(doc, opt.ExecutionContexts); ok {
+		if err := CheckExecutionClaims(append(slices.Clone(opt.PriorClaims), claim)); err != nil {
+			fail("%v", err)
+		}
+	}
 	checkPersistence(&res, opt, claimed)
 	return finish(&res, opt)
 }

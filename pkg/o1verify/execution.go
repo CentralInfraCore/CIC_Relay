@@ -75,9 +75,9 @@ func checkExecutionIdentity(steps []any, opt Options, res *Result, fail func(str
 // ExecutionClaim is the execution identity one verified artifact claims.
 type ExecutionClaim struct {
 	// ExecutionID is the identity in the artifact's context records.
-	ExecutionID string
+	ExecutionID string `json:"execution_id"`
 	// ChainHash is the artifact's chain hash.
-	ChainHash string
+	ChainHash string `json:"chain_hash"`
 }
 
 // ClaimOf reads the execution claim of an artifact from its first step's context record. ok=false if the artifact carries

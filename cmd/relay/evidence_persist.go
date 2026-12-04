@@ -133,6 +133,9 @@ func requireBoundOutput(store *evidencestore.Store, outputDigest *string) error 
 		return fmt.Errorf("the bound record is not in its canonical form")
 	}
 	in := rec.Input
+	if _, err := store.Get(in.Observation.RulesDigest); err != nil {
+		return err
+	}
 	for _, l := range []string{in.Schema.Locator, in.Object.Locator, in.Receipt.Locator, in.Evidence.Locator, in.Map.Locator,
 		in.Observation.Locator, in.Request.Locator, rec.Result.VerdictLocator} {
 		d, ok := strings.CutPrefix(l, casPrefix)

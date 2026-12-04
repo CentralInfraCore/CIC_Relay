@@ -182,6 +182,12 @@ Hiányzó bizonyíték FAIL, nem SKIP. Ismeretlen rekordfejléc, rekordfajta, ko
 
 Sikertelen végrehajtás artifactjának ellenőrzése ugyanezeket a szabályokat alkalmazza a nem `null` hivatkozásokra; a sikeres ellenőrzés eredménye „igazolt sikertelen végrehajtás”, sosem sikeres kiértékelés. A `CICEXECCTXv2` kontextusú, kiértékelés nélküli artifactok ellenőrzése változatlan.
 
+### 8.3 A verifier bemenetei és megvalósítása
+
+A `pkg/o1verify` az artifact, a lépésrekordok és a jogosítási, kontextus- rekordok mellé a bizonyítéktárat (`Options.Evidence`; parancssorban `--evidence <objects könyvtár>`), a pinelt bundle `accepted_evaluator_policies` listáját (`--bundle`, `--bundle-pin`) és a korábban elfogadott végrehajtási azonosítókat (`--claims`) kapja. Az elfogadott artifact azonosítóját a parancs `execution_claim` néven adja ki; a listát a hívó vezeti, a verifier nem ír bele. Tár nélkül kiértékelt lépést tartalmazó artifact nem igazolható. A tárolt válaszra a verifier a futtatás nélküli `enginecli.AcceptResponse` szabályait alkalmazza. A lefedő szabályok bájtjait a modul a többi objektummal együtt adja át; azt, hogy ezek a modulkiadás szabályai, a modul jogosítása hordozza, a verifier ezt külön nem bizonyítja. Az `ALLOWED` jogosítási döntés ismeretlen `host_boundary` értéke `EVIDENCE_KIND_UNKNOWN`.
+
+A nem Engine-nel futó vektorok egy rögzített valódi futáson (`pkg/o1verify/testdata/wp4`) mennek; a valódi kiértékelős vektorokat (10. szakasz 1., 2., 5.) a `scripts/engine_vertical_slice.sh` futtatja.
+
 ## 9. Verdikt mint bemenet
 
 Önálló, nem hitelesített verdikt nem bizonyíték. A kiértékelő által független módon hitelesített, a konkrét kérés digestjéhez kötött verdikt elvben egyenértékű bizonyítékfajta lehet; ma a kiértékelő nem ír alá, ezért ez a változat nem definiálja, és nem is zárja ki egy későbbi, saját azonosítójú bizonyítékfajtát.
