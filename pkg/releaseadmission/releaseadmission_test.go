@@ -548,3 +548,27 @@ func TestStrictYAMLProfileTheOwnersCorpus(t *testing.T) {
 	same("spec:\n  a: 1\n  b: [x, z]\n", "spec: {b: [x, z], a: 1}\n")
 	differ("spec:\n  a: 1\n", "spec:\n  a: 2\n")
 }
+
+// A refusal of the strict YAML profile is a DIAGNOSTIC: whoever sees only the error string has to be able to tell which profile
+// refused the content and under which category. The refusal travels out of the production entry point ContentDigest as a plain
+// error, so this checks the rendering on the value ContentDigest really returns, not on a hand-built Refusal.
+func TestARefusalRendersTheProfileAndItsCategory(t *testing.T) {
+	// positive control: content the profile accepts has no error to render
+	_, err := ContentDigest("spec:\n  a: 1\n")
+	require.NoError(t, err)
+
+	for _, c := range []struct{ yaml, code string }{
+		{"spec:\n  a: yes\n", "AMBIGUOUS_SCALAR"},
+		{"spec:\n  a: 1\n  a: 2\n", "DUPLICATE_KEY"},
+		{"spec:\n  a: &x 1\n", "ANCHOR"},
+		{"spec:\n  1: a\n", "NON_STRING_KEY"},
+	} {
+		_, err := ContentDigest(c.yaml)
+		var r *Refusal
+		require.ErrorAs(t, err, &r, c.code)
+		assert.Equal(t, c.code, r.Code)
+		// the rendered message names the profile AND the category; neither may be dropped
+		assert.Equal(t, "CICYAMLv1: "+c.code, err.Error(), c.code)
+		assert.Equal(t, "CICYAMLv1: "+c.code, r.Error(), c.code)
+	}
+}
