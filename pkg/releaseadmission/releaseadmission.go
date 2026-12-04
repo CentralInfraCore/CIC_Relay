@@ -12,11 +12,12 @@
 // ReleaseStatus issuer comes from the bundle (release-status:issue), never from what a record claims about itself.
 //
 // What this package does and does not do. It is the SEMANTICS, ported from the reference model and checked against it on shared
-// vectors. Signature verification is not performed here: a signature is taken as already verified by the caller's cryptography
-// (Signature.Verified), because the canonical byte form and the real signing are review-bound and signing is HOLD. The digests
-// use the reference's placeholder canonical form (CanonicalDigest), not a normative one. Deviations from the reference, all fail
-// closed: a malformed head timestamp is a refusal instead of an exception, and the content digest follows the strict YAML profile
-// CICYAMLv1 (strictyaml.go): whatever the profile calls ambiguous has no determinable content digest.
+// vectors. Signatures are checked through SignatureVerifier; CryptoVerifier (crypto.go) verifies the CICRELSIGv1 byte form.
+// Nothing in the relay calls this package yet, it does not read the release format the schema registry signs, and it does not
+// verify an X.509 chain. The digests use the reference's placeholder canonical form (CanonicalDigest), not a normative one.
+// Deviations from the reference, all fail closed: a malformed head timestamp is a refusal instead of an exception, and the
+// content digest follows the strict YAML profile CICYAMLv1 (strictyaml.go): whatever the profile calls ambiguous has no
+// determinable content digest.
 package releaseadmission
 
 import (

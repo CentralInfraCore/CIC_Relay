@@ -261,7 +261,7 @@ func TestResultJSONShape(t *testing.T) {
 	require.NoError(t, err)
 	var m map[string]any
 	require.NoError(t, json.Unmarshal(b, &m))
-	for _, k := range []string{"kind", "artifact_version", "verifier", "subject", "dimensions", "evidence_verdict", "acceptance"} {
+	for _, k := range []string{"kind", "artifact_version", "verifier", "subject", "dimensions", "evidence_verdict", "acceptance", "claims", "full_acceptance"} {
 		assert.Contains(t, m, k)
 	}
 }

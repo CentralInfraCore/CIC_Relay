@@ -1,0 +1,35 @@
+# ORIGIN-4: a verifier állításlistája és a teljes elfogadás
+
+**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `3`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as verzió eredményét **nem** fogadja el.
+
+## Mezők
+
+| Mező | Jelentés |
+|---|---|
+| `claims` | rögzített sorrendű lista: `id`, `status` (`ESTABLISHED` / `NOT_ESTABLISHED`), `mandatory`, nem igazolt állításnál `reason`, kiértékelési állításnál `steps` |
+| `full_acceptance` | `ACCEPTED` csak akkor, ha `acceptance` = `ACCEPTED` **és** minden kötelező állítás igazolt; egyébként `NOT_ACCEPTED`, illetve ha az `acceptance` nem értékelt, `NOT_EVALUATED` |
+
+A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönti el a saját ellenőrzéseiből. Nincs kapcsoló, bemenet vagy artifact-mező, amely állítást hozzáadna, elvenne, lazítana vagy kijelentene. A lista, egy jelentés vagy a kötelezőség változása új verifier-verzió.
+
+## Állítások
+
+| `id` | Kötelező | Mikor igazolt |
+|---|---|---|
+| `proof_chain_integrity` | igen | `evidence_verdict` = `VERIFIED` |
+| `evaluator_authorization` | igen | `VERIFIED`, és van sikeres kiértékelt lépés; a `steps` sorolja fel |
+| `evaluation_binding` | igen | ugyanígy |
+| `intent_origin` | igen | még nincs ellenőrzés |
+| `forms_materialization` | igen | még nincs ellenőrzés (ORIGIN-2) |
+| `schema_release_admission` | igen | még nincs ellenőrzés (ORIGIN-3) |
+| `observation_response_binding` | igen | még nincs ellenőrzés (ORIGIN-1) |
+| `observation_effective_config` | nem | még nincs ellenőrzés |
+| `observation_response_headers` | nem | még nincs ellenőrzés |
+| `observation_time` | nem | még nincs ellenőrzés |
+| `provider_attestation` | nem | a PoC nem állítja (`NOT_CLAIMED`) |
+| `independent_time_evidence` | nem | a követelmény tulajdonosi döntés (D3), addig `OWNER_DECISION_PENDING` |
+
+Következmény: ma **egyetlen artifact sem kaphat** `full_acceptance` = `ACCEPTED` értéket. Az `acceptance` jelentése nem változott.
+
+## Állítási határ
+
+A kiértékelési állítások a `steps`-ben felsorolt lépésekre vonatkoznak. Az eredet-állítások bevezetésekor meg kell kötni, hogy a teljes elfogadáshoz mely lépéseket kell lefedniük. A `proof_chain_integrity` nem mond semmit a bemenetek eredetéről. A verifier saját identitása továbbra is önbevallás (WP4-VER-A).

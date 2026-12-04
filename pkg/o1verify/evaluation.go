@@ -138,6 +138,10 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 			continue
 		}
 		e.check(records, boundary, execution)
+		if execution == "SUCCEEDED" {
+			// listed whether or not it passed: a refusal makes the verdict NOT_VERIFIED, and then no claim reads this list
+			res.evaluated = append(res.evaluated, pos)
+		}
 	}
 }
 

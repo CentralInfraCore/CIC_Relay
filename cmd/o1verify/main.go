@@ -8,7 +8,8 @@
 // operator's: the trust bundle (admitted by its pinned digest) says which keys may attest persistence and sign verifier
 // results. Output is the VerificationResult (and, with --sign-key, its signature). Exit 0: the evidence is VERIFIED; 1:
 // NOT_VERIFIED; 2: a usage or input error. VERIFIED is not ACCEPTED: acceptance needs --policy-digest and is reported
-// separately.
+// separately. ACCEPTED is not the full acceptance: result.claims lists what was and what was not established, and
+// result.full_acceptance requires every mandatory claim. There is no option that changes the list.
 package main
 
 import (
@@ -83,7 +84,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "2", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "3", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
 
 	if *interactions != "" {
 		if err := readJSON(*interactions, &opt.HostInteractions); err != nil {
