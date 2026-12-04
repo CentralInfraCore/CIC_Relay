@@ -1,0 +1,10 @@
+---
+package: registryrelease
+description: Takes a signed registry file apart into the signed content and exactly the two signature blocks.
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []

@@ -1,0 +1,10 @@
+---
+package: registryrelease
+description: The operator-pinned trust policy - anchors with states, supplied intermediates, authorised signers per role with windows, revocations.
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
