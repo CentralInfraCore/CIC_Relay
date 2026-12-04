@@ -29,30 +29,39 @@ REQUIRED = [
     "second-evaluator-refused",
     "observed",
     "observed-foreign",
+    "composed-conformant",
+    "composed-drift",
 ]
 # what observation_response_binding must say where the operator pins are given
 BOUND = {
     "observed": ("ESTABLISHED", None),
     "observed-foreign": ("NOT_ESTABLISHED", "STATE_MISMATCH"),
+    "composed-conformant": ("ESTABLISHED", None),
+    "composed-drift": ("ESTABLISHED", None),
 }
+# the packages of a run with composed inputs: the real Oracle module's answer, composed into the evaluated input
+COMPOSED = ("composed-conformant", "composed-drift")
 POLICY = "sha256:" + hashlib.sha256(b"cic-wp4-acceptance-policy/1").hexdigest()
 
 
 def pins(package):
-    """The operator pins of the observation binding, where the package has them."""
+    """The operator pins of the observation binding and the step texts, where the package has them."""
     path = package / "pins.json"
     if not path.is_file():
         return []
     given = json.loads(path.read_text())
-    return [
+    flags = [
         "--accept-send-policy",
         ",".join(given["send_policies"]),
         "--accept-realization-context",
         ",".join(given["realization_contexts"]),
     ]
+    if "step_texts" in given:
+        flags += ["--accept-step-text", ",".join(given["step_texts"])]
+    return flags
 
 
-def verify(package, binary, image, extra=()):
+def verify(package, binary, image, extra=(), pinned=True):
     """Run o1verify over one package; return its exit code and result."""
     files = [
         "--artifact",
@@ -94,7 +103,7 @@ def verify(package, binary, image, extra=()):
         "--require-persistence",
         "--policy-digest",
         POLICY,
-        *pins(package),
+        *(pins(package) if pinned else []),
         *extra,
     ]
     run = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -146,7 +155,8 @@ def main():
         unproven = [
             i
             for i in ORIGIN
-            if i != "observation_response_binding" or name != "observed"
+            if i != "observation_response_binding"
+            or BOUND.get(name, ("",))[0] != "ESTABLISHED"
         ]
         expect(
             f"{name}: the unproven origins stay open and the full acceptance is refused",
@@ -162,6 +172,24 @@ def main():
                 f"{name}: the observation binding is {BOUND[name][0]}",
                 (bound["status"], bound.get("reason")) == BOUND[name],
                 bound,
+            )
+        if name in COMPOSED:
+            expect(
+                f"{name}: the composition of the evaluated input is established",
+                claim["step_input_composition"] == "ESTABLISHED",
+                result,
+            )
+            _, unpinned = verify(package, binary, image, pinned=False)
+            composition = next(
+                c
+                for c in unpinned["result"]["claims"]
+                if c["id"] == "step_input_composition"
+            )
+            expect(
+                f"{name}: without the pinned step texts it is not established",
+                (composition["status"], composition.get("reason"))
+                == ("NOT_ESTABLISHED", "STEP_TEXT_NOT_PINNED"),
+                composition,
             )
         if want == "ACCEPTED":
             expect(

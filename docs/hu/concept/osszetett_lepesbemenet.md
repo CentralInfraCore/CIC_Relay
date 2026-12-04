@@ -48,6 +48,34 @@ A pinek elfogadott **lépésszövegeket** igazolnak, nem egy teljes jóváhagyot
 A `caller` tag a futás eredeti inputjához kötött; a hívó kilétét, jogosultságát és az érték külső eredetét nem
 igazolja. Az eredeti számtokenekről a verifier nem állít semmit.
 
+## Mérés a valódi Engine-nel és Oracle-modullal (2026-12-05, izolált környezet)
+
+`cmd/relay` `TestComposedE2E_RealEngineAndOracleModule`: `cic-module-oracle-cloud` `a59e0fc`, `cic-primitive-engine`
+`109d3e2` (bináris `sha256:758b2147…268a`), a valódi kötési modul; a szolgáltató csonk, kulcs, felhő és hálózat nélkül.
+
+| Eset | Eredmény |
+|---|---|
+| egyező és eltérő szolgáltatói válasz | `CONFORMANT`, illetve `DRIFT`; `step_input_composition` és `observation_response_binding` igazolt, `acceptance` = `ACCEPTED`, `full_acceptance` = `NOT_ACCEPTED` (szándék, materializáció, séma-admisszió nyitott) |
+| hiányzó pin a termelőn vagy az összeállítón | `STEP_TEXT_NOT_PINNED` |
+| `2^53`-nál nagyobb szám a válaszban | a futás a kiértékelés előtt megáll: `COMPOSE_NUMERIC_PROFILE` |
+
+**CI:** a `wp4-acceptance` kapu futtatja (`scripts/engine_vertical_slice.sh`), mindkét komponens pinelt commitról; ha az
+Oracle-modul vagy az Engine hiányzik, a script hibával áll meg, kimaradt teszt is bukás. A két futás csomagját a
+`o1verify` külön, hálózat nélküli folyamatban is megítéli, a lépésszöveg-pinekkel és nélkülük. A rendes Go futásban a
+teszt kimarad. A hatókör valódi komponensek integrációja **csonk szolgáltatóval**, nem éles Oracle-infrastruktúra.
+
+### A referencialépés (PoC-megoldás)
+
+Sem az Oracle `observe` kérés sémája (zárt), sem a kötési modul nem fogadja a teljes workflow inputot, ezért az IC-11
+referencialépését a **referenciamodul** adja (`cmd/cic-reference-module`, `pkg/refmodule`): egy `accept` művelet,
+hosztimport, olvasás és tárolás nélkül, állandó válasszal. A meglévő modulok sémái nem lazultak.
+
+**Nem hitelesíti a hívó bemenetének külső eredetét**; a kötést a hoszt lépésrekordja adja (`input_digest`), nem a modul
+állítása. A referencialépés szövegének pinje ma nem követelmény: nem forrása összeállításnak.
+
+**Későbbi általánosítás (nincs ütemezve):** az eredeti workflow inputot a hoszt rögzítse közvetlenül, az execution
+contexthez kötve, külön modul futtatása nélkül. Ehhez artifact-formátum változás kell, ami most nincs.
+
 ## Nyitott
 
 - Az adatúton kívüli lépések számvesztesége (`NUM-OPEN-1`).

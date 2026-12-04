@@ -1,0 +1,266 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"centralrelay/core/cabinet"
+	"centralrelay/pkg/boundrecord"
+	"centralrelay/pkg/evalhost"
+	"centralrelay/pkg/evalpolicy"
+	"centralrelay/pkg/evidencestore"
+	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/o1verify"
+	"centralrelay/pkg/realization"
+	"centralrelay/pkg/wasmcanon"
+)
+
+// The composed step input with the real parts: the pinned Oracle module reads the object through the host's send
+// boundary, the real binding module and the real evaluator decide on an input the host composed from that answer and the
+// workflow input, and the verifier composes it again. The provider is a stub; no key, no cloud and no network are used.
+// The step that reads the workflow input whole runs the reference module: neither of the other two accepts the whole
+// input. It runs where both CIC_ENGINE_BIN and CIC_ORACLE_MODULE are given, and is skipped elsewhere.
+
+// eitherValidator judges a payload by the operator's real schemas, and by the test fixtures for the stand-in profiles.
+type eitherValidator struct{ real, fixture *profileOperatorConfig }
+
+func (v eitherValidator) ValidatePayload(id, digest string, payload []byte) error {
+	for _, c := range []*profileOperatorConfig{v.real, v.fixture} {
+		if s, ok := c.Bodies[[2]string{id, digest}]; ok {
+			return s.Validate(payload)
+		}
+	}
+	return errors.Join(cabinet.ErrSchemaUnavailable, errors.New(id))
+}
+
+// buildReferenceModule compiles the reference module as its documentation says.
+func buildReferenceModule(t *testing.T) []byte {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "reference.wasm")
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-buildmode=c-shared", "-o", out, "../cic-reference-module")
+	cmd.Env = append(os.Environ(), "GOOS=wasip1", "GOARCH=wasm", "CGO_ENABLED=0")
+	log, err := cmd.CombinedOutput()
+	require.NoError(t, err, string(log))
+	raw, err := os.ReadFile(out)
+	require.NoError(t, err)
+	if root := os.Getenv(wp4ExportEnv); root != "" {
+		require.NoError(t, os.MkdirAll(root, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "reference-module.sha256"), []byte(boundrecord.Digest(raw)), 0o644))
+	}
+	return raw
+}
+
+// composedProvider is what the stub provider answers for the bound object.
+func composedProvider(displayName string) string {
+	return `{"id":"` + bindVCN + `","compartmentId":"` + bindScope + `","displayName":"` + displayName + `","dnsLabel":"prod","cidrBlocks":["10.0.0.0/16"],"lifecycleState":"AVAILABLE"}`
+}
+
+const (
+	composedObserve = "oracle-cloud@0.1.0.observe({binding=input.binding, kind=input.observed_kind}) -> observed"
+	composedBind    = "e2e.bind@1.0.bind({evidence_b64=input.evidence_b64, object_projection_b64=input.object_projection_b64, observation_b64=observed.result#b64, observed_kind=input.observed_kind, receipt_b64=input.receipt_b64, registry_commit=input.registry_commit, requested_resource_id=input.requested_resource_id, schema_b64=input.schema_b64, scope_id=input.scope_id, verifiers=input.verifiers})"
+	composedRead    = "cic.reference@1.0.accept(input) -> accepted"
+)
+
+// composedInput is the workflow input: everything the binding needs except the observation.
+func composedInput(t *testing.T) map[string]any {
+	t.Helper()
+	input := bindInput("prod-vcn")
+	delete(input, "observation_b64")
+	b := observeInput(t)["binding"].(map[string]any)
+	b["host"], b["base_path"], b["resource_id"], b["binding_digest"] = sendHost, "/20160918", bindVCN, sendBind
+	input["binding"] = b
+	return input
+}
+
+// runComposed runs the three steps; the provider answers with body.
+func runComposed(t *testing.T, root string, host *evalhost.Host, pin string, wasm []byte, body string) (*e2eRun, *cabinet.SetResponse, error) {
+	t.Helper()
+	ctx := context.Background()
+	raw, err := os.ReadFile(filepath.Join(root, "module", "module.wasm"))
+	require.NoError(t, err)
+	manifest, err := os.ReadFile(filepath.Join(root, "project.yaml"))
+	require.NoError(t, err)
+	executed, err := wasmcanon.Canonicalize(raw)
+	require.NoError(t, err)
+	t.Logf("oracle module raw %s executed %s", wasmcanon.Digest(raw), wasmcanon.Digest(executed))
+
+	var digests map[string]string
+	require.NoError(t, json.Unmarshal(readProviderFile(t, "digests.json"), &digests))
+	cfgDoc, err := json.Marshal(map[string]any{"kind": "AbiOperatorConfig", "version": 1,
+		"limits": map[string]int{"max_request_bytes": 1048576, "max_response_bytes": 1048576, "timeout_ms": 60000},
+		"schemas": []map[string]string{
+			{"id": "cic:provider:describe-request", "digest": digests["describe-request"], "body_file": "describe-request.json"},
+			{"id": "cic:provider:module-manifest", "digest": digests["module-manifest"], "body_file": "module-manifest.json"},
+			{"id": "cic:provider:observe-request", "digest": digests["observe-request"], "body_file": "observe-request.json"},
+			{"id": "cic:provider:observation", "digest": digests["observation"], "body_file": "observation.json"}}})
+	require.NoError(t, err)
+	real, err := parseProfileOperatorConfig(cfgDoc, providerSchemaDir)
+	require.NoError(t, err)
+	fixture := profileFixtureOperator()
+	profileOperator = real
+	a, err := realization.Admit([]byte(bindContext), realization.Digest([]byte(bindContext)))
+	require.NoError(t, err)
+	admittedRealization = a
+	t.Cleanup(func() { profileOperator, admittedRealization = nil, nil })
+
+	policy := hostsign.Policy{
+		Hosts:      []string{sendHost},
+		Operations: map[string]hostsign.OperationPolicy{"observe": {Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true}},
+		Bindings:   map[string]string{bindVCN: sendBind},
+		Limits:     hostsign.Limits{TimeoutMS: 5000, MaxRequestBytes: 4096, MaxResponseBytes: 65536},
+	}
+	sendCfg, err := loadSendConfigForTest(policy)
+	require.NoError(t, err)
+	doer := &stubDoer{resp: okResponse(200, body, map[string]string{"etag": "e1", "opc-request-id": "r1"})}
+	reg := newCICFlowRegistry(func(string) (signer, error) { return &stubSigner{sig: "RAW-SIGNATURE-b64"}, nil }, doer)
+	reg.configureSend(sendCfg)
+
+	ids := newIdentityRegistry()
+	mods := cabinet.NewMemModuleStore()
+	bindings := map[string]*cabinet.ModuleProfileBinding{}
+	load := func(name, version, operation, envDigest string, guest, man []byte, mutate func(map[string]any)) (*cabinet.ModuleDescriptor, string) {
+		doc := profileJSON(t, mutate)
+		profile, err := cabinet.ParseProfile(doc)
+		require.NoError(t, err)
+		mod, err := cabinet.NewModuleDescriptor(ctx, cabinet.BaseBlock{Name: name, Version: version}, "wasm", nil, nil, guest)
+		require.NoError(t, err)
+		binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(doc), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(doc)}, []string{operation})
+		require.NoError(t, err)
+		ids.set(mod.ID(), mod.Checksum(), executedIdentityOf(strings.Repeat("ab", 32), mod, man, envDigest, binding))
+		mods.Put(mod)
+		bindings[mod.ID()] = binding
+		return mod, cabinet.ProfileDigest(doc)
+	}
+	load("cic.reference", "1.0", "accept", d64("56"), buildReferenceModule(t), []byte("manifest"), func(p map[string]any) {
+		describe := p["operations"].([]any)[0].(map[string]any)
+		describe["name"] = "accept"
+		p["operations"], p["required_host_capabilities"] = []any{describe}, []any{}
+		reactorProfile(p)
+	})
+	oracle, _ := load("oracle-cloud", "0.1.0", "observe", d64("12"), executed, manifest, func(p map[string]any) {
+		ref := func(id, d string) map[string]any { return map[string]any{"id": id, "digest": d} }
+		observe := p["operations"].([]any)[1].(map[string]any)
+		observe["request_schema"] = ref("cic:provider:observe-request", digests["observe-request"])
+		observe["response_schema"] = ref("cic:provider:observation", digests["observation"])
+		p["operations"] = []any{observe}
+	})
+	require.NoError(t, reg.stageVerified(oracle.ID(), manifest, oracle.Checksum(), d64("12")))
+	reg.commitGrant(oracle.ID(), oracle.Checksum())
+	_, binderProfile := load("e2e.bind", "1.0", "bind", d64("34"), wasm, []byte("manifest"), func(p map[string]any) {
+		describe := p["operations"].([]any)[0].(map[string]any)
+		describe["host_boundary"], describe["name"] = cabinet.HostBoundaryEvaluate, "bind"
+		p["operations"], p["required_host_capabilities"] = []any{describe}, []any{}
+		reactorProfile(p)
+	})
+	policyDoc, err := json.Marshal(map[string]any{"kind": evalpolicy.Kind, "version": evalpolicy.Version,
+		"binding_modules": []evalpolicy.Module{{EnvelopeDigest: d64("34"), ProfileID: "cic:provider@0.1.0", ProfileDigest: binderProfile}},
+		"contracts":       []any{map[string]any{"contract_id": engineProcessContract, "evaluators": []any{map[string]string{"binary_sha256": pin, "label": "real"}}}}})
+	require.NoError(t, err)
+	policyPath := filepath.Join(t.TempDir(), "policy.json")
+	require.NoError(t, os.WriteFile(policyPath, policyDoc, 0o600))
+	t.Setenv(evaluatorPolicyEnv, policyPath)
+
+	src := newTraceSource(ids, "prod", nil)
+	run := &e2eRun{dir: t.TempDir(), rec: newE2EKey(t), accepted: []string{evalpolicy.Digest(policyDoc)},
+		sendPolicies: []string{policy.Digest()}, realizations: []string{a.Digest}}
+	sink := src.traceSink(run.dir, &recorderKey{priv: run.rec.priv, spki: run.rec.spki, id: run.rec.id}, logrus.New())
+	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
+		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 60, HostSetupFn: productionHostSetup(&stubGitOps{}, reg, host), InstanceBinding: reg.bindingFor},
+		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal, cabinet.EffectExternalRead), cabinet.WithPayloadValidator(eitherValidator{real, fixture}),
+		cabinet.WithRealizationContext(realizationDigest), cabinet.WithEvidenceRequired(true), cabinet.WithRecorder(nopRecorder{}),
+		cabinet.WithTraceV2(src, func(c context.Context, art *cabinet.ProofArtifactV2) error { run.art = art; return sink(c, art) }))
+	require.NoError(t, err)
+	t.Cleanup(func() { svc.Close(ctx) })
+	for id, b := range bindings {
+		svc.(interface {
+			SetModuleProfile(string, *cabinet.ModuleProfileBinding)
+		}).SetModuleProfile(id, b)
+	}
+	_, err = installEvaluatorPolicy(svc, []string{evalpolicy.Digest(policyDoc)})
+	require.NoError(t, err)
+	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e.composed",
+		Steps: []string{composedRead, composedObserve, composedBind}}, cabinet.WorkflowSigning{})
+	require.NoError(t, err)
+	require.NoError(t, svc.PutWorkflow(wf))
+	callCtx := cabinet.WithPrincipal(ctx, cabinet.Principal{ID: "observer-1", Method: "bearer", Type: cabinet.PrincipalTypeService})
+	resp, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: composedInput(t)})
+	if run.art != nil {
+		run.chain = run.art.ChainHash
+	}
+	return run, resp, runErr
+}
+
+func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
+	root := os.Getenv(oracleModuleEnv)
+	if root == "" || os.Getenv("CIC_ENGINE_BIN") == "" {
+		t.Skip("SKIPPED: " + oracleModuleEnv + " and CIC_ENGINE_BIN are needed")
+	}
+	host, pin := realEvaluator(t)
+	wasm := buildBindModule(t)
+	pins := []string{}
+	for _, s := range []string{composedRead, composedObserve, composedBind} {
+		pins = append(pins, evidencestore.Digest([]byte(s)))
+	}
+	for _, verdict := range []struct{ name, want string }{{"prod-vcn", "CONFORMANT"}, {"drifted", "DRIFT"}} {
+		t.Run(verdict.want, func(t *testing.T) {
+			run, resp, err := runComposed(t, root, host, pin, wasm, composedProvider(verdict.name))
+			require.NoError(t, err)
+			out, err := json.Marshal(resp.Results["result"])
+			require.NoError(t, err)
+			assert.Contains(t, string(out), verdict.want)
+
+			in := run.load(t)
+			in.stepTexts = pins
+			res := in.verify()
+			require.Empty(t, res.Problems, problems(res))
+			require.Equal(t, o1verify.VerdictVerified, res.EvidenceVerdict, res.UnresolvedReferences)
+			assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
+			composition := claimOf(t, res, o1verify.ClaimInputComposition)
+			require.Equal(t, o1verify.ClaimEstablished, composition.Status, composition.Reason)
+			run.stepTexts = pins
+			exportRun(t, "composed-"+strings.ToLower(verdict.want), run, o1verify.AcceptanceAccepted)
+			assert.Equal(t, []int{1, 2}, composition.Steps)
+			observation := claimOf(t, res, o1verify.ClaimObservationResponse)
+			assert.Equal(t, o1verify.ClaimEstablished, observation.Status, observation.Reason)
+			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "intent, materialization and schema admission are still open")
+
+			// what the evaluating step read holds exactly the observation the real module returned
+			composed, err := storeOf(t, run).Get(run.art.Steps[2].InputDigest)
+			require.NoError(t, err)
+			var read map[string]any
+			require.NoError(t, json.Unmarshal(composed, &read))
+			observed, err := base64.StdEncoding.DecodeString(read["observation_b64"].(string))
+			require.NoError(t, err)
+			assert.Contains(t, string(observed), `"displayName":"`+verdict.name+`"`)
+
+			in = run.load(t)
+			assert.Equal(t, o1verify.ReasonStepTextNotPinned, claimOf(t, in.verify(), o1verify.ClaimInputComposition).Reason)
+			for _, without := range [][]string{{pins[0], pins[2]}, {pins[0], pins[1]}} { // neither the producer nor the composer may be unpinned
+				in = run.load(t)
+				in.stepTexts = without
+				assert.Equal(t, o1verify.ReasonStepTextNotPinned, claimOf(t, in.verify(), o1verify.ClaimInputComposition).Reason)
+			}
+			// the step that only read the workflow input whole feeds no composition: its input digest binds the caller members
+			in = run.load(t)
+			in.stepTexts = pins[1:]
+			assert.Equal(t, o1verify.ClaimEstablished, claimOf(t, in.verify(), o1verify.ClaimInputComposition).Status)
+		})
+	}
+	t.Run("a number in the provider's answer stops the run before the evaluation", func(t *testing.T) {
+		body := strings.Replace(composedProvider("prod-vcn"), `"lifecycleState"`, `"definedTags":{"ns":{"n":9007199254740993}},"lifecycleState"`, 1)
+		_, resp, err := runComposed(t, root, host, pin, wasm, body)
+		assert.Nil(t, resp)
+		require.ErrorContains(t, err, "COMPOSE_NUMERIC_PROFILE")
+	})
+}
