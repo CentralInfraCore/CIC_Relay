@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,7 @@ func buildBindModule(t *testing.T) []byte {
 	require.NoError(t, err, string(log))
 	raw, err := os.ReadFile(out)
 	require.NoError(t, err)
+	exportModule(t, boundrecord.Digest(raw))
 	return raw
 }
 
@@ -104,6 +106,7 @@ func TestWP4E2E_RealEngineBindingModule(t *testing.T) {
 			assert.Empty(t, in.verify().Problems)
 			rec := onlyEvaluation(t, in, run)
 			requireResolvable(t, run)
+			exportRun(t, strings.ToLower(want), run, o1verify.AcceptanceAccepted)
 			assert.Equal(t, "allowed", rec.Decision)
 			require.NotNil(t, rec.VerdictDigest)
 
@@ -139,6 +142,7 @@ func TestWP4E2E_RealEngineUngrantedModule(t *testing.T) {
 	require.ErrorContains(t, err, evalhost.CodeUnauthorized)
 	assert.Equal(t, cabinet.ExecutionRejected, run.art.Steps[0].Outcome.Execution)
 	assert.Empty(t, run.load(t).verify().Problems, "the refusal verifies")
+	exportRun(t, "ungranted-module", run, o1verify.AcceptanceNotAccepted)
 }
 
 // Two executions over the same input give the same output under different identities and chains, and both claims stand
@@ -148,11 +152,12 @@ func TestWP4E2E_RealEngineTwoExecutionsOfOneInput(t *testing.T) {
 	wasm := buildBindModule(t)
 	var claims []o1verify.ExecutionClaim
 	var outputs []string
-	for range 2 {
+	for i := range 2 {
 		run, err := runBinding(t, bindingRun{host: host, pin: pin, granted: true, guest: wasm, operation: "bind", payload: bindInput("prod-vcn"), mutate: reactorProfile})
 		require.NoError(t, err)
 		in := run.load(t)
 		require.Empty(t, in.verify().Problems)
+		exportRun(t, fmt.Sprintf("same-input-%d", i), run, o1verify.AcceptanceAccepted)
 		claim, ok := o1verify.ClaimOf(in.doc, in.contexts)
 		require.True(t, ok)
 		claims, outputs = append(claims, claim), append(outputs, *run.art.Steps[0].OutputDigest)
@@ -161,6 +166,30 @@ func TestWP4E2E_RealEngineTwoExecutionsOfOneInput(t *testing.T) {
 	assert.NotEqual(t, claims[0].ExecutionID, claims[1].ExecutionID)
 	assert.NotEqual(t, claims[0].ChainHash, claims[1].ChainHash)
 	assert.NoError(t, o1verify.CheckExecutionClaims(claims))
+}
+
+// Inputs that differ in their bytes and not in what the evaluator sees give one verdict and two bindings.
+func TestWP4E2E_RealEngineAnotherInputWithTheSameVerdict(t *testing.T) {
+	_, pin := realEvaluator(t)
+	keep := func(o []byte) ([]byte, error) {
+		return json.Marshal(keepAnswer{OK: true, Digest: boundrecord.Digest(o)})
+	}
+	var records []boundrecord.Record
+	for _, spaced := range []string{"", "\n"} {
+		input := bindInput("prod-vcn")
+		observation, err := base64.StdEncoding.DecodeString(input["observation_b64"].(string))
+		require.NoError(t, err)
+		input["observation_b64"] = base64.StdEncoding.EncodeToString(append(observation, spaced...))
+		raw, err := json.Marshal(input)
+		require.NoError(t, err)
+		bound, berr := bindmodule.Bind(raw, evaluateNatively(t, pin), keep)
+		require.Nil(t, berr)
+		records = append(records, recordOf(t, bound))
+	}
+	assert.Equal(t, records[0].Result.VerdictDigest, records[1].Result.VerdictDigest)
+	assert.NotEqual(t, records[0].Input.Observation.Digest, records[1].Input.Observation.Digest)
+	assert.NotEqual(t, records[0].Input.Digest(), records[1].Input.Digest())
+	assert.NotEqual(t, records[0].BindingDigest, records[1].BindingDigest)
 }
 
 // A second evaluator with other bytes is accepted by a policy entry alone and refused without one: here the same engine
@@ -183,11 +212,13 @@ func TestWP4E2E_RealEngineSecondBinaryNeedsAPolicyEntry(t *testing.T) {
 	run, err := runBinding(t, bindingRun{host: host, pin: second, granted: true, guest: wasm, operation: "bind", payload: bindInput("prod-vcn"), mutate: reactorProfile})
 	require.NoError(t, err)
 	assert.Empty(t, run.load(t).verify().Problems)
+	exportRun(t, "second-evaluator", run, o1verify.AcceptanceAccepted)
 
 	run, err = runBinding(t, bindingRun{host: host, pin: first, granted: true, guest: wasm, operation: "bind", payload: bindInput("prod-vcn"), mutate: reactorProfile})
 	require.ErrorContains(t, err, "EVALUATOR_UNAUTHORIZED")
 	assert.NotEqual(t, cabinet.ExecutionSucceeded, run.art.Steps[0].Outcome.Execution)
 	assert.Empty(t, run.load(t).verify().Problems, "the refusal is a verified unsuccessful execution")
+	exportRun(t, "second-evaluator-refused", run, o1verify.AcceptanceNotAccepted)
 }
 
 // evaluateNatively answers the module's call from the same binary, outside the Relay.

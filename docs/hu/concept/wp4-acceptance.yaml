@@ -1,0 +1,14 @@
+tags:
+  - doc
+  - testing
+  - wasm
+related_nodes:
+  - docs/hu/concept/wp4-evaluation-evidence
+category:
+  - concept
+  - testing
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  WP-4 elfogadási megfeleltetés: a szerződés 10. szakaszának vektorai, a hozzájuk tartozó tesztek és futási bizonyítékok, az érvényesen aláírt, tartalmilag hibás láncok ellenpróbái, az ismert korlát és a nem állított tulajdonságok.
