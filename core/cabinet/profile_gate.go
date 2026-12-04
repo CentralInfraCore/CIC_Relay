@@ -15,9 +15,10 @@ import (
 //
 // With generic dispatch on and a binding for the module, the step passes this gate: the operation must be one the manifest
 // declared AND the profile has; its effect (static, or resolved from a declared request field with the profile's default)
-// must be allowed by the operator's effect policy; the request must be within the profile's byte limit. The decision is
-// recorded with a digest, allowed or denied alike, and reaches the ProofTrace V2 artifact. A refusal here happens BEFORE the
-// execution phase: the step is REJECTED, never executed.
+// must be allowed by the operator's effect policy; the request must be within the profile's byte limit. A denial is recorded
+// with a digest, and so is the permission of a step that goes on to execute; both reach the ProofTrace V2 artifact. A refusal
+// here happens BEFORE the execution phase: the step is REJECTED, never executed. A permitted but not executable request is
+// REJECTED with its code and carries no authorization decision (NOT_EVALUATED).
 //
 // The request and the response are also validated against the schema BODIES the profile names (id and digest), through the
 // operator's PayloadValidator (WithPayloadValidator). Pinning an id and a digest proves which schema is meant; only the
@@ -200,12 +201,16 @@ func (c *cabinetService) profileGateFor(ctx context.Context, m *ModuleDescriptor
 				Detail: fmt.Sprintf("operation %q may not ask for an evaluation: %s", op.Name, reason)}
 		}
 	}
-	rec.stepDecision(c.decisionRecord(ctx, m, b, op, effect, via, allowed, AuthorizationAllowed, reason, ex))
+	// Permission and executability are separate questions. A request that can not be executed (no schema body, a payload that
+	// does not conform or is over the limit) is refused here, and no ALLOWED decision is issued for it: an ALLOWED decision is
+	// only recorded for a step that enters execution.
 	g, err := c.gateLimits(b, op, input)
-	if g != nil {
-		g.grant = grant
+	if err != nil {
+		return nil, err
 	}
-	return g, err
+	rec.stepDecision(c.decisionRecord(ctx, m, b, op, effect, via, allowed, AuthorizationAllowed, reason, ex))
+	g.grant = grant
+	return g, nil
 }
 
 // gateLimits applies the profile's request ceiling and returns the response ceiling and the timeout for the run.

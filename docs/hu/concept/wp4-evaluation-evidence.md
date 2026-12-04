@@ -32,6 +32,11 @@ Elvetett alternatíva: új aláírói szerep a trust bundle-ben. Az kulcshoz adn
 - **WP4-LIFE-5.** Korlátok: a példány időkorlátja, a profil `limits.timeout_ms` értékével tovább szűkítve, és a hívó megszakítása. Memória: egy példány lineáris memóriája legfeljebb `default_memory_pages` (64 KiB-os) lap, beállítás nélkül 4096 (256 MiB); 65536 feletti érték indulási hiba. A korlát az inicializálásra és a műveletre egyaránt áll: ennél nagyobb kezdő memóriát deklaráló modul nem példányosítható, a `memory.grow` a korlát felett elutasított. Profilonkénti memóriakorlát nincs; a WASM-on kívüli host-memóriát ez nem korlátozza.
 - **WP4-LIFE-6.** Bizonyítás a meglévő mechanizmusokkal: az alkalmazott életciklus-policyt a lépés `executed.profile.digest`-je, illetve a jogosítási rekord `profile_digest`-je köti (a profil bájtjai tartalmazzák). Sikertelen inicializálás: `FAILED` lépés a végrehajtott identitással, kimenet és host-interakció nélkül — a modul kódja elindult, ezért a megengedő jogosítás mellett ez nem `REJECTED`. A fenti kód a hívás hibájában jelenik meg; a meglévő artifact-alak `FAILED` lépésen nem hordoz kódot. Sikeres lépés egy ilyen profil alatt a host állítása arról, hogy az inicializálás lefutott; külön rekordot nem kap.
 
+### Jogosítás és végrehajthatóság (WP4-GATE)
+
+- **WP4-GATE-1.** A jogosítás és a végrehajthatóság külön kérdés. `ALLOWED` döntés csak végrehajtásba lépő lépéshez készül. Az effekt- és moduljogosítás elutasítása változatlanul `DENIED` döntés, `REJECTED` lépéssel.
+- **WP4-GATE-2.** A megengedett, de nem végrehajtható kérés (`SCHEMA_VALIDATION_UNCONFIGURED`, `SCHEMA_UNAVAILABLE`, `REQUEST_SCHEMA_INVALID`, `REQUEST_TOO_LARGE`) `REJECTED` lépés a saját kódjával, jogosítási döntés nélkül (`NOT_EVALUATED`). Az artifact ilyenkor nem állítja, hogy a hívás megengedett volt, és nem is tagadja. A verifier szabályai változatlanok: `ALLOWED` döntés `REJECTED` lépés mellett továbbra is hiba.
+
 ## 3. Kiértékelő-policy (WP4-POL)
 
 Szigorú JSON, zárt kulcskészlettel; ismeretlen kulcs elutasítás.
