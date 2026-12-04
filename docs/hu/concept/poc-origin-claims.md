@@ -33,3 +33,15 @@ Következmény: ma **egyetlen artifact sem kaphat** `full_acceptance` = `ACCEPTE
 ## Állítási határ
 
 A kiértékelési állítások a `steps`-ben felsorolt lépésekre vonatkoznak. Az eredet-állítások bevezetésekor meg kell kötni, hogy a teljes elfogadáshoz mely lépéseket kell lefedniük. A `proof_chain_integrity` nem mond semmit a bemenetek eredetéről. A verifier saját identitása továbbra is önbevallás (WP4-VER-A).
+
+## Eredményséma-kompatibilitás
+
+A közzétett `cic:o1:verification-result` séma zárt, és **nem változik**: nem lazítjuk.
+
+| Verifier verzió | Eredmény a közzétett sémához képest |
+|---|---|
+| `1`, `2` | elfogadja |
+| `3` | **nem fogadja el:** új tagok `claims`, `full_acceptance`; a `claims` elemei `id`, `status`, `mandatory`, `reason`, `steps` |
+| `4` | **nem fogadja el:** a `3`-as tagjai, továbbá a `claims` elemein `basis`, és új `reason` értékek ([`poc-observation-origin.md`](poc-observation-origin.md)) |
+
+Aki a `3`-as vagy `4`-es eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.

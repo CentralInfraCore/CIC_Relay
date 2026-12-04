@@ -14,6 +14,14 @@
 
 A megőrzött törzs érzékeny adatot tartalmazhat. Válaszfejléc és kérés nem kerül a tárba. Hozzáférés-védelem: a fájlrendszer jogosultságai a trace könyvtáron; **titkosítás nyugalomban, törlési és megőrzési rend nincs implementálva**, ezek az operátor feladatai. Redakció nincs, mert a digestet elrontaná. Az exportált csomag a törzset tartalmazza.
 
+## Előfeltétel valódi szolgáltatói adat előtt (tulajdonosi döntés, 2026-12-04)
+
+Az elfogadási hatókör **szintetikus** tesztadat. Valódi OCI-válasz megőrzése (`retain_response` valódi hozzáféréssel) előtt az operátornak biztosítania kell, és egyik sincs a Relayben implementálva:
+
+- hozzáférés-védelem a trace könyvtáron és minden exportált csomagon;
+- titkosított tárolás nyugalomban;
+- megőrzési és törlési rend.
+
 ## A verifier lánca
 
 Minden sikeres kiértékelt lépésre, a kötött rekord megfigyeléséből:
