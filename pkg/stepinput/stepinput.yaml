@@ -4,7 +4,7 @@ description: 'Package stepinput builds the input of a workflow step from several
   from a declaration written in the step text: {target=key[.member][#b64], ...}. Read checks the data path of a
   workflow, Admit refuses anything a decoder would silently change (numbers outside cic-poc-numeric/1, repeated
   keys, invalid text), Compose builds the canonical bytes. The workflow
-  execution calls it; no verifier does yet.'
+  execution and the verifier call it.'
 tags:
 - core
 category: []

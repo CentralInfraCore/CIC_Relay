@@ -103,6 +103,8 @@ type Result struct {
 	evaluated []int
 	// origin is the outcome of the observation binding over the evaluated steps
 	origin observationOrigin
+	// composition is the outcome of the check of the composed step inputs
+	composition inputComposition
 }
 
 // Attestation is the persistence attestation as carried by the persistence object.
@@ -158,6 +160,9 @@ type Options struct {
 	// AcceptedRealizationContexts are the realization context digests the operator pinned (ORIGIN-1); none: no observation
 	// is bound.
 	AcceptedRealizationContexts []string
+	// AcceptedStepTexts are the sha256:<hex> digests of the step texts the operator accepts as a data flow (IC-9); none: no
+	// input composition is established.
+	AcceptedStepTexts []string
 	// PriorClaims are the execution identities of artifacts the caller verified before (WP4-EXEC-3).
 	PriorClaims []ExecutionClaim
 }
@@ -438,6 +443,7 @@ func Verify(doc []byte, opt Options) Result {
 	checkDecisions(art, steps, opt, &res, fail)
 	checkExecutionIdentity(steps, opt, &res, fail)
 	checkEvaluations(art, steps, opt, &res, fail)
+	res.composition = checkComposition(steps, opt, fail)
 	if claim, ok := ClaimOf(doc, opt.ExecutionContexts); ok {
 		if err := CheckExecutionClaims(append(slices.Clone(opt.PriorClaims), claim)); err != nil {
 			fail("%v", err)
@@ -565,7 +571,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }

@@ -51,6 +51,11 @@ const (
 	ClaimResponseHeaders = "observation_response_headers"
 	// ClaimObservationTime: the observation time is a trustworthy time.
 	ClaimObservationTime = "observation_time"
+	// ClaimInputComposition: the input of every composing step is the pinned declaration over what this execution produced
+	// and, for caller members, over its workflow input, in the retained canonical bytes.
+	ClaimInputComposition = "step_input_composition"
+	// ClaimSourceTokens: the numbers of the composed sources were first written as the retained bytes write them.
+	ClaimSourceTokens = "composition_source_tokens"
 	// ClaimProviderAttestation: the provider itself attested the observation.
 	ClaimProviderAttestation = "provider_attestation"
 	// ClaimIndependentTime: an independent party shows when the signatures existed.
@@ -69,10 +74,12 @@ type Claim struct {
 	Steps []int `json:"steps,omitempty"`
 	// Basis names the operator pins an established claim rests on.
 	Basis []string `json:"basis,omitempty"`
+	// Members says where each member of the composed inputs comes from; only on an established composition claim.
+	Members []ComposedMember `json:"members,omitempty"`
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int, origin observationOrigin) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -102,6 +109,14 @@ func claims(verdict string, evaluated []int, origin observationOrigin) []Claim {
 			observation = open(ClaimObservationResponse, true, origin.reason)
 		}
 	}
+	composition := fromEvidence(ClaimInputComposition)
+	if verified {
+		if composed.reason == "" {
+			composition.Steps, composition.Basis, composition.Members = composed.steps, composed.basis, composed.members
+		} else {
+			composition = open(ClaimInputComposition, true, composed.reason)
+		}
+	}
 	return []Claim{
 		fromEvidence(ClaimProofChain),
 		fromEvaluation(ClaimEvaluator),
@@ -110,6 +125,8 @@ func claims(verdict string, evaluated []int, origin observationOrigin) []Claim {
 		open(ClaimMaterialization, true, ReasonNoCheck),
 		open(ClaimSchemaAdmission, true, ReasonNoCheck),
 		observation,
+		composition,
+		open(ClaimSourceTokens, false, ReasonNoRawEvidence),
 		open(ClaimEffectiveConfig, false, ReasonNoCheck),
 		open(ClaimResponseHeaders, false, ReasonNoCheck),
 		open(ClaimObservationTime, false, ReasonNoCheck),

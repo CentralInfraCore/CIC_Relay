@@ -296,3 +296,19 @@ func TestAdmitDecodedTakesNoNumber(t *testing.T) {
 	_, err = AdmitDecoded(make(chan int))
 	assert.Equal(t, CodeText, code(err))
 }
+
+func TestFromText(t *testing.T) {
+	for text, want := range map[string]Step{
+		"a@1.0.f(input)":                     {Input: "input", Output: "result"},
+		"a@1.0.f({a=x, b=input.c}) -> bound": {Input: "{a=x, b=input.c}", Output: "bound"},
+		"a.f(x) ->  spaced ":                 {Input: "x", Output: "spaced"},
+	} {
+		s, err := FromText(text)
+		require.NoError(t, err, text)
+		assert.Equal(t, want, s, text)
+	}
+	for _, text := range []string{"a.f x", "a.f(x", "a.f x)", "a.f(x) -> ", ""} {
+		_, err := FromText(text)
+		assert.Equal(t, CodeSyntax, code(err), text)
+	}
+}
