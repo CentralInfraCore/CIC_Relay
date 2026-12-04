@@ -415,11 +415,13 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			normalizedFn := strings.ToLower(step.FunctionName)
 
 			var dataResult, errorResult string
+			scope := evaluationScope(ctx, normalizedFn, gate, gateEnvelope{workflowID: in.WorkflowID, stepIndex: stepIndex, inputDigest: "sha256:" + inputHash})
+			stepCtx := withEvaluationScope(ctx, scope)
 			if gate != nil {
 				// --- PROFILE-DRIVEN GENERIC DISPATCH (WP-03, off unless WithGenericDispatch(true)) ---
 				// Exact operation identity (D-7); the gate already checked the manifest op-set, the effect and the request
 				// ceiling. The response ceiling and the timeout are enforced around the call.
-				runCtx := withEvaluationGrant(ctx, gate.grant)
+				runCtx := stepCtx
 				if gate.timeout > 0 {
 					var cancel context.CancelFunc
 					runCtx, cancel = context.WithTimeout(runCtx, gate.timeout)
@@ -438,16 +440,20 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 				// --- LEGACY FOUR-OP DISPATCH (the Relay's built-in core lifecycle profile) ---
 				switch normalizedFn {
 				case "init":
-					dataResult, errorResult = host.Init(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Init(stepCtx, authContextJson, string(inputJson))
 				case "process":
-					dataResult, errorResult = host.Process(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Process(stepCtx, authContextJson, string(inputJson))
 				case "get":
-					dataResult, errorResult = host.Get(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Get(stepCtx, authContextJson, string(inputJson))
 				case "notify":
-					dataResult, errorResult = host.Notify(ctx, authContextJson, string(inputJson))
+					dataResult, errorResult = host.Notify(stepCtx, authContextJson, string(inputJson))
 				default:
 					execErr = fmt.Errorf("WASM module %q does not support operation %q", step.ComponentID, step.FunctionName)
 				}
+			}
+
+			if everr := evaluationFailure(scope); everr != nil {
+				execErr, dataResult, errorResult = everr, "", ""
 			}
 
 			if execErr == nil {

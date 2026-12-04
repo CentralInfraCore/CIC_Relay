@@ -26,6 +26,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"centralrelay/pkg/evalrecord"
 )
 
 // Dimension values of a VerificationResult.
@@ -293,10 +295,35 @@ func ChainHash(doc []byte) (string, error) {
 	return sha(in), nil
 }
 
+// evaluationDigest reads one archived evaluation record, {"CICEVALINTv1": "<exact bytes>"}, at position want and returns
+// the digest of its bytes. Anything else under that member, or a record that names another position, is refused.
+func evaluationDigest(want int, raw any, members int) (string, error) {
+	text, ok := raw.(string)
+	if !ok || members != 1 {
+		return "", fmt.Errorf("record %d: an archived %s record is that one member holding its bytes", want, evalrecord.Header)
+	}
+	rec, err := evalrecord.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("record %d: %w", want, err)
+	}
+	if rec.Seq != want {
+		return "", fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
+	}
+	return sha([]byte(text)), nil
+}
+
 // InteractionsDigest recomputes the CICHOSTINTv1 list digest from the records (sequence contiguous from 0).
 func InteractionsDigest(records []map[string]any) (string, error) {
 	lines := []string{"CICHOSTINTv1", "count=" + strconv.Itoa(len(records))}
 	for want, r := range records {
+		if raw, sealed := r[evalrecord.Header]; sealed {
+			d, err := evaluationDigest(want, raw, len(r))
+			if err != nil {
+				return "", err
+			}
+			lines = append(lines, fmt.Sprintf("%d:%s", want, d))
+			continue
+		}
 		seq, _ := walk(r, "seq")
 		s, err := scalar(seq, seq != nil)
 		if err != nil || s != strconv.Itoa(want) {

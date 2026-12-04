@@ -59,7 +59,7 @@ func TestTraceSourceHostInteractionsAreScopedPerStep(t *testing.T) {
 
 	recs, ok := src.Interactions(dA)
 	require.True(t, ok)
-	want, err := hostsign.InteractionsDigest(recs)
+	want, err := hostsign.ItemsDigest(recs)
 	require.NoError(t, err)
 	assert.Equal(t, want, dA)
 

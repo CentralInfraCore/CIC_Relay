@@ -105,7 +105,7 @@ type traceSource struct {
 	protected  map[string]bool
 
 	mu      sync.Mutex
-	archive map[string][]hostsign.Record // interaction-list digest -> its records, for persistence and the verifier
+	archive map[string][]hostsign.Item // interaction-list digest -> its records, for persistence and the verifier
 	// decisions and contexts keep the records behind the digests the artifact references, so that a verifier can check their content.
 	decisions map[string]cabinet.AuthorizationRecordV2
 	contexts  map[string]map[string]string
@@ -117,7 +117,7 @@ func newTraceSource(ids *identityRegistry, trustMode string, protected []string)
 	for _, id := range protected {
 		p[id] = true
 	}
-	return &traceSource{identities: ids, trustMode: trustMode, protected: p, archive: map[string][]hostsign.Record{}, decisions: map[string]cabinet.AuthorizationRecordV2{}, contexts: map[string]map[string]string{}}
+	return &traceSource{identities: ids, trustMode: trustMode, protected: p, archive: map[string][]hostsign.Item{}, decisions: map[string]cabinet.AuthorizationRecordV2{}, contexts: map[string]map[string]string{}}
 }
 
 // ExecutedIdentity implements cabinet.TraceV2Source. ok=false: the module was not admitted with a profile binding, or the
@@ -203,8 +203,8 @@ func (s *traceSource) HostInteractions(ctx context.Context, _ cabinet.ExecutionG
 	if !ok {
 		return cabinet.EmptyHostInteractionsDigestV2(), 0
 	}
-	recs := log.Records()
-	d, err := hostsign.InteractionsDigest(recs)
+	recs := log.Items()
+	d, err := hostsign.ItemsDigest(recs)
 	if err != nil {
 		// a list that cannot be digested is not evidence: claim none rather than a wrong digest (it cannot happen for
 		// records the engine wrote, which are contiguous from 0)
@@ -217,7 +217,7 @@ func (s *traceSource) HostInteractions(ctx context.Context, _ cabinet.ExecutionG
 }
 
 // Interactions returns the archived records of an interaction-list digest.
-func (s *traceSource) Interactions(digest string) ([]hostsign.Record, bool) {
+func (s *traceSource) Interactions(digest string) ([]hostsign.Item, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.archive[digest]
@@ -297,7 +297,7 @@ func (s *traceSource) persist(dir string, a *cabinet.ProofArtifactV2) (string, e
 	if err != nil {
 		return "", err
 	}
-	lists := map[string][]hostsign.Record{}
+	lists := map[string][]hostsign.Item{}
 	for _, st := range a.Steps {
 		if recs, ok := s.Interactions(st.References.HostInteractions.Digest); ok {
 			lists[st.References.HostInteractions.Digest] = recs

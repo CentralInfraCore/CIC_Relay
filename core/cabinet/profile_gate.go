@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"sort"
 	"time"
+
+	"centralrelay/pkg/evalpolicy"
 )
 
 // INT-06/07: the runtime consumption of an admitted ABI-profile binding, before a step is dispatched.
@@ -102,7 +104,8 @@ type profileGate struct {
 	maxResponse int
 	timeout     time.Duration
 	validator   PayloadValidator
-	grant       *EvaluationGrant // set only for an evaluate operation that was granted
+	module      evalpolicy.Module  // the bound module release
+	grant       *evalpolicy.Policy // set only for an evaluate operation that was granted
 }
 
 // authzDecision is the recorded decision of a step: the outcome and the full record the digest is taken over.
@@ -188,9 +191,9 @@ func (c *cabinetService) profileGateFor(ctx context.Context, m *ModuleDescriptor
 			Detail: fmt.Sprintf("operation %q has effect %q (%s), which the operator's policy %v does not allow", op.Name, effect, via, allowed)}
 	}
 	reason := "effect_allowed"
-	var grant *EvaluationGrant
+	var grant *evalpolicy.Policy
 	if op.HostBoundary == HostBoundaryEvaluate {
-		if grant, reason = c.grantEvaluation(ctx, m, b, op, ex); grant == nil {
+		if grant, reason = c.grantEvaluation(ctx, m, b, op); grant == nil {
 			rec.stepDecision(c.decisionRecord(ctx, m, b, op, effect, via, allowed, AuthorizationDenied, reason, ex))
 			return nil, &ProfileGateError{Phase: RejectionPhasePolicy, Code: CodeBindingModuleUnauthorized, base: ErrInvalid,
 				Detail: fmt.Sprintf("operation %q may not ask for an evaluation: %s", op.Name, reason)}
@@ -206,7 +209,7 @@ func (c *cabinetService) profileGateFor(ctx context.Context, m *ModuleDescriptor
 
 // gateLimits applies the profile's request ceiling and returns the response ceiling and the timeout for the run.
 func (c *cabinetService) gateLimits(b *ModuleProfileBinding, op AbiOperation, input interface{}) (*profileGate, error) {
-	g := &profileGate{op: op, validator: c.payloadValidator}
+	g := &profileGate{op: op, validator: c.payloadValidator, module: moduleOf(b)}
 	if c.payloadValidator == nil {
 		return nil, &ProfileGateError{Phase: RejectionPhasePolicy, Code: CodeSchemaValidationUnconfigured, base: ErrInvalid,
 			Detail: fmt.Sprintf("operation %q needs its request and response validated against the profile's schemas and no payload validator is configured", op.Name)}

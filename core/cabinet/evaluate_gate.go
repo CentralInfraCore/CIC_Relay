@@ -5,14 +5,14 @@ package cabinet
 
 import (
 	"context"
-	"sync/atomic"
 
+	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalpolicy"
 )
 
 // WP4-AUTH: the "evaluate" host boundary. An operation with it is dispatched only for a module release the operator's
-// evaluator policy grants binding:evaluate to, and only inside a recorded execution; the dispatch context then carries the
-// grant a host function checks. The grant opens this one boundary and adds no other capability.
+// evaluator policy grants binding:evaluate to, and only inside a recorded execution; the evaluation scope of the dispatch
+// context then carries the policy. The grant opens this one boundary and adds no other capability.
 
 // HostBoundaryEvaluate is the ABI-profile host boundary of an evaluation operation.
 const HostBoundaryEvaluate = "evaluate"
@@ -42,54 +42,64 @@ func WithEvaluatorPolicy(p *evalpolicy.Policy) CabinetOption {
 	return func(s *cabinetService) { s.evaluatorPolicy = p }
 }
 
-// EvaluationGrant is the permission of one step of one execution to ask for one evaluation. The cabinet creates it after the
-// authorization decision; a host function reads it from the context of the call and from nowhere else.
-type EvaluationGrant struct {
-	// ExecutionID is the identity of the execution.
-	ExecutionID string
-	// WorkflowID is the workflow of the step.
-	WorkflowID string
-	// StepIndex is the position of the step.
-	StepIndex int
-	// InputDigest is the digest of the step's input.
-	InputDigest string
-	// Module is the module release the grant was given to.
-	Module evalpolicy.Module
-	// Policy is the admitted policy the grant was taken from.
-	Policy *evalpolicy.Policy
+// evaluationScopeKey is the context key of the scope. It is private: only the cabinet puts a scope into a context.
+type evaluationScopeKey struct{}
 
-	attempted atomic.Bool
+// EvaluationScopeFrom returns the evaluation scope of the running step; ok=false outside a recorded step.
+func EvaluationScopeFrom(ctx context.Context) (*evalhost.Scope, bool) {
+	s, ok := ctx.Value(evaluationScopeKey{}).(*evalhost.Scope)
+	return s, ok
 }
 
-// Claim takes the step's one evaluation attempt (WP4-FAIL-1a): true for the first caller only.
-func (g *EvaluationGrant) Claim() bool { return g.attempted.CompareAndSwap(false, true) }
-
-// evaluationGrantKey is the context key of the grant. It is private: only the cabinet puts a grant into a context.
-type evaluationGrantKey struct{}
-
-// EvaluationGrantFrom returns the grant of the running step; ok=false if the step holds none.
-func EvaluationGrantFrom(ctx context.Context) (*EvaluationGrant, bool) {
-	g, ok := ctx.Value(evaluationGrantKey{}).(*EvaluationGrant)
-	return g, ok
+// evaluationScope builds the scope of one recorded step: what an evaluation record of this step must say, and the policy if
+// the step was granted an evaluation. A step of an unrecorded run has none.
+func evaluationScope(ctx context.Context, operation string, gate *profileGate, ex gateEnvelope) *evalhost.Scope {
+	executionID, recorded := ExecutionIDFrom(ctx)
+	if !recorded {
+		return nil
+	}
+	s := &evalhost.Scope{ExecutionID: executionID, WorkflowID: ex.workflowID, StepIndex: ex.stepIndex, InputDigest: ex.inputDigest, Operation: operation}
+	if gate != nil {
+		s.Operation, s.EnvelopeDigest, s.ProfileDigest = gate.op.Name, gate.module.EnvelopeDigest, gate.module.ProfileDigest
+		s.Policy = gate.grant
+	}
+	return s
 }
 
-// withEvaluationGrant returns ctx carrying g; a nil grant leaves ctx as it is.
-func withEvaluationGrant(ctx context.Context, g *EvaluationGrant) context.Context {
-	if g == nil {
+// withEvaluationScope returns ctx carrying s; a nil scope leaves ctx as it is.
+func withEvaluationScope(ctx context.Context, s *evalhost.Scope) context.Context {
+	if s == nil {
 		return ctx
 	}
-	return context.WithValue(ctx, evaluationGrantKey{}, g)
+	return context.WithValue(ctx, evaluationScopeKey{}, s)
+}
+
+// evaluationFailure is the error of a step whose evaluation did not succeed: a refused or failed call, or a granted step that
+// asked for none. The guest can not turn it into a success (WP4-FAIL-1).
+func evaluationFailure(s *evalhost.Scope) error {
+	if s == nil {
+		return nil
+	}
+	code := s.Failure()
+	if code == "" {
+		return nil
+	}
+	return &ProfileGateError{Phase: RejectionPhaseDispatch, Code: code, base: ErrInvalid, Detail: "the step's evaluation did not succeed"}
+}
+
+// moduleOf is the module release a binding stands for, as a policy names it.
+func moduleOf(b *ModuleProfileBinding) evalpolicy.Module {
+	return evalpolicy.Module{EnvelopeDigest: b.EnvelopeDigest, ProfileID: b.ProfileID, ProfileDigest: b.ProfileDigest}
 }
 
 // grantEvaluation decides whether the step may ask for an evaluation (WP4-AUTH-2): a policy, a recorded execution, an
 // authenticated principal, a module whose executed identity is authenticated under the bound envelope, and a policy entry
-// for exactly that envelope and profile. It returns the grant, or the reason of the refusal.
-func (c *cabinetService) grantEvaluation(ctx context.Context, m *ModuleDescriptor, b *ModuleProfileBinding, op AbiOperation, ex gateEnvelope) (*EvaluationGrant, string) {
+// for exactly that envelope and profile. It returns the policy the grant is taken from, or the reason of the refusal.
+func (c *cabinetService) grantEvaluation(ctx context.Context, m *ModuleDescriptor, b *ModuleProfileBinding, op AbiOperation) (*evalpolicy.Policy, string) {
 	if c.evaluatorPolicy == nil {
 		return nil, reasonNoEvaluatorPolicy
 	}
-	executionID, recorded := ExecutionIDFrom(ctx)
-	if !recorded || c.traceV2 == nil {
+	if _, recorded := ExecutionIDFrom(ctx); !recorded || c.traceV2 == nil {
 		return nil, reasonNotRecorded
 	}
 	if _, ok := PrincipalFrom(ctx); !ok {
@@ -99,10 +109,8 @@ func (c *cabinetService) grantEvaluation(ctx context.Context, m *ModuleDescripto
 	if !ok || id.TrustState != TrustStateAuthenticated || id.EnvelopeDigest == nil || *id.EnvelopeDigest != b.EnvelopeDigest {
 		return nil, reasonNotAuthenticated
 	}
-	module := evalpolicy.Module{EnvelopeDigest: b.EnvelopeDigest, ProfileID: b.ProfileID, ProfileDigest: b.ProfileDigest}
-	if !c.evaluatorPolicy.MayEvaluate(module) {
+	if !c.evaluatorPolicy.MayEvaluate(moduleOf(b)) {
 		return nil, reasonNotGranted
 	}
-	return &EvaluationGrant{ExecutionID: executionID, WorkflowID: ex.workflowID, StepIndex: ex.stepIndex, InputDigest: ex.inputDigest,
-		Module: module, Policy: c.evaluatorPolicy}, reasonEvaluateGranted
+	return c.evaluatorPolicy, reasonEvaluateGranted
 }

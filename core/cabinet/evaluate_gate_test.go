@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalpolicy"
 
 	"github.com/stretchr/testify/assert"
@@ -64,31 +65,34 @@ func authenticatedCtx() context.Context {
 	return WithPrincipal(context.Background(), Principal{ID: "binder-1", Method: "bearer", Type: PrincipalTypeService})
 }
 
-func TestAGrantedEvaluateStepCarriesOneAttempt(t *testing.T) {
+func TestAGrantedEvaluateStepFailsUnlessItsEvaluationSucceeds(t *testing.T) {
 	f := newEvalFixture(t)
 	p := grantPolicy(t, f.module)
 	WithEvaluatorPolicy(p)(f.svc)
-	var grant *EvaluationGrant
-	var claims []bool
+	var scope *evalhost.Scope
 	f.host.On("Call", mock.Anything, "describe", mock.Anything, mock.Anything).Run(func(a mock.Arguments) {
-		g, ok := EvaluationGrantFrom(a.Get(0).(context.Context))
+		ctx := a.Get(0).(context.Context)
+		got, ok := EvaluationScopeFrom(ctx)
 		require.True(t, ok)
-		grant, claims = g, []bool{g.Claim(), g.Claim()}
-		id, ok := ExecutionIDFrom(a.Get(0).(context.Context))
+		scope = got
+		id, ok := ExecutionIDFrom(ctx)
 		require.True(t, ok)
-		assert.Equal(t, id, g.ExecutionID)
+		assert.Equal(t, id, got.ExecutionID)
 	}).Return(`{"data":"d"}`, "null").Once()
 
-	require.NoError(t, f.run(t, authenticatedCtx()))
-	require.NotNil(t, grant)
-	assert.Equal(t, []bool{true, false}, claims, "one attempt per step")
-	assert.Equal(t, f.module, grant.Module)
-	assert.Same(t, p, grant.Policy)
-	assert.Equal(t, 0, grant.StepIndex)
-	assert.NotEmpty(t, grant.WorkflowID)
+	// the guest reports success but never asked: the step fails (WP4-FAIL-1)
+	requireGateError(t, f.run(t, authenticatedCtx()), RejectionPhaseDispatch, evalhost.CodeMissing)
+	require.NotNil(t, scope)
+	assert.Same(t, p, scope.Policy)
+	assert.Equal(t, "describe", scope.Operation)
+	assert.Equal(t, f.module.EnvelopeDigest, scope.EnvelopeDigest)
+	assert.Equal(t, f.module.ProfileDigest, scope.ProfileDigest)
+	assert.Equal(t, 0, scope.StepIndex)
+	assert.NotEmpty(t, scope.WorkflowID)
 	require.Len(t, f.arts, 1)
-	assert.Equal(t, f.arts[0].Steps[0].InputDigest, grant.InputDigest)
+	assert.Equal(t, f.arts[0].Steps[0].InputDigest, scope.InputDigest)
 	assert.Equal(t, AuthorizationAllowed, f.arts[0].Steps[0].Outcome.Authorization)
+	assert.Equal(t, ExecutionFailed, f.arts[0].Steps[0].Outcome.Execution)
 }
 
 func TestAnEvaluateStepIsRefusedBeforeExecutionWithoutEveryCondition(t *testing.T) {
@@ -134,8 +138,8 @@ func TestAnEvaluateStepIsRefusedBeforeExecutionWithoutEveryCondition(t *testing.
 				ctx = newExecution(ctx)
 			}
 			op, _ := b.Operation("describe")
-			grant, reason := f.svc.grantEvaluation(ctx, mod, b, op, gateEnvelope{})
-			assert.Nil(t, grant)
+			granted, reason := f.svc.grantEvaluation(ctx, mod, b, op)
+			assert.Nil(t, granted)
 			assert.Equal(t, c.reason, reason)
 
 			requireGateError(t, f.run(t, c.ctx), RejectionPhasePolicy, CodeBindingModuleUnauthorized)
@@ -156,16 +160,25 @@ func (s envelopeSource) ExecutedIdentity(m *ModuleDescriptor, dispatched string)
 	return id, ok
 }
 
-func TestAnOrdinaryStepCarriesNoGrant(t *testing.T) {
+func TestAnOrdinaryStepIsNotGrantedAnEvaluation(t *testing.T) {
 	svc, host, _, _ := gateSvc(t, []string{EffectLocal})
 	WithEvaluatorPolicy(grantPolicy(t))(svc)
 	host.On("Call", mock.Anything, "describe", mock.Anything, mock.Anything).Run(func(a mock.Arguments) {
-		_, ok := EvaluationGrantFrom(a.Get(0).(context.Context))
-		assert.False(t, ok)
+		scope, ok := EvaluationScopeFrom(a.Get(0).(context.Context))
+		require.True(t, ok, "a recorded step has a scope, so that even a refused call can be recorded")
+		assert.Nil(t, scope.Policy)
+		assert.Empty(t, scope.Failure())
 	}).Return(`{"data":"d"}`, "null").Once()
 	_, err := runWith(t, svc, "describe", map[string]any{"k": "v"})
 	require.NoError(t, err)
 	host.AssertExpectations(t)
+}
+
+func TestAnUnrecordedStepHasNoScope(t *testing.T) {
+	assert.Nil(t, evaluationScope(context.Background(), "x", nil, gateEnvelope{}))
+	_, ok := EvaluationScopeFrom(withEvaluationScope(context.Background(), nil))
+	assert.False(t, ok)
+	assert.NoError(t, evaluationFailure(nil))
 }
 
 func TestTheEvaluateBoundaryHasALocalEffectOnly(t *testing.T) {

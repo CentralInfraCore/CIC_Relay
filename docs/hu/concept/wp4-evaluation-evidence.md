@@ -78,6 +78,9 @@ A meglévő azonosítók vizsgálata: a `workflow_id` a workflow-definíciót ne
   `decision` ∈ `allowed | denied | failed`; `interaction_id` = `<execution_id>/<step_index>/<seq>`; `intent.binding_digest` a bemeneti kötés digestje.
 - **WP4-HOST-5.** A rekord digestje a bájtok sha256-ja, és a meglévő `host_interactions` lista-digestbe (`CICHOSTINTv1`) `seq` szerint, a többi rekorddal közös, hézagmentes sorszámozásban kerül. A lánc formátuma nem változik.
 
+- **WP4-HOST-6 (a hívás alakja).** Kérés: szigorú JSON, pontosan `contract_id`, `input_binding_b64` (a bemeneti kötés kanonikus bájtjai) és `request_b64`. Válasz: `ok`, hiba esetén `code`; elfogadott kiértékelésnél a nyers válasz, a verdikt, a host által számított digestek, a bináris pinje és a kiértékelő tájékoztató önbevallása. A válasz végrehajtást azonosító adatot nem tartalmaz (WP4-EXEC-4). Rögzített lépés minden hívása rekordot kap; ha a rekord nem írható, a válasz nem adható ki (`EVALUATION_NOT_RECORDED`).
+- **WP4-HOST-7 (a lista archív alakja).** Az interaction lista fájljában a kiértékelési rekord egyetlen tagú objektum: `{"CICEVALINTv1": "<a rekord pontos bájtjai>"}`. A listadigest sora a bájtok sha256-ja. További tag, hibás bájtalak vagy a pozíciótól eltérő `seq` elutasítás. Kizárólag küldési rekordokból álló lista digestje változatlan.
+
 ## 7. A kimenet és a bizonyíték tárolása (WP4-OUT, WP4-STORE)
 
 - **WP4-OUT-1.** A kötési lépés kimenete:
