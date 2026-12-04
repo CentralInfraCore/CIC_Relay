@@ -1,0 +1,26 @@
+---
+package: stepinput
+description: 'Package stepinput builds the input of a workflow step from several earlier sources, deterministically,
+  from a declaration written in the step text: {target=key[.member][#b64], ...}. Read checks the data path of a
+  workflow, Admit refuses anything a decoder would silently change (numbers outside cic-poc-numeric/1, repeated
+  keys, invalid text), Compose builds the canonical bytes. Status: scaffold - no workflow execution and no
+  verifier calls it yet.'
+tags:
+- core
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: Parse
+  type: function
+  description: reads a declaration in its one canonical writing
+- name: Read
+  type: function
+  description: checks the declarations of a workflow against its steps and follows their data path
+- name: Admit
+  type: function
+  description: reads raw bytes as one JSON value without losing anything
+- name: Compose
+  type: function
+  description: builds the canonical bytes of a composed input from raw source bytes
