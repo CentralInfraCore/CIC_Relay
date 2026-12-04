@@ -233,10 +233,8 @@ func TestTheVerifierComposesAProducedRunAgain(t *testing.T) {
 	for _, c := range res.Claims {
 		if c.ID == o1verify.ClaimInputComposition {
 			found = true
-			assert.Equal(t, o1verify.ClaimEstablished, c.Status, c.Reason)
-			assert.Equal(t, []int{1}, c.Steps)
-			require.Len(t, c.Members, 2)
-			assert.Equal(t, []string{o1verify.OriginStep, o1verify.OriginCaller}, []string{c.Members[0].Origin, c.Members[1].Origin})
+			// the composition is verified (it is named last), but this run evaluated nothing, so the claim stays open
+			assert.Equal(t, o1verify.ReasonNoEvaluatedStep, c.Reason)
 		}
 	}
 	assert.True(t, found)

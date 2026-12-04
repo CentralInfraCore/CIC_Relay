@@ -51,8 +51,9 @@ const (
 	ClaimResponseHeaders = "observation_response_headers"
 	// ClaimObservationTime: the observation time is a trustworthy time.
 	ClaimObservationTime = "observation_time"
-	// ClaimInputComposition: the input of every composing step is the pinned declaration over what this execution produced
-	// and, for caller members, over its workflow input, in the retained canonical bytes.
+	// ClaimInputComposition: the input of every successful evaluated step is a composition, and the input of every
+	// composing step is the pinned declaration over what this execution produced and, for caller members, over its
+	// workflow input, in the retained canonical bytes. The pins accept step texts, not a whole workflow graph.
 	ClaimInputComposition = "step_input_composition"
 	// ClaimSourceTokens: the numbers of the composed sources were first written as the retained bytes write them.
 	ClaimSourceTokens = "composition_source_tokens"
@@ -111,10 +112,10 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 	}
 	composition := fromEvidence(ClaimInputComposition)
 	if verified {
-		if composed.reason == "" {
+		if reason := composed.covers(evaluated); reason == "" {
 			composition.Steps, composition.Basis, composition.Members = composed.steps, composed.basis, composed.members
 		} else {
-			composition = open(ClaimInputComposition, true, composed.reason)
+			composition = open(ClaimInputComposition, true, reason)
 		}
 	}
 	return []Claim{

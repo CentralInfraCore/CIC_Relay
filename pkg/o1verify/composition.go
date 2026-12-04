@@ -28,6 +28,9 @@ const (
 	ReasonStepTextNotPinned = "STEP_TEXT_NOT_PINNED"
 	// ReasonNoReferenceStep: a member comes from the workflow input and no earlier step read the input whole.
 	ReasonNoReferenceStep = "NO_REFERENCE_STEP"
+	// ReasonEvaluatedInputNotComposed: a successful evaluated step did not read an established composition, so the
+	// established ones do not cover the input that was decided on.
+	ReasonEvaluatedInputNotComposed = "EVALUATED_INPUT_NOT_COMPOSED"
 	// ReasonNoRawEvidence: the raw bytes the numbers were first written in are not part of the evidence.
 	ReasonNoRawEvidence = "NO_RAW_EVIDENCE"
 )
@@ -94,6 +97,23 @@ func compositionSteps(raw []any) (steps []map[string]any, read []stepinput.Step,
 		steps, read = append(steps, st), append(read, s)
 	}
 	return steps, read, composes, unreadable
+}
+
+// covers returns "" if the established compositions are the inputs of every successful evaluated step, else why not. A
+// composition beside the evaluated path says nothing about what was decided on.
+func (c inputComposition) covers(evaluated []int) string {
+	if c.reason != "" {
+		return c.reason
+	}
+	if len(evaluated) == 0 {
+		return ReasonNoEvaluatedStep
+	}
+	for _, pos := range evaluated {
+		if !slices.Contains(c.steps, pos) {
+			return ReasonEvaluatedInputNotComposed
+		}
+	}
+	return ""
 }
 
 // checkComposition applies IC-8..IC-11 to the artifact. A contradiction inside the evidence is a problem; evidence or a

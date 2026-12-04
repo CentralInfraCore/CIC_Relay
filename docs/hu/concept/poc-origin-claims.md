@@ -1,6 +1,6 @@
 # ORIGIN-4: a verifier állításlistája és a teljes elfogadás
 
-**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `5`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as és későbbi verziók eredményét **nem** fogadja el.
+**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `6`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as és későbbi verziók eredményét **nem** fogadja el.
 
 ## Mezők
 
@@ -22,7 +22,7 @@ A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönt
 | `forms_materialization` | igen | még nincs ellenőrzés (ORIGIN-2) |
 | `schema_release_admission` | igen | még nincs ellenőrzés (ORIGIN-3) |
 | `observation_response_binding` | igen | [`poc-observation-origin.md`](poc-observation-origin.md) lánca minden sikeres kiértékelt lépésre fennáll |
-| `step_input_composition` | igen | [`osszetett_lepesbemenet.md`](osszetett_lepesbemenet.md): minden összeállító lépés bemenete a megőrzött bájtokból újraépíthető, és az adatút minden lépésszövege pinelt (`--accept-step-text`) |
+| `step_input_composition` | igen | [`osszetett_lepesbemenet.md`](osszetett_lepesbemenet.md): **minden sikeres kiértékelt lépés bemenete összeállítás**, minden összeállító lépés bemenete a megőrzött bájtokból újraépíthető, és az adatút minden lépésszövege pinelt (`--accept-step-text`) |
 | `composition_source_tokens` | nem | a forrásszámok eredeti írásmódja nem része az evidenciának (`NO_RAW_EVIDENCE`) |
 | `observation_effective_config` | nem | még nincs ellenőrzés |
 | `observation_response_headers` | nem | még nincs ellenőrzés |
@@ -46,5 +46,6 @@ A közzétett `cic:o1:verification-result` séma zárt, és **nem változik**: n
 | `3` | **nem fogadja el:** új tagok `claims`, `full_acceptance`; a `claims` elemei `id`, `status`, `mandatory`, `reason`, `steps` |
 | `4` | **nem fogadja el:** a `3`-as tagjai, továbbá a `claims` elemein `basis`, és új `reason` értékek ([`poc-observation-origin.md`](poc-observation-origin.md)) |
 | `5` | **nem fogadja el:** a `4`-es tagjai, továbbá két új állítás, a `claims` elemein `members` (`step`, `target`, `origin`, `source_step`, `source_digest`) és új `reason` értékek |
+| `6` | az `5`-össel azonos alakú; a `step_input_composition` jelentése szigorodott (a kiértékelt bemenetet kell fednie), új `reason`: `EVALUATED_INPUT_NOT_COMPOSED` |
 
-Aki a `3`-as, `4`-es vagy `5`-ös eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.
+Aki a `3`–`6` verziójú eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.
