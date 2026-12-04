@@ -1,6 +1,6 @@
 # Aláírt O-1 baseline — kontrollált újraépítési terv
 
-**Státusz: terv, jóváhagyásra.** Éles aláírás, új ág és PR nem készült. A mérés 2026-12-04-i, eldobható klónban.
+**Státusz: végrehajtva, 2026-12-04.** A tulajdonosi GO után az újraépítés megtörtént és a `main` ágra került; a hitelesített rekord: `cic-factory` `docs/o1s-rebuild/`. Az alábbi szöveg a jóváhagyásra benyújtott terv.
 
 ## Miért
 

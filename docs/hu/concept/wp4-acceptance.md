@@ -5,9 +5,9 @@ A [`wp4-evaluation-evidence.md`](wp4-evaluation-evidence.md) 10. szakaszának ve
 | Szempont | Állapot (2026-12-04) |
 |---|---|
 | helyi PASS | igen |
-| CI PASS | igen, a draft PR-láncon |
+| CI PASS | igen, a `main` ágon is |
 | normatív megfelelés | a tulajdonos a bizonyított hatókörben lezárta, a 10.1 pontosításával |
-| teljes integráció | **nem**: a `main` ágon a WP4 nincs meg ([`o1-rebuild-plan.md`](o1-rebuild-plan.md)) |
+| integráció a `main` ágra | igen, 2026-12-04 (`801a1b6`); a Forms- és Oracle-eredet **nincs** bekötve |
 
 ## Futtatási helyek
 
@@ -70,6 +70,17 @@ A tulajdonos által technológiailag elfogadott futás (`wp4-acceptance`, run `4
 
 A CI 90 napig tartja meg. A tartós példány a tulajdonos gépén, a repón kívül van (`evidence/wp4-acceptance/run-47299601992/`: zip, tartalom, a 4. vektor mérése). Második, független tárolási hely nincs kijelölve.
 
+## A `main` ágon futott acceptance
+
+`wp4-acceptance`, run `47382998643`, commit `801a1b6`: Engine `109d3e2`, bináris `sha256:758b2147…`, a hét csomag és a negatív próbák PASS.
+
+| Elem | sha256 |
+|---|---|
+| az artifact zip | `bfeeed86117c11beb17996426afe4587f31aecaa70759279fff12199173c7c84` |
+| a kicsomagolt tartalom `SHA256SUMS` fájlja | `1ff1d4e2bfa271f3001eaaacfbf848deac7c092bd35b000e521d6dc6cacd220f` |
+
+A korábbi futások a PR-láncon, az újraépítés előtti commitazonosítókat igazolják. A régi–új megfeleltetés: `cic-factory` `docs/o1s-rebuild/`.
+
 ## Amit ez a megfeleltetés nem állít
 
 
@@ -77,4 +88,3 @@ A CI 90 napig tartja meg. A tartós példány a tulajdonos gépén, a repón kí
 - Független reprodukció nincs: ugyanaz a forrás épül kétszer.
 - A lefedő szabályok modulkiadáshoz tartozását a modul jogosítása hordozza.
 - Az elfogadott végrehajtási azonosítók listáját a hívó vezeti.
-- Integráció a `main` ágra nem történt; az egységek egymásra épülő draft PR-ek.
