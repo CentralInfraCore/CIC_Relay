@@ -83,8 +83,12 @@ func (f *forgery) put(b []byte) string {
 
 func (f *forgery) contextText() []byte {
 	c := f.context
-	return []byte(fmt.Sprintf("CICEXECCTXv3\nworkflow_id=%s\ntrust_mode=%s\nprincipal=%s\nrealization_context_digest=%s\nexecution_id=%s\n",
-		c["workflow_id"], c["trust_mode"], c["principal"], c["realization_context_digest"], c["execution_id"]))
+	fields := fmt.Sprintf("workflow_id=%s\ntrust_mode=%s\nprincipal=%s\nrealization_context_digest=%s\n",
+		c["workflow_id"], c["trust_mode"], c["principal"], c["realization_context_digest"])
+	if id, ok := c["execution_id"]; ok {
+		return []byte("CICEXECCTXv3\n" + fields + "execution_id=" + id + "\n")
+	}
+	return []byte("CICEXECCTXv2\n" + fields)
 }
 
 // bound opens the step's output and bound record; sealed writes them back, every digest recomputed.
@@ -227,6 +231,10 @@ func TestAValidSignatureDoesNotMakeAWrongStatementAcceptable(t *testing.T) {
 		"success over a failed evaluation": {"EVALUATION_OUTCOME_MISMATCH", func(_ *testing.T, f *forgery) {
 			c := "EVALUATOR_FAILED"
 			f.list[0].Decision, f.list[0].Code, f.list[0].VerdictDigest = evalrecord.Failed, &c, nil
+		}},
+		"an evaluate step dressed as one from before the evaluation": {"EVALUATION_MISSING", func(_ *testing.T, f *forgery) {
+			delete(f.context, "execution_id")
+			f.list = nil
 		}},
 		"success without any evaluation": {"EVALUATION_MISSING", func(_ *testing.T, f *forgery) { f.list = nil }},
 		"evidence withheld":              {"EVIDENCE_MISSING", func(_ *testing.T, f *forgery) { f.forgetObj = *f.list[0].ResponseSHA256 }},

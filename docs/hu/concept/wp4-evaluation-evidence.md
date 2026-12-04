@@ -1,6 +1,6 @@
 # WP-4 — a kiértékelés bizonyítéka (normatív kiegészítés)
 
-**Státusz: concept.** Ez a szöveg szerződés, nem leírás: egyetlen pontja sincs még megvalósítva a `host_boundary: evaluate`, a kiértékelési rekord, az execution identity és a kötési modul tekintetében. A kötési rekord (`pkg/boundrecord`) a báziságon **scaffold**. A megvalósítás a szöveg tulajdonosi jóváhagyása után indulhat.
+**Státusz.** A 10. szakasz vektoraival lefedett hatókör a WP4 draft PR-láncon **implemented** (kód, teszt, zöld CI a valódi kiértékelős `wp4-acceptance` futással); a `main` ágon nincs meg, ott **concept**. A tulajdonos a technológiai elfogadást 2026-12-04-én megadta; a normatív elfogadás feltétele a 10. szakasz 4. vektorának rendezése. A megfeleltetés: [`wp4-acceptance.md`](wp4-acceptance.md); a státusz az ott fel nem sorolt pontokra nem állít többet. Nem része: a kiértékelés újrafuttatása ([`wp4-evaluation-replay.md`](wp4-evaluation-replay.md), concept) és a bemenetek hiteles eredete ([`poc-origin-binding.md`](poc-origin-binding.md), concept).
 
 A kulcsszavak (KELL, TILOS, SHOULD) normatívak. Az aláírás és a `CICCHAINv2` lánc formátuma **nem változik**; a `cic-path/1` és a `cic-elemid/1` szerződés változatlanul érvényes.
 
@@ -166,7 +166,7 @@ A lépés további feltételei: a jogosítási rekord `ALLOWED`, `host_boundary`
 
 ### 8.2 Kötelező elutasítások
 
-Hiányzó bizonyíték FAIL, nem SKIP. Ismeretlen rekordfejléc, rekordfajta, kontextusváltozat vagy `host_boundary` FAIL; ezt a **mai** verifierre külön vektornak kell igazolnia, nem feltételezhető.
+Hiányzó bizonyíték FAIL, nem SKIP. Ismeretlen rekordfejléc, rekordfajta, kontextusváltozat vagy `host_boundary` FAIL; ezt a **támogatott** verifierre (10.1) külön vektornak kell igazolnia, nem feltételezhető.
 
 | Eset | Kód |
 |---|---|
@@ -202,13 +202,19 @@ A nem Engine-nel futó vektorok egy rögzített valódi futáson (`pkg/o1verify/
 1. pozitív `CONFORMANT` és pozitív `DRIFT`, valódi kiértékelővel;
 2. két azonos bemenetű végrehajtás: azonos `output_digest`, eltérő `execution_id` és lánc-hash;
 3. a 8. szakasz minden sora külön negatív;
-4. a mai verifier a v3 kontextust, a `CICEVALINTv1` rekordot és az `evaluate` határt elutasítja;
+4. a teljes WP4 artifactot a WP4 előtti verifier nem fogadja el, a támogatott verifier pedig minden új elemet önállóan vizsgál (10.1);
 5. második, eltérő binárisú megfelelő kiértékelő pusztán policy-bejegyzéssel elfogadott; bejegyzés nélkül elutasított;
 6. a digestelés és a végrehajtás közötti csere, illetve helyben módosítás kísérlete nem változtatja meg a végrehajtott bájtokat; dinamikusan linkelt kiértékelő elutasított;
 7. idegen modul azonos kimenettel; másik lépés, workflow vagy végrehajtás rekordjának átemelése;
 8. a 8.1 tábla minden sorának egyenkénti megrontása;
 9. második hívás ugyanabban a lépésben (`denied` után, `failed` után és `allowed` után is): a lépés sikertelen; `denied`, időkorlátos `failed` és tárolási hibás végrehajtás: igazolható sikertelen artifact, illetve kimondottan nem perzisztált bizonyíték;
 10. eltérő tartalmi bemenet azonos verdikttel: eltérő kötési digest.
+
+### 10.1 Verifier-verziók és a 4. vektor
+
+- **WP4-VER-A.** Támogatott verifier: `o1verify`, `verifier.version` legalább `2`. `evaluate` határt tartalmazó artifactra a bizonyítékra támaszkodó fél TILOS, hogy régebbi verzió eredményét elfogadja; a verziót és az `implementation_digest`-et az eredményből KELL ellenőriznie.
+- **WP4-VER-B.** A támogatott verifier az új elemeket egymástól függetlenül vizsgálja: ismeretlen kontextusváltozat, ismeretlen rekordfejléc vagy rekordfajta és ismeretlen `host_boundary` önmagában is elutasítás; `evaluate` határú, sikeres lépés kiértékelési rekord vagy v3 kontextus nélkül elutasítás.
+- **WP4-VER-C (történeti korlát).** A WP4 előtti verifier (`2462196`, `verifier.version` = `1`) a v3 kontextust és a `CICEVALINTv1` rekordot elutasítja, a `host_boundary` értékét azonban nem vizsgálja. Az olyan aláírt artifactot, amelynek egyetlen WP4 eleme az `evaluate` határ (v2 kontextus, kiértékelési rekord nélkül), **`VERIFIED`** eredménnyel fogadja. Ez a kiadott viselkedés utólag nem változtatható; a WP4-VER-A zárja ki a használatát.
 
 ## 11. Ami ebből nem következik
 

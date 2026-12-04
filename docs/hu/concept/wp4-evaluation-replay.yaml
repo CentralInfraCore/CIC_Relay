@@ -1,0 +1,13 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/wp4-evaluation-evidence
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  Concept: a kiértékelés opcionális újrafuttatása külön munkacsomagként; külön állítás, külön státusz, operátor által engedélyezett kiértékelő és korlátozott környezet.
