@@ -1,0 +1,14 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/grammar_release_azonossag
+  - docs/hu/concept/szolgaltatoi_megfeleltetes
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  Együttes full_acceptance mérés a publikált hálózati sémákon, szintetikus bizalmi környezetben.

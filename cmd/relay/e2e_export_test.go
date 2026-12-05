@@ -71,6 +71,15 @@ func exportRun(t *testing.T, name string, run *e2eRun, acceptance string) {
 			write("materialization-trust.json", m.bundle)
 			given["materialization_trust"] = sha256Of(m.bundle)
 		}
+		if g := run.grammar; g != nil {
+			write("primitive-release.yaml", g.Record)
+			write("primitive-release-policy.json", run.primitivePolicy)
+			given["primitive_release_policy"] = sha256Of(run.primitivePolicy)
+			for path, raw := range g.Files {
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "grammar", filepath.Dir(path)), 0o755))
+				write(filepath.Join("grammar", path), raw)
+			}
+		}
 		pins, err := json.Marshal(given)
 		require.NoError(t, err)
 		write("pins.json", pins)
