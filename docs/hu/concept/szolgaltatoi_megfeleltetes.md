@@ -10,7 +10,9 @@ ProviderCorrespondence aláírt release-ként, a `cic-schema-registry` #134 dön
 |---|---|
 | szerződés, leképezés, kötés, jegyzék `/2`, `provider_correspondence` claim (`o1verify` 9) | kód és teszt; a `wp4-acceptance` kapuban valódi Engine-nel és Oracle-modullal, **szintetikus** séma- és megfeleltetés-release-szel, aláíróval és bundle-lel mérve |
 | valódi, aláírt megfeleltetés-release a registryben | **nincs:** éles aláírás tulajdonosi HOLD; ezért a képesség scaffold |
-| a valódi `NetworkSpaceOracleCloud` séma | **nem dolgozható fel:** két kulcsos listát tartalmaz (`secondary_cidr_blocks`, kulcs `cidr`; `tags`, kulcs `key`), amelyekre sem megfeleltetés, sem megfigyelt oldal nincs; a registry mai `network-space.correspondence.yaml` fájlja más alakú dokumentációs konvenció, ez a szerződés nem olvassa |
+| listák (`cic-provider-correspondence/2`, `cic-object-request-map/3`) | kód és teszt; a publikált hálózati séma bájtjain, **szintetikus** megfeleltetéssel és szolgáltatói válaszokkal, a pinelt Engine-nel mérve (lásd lent) |
+| a publikált hálózati séma teljes lánca (release-admisszió, Forms materializáció, jegyzék, `wp4-acceptance`) | **nincs mérve** |
+| a registry mai `network-space.correspondence.yaml` fájlja | más alakú dokumentációs konvenció, ez a szerződés nem olvassa |
 
 ## A dokumentum
 
@@ -43,10 +45,10 @@ szabály (snake_case–camelCase) nem létezik: ami nincs felsorolva, nincs lek�
 | a terv olyan mezőt hasonlít, amelynek nincs megfeleltetése | `OBJREQ_FIELD_UNMAPPED` |
 | más megfigyelési fajta | `BOUND_MAP_MISMATCH` |
 
-Kulcsos listának ebben a szerződésben nincs megfeleltetése: a listát tartalmazó objektum leképezése egészben elutasított
+Kulcsos listának az `/1` szerződésben nincs megfeleltetése: a listát tartalmazó objektum leképezése egészben elutasított
 (`OBJREQ_FIELD_UNMAPPED`).
 
-**Lista a kérésben (a `/1` útvonalon is):** a kötési rekord kérése egyetlen lista megfigyelt oldalát sem vezeti le, ezért a
+**Lista az `object-request-map/1` és `/2` kérésében:** a kötési rekord kérése egyetlen lista megfigyelt oldalát sem vezeti le, ezért a
 listát megnevező terv elutasított (`BOUND_COVERAGE_MISMATCH`). Indok, mérve a pinelt Engine-nel: a csak kulcsmezőből álló
 kulcsos listának nincs elem-összehasonlítása, és az Engine `CONFORMANT` verdiktet ad üres `fields` mellett akkor is, ha a
 szolgáltatónál több vagy kevesebb elem van, vagy a lista meg sem figyelt.
@@ -61,6 +63,35 @@ szolgáltatónál több vagy kevesebb elem van, vagy a lista meg sem figyelt.
   evidenciatárnak.
 - Megfeleltetést csak `cic-materialization-manifest/2` nevezhet meg; a `/2` `correspondence_digest` tagja lehet `null`
   is. Az aláíró bundle bejegyzésének a `/2` jóváhagyására külön fel kell hatalmaznia.
+
+## `cic-provider-correspondence/2` és `cic-object-request-map/3` (listák)
+
+Döntés: L-D1–L-D4 (`cic-factory` `docs/poc-origin/network-schema-lists-2026-12-05.md` 5. szakasz). Az `/1` szerződés és a
+`/1`, `/2` map jelentése és bájtjai változatlanok.
+
+| Művelet | Jelentés |
+|---|---|
+| `direct`, `first-element` | mint az `/1`-ben |
+| `rest-records` | az attribútum nem üres, ismétlődés nélküli string-lista; a sémalista egyetlen, string kulcsmezőből áll; elemei az 1. pozíciótól a lista további elemei. Ugyanarra az attribútumra mutató `first-element` mellett és csak azzal együtt használható |
+| `map-records` | az attribútum string értékű objektum; a sémalista egy string kulcsmezőből és egy további mezőből áll; tagonként egy elem. Kötelező `require_empty` (lehet üres lista): a felsorolt attribútumoknak megfigyelt üres objektumnak kell lenniük |
+
+Szabályok:
+
+- A kulcsmező maga is összehasonlított elem-mező, így az elem megléte is összehasonlítás.
+- Ismételt elemazonosság elutasított, az intentben és a megfigyelt oldalon is. A `first-element` és a `rest-records` párnál
+  az ismétlődés a teljes forráslistára vonatkozik, és a terv vagy mindkettőt nevezi meg, vagy egyiket sem.
+- Lista és `require_empty` attribútum csak **megfigyelt** coverage mellett használható; a meg nem figyelt lista nem
+  azonos a megfigyelt üres listával, és nincs belőle kérés (`BOUND_COVERAGE_MISMATCH`).
+- A nem üres `require_empty` attribútum: nincs kérés (`BOUND_OBSERVATION_MISMATCH`, benne
+  `OBJREQ_ATTRIBUTE_NOT_EMPTY`).
+- A hálózati séma `tags` mezője `freeformTags` és `definedTags` együtt: a PoC-ban a `freeformTags` olvasott, a
+  `definedTags` pedig `require_empty`. Névteres tagek támogatása nincs.
+
+Mért esetek (`cmd/relay/e2e_network_test.go`, a `scripts/engine_vertical_slice.sh` futtatja): azonos és átrendezett
+elemek `CONFORMANT`; többlet, hiány, eltérő érték, felcserélt elsődleges blokk `DRIFT`; megfigyelt üres lista üres
+intenttel `CONFORMANT`; meg nem figyelt lista, ismétlődés, nem üres vagy meg nem figyelt `definedTags`: nincs kérés. A
+séma bájtjai a publikáltak (`pkg/boundrecord/testdata/network-space/`); a megfeleltetés, az intent projekció és a
+szolgáltatói válaszok kézzel írt, szintetikus anyagok, release-admisszió nem történt.
 
 ## `provider_correspondence` claim (kötelező)
 

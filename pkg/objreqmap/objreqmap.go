@@ -63,6 +63,8 @@ type Mapped struct {
 	LeafPaths []string
 	// PlanPaths are every path the plan compares; an observation must name all of them or the object is INCOMPLETE.
 	PlanPaths []string
+	// shapes are the schema's fields, kept for the observed side of the lists (MapID3 only).
+	shapes map[string]shape
 	// CorrespondenceDigest is the provider correspondence the observed side is read through (MapID2); "" under MapID.
 	CorrespondenceDigest string
 }
@@ -207,6 +209,12 @@ func elementPath(field string, s shape, rec map[string]any) (string, error) {
 
 // Map applies the rules M1-M7 of the contract to a schema (YAML) and an object projection (JSON {"fields":[{key, value?}]}).
 func Map(schemaYAML, projectionJSON []byte) (*Mapped, error) {
+	return mapShapes(schemaYAML, projectionJSON, false)
+}
+
+// mapShapes is Map; keyLeaves also compares the key fields of a list element, so that the presence of an element is
+// itself compared (MapID3). A repeated element identity is then refused.
+func mapShapes(schemaYAML, projectionJSON []byte, keyLeaves bool) (*Mapped, error) {
 	shapes, err := schemaShape(schemaYAML)
 	if err != nil {
 		return nil, err
@@ -265,7 +273,7 @@ func Map(schemaYAML, projectionJSON []byte) (*Mapped, error) {
 		}
 		var plain []string
 		for _, n := range s.fields {
-			if s.keyTypes[n] == "" {
+			if s.keyTypes[n] == "" || keyLeaves {
 				plain = append(plain, n)
 				elements = append(elements, map[string]any{"path": "$." + n, "compare": "exact"})
 			}
@@ -280,6 +288,7 @@ func Map(schemaYAML, projectionJSON []byte) (*Mapped, error) {
 			records = list
 		}
 		out.Intent[it.key] = records
+		identities := map[string]bool{}
 		for _, r := range records {
 			rec, ok := r.(map[string]any)
 			if !ok {
@@ -294,6 +303,10 @@ func Map(schemaYAML, projectionJSON []byte) (*Mapped, error) {
 			if err != nil {
 				return nil, err
 			}
+			if keyLeaves && identities[base] {
+				return nil, fail(CodeInput, "%s: the element %s is repeated", it.key, base)
+			}
+			identities[base] = true
 			for _, n := range plain {
 				out.PlanPaths = append(out.PlanPaths, base+"."+n)
 				if _, written := rec[n]; written {
