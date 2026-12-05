@@ -25,6 +25,7 @@ import (
 
 	"centralrelay/core/cabinet"
 	"centralrelay/pkg/evidencestore"
+	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
 	"centralrelay/pkg/realization"
@@ -76,6 +77,8 @@ type e2eRun struct {
 	sendPolicies, realizations []string
 	// releasePolicy is the registry trust policy the run's operator gives the verifier
 	releasePolicy []byte
+	// authored is the signed materialisation inputs with the operator's trust, where the run has them
+	authored *e2eMaterial
 }
 
 const realizationDoc = `{"kind":"CICRealizationContext","version":1,"context_id":"oci-fra-obs","provider":"oci","region":"eu-frankfurt-1",` +
@@ -159,6 +162,8 @@ type inputs struct {
 	stepTexts []string
 	// releasePolicy is the registry trust policy the run's operator gives the verifier
 	releasePolicy []byte
+	// authored is the signed materialisation inputs with the operator's trust, where the run has them
+	authored *e2eMaterial
 }
 
 func readJSONFile(t *testing.T, path string, into any) {
@@ -186,6 +191,7 @@ func (r *e2eRun) load(t *testing.T) *inputs {
 	in.accepted = r.accepted
 	in.sendPolicies, in.realizations = r.sendPolicies, r.realizations
 	in.releasePolicy = r.releasePolicy
+	in.authored = r.authored
 	var p o1verify.Persistence
 	readJSONFile(t, filepath.Join(r.dir, name+".persistence.json"), &p)
 	in.persistence = &p
@@ -212,12 +218,21 @@ func (in *inputs) verify() o1verify.Result {
 			panic(err) // the reference vectors' policy is well formed
 		}
 	}
-	return o1verify.Verify(in.doc, o1verify.Options{ReleasePolicy: release, Now: time.Now(),
+	opt := o1verify.Options{ReleasePolicy: release, Now: time.Now(),
 		Verifier:         o1verify.VerifierInfo{ID: "o1verify", Version: "1", ImplementationDigest: d64("ab")},
 		HostInteractions: in.interactions, AuthorizationDecisions: in.decisions, ExecutionContexts: in.contexts, Persistence: in.persistence,
 		Attestations: attest.RecorderVerifier{Authorities: in.recorderAuth, Lookup: func(string) (attest.Material, bool) { return in.material, true }},
 		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted,
-		AcceptedSendPolicies: in.sendPolicies, AcceptedRealizationContexts: in.realizations, AcceptedStepTexts: in.stepTexts})
+		AcceptedSendPolicies: in.sendPolicies, AcceptedRealizationContexts: in.realizations, AcceptedStepTexts: in.stepTexts}
+	if m := in.authored; m != nil {
+		trust, err := materialization.AdmitTrust(m.bundle, sha256Of(m.bundle))
+		if err != nil {
+			panic(err) // the reference vectors' bundle is well formed
+		}
+		// a test binary carries no module list: the identity is the one the reference vectors read from go.sum
+		opt.MaterializationTrust, opt.Materialization, opt.Forms = trust, &m.supplied, m.forms
+	}
+	return o1verify.Verify(in.doc, opt)
 }
 
 func isDir(p string) bool {

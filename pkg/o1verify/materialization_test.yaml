@@ -1,0 +1,11 @@
+---
+package: o1verify
+description: Tests that each materialisation claim holds only on its own check.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
+---

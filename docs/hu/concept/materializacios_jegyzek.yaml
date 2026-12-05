@@ -1,0 +1,13 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/poc-origin-binding
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  ORIGIN-2: az aláírt materializációs bemeneti jegyzék és a Forms-újraszámolás szerződése.

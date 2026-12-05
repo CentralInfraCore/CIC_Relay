@@ -64,6 +64,13 @@ func exportRun(t *testing.T, name string, run *e2eRun, acceptance string) {
 			write("release-policy.json", run.releasePolicy)
 			given["release_policy"] = sha256Of(run.releasePolicy)
 		}
+		if m := run.authored; m != nil {
+			write("materialization-manifest.json", m.supplied.Manifest)
+			write("materialization-signature.json", m.supplied.Signature)
+			write("authored-document.yaml", m.supplied.Document)
+			write("materialization-trust.json", m.bundle)
+			given["materialization_trust"] = sha256Of(m.bundle)
+		}
 		pins, err := json.Marshal(given)
 		require.NoError(t, err)
 		write("pins.json", pins)

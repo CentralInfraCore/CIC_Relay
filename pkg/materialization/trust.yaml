@@ -1,0 +1,11 @@
+---
+package: materialization
+description: The artifact:sign signature of a manifest and the operator-pinned bundle that says who approves materialisation inputs.
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
+---

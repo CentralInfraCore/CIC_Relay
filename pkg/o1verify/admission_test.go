@@ -97,7 +97,7 @@ func TestTheAdmissionClaimNeedsAVerifiedVerdictAndAnAdmittedSchema(t *testing.T)
 	file, policy, at := releaseVector(t, "accepted")
 	admitted := admitSchemas(policy, at, []evaluatedSchema{{bytes: file}})
 	claim := func(verdict string, a schemaAdmission) Claim {
-		return claims(verdict, []int{0}, observationOrigin{}, inputComposition{}, a)[5]
+		return claims(verdict, []int{0}, observationOrigin{}, inputComposition{}, a, unjudged())[5]
 	}
 	assert.Equal(t, Claim{ID: ClaimSchemaAdmission, Status: ClaimEstablished, Mandatory: true, Steps: []int{0}, Basis: admitted.basis,
 		Releases: admitted.releases, CheckedAt: admitted.checkedAt}, claim(VerdictVerified, admitted))

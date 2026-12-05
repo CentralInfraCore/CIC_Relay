@@ -1,0 +1,11 @@
+---
+package: materialization
+description: Tests of the manifest, its authentication and the recompute against reference vectors written without Forms.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
+---

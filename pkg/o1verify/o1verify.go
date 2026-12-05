@@ -18,6 +18,7 @@ package o1verify
 
 import (
 	"bytes"
+	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/registryrelease"
 	"crypto/sha256"
 	"encoding/hex"
@@ -109,6 +110,8 @@ type Result struct {
 	composition inputComposition
 	// admission is the outcome of the admission of the evaluated schemas
 	admission schemaAdmission
+	// material is the outcome of the materialisation claims
+	material materialOutcome
 }
 
 // Attestation is the persistence attestation as carried by the persistence object.
@@ -169,6 +172,12 @@ type Options struct {
 	AcceptedStepTexts []string
 	// ReleasePolicy is the operator's pinned registry trust policy (ORIGIN-3); nil: no schema is admitted.
 	ReleasePolicy *registryrelease.Policy
+	// MaterializationTrust is the operator's pinned bundle of who approves materialisation inputs (ORIGIN-2), and
+	// Materialization the signed inputs supplied beside the run; without either, origin and materialisation stay open.
+	MaterializationTrust *materialization.Trust
+	Materialization      *Materialization
+	// Forms is the Forms implementation linked into the running verifier, from its own build information.
+	Forms materialization.Implementation
 	// Now is the time of the check, from the verifier's own environment, never from the artifact; zero: no schema is
 	// admitted.
 	Now time.Time
@@ -580,7 +589,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }
