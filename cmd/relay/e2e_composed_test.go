@@ -334,7 +334,7 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			}
 			approval := claimOf(t, res, o1verify.ClaimWorkflowInput)
 			assert.Equal(t, o1verify.ClaimEstablished, approval.Status, approval.Reason)
-			assert.Equal(t, o1verify.ReasonNoCheck, claimOf(t, res, o1verify.ClaimGrammarRelease).Reason)
+			assert.Equal(t, o1verify.ReasonNoPrimitiveRelease, claimOf(t, res, o1verify.ClaimGrammarRelease).Reason)
 			admission := claimOf(t, res, o1verify.ClaimSchemaAdmission)
 			require.Equal(t, o1verify.ClaimEstablished, admission.Status, "%s %v", admission.Reason, admission.Releases)
 			require.Len(t, admission.Releases, 1)

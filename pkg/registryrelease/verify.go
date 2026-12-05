@@ -233,6 +233,7 @@ func Verify(raw []byte, p *Policy, mode Mode, now time.Time) Result {
 	res := Result{PolicyDigest: p.Digest}
 	file, code := split(raw)
 	var signers []*signer
+	carriedText := ""
 	if code != "" {
 		codes[CheckContent] = code
 	} else {
@@ -250,10 +251,20 @@ func Verify(raw []byte, p *Policy, mode Mode, now time.Time) Result {
 		codes[CheckReleaseSignature], codes[CheckCountersignature] = rc, cc
 		if release != nil && counter != nil {
 			signers = []*signer{release, counter}
+			carriedText = file.blocks.Countersign.Authority.RootCertificate
 		}
 	}
+	res.conclude(p, signers, carriedText, mode, now, codes)
+	if res.Admitted {
+		res.Content = file.content
+	}
+	return res
+}
+
+// conclude judges what rests on the certificates and the time, and sums the requirements up in their fixed order.
+func (res *Result) conclude(p *Policy, signers []*signer, carried string, mode Mode, now time.Time, codes map[string]string) {
 	if signers != nil {
-		p.judge(signers, file.blocks.Countersign.Authority.RootCertificate, now, codes)
+		p.judge(signers, carried, now, codes)
 	}
 	if mode == Current {
 		codes[CheckTime] = ""
@@ -266,10 +277,8 @@ func Verify(raw []byte, p *Policy, mode Mode, now time.Time) Result {
 		res.Admitted = res.Admitted && codes[id] == ""
 	}
 	if res.Admitted {
-		res.Content = file.content
 		res.Release, res.Countersign = &signers[0].identity, &signers[1].identity
 	}
-	return res
 }
 
 // judge evaluates the requirements that rest on the two certificates.

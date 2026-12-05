@@ -35,7 +35,7 @@ func TestTheClaimListOfAVerifiedEvaluation(t *testing.T) {
 		`{"id":"step_input_composition","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_COMPOSITION"}`,
 		`{"id":"workflow_input_origin","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_MATERIALIZATION_TRUST"}`,
 		`{"id":"provider_correspondence","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_MATERIALIZATION_TRUST"}`,
-		`{"id":"grammar_release_identity","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_CHECK_IMPLEMENTED"}`,
+		`{"id":"grammar_release_identity","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_MATERIALIZATION_TRUST"}`,
 		`{"id":"workflow_input_client_bytes","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_RAW_EVIDENCE"}`,
 		`{"id":"composition_source_tokens","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_RAW_EVIDENCE"}`,
 		`{"id":"observation_effective_config","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_CHECK_IMPLEMENTED"}`,

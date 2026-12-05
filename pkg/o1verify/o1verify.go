@@ -18,6 +18,7 @@ package o1verify
 
 import (
 	"bytes"
+	"centralrelay/pkg/grammarrelease"
 	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/registryrelease"
 	"crypto/sha256"
@@ -176,6 +177,12 @@ type Options struct {
 	// Materialization the signed inputs supplied beside the run; without either, origin and materialisation stay open.
 	MaterializationTrust *materialization.Trust
 	Materialization      *Materialization
+	// PrimitiveRelease is the primitive release record and grammar files supplied beside the run, PrimitivePolicy the
+	// operator's pinned trust policy for such records; without either the grammar identity stays open. GrammarPins are the
+	// file sets of the grammar names; nil: the built-in ones.
+	PrimitiveRelease *PrimitiveRelease
+	PrimitivePolicy  *registryrelease.Policy
+	GrammarPins      map[string]grammarrelease.Pin
 	// Forms is the Forms implementation linked into the running verifier, from its own build information.
 	Forms materialization.Implementation
 	// Now is the time of the check, from the verifier's own environment, never from the artifact; zero: no schema is

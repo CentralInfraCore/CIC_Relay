@@ -48,6 +48,7 @@ type materialClaim struct {
 // materialOutcome are the claims the signed inputs carry, and the authenticated manifest where there is one.
 type materialOutcome struct {
 	origin, expected, derived, mapped materialClaim
+	grammar                           materialClaim
 	approved                          *materialization.Authenticated
 }
 
@@ -74,7 +75,7 @@ func refusalCode(err error) string {
 func judgeMaterialization(opt Options, steps []materialStep) materialOutcome {
 	none := func(reason string) materialOutcome {
 		c := materialClaim{reason: reason}
-		return materialOutcome{origin: c, expected: c, derived: c, mapped: c}
+		return materialOutcome{origin: c, expected: c, derived: c, mapped: c, grammar: c}
 	}
 	if opt.MaterializationTrust == nil {
 		return none(ReasonNoMaterializationTrust)
@@ -91,8 +92,10 @@ func judgeMaterialization(opt Options, steps []materialStep) materialOutcome {
 		return none(refusalCode(err))
 	}
 	basis := []string{a.TrustDigest, a.ManifestDigest, a.Signer}
-	return materialOutcome{approved: a, origin: every(steps, basis, a.CheckOrigin), expected: every(steps, basis, a.CheckExpectedSchema),
+	out := materialOutcome{approved: a, origin: every(steps, basis, a.CheckOrigin), expected: every(steps, basis, a.CheckExpectedSchema),
 		derived: every(steps, basis, a.CheckMaterialization), mapped: judgeCorrespondence(opt, a, steps, basis)}
+	out.grammar = judgeGrammarRelease(opt, out)
+	return out
 }
 
 // judgeCorrespondence is the mapping claim: every step is mapped through exactly the correspondence the manifest names,

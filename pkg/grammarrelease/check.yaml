@@ -1,0 +1,11 @@
+---
+package: grammarrelease
+description: Whether the grammar files an object was materialised under are those of an admitted primitive release.
+tags:
+- verifier
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
+---
