@@ -23,15 +23,21 @@ import (
 	"centralrelay/pkg/objreqmap"
 )
 
-// ManifestVersion names the manifest contract; a change of any rule is a new identifier.
-const ManifestVersion = "cic-materialization-manifest/1"
+// The manifest contracts; a change of any rule is a new identifier.
+const (
+	// ManifestVersion is the manifest of an object that reaches the provider under the schema's own names: it names no
+	// correspondence.
+	ManifestVersion = "cic-materialization-manifest/1"
+	// ManifestVersion2 is the manifest of an object mapped through a provider correspondence: it names it by digest.
+	ManifestVersion2 = "cic-materialization-manifest/2"
+)
 
 // The refusal codes of the manifest, its signature and its trust. Each names the requirement that does not hold.
 const (
 	// CodeManifestInvalid: the bytes are not the canonical form of a complete, closed manifest.
 	CodeManifestInvalid = "MANIFEST_INVALID"
-	// CodeCorrespondence: the manifest names a provider correspondence, which no contract here reads yet.
-	CodeCorrespondence = "CORRESPONDENCE_UNSUPPORTED"
+	// CodeCorrespondence: a version 1 manifest names a provider correspondence, or a version 2 manifest names none.
+	CodeCorrespondence = "CORRESPONDENCE_VERSION"
 	// CodeSignatureInvalid: the envelope is not well formed, or the signature does not verify over the manifest.
 	CodeSignatureInvalid = "SIGNATURE_INVALID"
 	// CodeSignatureRole: the signature is not an artifact:sign signature.
@@ -146,7 +152,7 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	if err := canonicalForm(raw, &m); err != nil {
 		return nil, refuse(CodeManifestInvalid, "%v", err)
 	}
-	if m.Version != ManifestVersion {
+	if m.Version != ManifestVersion && m.Version != ManifestVersion2 {
 		return nil, refuse(CodeManifestInvalid, "version %q", m.Version)
 	}
 	for what, d := range map[string]string{"authored_document_digest": m.AuthoredDocumentDigest, "schema.digest": m.Schema.Digest,
@@ -170,8 +176,11 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	if slices.Contains(sorted, "") || len(slices.Compact(sorted)) != len(m.AccessKeys) {
 		return nil, refuse(CodeManifestInvalid, "an access key is empty or repeated")
 	}
-	if m.CorrespondenceDigest != nil {
-		return nil, refuse(CodeCorrespondence, "the manifest names %q", *m.CorrespondenceDigest)
+	if (m.CorrespondenceDigest != nil) != (m.Version == ManifestVersion2) {
+		return nil, refuse(CodeCorrespondence, "a %s manifest", m.Version)
+	}
+	if m.CorrespondenceDigest != nil && !isDigest(*m.CorrespondenceDigest) {
+		return nil, refuse(CodeManifestInvalid, "correspondence_digest is not a sha256 digest")
 	}
 	return &m, nil
 }

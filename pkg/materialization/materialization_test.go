@@ -166,7 +166,7 @@ func TestTheManifestIsClosedCanonicalAndComplete(t *testing.T) {
 		"newline":     m + "\n",
 		"unknown":     strings.Replace(m, `{"access_keys"`, `{"a":1,"access_keys"`, 1),
 		"repeated":    strings.Replace(m, `"grammar":`, `"grammar":"x","grammar":`, 1),
-		"version":     strings.Replace(m, ManifestVersion, "cic-materialization-manifest/2", 1),
+		"version":     strings.Replace(m, ManifestVersion, "cic-materialization-manifest/3", 1),
 		"digest":      strings.Replace(m, `"authored_document_digest":"sha256:`, `"authored_document_digest":"sha257:`, 1),
 		"short":       strings.Replace(m, `"grammar_sha256":"sha256:`, `"grammar_sha256":"sha256:0`, 1),
 		"empty":       strings.Replace(m, `"primitive_release":"v0.2.0"`, `"primitive_release":""`, 1),

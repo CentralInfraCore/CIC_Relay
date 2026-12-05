@@ -269,6 +269,9 @@ type InputMaterial struct {
 	Rules *observation.Rules
 	// Scope is the realization context the request was made in.
 	Scope realization.Context
+	// Correspondence is the provider correspondence the object is mapped through (objreqmap.MapID2); nil: none, the
+	// schema's names are the provider's. The mapped document, and so the map link, names it by digest.
+	Correspondence []byte
 }
 
 // ResultMaterial is every byte and pin the result binding is recomputed from.
@@ -390,10 +393,10 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 		return fail(CodeEvidence, "the evidence is of the receipt %s, the record's receipt is %s", er, b.Receipt.Digest)
 	}
 
-	if b.Map.Verifier.ID != objreqmap.MapID {
-		return fail(CodeMap, "the map is %q, this implementation is %q", b.Map.Verifier.ID, objreqmap.MapID)
+	mapped, correspondence, id, err := mapObject(m, o.ObservedKind)
+	if b.Map.Verifier.ID != id {
+		return fail(CodeMap, "the map is %q, the material is mapped by %q", b.Map.Verifier.ID, id)
 	}
-	mapped, err := objreqmap.Map(m.SchemaYAML, m.ObjectProjection)
 	if err != nil {
 		return fail(CodeMap, "%v", err)
 	}
@@ -440,13 +443,13 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 	}
 	cov := acc.Coverage()
 	for _, e := range req.Observation {
-		relay, ok := relayPath(e.Path)
+		relay, _, ok := attribute(correspondence, e.Path)
 		got, found := cov[relay]
 		if !ok || !found || string(got) != e.Coverage {
 			return fail(CodeCoverage, "the request says %s is %s, the answer gives %q (relay path %q)", e.Path, e.Coverage, got, relay)
 		}
 	}
-	observed, derived, derr := derivedRequest(mapped, acc)
+	observed, derived, derr := derivedRequest(mapped, correspondence, acc)
 	if derr != nil {
 		return derr
 	}

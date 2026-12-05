@@ -63,6 +63,8 @@ type Mapped struct {
 	LeafPaths []string
 	// PlanPaths are every path the plan compares; an observation must name all of them or the object is INCOMPLETE.
 	PlanPaths []string
+	// CorrespondenceDigest is the provider correspondence the observed side is read through (MapID2); "" under MapID.
+	CorrespondenceDigest string
 }
 
 // itemField is one field of a list element in the schema.
@@ -317,10 +319,14 @@ func contains(list []string, s string) bool {
 // Canonical is the byte form the two implementations must agree on: {"intent","leaf_paths","plan","plan_paths"} with sorted keys, no spaces.
 func (m *Mapped) Canonical() []byte {
 	var b bytes.Buffer
-	writeValue(&b, map[string]any{
+	doc := map[string]any{
 		"intent": m.Intent, "plan": m.Plan,
 		"leaf_paths": toAny(m.LeafPaths), "plan_paths": toAny(m.PlanPaths),
-	})
+	}
+	if m.CorrespondenceDigest != "" {
+		doc["correspondence_digest"] = m.CorrespondenceDigest
+	}
+	writeValue(&b, doc)
 	return b.Bytes()
 }
 

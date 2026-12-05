@@ -45,16 +45,12 @@ def forms_identity():
     return {"module": FORMS, "version": match.group(1), "sum": match.group(2)}
 
 
-def binding_release():
-    """The signed synthetic release of the binding schema, from the release vectors."""
+def release_vector(name):
+    """One signed synthetic release file, from the release vectors."""
     vectors = json.loads(
         (ROOT / "pkg/registryrelease/testdata/vectors.json").read_text()
     )["vectors"]
-    return next(
-        v["file"]
-        for v in vectors
-        if v["name"] == "an accepted release of the binding schema"
-    ).encode()
+    return next(v["file"] for v in vectors if v["name"] == name).encode()
 
 
 class Signer:
@@ -161,7 +157,7 @@ def materialise(schema, document, release, forms, capabilities):
     return projection, receipt, evidence
 
 
-def case(schema, document, capabilities, signer):
+def case(schema, document, capabilities, signer, correspondence=None):
     """A whole consistent case: manifest, signature, document, schema and the three products."""
     forms = forms_identity()
     release = {
@@ -172,9 +168,10 @@ def case(schema, document, capabilities, signer):
         "grammar_schema_sha256": digest(b"synthetic grammar schema"),
     }
     identity = yaml.safe_load(schema)["spec"]["identity"]
+    version = 1 if correspondence is None else 2
     manifest = canonical(
         {
-            "version": "cic-materialization-manifest/1",
+            "version": f"cic-materialization-manifest/{version}",
             "authored_document_digest": digest(document),
             "schema": {
                 "digest": digest(schema),
@@ -186,7 +183,7 @@ def case(schema, document, capabilities, signer):
             "capabilities": capabilities,
             "release": release,
             "forms": forms,
-            "correspondence_digest": None,
+            "correspondence_digest": correspondence and digest(correspondence),
         }
     )
     projection, receipt, evidence = materialise(
@@ -211,6 +208,54 @@ DEFAULTED = (
 )
 
 
+def mapped(correspondence, document, state):
+    """cic-object-request-map/2 of a document of authored scalars, and the observed side read from a provider state."""
+    mappings = {f["source"]: f for f in yaml.safe_load(correspondence)["spec"]["fields"]}
+    authored = yaml.safe_load(document)
+    paths = ["$." + name for name in sorted(authored)]
+    request_map = canonical(
+        {
+            "correspondence_digest": digest(correspondence),
+            "intent": authored,
+            "leaf_paths": paths,
+            "plan": {
+                "collections": [],
+                "scalars": [{"compare": "exact", "path": path} for path in paths],
+            },
+            "plan_paths": paths,
+        }
+    )
+    observed = {}
+    for name in authored:
+        value = state[mappings[name]["target"]]
+        first = mappings[name]["operation"] == "first-element"
+        observed[name] = value[0] if first else value
+    return request_map, canonical(observed)
+
+
+def mapped_case(signer):
+    """A network object in the schema's own names, reaching the provider through a correspondence."""
+    correspondence = release_vector("an accepted release of the network correspondence")
+    document = b"cidr_block: 10.0.0.0/16\ndns_label: prod\n"
+    built = case(
+        release_vector("an accepted release of the network schema"),
+        document,
+        {"cidr_block": "implemented", "dns_label": "implemented"},
+        signer,
+        correspondence,
+    )
+    # the further element is neither compared nor asserted by first-element
+    state = {"cidrBlocks": ["10.0.0.0/16", "10.1.0.0/16"], "dnsLabel": "prod"}
+    request_map, observed = mapped(correspondence, document, state)
+    return {
+        **built,
+        "correspondence": correspondence.decode(),
+        "state": canonical(state).decode(),
+        "mapped": request_map.decode(),
+        "observed": observed.decode(),
+    }
+
+
 def main():
     """Write the vectors."""
     author, plain, outsider = Signer(b"author"), Signer(b"plain"), Signer(b"outsider")
@@ -219,13 +264,16 @@ def main():
             {
                 "key_id": author.key_id,
                 "roles": ["artifact:sign"],
-                "approves": ["cic-materialization-manifest/1"],
+                "approves": [
+                    "cic-materialization-manifest/1",
+                    "cic-materialization-manifest/2",
+                ],
             },
             {"key_id": plain.key_id, "roles": ["artifact:sign"]},
         ]
     )
     binding = case(
-        binding_release(),
+        release_vector("an accepted release of the binding schema"),
         b"displayName: prod-vcn\ndnsLabel: prod\n",
         {"displayName": "implemented", "dnsLabel": "implemented"},
         author,
@@ -248,6 +296,7 @@ def main():
         "bundle_digest": digest(trust),
         "binding": binding,
         "defaulted": defaulted,
+        "network": mapped_case(author),
         "signatures": signatures,
     }
     (HERE / "vectors.json").write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")

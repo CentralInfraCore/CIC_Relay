@@ -25,6 +25,8 @@ const (
 	CodeObjectMismatch = "OBJECT_MISMATCH"
 	// CodeEvidenceMismatch: the step's element evidence is not the recomputed one.
 	CodeEvidenceMismatch = "EVIDENCE_MISMATCH"
+	// CodeCorrespondenceNotExpected: the step was not mapped through exactly the correspondence the manifest names.
+	CodeCorrespondenceNotExpected = "CORRESPONDENCE_NOT_EXPECTED"
 )
 
 // surface is the one surface Forms materialises: the authored intent.
@@ -33,6 +35,8 @@ const surface = "config_surface"
 // Step is the material of one evaluated step: the bytes its bound record was recomputed from.
 type Step struct {
 	Schema, Projection, Receipt, Evidence []byte
+	// Correspondence is the provider correspondence the step was mapped through; nil: none.
+	Correspondence []byte
 }
 
 // CheckOrigin establishes that the step's receipt names the authenticated authored document as its input. It says nothing
@@ -104,6 +108,20 @@ func (a *Authenticated) CheckMaterialization(s Step) error {
 	}
 	if !bytes.Equal(s.Evidence, []byte(r.Evidence.Document)) {
 		return refuse(CodeEvidenceMismatch, "the recomputed element evidence is %s", r.Evidence.Digest)
+	}
+	return nil
+}
+
+// CheckCorrespondence establishes that the step was mapped through exactly the correspondence the manifest names: none
+// when it names none, those bytes when it names a digest. That a named correspondence is an admitted release is judged by
+// the verifier under the registry policy.
+func (a *Authenticated) CheckCorrespondence(s Step) error {
+	want := a.Manifest.CorrespondenceDigest
+	if want == nil && s.Correspondence == nil {
+		return nil
+	}
+	if want == nil || s.Correspondence == nil || digestOf(s.Correspondence) != *want {
+		return refuse(CodeCorrespondenceNotExpected, "the manifest and the step do not name the same correspondence")
 	}
 	return nil
 }

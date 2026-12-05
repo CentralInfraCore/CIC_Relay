@@ -17,7 +17,6 @@ import (
 
 	"centralrelay/pkg/boundrecord"
 	"centralrelay/pkg/enginecli"
-	"centralrelay/pkg/objreqmap"
 	"centralrelay/pkg/observation"
 	"centralrelay/pkg/realization"
 	"centralrelay/pkg/strictjson"
@@ -61,6 +60,8 @@ type Input struct {
 	EvidenceB64 string `json:"evidence_b64"`
 	// ObservationB64 is the exact raw result of the observe call.
 	ObservationB64 string `json:"observation_b64"`
+	// CorrespondenceB64 is the provider correspondence the object is mapped through; absent: the schema's own names.
+	CorrespondenceB64 string `json:"correspondence_b64,omitempty"`
 	// ScopeID, ObservedKind and RequestedResourceID say what was asked for.
 	ScopeID             string `json:"scope_id"`
 	ObservedKind        string `json:"observed_kind"`
@@ -80,6 +81,7 @@ var inputShape = func() *strictjson.Shape {
 		keys[n] = nil
 	}
 	keys["verifiers"] = &strictjson.Shape{Free: true}
+	keys["correspondence_b64"] = nil
 	return &strictjson.Shape{Keys: keys, Required: names}
 }()
 
@@ -175,6 +177,18 @@ func decode(raw []byte) (boundrecord.InputMaterial, boundrecord.Meta, error) {
 		}
 		*f.into = b
 	}
+	// present but empty is not the same as absent: it is refused like any other empty byte string
+	var given map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &given); err != nil {
+		return m, meta, err
+	}
+	if _, ok := given["correspondence_b64"]; ok {
+		b, err := base64.StdEncoding.Strict().DecodeString(in.CorrespondenceB64)
+		if err != nil || len(b) == 0 {
+			return m, meta, fmt.Errorf("correspondence_b64 is not base64 of a non-empty byte string")
+		}
+		m.Correspondence = b
+	}
 	rules, err := observation.ParseRules(rulesFile, RulesDigest)
 	if err != nil {
 		return m, meta, err
@@ -191,7 +205,7 @@ func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
 	if err != nil {
 		return nil, &Error{Code: CodeInputInvalid, Detail: err.Error()}
 	}
-	mapped, err := mappedBytes(m)
+	mapped, err := boundrecord.MappedDocument(m, meta.ObservedKind)
 	if err != nil {
 		return nil, coded(boundrecord.CodeMap, err)
 	}
@@ -220,6 +234,10 @@ func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
 	}
 	bytes := record.Bytes()
 	objects := [][]byte{m.SchemaYAML, m.ObjectProjection, m.Receipt, m.Evidence, mapped, m.OracleResponse, m.Request, res.Response, res.Verdict, rulesFile, bytes}
+	if m.Correspondence != nil {
+		// the mapped document names it by digest; the verifier reads it from the evidence
+		objects = append(objects, m.Correspondence)
+	}
 	// the output names the record, so it is given only once the host holds every object behind it
 	if err := hand(keep, objects); err != nil {
 		return nil, err
@@ -277,13 +295,4 @@ func ask(evaluate Evaluate, input boundrecord.InputBinding, request []byte) (*en
 	}
 	return &enginecli.Result{Verdict: a.Verdict, VerdictDigest: a.VerdictDigest, RequestDigest: a.RequestSHA256, BinaryDigest: a.BinarySHA256,
 		Engine: enginecli.Identity{Name: a.EngineName, Version: a.EngineVersion, Source: a.EngineSource}, Response: a.Response}, nil
-}
-
-// mappedBytes is the canonical mapped document of the material: the bytes behind the record's map link.
-func mappedBytes(m boundrecord.InputMaterial) ([]byte, error) {
-	mapped, err := objreqmap.Map(m.SchemaYAML, m.ObjectProjection)
-	if err != nil {
-		return nil, err
-	}
-	return mapped.Canonical(), nil
 }

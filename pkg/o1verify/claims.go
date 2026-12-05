@@ -50,6 +50,9 @@ const (
 	// ClaimWorkflowInput: every member of the raw workflow input has an authenticated origin. The manifest covers the
 	// authored document and what it is read under, not the rest of the input (the requested resource among it).
 	ClaimWorkflowInput = "workflow_input_origin"
+	// ClaimCorrespondence: the object reached the provider's attributes through exactly the correspondence the author
+	// named, an admitted release; or through none, and none was named.
+	ClaimCorrespondence = "provider_correspondence"
 	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
 	ClaimObservationResponse = "observation_response_binding"
 	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
@@ -162,6 +165,7 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		observation,
 		composition,
 		open(ClaimWorkflowInput, true, ReasonNoCheck),
+		authored(ClaimCorrespondence, material.mapped),
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),
 		open(ClaimEffectiveConfig, false, ReasonNoCheck),
 		open(ClaimResponseHeaders, false, ReasonNoCheck),

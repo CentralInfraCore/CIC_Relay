@@ -7,10 +7,11 @@ import (
 	"errors"
 
 	"centralrelay/pkg/materialization"
+	"centralrelay/pkg/registryrelease"
 )
 
 // ORIGIN-2: what every successful evaluated step was bound with is what an author's signed materialisation manifest gives.
-// Three claims, each on its own check: the step's receipt names the authenticated authored document (intent_origin), the
+// Four claims, each on its own check: the step's receipt names the authenticated authored document (intent_origin), the
 // step's schema is the release the manifest names (expected_schema_release), and the receipt, the object and the element
 // evidence are byte for byte what Forms recomputes from the authenticated inputs (forms_materialization). A refusal of the
 // manifest itself, its signature, its signer or its Forms identity leaves all three open with the refusal's code.
@@ -22,6 +23,8 @@ const (
 	ReasonNoMaterializationTrust = "NO_MATERIALIZATION_TRUST"
 	// ReasonNoMaterializationInputs: no manifest, signature and authored document were supplied.
 	ReasonNoMaterializationInputs = "NO_MATERIALIZATION_INPUTS"
+	// ReasonCorrespondenceRefused: the named provider correspondence is not an admitted release.
+	ReasonCorrespondenceRefused = "CORRESPONDENCE_RELEASE_REFUSED"
 )
 
 // Materialization is what the caller supplies beside the run: the signed manifest and the authored document. They are
@@ -42,9 +45,9 @@ type materialClaim struct {
 	basis  []string
 }
 
-// materialOutcome are the three claims.
+// materialOutcome are the claims the signed inputs carry.
 type materialOutcome struct {
-	origin, expected, derived materialClaim
+	origin, expected, derived, mapped materialClaim
 }
 
 // every is one claim over all steps: the code of the first refusal, or the basis when there is none.
@@ -70,7 +73,7 @@ func refusalCode(err error) string {
 func judgeMaterialization(opt Options, steps []materialStep) materialOutcome {
 	none := func(reason string) materialOutcome {
 		c := materialClaim{reason: reason}
-		return materialOutcome{c, c, c}
+		return materialOutcome{c, c, c, c}
 	}
 	if opt.MaterializationTrust == nil {
 		return none(ReasonNoMaterializationTrust)
@@ -88,5 +91,27 @@ func judgeMaterialization(opt Options, steps []materialStep) materialOutcome {
 	}
 	basis := []string{a.TrustDigest, a.ManifestDigest, a.Signer}
 	return materialOutcome{origin: every(steps, basis, a.CheckOrigin), expected: every(steps, basis, a.CheckExpectedSchema),
-		derived: every(steps, basis, a.CheckMaterialization)}
+		derived: every(steps, basis, a.CheckMaterialization), mapped: judgeCorrespondence(opt, a, steps, basis)}
+}
+
+// judgeCorrespondence is the mapping claim: every step is mapped through exactly the correspondence the manifest names,
+// and a named one is a signed release the pinned registry policy admits at the verifier's time. A manifest that names
+// none holds for steps that use none.
+func judgeCorrespondence(opt Options, a *materialization.Authenticated, steps []materialStep, basis []string) materialClaim {
+	c := every(steps, basis, a.CheckCorrespondence)
+	if c.reason != "" || a.Manifest.CorrespondenceDigest == nil {
+		return c
+	}
+	if opt.ReleasePolicy == nil {
+		return materialClaim{reason: ReasonNoReleasePolicy}
+	}
+	if opt.Now.IsZero() {
+		return materialClaim{reason: ReasonNoVerificationTime}
+	}
+	// every step carries the same bytes: the ones the manifest names
+	if !registryrelease.Verify(steps[0].step.Correspondence, opt.ReleasePolicy, registryrelease.Current, opt.Now).Admitted {
+		return materialClaim{reason: ReasonCorrespondenceRefused}
+	}
+	c.basis = append(append([]string(nil), basis...), *a.Manifest.CorrespondenceDigest, opt.ReleasePolicy.Digest)
+	return c
 }

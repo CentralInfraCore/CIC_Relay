@@ -192,12 +192,56 @@ BINDING = (
     b"      - name: dnsLabel\n        shape_type: scalar\n        scalar_type: string\n        optional: true\n"
 )
 
+# a network schema in the registry's own naming, and the correspondence that maps it to the provider's attributes
+NETWORK = (
+    b"# a synthetic network schema release of the mapped acceptance\n"
+    b"metadata:\n  name: synthetic-network\n  version: v0.1.0\n"
+    b"spec:\n  identity:\n    kind: SyntheticNetwork\n    namespace: cic:synthetic\n    version: v0.1.0\n"
+    b"  config_surface:\n    nodes:\n"
+    b"      - name: cidr_block\n        shape_type: scalar\n        scalar_type: string\n        mandatory: true\n"
+    b"      - name: dns_label\n        shape_type: scalar\n        scalar_type: string\n        optional: true\n"
+)
+CORRESPONDENCE = (
+    b"# a synthetic provider correspondence release of the mapped acceptance\n"
+    b"metadata:\n  name: synthetic-network-correspondence\n  version: v0.1.0\n"
+    b"spec:\n  kind: ProviderCorrespondence\n  contract: cic-provider-correspondence/1\n"
+    b"  source:\n    schema: cic:synthetic:SyntheticNetwork\n    version: v0.1.0\n"
+    b"  target:\n    representation: oci:core:Vcn\n    observed_kind: cic:network:vcn\n"
+    b"  fields:\n"
+    b"    - source: cidr_block\n      target: cidrBlocks\n      operation: first-element\n"
+    b"    - source: dns_label\n      target: dnsLabel\n      operation: direct\n"
+)
+
 good = signed_file()
 altered = good.replace(b"kind: Synthetic", b"kind: Altered!!")
 vector("accepted", good, {})
 vector(
     "an accepted release of the binding schema",
     signed_file(content=BINDING),
+    {},
+    # authorised as long as the certificates live: the acceptance verifies it at the wall clock
+    policy(
+        signers=[
+            entry(author, "release", not_after="2046-01-01T00:00:00Z"),
+            entry(source, "countersign", not_after="2046-01-01T00:00:00Z"),
+        ]
+    ),
+)
+vector(
+    "an accepted release of the network schema",
+    signed_file(content=NETWORK),
+    {},
+    # authorised as long as the certificates live: the acceptance verifies it at the wall clock
+    policy(
+        signers=[
+            entry(author, "release", not_after="2046-01-01T00:00:00Z"),
+            entry(source, "countersign", not_after="2046-01-01T00:00:00Z"),
+        ]
+    ),
+)
+vector(
+    "an accepted release of the network correspondence",
+    signed_file(content=CORRESPONDENCE),
     {},
     # authorised as long as the certificates live: the acceptance verifies it at the wall clock
     policy(
