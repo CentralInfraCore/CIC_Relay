@@ -118,6 +118,39 @@ func bindingMaterial(t *testing.T) *e2eMaterial {
 		products: map[string]string{"object_projection_b64": c.Projection, "receipt_b64": c.Receipt, "evidence_b64": c.Evidence}}
 }
 
+// mappedBind is the binding step of a run whose object reaches the provider through a correspondence.
+var mappedBind = strings.Replace(composedBind, "bind({", "bind({correspondence_b64=input.correspondence_b64, ", 1)
+
+// networkMaterial is the mapped reference case: a network object in the schema's own names, with the signed manifest that
+// names the correspondence it is observed through.
+func networkMaterial(t *testing.T) (m *e2eMaterial, schema, correspondence []byte) {
+	t.Helper()
+	raw, err := os.ReadFile("../../pkg/materialization/testdata/vectors.json")
+	require.NoError(t, err)
+	var v struct {
+		Forms   materialization.Implementation
+		Bundle  string
+		Network struct{ Schema, Correspondence, Manifest, Signature, Document, Projection, Receipt, Evidence string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	c := v.Network
+	return &e2eMaterial{supplied: o1verify.Materialization{Manifest: []byte(c.Manifest), Signature: []byte(c.Signature), Document: []byte(c.Document)},
+		bundle: []byte(v.Bundle), forms: v.Forms,
+		products: map[string]string{"object_projection_b64": c.Projection, "receipt_b64": c.Receipt, "evidence_b64": c.Evidence}}, []byte(c.Schema), []byte(c.Correspondence)
+}
+
+// mappedInput is the workflow input of the mapped case.
+func mappedInput(t *testing.T) map[string]any {
+	t.Helper()
+	m, schema, correspondence := networkMaterial(t)
+	input := composedInput(t, schema)
+	for member, text := range m.products {
+		input[member] = base64.StdEncoding.EncodeToString([]byte(text))
+	}
+	input["correspondence_b64"] = base64.StdEncoding.EncodeToString(correspondence)
+	return input
+}
+
 // composedInput is the workflow input: everything the binding needs except the observation, with schema as the schema.
 func composedInput(t *testing.T, schema []byte) map[string]any {
 	t.Helper()
@@ -133,8 +166,14 @@ func composedInput(t *testing.T, schema []byte) map[string]any {
 	return input
 }
 
-// runComposed runs the three steps; the provider answers with body.
+// runComposed runs the three steps over the binding schema; the provider answers with body.
 func runComposed(t *testing.T, root string, host *evalhost.Host, pin string, wasm []byte, body string, schema []byte) (*e2eRun, *cabinet.SetResponse, error) {
+	t.Helper()
+	return runSteps(t, root, host, pin, wasm, body, composedBind, composedInput(t, schema))
+}
+
+// runSteps runs the whole-input reading, the observation and the binding step bind over payload.
+func runSteps(t *testing.T, root string, host *evalhost.Host, pin string, wasm []byte, body, bind string, payload map[string]any) (*e2eRun, *cabinet.SetResponse, error) {
 	t.Helper()
 	ctx := context.Background()
 	raw, err := os.ReadFile(filepath.Join(root, "module", "module.wasm"))
@@ -240,11 +279,11 @@ func runComposed(t *testing.T, root string, host *evalhost.Host, pin string, was
 	_, err = installEvaluatorPolicy(svc, []string{evalpolicy.Digest(policyDoc)})
 	require.NoError(t, err)
 	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e.composed",
-		Steps: []string{composedRead, composedObserve, composedBind}}, cabinet.WorkflowSigning{})
+		Steps: []string{composedRead, composedObserve, bind}}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)
 	require.NoError(t, svc.PutWorkflow(wf))
 	callCtx := cabinet.WithPrincipal(ctx, cabinet.Principal{ID: "observer-1", Method: "bearer", Type: cabinet.PrincipalTypeService})
-	resp, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: composedInput(t, schema)})
+	resp, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: payload})
 	if run.art != nil {
 		run.chain = run.art.ChainHash
 	}
@@ -274,7 +313,7 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			in := run.load(t)
 			in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, bindingMaterial(t)
 			res := in.verify()
-			for _, id := range []string{o1verify.ClaimIntentOrigin, o1verify.ClaimMaterialization, o1verify.ClaimExpectedSchema} {
+			for _, id := range []string{o1verify.ClaimIntentOrigin, o1verify.ClaimMaterialization, o1verify.ClaimExpectedSchema, o1verify.ClaimCorrespondence} {
 				c := claimOf(t, res, id)
 				assert.Equal(t, o1verify.ClaimEstablished, c.Status, "%s %s", id, c.Reason)
 			}
@@ -316,6 +355,41 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			in = run.load(t)
 			in.stepTexts = pins[1:]
 			assert.Equal(t, o1verify.ClaimEstablished, claimOf(t, in.verify(), o1verify.ClaimInputComposition).Status)
+		})
+	}
+	// the network object keeps the schema's names; the provider's cidrBlocks and dnsLabel are reached through the signed
+	// correspondence, whose release the same registry policy admits
+	material, network, correspondence := networkMaterial(t)
+	mappedPins := []string{pins[0], pins[1], evidencestore.Digest([]byte(mappedBind))}
+	for _, verdict := range []struct{ name, cidr, want string }{{"conformant", "10.0.0.0/16", "CONFORMANT"}, {"drifted", "10.9.0.0/16", "DRIFT"}} {
+		t.Run("mapped "+verdict.want, func(t *testing.T) {
+			body := strings.Replace(composedProvider("prod-vcn"), "10.0.0.0/16", verdict.cidr, 1)
+			run, resp, err := runSteps(t, root, host, pin, wasm, body, mappedBind, mappedInput(t))
+			require.NoError(t, err)
+			out, err := json.Marshal(resp.Results["result"])
+			require.NoError(t, err)
+			assert.Contains(t, string(out), verdict.want)
+
+			in := run.load(t)
+			in.stepTexts, in.releasePolicy, in.authored = mappedPins, releasePolicy, material
+			res := in.verify()
+			require.Empty(t, res.Problems, problems(res))
+			require.Equal(t, o1verify.VerdictVerified, res.EvidenceVerdict, res.UnresolvedReferences)
+			for _, id := range []string{o1verify.ClaimIntentOrigin, o1verify.ClaimMaterialization, o1verify.ClaimExpectedSchema,
+				o1verify.ClaimCorrespondence, o1verify.ClaimSchemaAdmission, o1verify.ClaimInputComposition} {
+				c := claimOf(t, res, id)
+				assert.Equal(t, o1verify.ClaimEstablished, c.Status, "%s %s", id, c.Reason)
+			}
+			assert.Contains(t, claimOf(t, res, o1verify.ClaimCorrespondence).Basis, sha256Of(correspondence))
+			assert.Equal(t, sha256Of(network), claimOf(t, res, o1verify.ClaimSchemaAdmission).Releases[0].SchemaDigest)
+			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance)
+			run.stepTexts, run.releasePolicy, run.authored = mappedPins, releasePolicy, material
+			exportRun(t, "mapped-"+strings.ToLower(verdict.want), run, res.Acceptance)
+
+			// under the manifest of the unmapped case nothing of the mapped run is established
+			in = run.load(t)
+			in.stepTexts, in.releasePolicy, in.authored = mappedPins, releasePolicy, bindingMaterial(t)
+			assert.Equal(t, materialization.CodeCorrespondenceNotExpected, claimOf(t, in.verify(), o1verify.ClaimCorrespondence).Reason)
 		})
 	}
 	t.Run("a schema altered after signing is bound with, and not admitted", func(t *testing.T) {

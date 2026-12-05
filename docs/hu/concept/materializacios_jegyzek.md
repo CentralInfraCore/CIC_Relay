@@ -8,23 +8,23 @@ Döntés: `cic-factory` `docs/poc-origin/origin2-preparation-2026-12-05.md` 7. s
 |---|---|
 | jegyzék, aláírás, jogosultság, újraszámolás, három claim (`o1verify` 8) | kód és teszt; a `wp4-acceptance` kapuban valódi Engine-nel és Oracle-modullal, **szintetikus** aláíróval és bundle-lel mérve |
 | valódi aláíró és bizalmi policy | **nincs:** tulajdonosi HOLD; ezért a képesség scaffold |
-| `ProviderCorrespondence` | nincs implementálva: nem `null` `correspondence_digest` elutasított (`CORRESPONDENCE_UNSUPPORTED`) |
+| `ProviderCorrespondence` | `cic-materialization-manifest/2` nevezi meg ([`szolgaltatoi_megfeleltetes.md`](szolgaltatoi_megfeleltetes.md)); szintetikus release-szel mérve |
 | a nyers workflow input eredete | nincs: `workflow_input_origin` kötelező, nem igazolt |
 
-## A jegyzék: `cic-materialization-manifest/1`
+## A jegyzék: `cic-materialization-manifest/1` és `/2`
 
 Zárt JSON dokumentum, kanonikus alakban (rendezett kulcsok, szóköz nélkül); a bájtoknak pontosan ennek kell lenniük.
 
 | Tag | Tartalom |
 |---|---|
-| `version` | `cic-materialization-manifest/1` |
+| `version` | `cic-materialization-manifest/1` vagy `/2` |
 | `authored_document_digest` | a szerzői dokumentum bájtjai |
 | `schema` | `digest` (a teljes sémafájl), `name` (`namespace:kind`), `version` |
 | `grammar` | grammar pin; a surface mindig `config_surface` |
 | `access_keys`, `capabilities` | a Forms további bemenetei |
 | `release` | `primitive_release`, `primitive_source_commit`, `primitive_build_hash`, `grammar_sha256`, `grammar_schema_sha256` |
 | `forms` | `module`, `version`, `sum` (a `go.sum` tartalmi hash-e) |
-| `correspondence_digest` | `null` |
+| `correspondence_digest` | `/1`: `null`; `/2`: a megfeleltetés-fájl digestje. Más párosítás: `CORRESPONDENCE_VERSION` |
 
 ## Aláírás és jogosultság
 
@@ -33,7 +33,7 @@ Zárt JSON dokumentum, kanonikus alakban (rendezett kulcsok, szóköz nélkül);
   `signature_b64`).
 - Az operátor egy release admission trust bundle **pontos bájtjait** pineli (`--materialization-trust`,
   `--materialization-trust-digest`). A kulcsnak `artifact:sign` szerep **és** az authority-bejegyzésben kifejezett
-  `"approves": ["cic-materialization-manifest/1"]` kell. Az `artifact:sign` önmagában nem elég (`SIGNER_SCOPE`).
+  `"approves"` listában a jegyzék verziója kell (`cic-materialization-manifest/1`, `/2`). Az `artifact:sign` önmagában nem elég (`SIGNER_SCOPE`).
 - A jogosultság kulcs szerinti; tanúsítványlánc nem épül. Visszavonás: új bundle, új pin.
 
 ## A Forms implementáció identitása

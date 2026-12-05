@@ -233,11 +233,13 @@ func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
 		return nil, coded(CodeHost, err)
 	}
 	bytes := record.Bytes()
-	objects := [][]byte{m.SchemaYAML, m.ObjectProjection, m.Receipt, m.Evidence, mapped, m.OracleResponse, m.Request, res.Response, res.Verdict, rulesFile, bytes}
+	objects := [][]byte{m.SchemaYAML, m.ObjectProjection, m.Receipt, m.Evidence, mapped, m.OracleResponse, m.Request, res.Response, res.Verdict, rulesFile}
 	if m.Correspondence != nil {
 		// the mapped document names it by digest; the verifier reads it from the evidence
 		objects = append(objects, m.Correspondence)
 	}
+	// the record is the last object
+	objects = append(objects, bytes)
 	// the output names the record, so it is given only once the host holds every object behind it
 	if err := hand(keep, objects); err != nil {
 		return nil, err

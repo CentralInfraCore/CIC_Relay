@@ -1,0 +1,13 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/materializacios_jegyzek
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  M-D1: a szolgáltatói megfeleltetés zárt szerződése és a cic-object-request-map/2 kötése.

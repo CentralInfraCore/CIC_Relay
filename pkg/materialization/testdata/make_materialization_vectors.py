@@ -236,7 +236,9 @@ DEFAULTED = (
 
 def mapped(correspondence, document, state):
     """cic-object-request-map/2 of a document of authored scalars, and the observed side read from a provider state."""
-    mappings = {f["source"]: f for f in yaml.safe_load(correspondence)["spec"]["fields"]}
+    mappings = {
+        f["source"]: f for f in yaml.safe_load(correspondence)["spec"]["fields"]
+    }
     authored = yaml.safe_load(document)
     paths = ["$." + name for name in sorted(authored)]
     request_map = canonical(

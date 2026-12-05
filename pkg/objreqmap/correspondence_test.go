@@ -111,3 +111,12 @@ func TestTheFirstElementIsTheFirstStringOfANonEmptyList(t *testing.T) {
 		assert.Equal(t, CodeInput, refused(t, err), value)
 	}
 }
+
+func TestAPlainNameIsLettersDigitsAndUnderscores(t *testing.T) {
+	for _, s := range []string{"0", "9", "a", "z", "A", "Z", "_", "dns_label", "cidrBlocks2"} {
+		assert.True(t, plainName(s), s)
+	}
+	for _, s := range []string{"", "/", ":", "`", "{", "@", "[", "a.b", "a b", "é"} {
+		assert.False(t, plainName(s), s)
+	}
+}

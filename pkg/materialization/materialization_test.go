@@ -233,3 +233,44 @@ func TestTheLinkedImplementationIsReadFromTheBuildAndNeverFromAReplacement(t *te
 	assert.Equal(t, Implementation{}, Linked(info, true))
 	assert.Equal(t, "ABC: d", (&Error{Code: "ABC", Detail: "d"}).Error())
 }
+
+func TestAVersionTwoManifestNamesItsCorrespondence(t *testing.T) {
+	raw, err := os.ReadFile("testdata/vectors.json")
+	require.NoError(t, err)
+	var v struct {
+		Forms        Implementation
+		Bundle       string
+		BundleDigest string `json:"bundle_digest"`
+		Network      struct{ Manifest, Signature, Document, Correspondence string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	trust, err := AdmitTrust([]byte(v.Bundle), v.BundleDigest)
+	require.NoError(t, err)
+	c := v.Network
+	a, err := Authenticate([]byte(c.Manifest), []byte(c.Signature), []byte(c.Document), trust, v.Forms)
+	require.NoError(t, err)
+	assert.Equal(t, ManifestVersion2, a.Manifest.Version)
+	assert.Equal(t, digestOf([]byte(c.Correspondence)), *a.Manifest.CorrespondenceDigest)
+	require.NoError(t, a.CheckCorrespondence(Step{Correspondence: []byte(c.Correspondence)}))
+	// under a manifest that names none, a step that used none holds and a step that used one does not
+	unmapped := authenticated(t, vectors(t).Binding)
+	require.NoError(t, unmapped.CheckCorrespondence(Step{}))
+	assert.Equal(t, CodeCorrespondenceNotExpected, code(t, unmapped.CheckCorrespondence(Step{Correspondence: []byte(c.Correspondence)})))
+	for name, step := range map[string]Step{"none": {}, "another": {Correspondence: []byte("x")}} {
+		assert.Equal(t, CodeCorrespondenceNotExpected, code(t, a.CheckCorrespondence(step)), name)
+	}
+	for name, change := range map[string][2]string{
+		"version 1 naming one":  {ManifestVersion2, ManifestVersion},
+		"version 2 naming none": {`"correspondence_digest":"` + *a.Manifest.CorrespondenceDigest + `"`, `"correspondence_digest":null`},
+		"not a digest":          {*a.Manifest.CorrespondenceDigest, "sha256:x"},
+	} {
+		changed := strings.Replace(c.Manifest, change[0], change[1], 1)
+		require.NotEqual(t, c.Manifest, changed, name)
+		_, err := ParseManifest([]byte(changed))
+		want := CodeCorrespondence
+		if name == "not a digest" {
+			want = CodeManifestInvalid
+		}
+		assert.Equal(t, want, code(t, err), name)
+	}
+}
