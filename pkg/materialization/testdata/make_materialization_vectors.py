@@ -47,16 +47,12 @@ def forms_identity():
     return {"module": FORMS, "version": match.group(1), "sum": match.group(2)}
 
 
-def binding_release():
-    """The signed synthetic release of the binding schema, from the release vectors."""
+def release_vector(name):
+    """One signed synthetic release file, from the release vectors."""
     vectors = json.loads(
         (ROOT / "pkg/registryrelease/testdata/vectors.json").read_text()
     )["vectors"]
-    return next(
-        v["file"]
-        for v in vectors
-        if v["name"] == "an accepted release of the binding schema"
-    ).encode()
+    return next(v["file"] for v in vectors if v["name"] == name).encode()
 
 
 class Signer:
@@ -187,7 +183,58 @@ def materialise(schema, document, release, forms, capabilities):
     return projection, receipt, evidence
 
 
-def case(schema, document, capabilities, signer):
+def relay_canonical(value):
+    """The canonical bytes of a workflow input as the proof chain hashes them: sorted keys, no spaces, and the five
+    characters the Go encoder escapes."""
+    text = canonical(value).decode()
+    for character in ("<", ">", "&", "\u2028", "\u2029"):
+        text = text.replace(character, f"\\u{ord(character):04x}")
+    return text.encode()
+
+
+def workflow_input(schema, products, correspondence):
+    """The whole workflow input of the composed acceptance run, as the author knows it before the run."""
+    sample = ROOT / "cmd/relay/testdata/provider-schemas/sample-observe-request.json"
+    binding = json.loads(sample.read_text())["binding"]
+    resource = "ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample"
+    binding.update(
+        {
+            "host": "iaas.eu-frankfurt-1.oraclecloud.com",
+            "base_path": "/20160918",
+            "resource_id": resource,
+            "binding_digest": "sha256:" + "ab" * 32,
+        }
+    )
+    links = (
+        "schema",
+        "object",
+        "receipt",
+        "evidence",
+        "map",
+        "request",
+        "observation",
+    )
+    members = {
+        "schema_b64": schema,
+        **{f"{name}_b64": value for name, value in products.items()},
+    }
+    if correspondence is not None:
+        members["correspondence_b64"] = correspondence
+    return {
+        **{name: base64.b64encode(value).decode() for name, value in members.items()},
+        "binding": binding,
+        "scope_id": "ocid1.compartment.oc1..bbbbbbbbexample",
+        "observed_kind": "cic:network:vcn",
+        "requested_resource_id": resource,
+        "registry_commit": "6db77d4",
+        "verifiers": {
+            link: {"id": "test", "version": "1", "source_pin": "test@1"}
+            for link in links
+        },
+    }
+
+
+def case(schema, document, capabilities, signer, correspondence=None, approve=False):
     """A whole consistent case: manifest, signature, document, schema and the three products."""
     forms = forms_identity()
     release = {
@@ -198,25 +245,37 @@ def case(schema, document, capabilities, signer):
         "grammar_schema_sha256": digest(b"synthetic grammar schema"),
     }
     identity = yaml.safe_load(schema)["spec"]["identity"]
-    manifest = canonical(
-        {
-            "version": "cic-materialization-manifest/1",
-            "authored_document_digest": digest(document),
-            "schema": {
-                "digest": digest(schema),
-                "name": identity["namespace"] + ":" + identity["kind"],
-                "version": identity["version"],
-            },
-            "grammar": GRAMMAR,
-            "access_keys": ACCESS,
-            "capabilities": capabilities,
-            "release": release,
-            "forms": forms,
-            "correspondence_digest": None,
-        }
-    )
     projection, receipt, evidence = materialise(
         schema, document, release, forms, capabilities
+    )
+    members = {
+        "authored_document_digest": digest(document),
+        "schema": {
+            "digest": digest(schema),
+            "name": identity["namespace"] + ":" + identity["kind"],
+            "version": identity["version"],
+        },
+        "grammar": GRAMMAR,
+        "access_keys": ACCESS,
+        "capabilities": capabilities,
+        "release": release,
+        "forms": forms,
+        "correspondence_digest": correspondence and digest(correspondence),
+    }
+    version, approved = 1, {}
+    if approve or correspondence is not None:
+        # version 2 approves the whole workflow input
+        products = {
+            "object_projection": projection,
+            "receipt": receipt,
+            "evidence": evidence,
+        }
+        given = workflow_input(schema, products, correspondence)
+        version = 2
+        members["workflow_input_digest"] = digest(relay_canonical(given))
+        approved = {"workflow_input": relay_canonical(given).decode()}
+    manifest = canonical(
+        {"version": f"cic-materialization-manifest/{version}", **members}
     )
     return {
         "schema": schema.decode(),
@@ -226,6 +285,7 @@ def case(schema, document, capabilities, signer):
         "projection": projection.decode(),
         "receipt": receipt.decode(),
         "evidence": evidence.decode(),
+        **approved,
     }
 
 
@@ -235,6 +295,56 @@ DEFAULTED = (
     b"      - name: displayName\n        shape_type: scalar\n        scalar_type: string\n        mandatory: true\n"
     b"      - name: tier\n        shape_type: scalar\n        scalar_type: string\n        optional: true\n        default: standard\n"
 )
+
+
+def mapped(correspondence, document, state):
+    """cic-object-request-map/2 of a document of authored scalars, and the observed side read from a provider state."""
+    mappings = {
+        f["source"]: f for f in yaml.safe_load(correspondence)["spec"]["fields"]
+    }
+    authored = yaml.safe_load(document)
+    paths = ["$." + name for name in sorted(authored)]
+    request_map = canonical(
+        {
+            "correspondence_digest": digest(correspondence),
+            "intent": authored,
+            "leaf_paths": paths,
+            "plan": {
+                "collections": [],
+                "scalars": [{"compare": "exact", "path": path} for path in paths],
+            },
+            "plan_paths": paths,
+        }
+    )
+    observed = {}
+    for name in authored:
+        value = state[mappings[name]["target"]]
+        first = mappings[name]["operation"] == "first-element"
+        observed[name] = value[0] if first else value
+    return request_map, canonical(observed)
+
+
+def mapped_case(signer):
+    """A network object in the schema's own names, reaching the provider through a correspondence."""
+    correspondence = release_vector("an accepted release of the network correspondence")
+    document = b"cidr_block: 10.0.0.0/16\ndns_label: prod\n"
+    built = case(
+        release_vector("an accepted release of the network schema"),
+        document,
+        {"cidr_block": "implemented", "dns_label": "implemented"},
+        signer,
+        correspondence,
+    )
+    # the further element is neither compared nor asserted by first-element
+    state = {"cidrBlocks": ["10.0.0.0/16", "10.1.0.0/16"], "dnsLabel": "prod"}
+    request_map, observed = mapped(correspondence, document, state)
+    return {
+        **built,
+        "correspondence": correspondence.decode(),
+        "state": canonical(state).decode(),
+        "mapped": request_map.decode(),
+        "observed": observed.decode(),
+    }
 
 
 KEYED = (
@@ -279,16 +389,27 @@ def main():
             {
                 "key_id": author.key_id,
                 "roles": ["artifact:sign"],
-                "approves": ["cic-materialization-manifest/1"],
+                "approves": [
+                    "cic-materialization-manifest/1",
+                    "cic-materialization-manifest/2",
+                ],
             },
             {"key_id": plain.key_id, "roles": ["artifact:sign"]},
         ]
     )
     binding = case(
-        binding_release(),
+        release_vector("an accepted release of the binding schema"),
         b"displayName: prod-vcn\ndnsLabel: prod\n",
         {"displayName": "implemented", "dnsLabel": "implemented"},
         author,
+    )
+    # the same object, with the whole workflow input approved and no correspondence
+    approved = case(
+        release_vector("an accepted release of the binding schema"),
+        b"displayName: prod-vcn\ndnsLabel: prod\n",
+        {"displayName": "implemented", "dnsLabel": "implemented"},
+        author,
+        approve=True,
     )
     defaulted = case(
         DEFAULTED,
@@ -307,7 +428,9 @@ def main():
         "bundle": trust.decode(),
         "bundle_digest": digest(trust),
         "binding": binding,
+        "approved": approved,
         "defaulted": defaulted,
+        "network": mapped_case(author),
         **keyed_cases(author),
         "signatures": signatures,
     }

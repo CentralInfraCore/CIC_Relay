@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2025-2026 Sinkó Gábor Zoltán / CentralInfraCore
+
+package objreqmap
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+
+	"gopkg.in/yaml.v3"
+)
+
+// MapID2 names the mapping contract of an object whose fields reach the provider through a declared correspondence. The
+// intent and the plan keep the schema's names; only the observed side is read from the provider's attributes.
+const MapID2 = "cic-object-request-map/2"
+
+// CorrespondenceContract names the closed form of a provider correspondence this map reads. It is not a transformation
+// language: there are two operations and everything else is refused.
+const CorrespondenceContract = "cic-provider-correspondence/1"
+
+// The operations of a field mapping.
+const (
+	// OperationDirect: the schema field is the provider attribute: the same JSON value.
+	OperationDirect = "direct"
+	// OperationFirstElement: the provider attribute is a list of strings and the schema field is its element 0, in the
+	// order the provider reported. An empty list, a value that is not a list and a first element that is not a string are
+	// refused. Further elements are neither compared nor asserted: the verdict says nothing about them.
+	OperationFirstElement = "first-element"
+)
+
+// The refusal codes of a correspondence.
+const (
+	// CodeCorrespondenceInvalid: the document is not a closed cic-provider-correspondence/1.
+	CodeCorrespondenceInvalid = "OBJREQ_CORRESPONDENCE_INVALID"
+	// CodeCorrespondenceIdentity: the correspondence is of another schema than the one the object was made from.
+	CodeCorrespondenceIdentity = "OBJREQ_CORRESPONDENCE_SCHEMA"
+	// CodeUnmapped: a field the plan compares has no mapping.
+	CodeUnmapped = "OBJREQ_FIELD_UNMAPPED"
+)
+
+// FieldMapping says where one schema field is found among the provider's attributes.
+type FieldMapping struct {
+	Source    string `yaml:"source"`
+	Target    string `yaml:"target"`
+	Operation string `yaml:"operation"`
+}
+
+// Correspondence is a parsed provider correspondence.
+type Correspondence struct {
+	// Digest is sha256:<hex> over the whole document, signature blocks included.
+	Digest string
+	// Schema and Version are the identity of the source representation: namespace:kind and version of the schema.
+	Schema, Version string
+	// Representation names the target representation and ObservedKind the observation kind it is read from.
+	Representation, ObservedKind string
+	fields                       map[string]FieldMapping
+}
+
+// Field is the mapping of a schema field.
+func (c *Correspondence) Field(source string) (FieldMapping, bool) {
+	f, ok := c.fields[source]
+	return f, ok
+}
+
+// correspondenceSpec is the closed spec member of the document.
+type correspondenceSpec struct {
+	Kind     string `yaml:"kind"`
+	Contract string `yaml:"contract"`
+	Source   struct {
+		Schema  string `yaml:"schema"`
+		Version string `yaml:"version"`
+	} `yaml:"source"`
+	Target struct {
+		Representation string `yaml:"representation"`
+		ObservedKind   string `yaml:"observed_kind"`
+	} `yaml:"target"`
+	Fields []FieldMapping `yaml:"fields"`
+}
+
+// ParseCorrespondence reads a provider correspondence: a YAML document whose spec member is closed. The other top level
+// members (metadata and the signature blocks of a registry release) are not read here.
+func ParseCorrespondence(raw []byte) (*Correspondence, error) {
+	var doc struct {
+		Spec yaml.Node `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, fail(CodeCorrespondenceInvalid, "%v", err)
+	}
+	body, err := yaml.Marshal(&doc.Spec)
+	if err != nil {
+		return nil, fail(CodeCorrespondenceInvalid, "%v", err)
+	}
+	var spec correspondenceSpec
+	dec := yaml.NewDecoder(bytes.NewReader(body))
+	dec.KnownFields(true)
+	if err := dec.Decode(&spec); err != nil {
+		return nil, fail(CodeCorrespondenceInvalid, "the spec: %v", err)
+	}
+	if spec.Kind != "ProviderCorrespondence" || spec.Contract != CorrespondenceContract {
+		return nil, fail(CodeCorrespondenceInvalid, "kind %q, contract %q", spec.Kind, spec.Contract)
+	}
+	for _, s := range []string{spec.Source.Schema, spec.Source.Version, spec.Target.Representation, spec.Target.ObservedKind} {
+		if s == "" {
+			return nil, fail(CodeCorrespondenceInvalid, "the source and the target identity are required")
+		}
+	}
+	if len(spec.Fields) == 0 {
+		return nil, fail(CodeCorrespondenceInvalid, "no field mapping")
+	}
+	sum := sha256.Sum256(raw)
+	c := &Correspondence{Digest: "sha256:" + hex.EncodeToString(sum[:]), Schema: spec.Source.Schema, Version: spec.Source.Version,
+		Representation: spec.Target.Representation, ObservedKind: spec.Target.ObservedKind, fields: map[string]FieldMapping{}}
+	targets := map[string]bool{}
+	for _, f := range spec.Fields {
+		if !plainName(f.Source) || !plainName(f.Target) {
+			return nil, fail(CodeCorrespondenceInvalid, "a mapping needs a plain source and target name, not %q and %q", f.Source, f.Target)
+		}
+		if f.Operation != OperationDirect && f.Operation != OperationFirstElement {
+			return nil, fail(CodeCorrespondenceInvalid, "%s: the operation %q is not supported", f.Source, f.Operation)
+		}
+		if _, twice := c.fields[f.Source]; twice {
+			return nil, fail(CodeCorrespondenceInvalid, "%s is mapped twice", f.Source)
+		}
+		if targets[f.Target] {
+			return nil, fail(CodeCorrespondenceInvalid, "two fields are read from %s", f.Target)
+		}
+		c.fields[f.Source], targets[f.Target] = f, true
+	}
+	return c, nil
+}
+
+// plainName reports whether s is a non-empty attribute name of letters, digits and underscores.
+func plainName(s string) bool {
+	for _, r := range s {
+		if r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// Map2 is Map under a correspondence: the correspondence has to be of the schema's identity, name only scalar fields of
+// it, and cover every field the plan compares. Keyed lists have no mapping in this contract.
+func Map2(schemaYAML, projectionJSON []byte, c *Correspondence) (*Mapped, error) {
+	var doc struct {
+		Spec struct {
+			Identity struct {
+				Namespace string `yaml:"namespace"`
+				Kind      string `yaml:"kind"`
+				Version   string `yaml:"version"`
+			} `yaml:"identity"`
+		} `yaml:"spec"`
+	}
+	if err := yaml.Unmarshal(schemaYAML, &doc); err != nil {
+		return nil, fail(CodeSchemaInvalid, "%v", err)
+	}
+	id := doc.Spec.Identity
+	if name := id.Namespace + ":" + id.Kind; name != c.Schema || id.Version != c.Version {
+		return nil, fail(CodeCorrespondenceIdentity, "the schema is %s %s, the correspondence is of %s %s", name, id.Version, c.Schema, c.Version)
+	}
+	m, err := Map(schemaYAML, projectionJSON)
+	if err != nil {
+		return nil, err
+	}
+	shapes, err := schemaShape(schemaYAML)
+	if err != nil {
+		return nil, err
+	}
+	for source := range c.fields {
+		if s, declared := shapes[source]; !declared || s.list {
+			return nil, fail(CodeCorrespondenceIdentity, "%s is not a scalar field of the schema", source)
+		}
+	}
+	if lists := m.Lists(); len(lists) > 0 {
+		return nil, fail(CodeUnmapped, "the plan names the list %s and this contract maps no list", lists[0])
+	}
+	for _, p := range m.PlanPaths {
+		if _, ok := c.fields[p[len("$."):]]; !ok {
+			return nil, fail(CodeUnmapped, "the plan compares %s and the correspondence does not map it", p)
+		}
+	}
+	m.CorrespondenceDigest = c.Digest
+	return m, nil
+}
+
+// FirstElement is element 0 of a provider value that has to be a non-empty list of which the first element is a string.
+func FirstElement(value json.RawMessage) (json.RawMessage, error) {
+	var list []json.RawMessage
+	if err := json.Unmarshal(value, &list); err != nil || len(list) == 0 {
+		return nil, fail(CodeInput, "%s: the attribute is not a non-empty list", OperationFirstElement)
+	}
+	var s *string
+	if err := json.Unmarshal(list[0], &s); err != nil || s == nil {
+		return nil, fail(CodeInput, "%s: the first element is not a string", OperationFirstElement)
+	}
+	return list[0], nil
+}

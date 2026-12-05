@@ -207,3 +207,54 @@ func TestNoOutputUntilTheHostHoldsEveryObject(t *testing.T) {
 		assert.Equal(t, CodeNotKept, err.Code, name)
 	}
 }
+
+// networkInput is the mapped case of the reference vectors as a step input.
+func networkInput(t *testing.T, change func(m map[string]any)) []byte {
+	t.Helper()
+	raw, err := os.ReadFile("../materialization/testdata/vectors.json")
+	require.NoError(t, err)
+	var v struct{ Network map[string]string }
+	require.NoError(t, json.Unmarshal(raw, &v))
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	n := v.Network
+	state := `{"id":"` + vcnID + `","compartmentId":"` + vcnScope + `",` + strings.TrimPrefix(n["state"], "{")
+	return input(t, func(m map[string]any) {
+		m["schema_b64"], m["object_projection_b64"] = b64(n["schema"]), b64(n["projection"])
+		m["receipt_b64"], m["evidence_b64"] = b64(n["receipt"]), b64(n["evidence"])
+		m["observation_b64"] = b64(`{"state":` + state + `,"effective_config":{},"provider_metadata":{"resource_id":"` + vcnID + `"}}`)
+		m["correspondence_b64"] = b64(n["correspondence"])
+		if change != nil {
+			change(m)
+		}
+	})
+}
+
+func TestAMappedBindingHandsTheCorrespondenceOn(t *testing.T) {
+	var calls []map[string]string
+	bound, err := Bind(networkInput(t, nil), honest(t, &calls, nil), holding(nil))
+	require.Nil(t, err)
+	var record boundrecord.Record
+	require.NoError(t, json.Unmarshal(bound.Objects[len(bound.Objects)-1], &record))
+	assert.Equal(t, "cic-object-request-map/2", record.Input.Map.Verifier.ID)
+	held := map[string][]byte{}
+	for _, o := range bound.Objects {
+		held[boundrecord.Digest(o)] = o
+	}
+	var doc struct {
+		Correspondence string `json:"correspondence_digest"`
+	}
+	require.NoError(t, json.Unmarshal(held[record.Input.Map.Digest], &doc))
+	assert.Contains(t, string(held[doc.Correspondence]), "cic-provider-correspondence/1")
+
+	for name, value := range map[string]string{"empty": "", "not base64": "!"} {
+		n := len(calls)
+		_, err := Bind(networkInput(t, func(m map[string]any) { m["correspondence_b64"] = value }), honest(t, &calls, nil), holding(nil))
+		require.NotNil(t, err, name)
+		assert.Equal(t, CodeInputInvalid, err.Code, name)
+		assert.Len(t, calls, n, name)
+	}
+	// without it the network object's own names are nowhere in the answer
+	_, err = Bind(networkInput(t, func(m map[string]any) { delete(m, "correspondence_b64") }), honest(t, &calls, nil), holding(nil))
+	require.NotNil(t, err)
+	assert.Equal(t, boundrecord.CodeCoverage, err.Code)
+}

@@ -31,6 +31,8 @@ REQUIRED = [
     "observed-foreign",
     "composed-conformant",
     "composed-drift",
+    "mapped-conformant",
+    "mapped-drift",
 ]
 # what observation_response_binding must say where the operator pins are given
 BOUND = {
@@ -38,9 +40,16 @@ BOUND = {
     "observed-foreign": ("NOT_ESTABLISHED", "STATE_MISMATCH"),
     "composed-conformant": ("ESTABLISHED", None),
     "composed-drift": ("ESTABLISHED", None),
+    "mapped-conformant": ("ESTABLISHED", None),
+    "mapped-drift": ("ESTABLISHED", None),
 }
 # the packages of a run with composed inputs: the real Oracle module's answer, composed into the evaluated input
-COMPOSED = ("composed-conformant", "composed-drift")
+COMPOSED = (
+    "composed-conformant",
+    "composed-drift",
+    "mapped-conformant",
+    "mapped-drift",
+)
 POLICY = "sha256:" + hashlib.sha256(b"cic-wp4-acceptance-policy/1").hexdigest()
 
 
@@ -142,9 +151,17 @@ ORIGIN = (
     "expected_schema_release",
     "observation_response_binding",
     "workflow_input_origin",
+    "provider_correspondence",
+    "grammar_release_identity",
 )
 # what the signed materialisation inputs of a composed package establish, under the operator's pinned trust
-AUTHORED = ("intent_origin", "forms_materialization", "expected_schema_release")
+AUTHORED = (
+    "intent_origin",
+    "forms_materialization",
+    "expected_schema_release",
+    "provider_correspondence",
+    "workflow_input_origin",
+)
 
 
 def expect(what, ok, detail):
@@ -210,7 +227,7 @@ def main():
                 result,
             )
             expect(
-                f"{name}: the authored intent, the expected schema and the materialisation are established",
+                f"{name}: the authored intent, the expected schema, the materialisation and the workflow input are established",
                 all(claim[i] == "ESTABLISHED" for i in AUTHORED),
                 result,
             )

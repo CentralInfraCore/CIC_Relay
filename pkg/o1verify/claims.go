@@ -47,9 +47,17 @@ const (
 	// ClaimExpectedSchema: the admitted schema is the one the authenticated materialization inputs name. An admitted release
 	// is not by itself the expected one; this verifier has no check for it.
 	ClaimExpectedSchema = "expected_schema_release"
-	// ClaimWorkflowInput: every member of the raw workflow input has an authenticated origin. The manifest covers the
-	// authored document and what it is read under, not the rest of the input (the requested resource among it).
+	// ClaimWorkflowInput: the whole workflow input, in its canonical bytes, is the one the authenticated manifest
+	// approves, and what was evaluated takes its caller members from it.
 	ClaimWorkflowInput = "workflow_input_origin"
+	// ClaimGrammarRelease: the grammar files the object was materialised under are those of an admitted primitive
+	// release. The manifest's release members are the author's statement; this verifier has no check of the files yet.
+	ClaimGrammarRelease = "grammar_release_identity"
+	// ClaimClientBytes: the bytes the client sent are retained and are what the canonical input was read from.
+	ClaimClientBytes = "workflow_input_client_bytes"
+	// ClaimCorrespondence: the object reached the provider's attributes through exactly the correspondence the author
+	// named, an admitted release; or through none, and none was named.
+	ClaimCorrespondence = "provider_correspondence"
 	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
 	ClaimObservationResponse = "observation_response_binding"
 	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
@@ -161,7 +169,10 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		authored(ClaimExpectedSchema, material.expected),
 		observation,
 		composition,
-		open(ClaimWorkflowInput, true, ReasonNoCheck),
+		authored(ClaimWorkflowInput, judgeWorkflowInput(material, composed, evaluated)),
+		authored(ClaimCorrespondence, material.mapped),
+		open(ClaimGrammarRelease, true, ReasonNoCheck),
+		open(ClaimClientBytes, false, ReasonNoRawEvidence),
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),
 		open(ClaimEffectiveConfig, false, ReasonNoCheck),
 		open(ClaimResponseHeaders, false, ReasonNoCheck),

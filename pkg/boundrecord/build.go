@@ -4,7 +4,6 @@
 package boundrecord
 
 import (
-	"centralrelay/pkg/objreqmap"
 	"centralrelay/pkg/observation"
 )
 
@@ -30,7 +29,7 @@ func (m Meta) link(kind, digest string) Link {
 // NewInput builds the input binding from the material by recomputing every digest and the observation admission itself, and then verifies it
 // against the same material: a binding that does not verify is never returned.
 func NewInput(m InputMaterial, meta Meta) (InputBinding, error) {
-	mapped, err := objreqmap.Map(m.SchemaYAML, m.ObjectProjection)
+	mapped, _, mapID, err := mapObject(m, meta.ObservedKind)
 	if err != nil {
 		return InputBinding{}, fail(CodeMap, "%v", err)
 	}
@@ -45,7 +44,7 @@ func NewInput(m InputMaterial, meta Meta) (InputBinding, error) {
 		return InputBinding{}, e
 	}
 	mapLink := meta.link("map", Digest(mapped.Canonical()))
-	mapLink.Verifier = Verifier{ID: objreqmap.MapID, Version: meta.Verifiers["map"].Version, SourcePin: meta.Verifiers["map"].SourcePin}
+	mapLink.Verifier = Verifier{ID: mapID, Version: meta.Verifiers["map"].Version, SourcePin: meta.Verifiers["map"].SourcePin}
 	b := InputBinding{
 		Schema:  SchemaLink{Link: meta.link("schema", Digest(m.SchemaYAML)), RegistryCommit: meta.RegistryCommit},
 		Object:  ObjectLink{Link: meta.link("object", object), ProjectionDigest: Digest(m.ObjectProjection)},

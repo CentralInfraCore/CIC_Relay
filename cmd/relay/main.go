@@ -360,7 +360,7 @@ func (s *relayServer) setHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var payload cabinet.SetPayload
-	if err := json.Unmarshal(body, &payload); err != nil {
+	if err := decodeClientBody(body, &payload); err != nil {
 		traceStatus = "rejected"
 		logEntry.WithField("outcome", "invalid_json").WithError(err).Warn("Invalid JSON payload")
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON payload: "+err.Error())

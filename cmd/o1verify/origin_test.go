@@ -34,7 +34,7 @@ func verifyRecorded(t *testing.T, extra ...string) map[string]any {
 	result := resultOf(doc)
 	assert.Equal(t, "ACCEPTED", result["acceptance"])
 	assert.Equal(t, "NOT_ACCEPTED", result["full_acceptance"])
-	assert.Equal(t, "8", result["verifier"].(map[string]any)["version"])
+	assert.Equal(t, "9", result["verifier"].(map[string]any)["version"])
 	return result
 }
 

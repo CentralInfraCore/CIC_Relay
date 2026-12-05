@@ -275,7 +275,8 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 		return
 	}
 	e.schema = material.SchemaYAML
-	e.material = materialization.Step{Schema: material.SchemaYAML, Projection: material.ObjectProjection, Receipt: material.Receipt, Evidence: material.Evidence}
+	e.material = materialization.Step{Schema: material.SchemaYAML, Projection: material.ObjectProjection, Receipt: material.Receipt, Evidence: material.Evidence,
+		Correspondence: material.Correspondence}
 	e.observed = &observed{pos: e.pos, result: material.OracleResponse, resourceID: rec.Input.Observation.RequestedResourceID,
 		scope: rec.Input.Observation.RequestedScope}
 	if deref(r.BindingDigest) != rec.Input.Digest() {
@@ -358,7 +359,19 @@ func (e *evalStep) bound(outputDigest string) (rec boundrecord.Record, m boundre
 		Receipt: link("the receipt", in.Receipt.Locator), Evidence: link("the element evidence", in.Evidence.Locator),
 		OracleResponse: link("the observation", in.Observation.Locator), Request: link("the request", in.Request.Locator),
 		Scope: realization.Context{ScopeID: in.Observation.RequestedScope}}
-	link("the mapped object", in.Map.Locator)
+	// a mapped document that names a correspondence is read through it: its bytes are evidence of the step
+	var mapped struct {
+		Correspondence string `json:"correspondence_digest"`
+	}
+	if doc := link("the mapped object", in.Map.Locator); doc != nil {
+		if err := json.Unmarshal(doc, &mapped); err != nil {
+			e.refuse(codeKindUnknown, "the mapped object is not a JSON object: %v", err)
+			ok = false
+		}
+	}
+	if mapped.Correspondence != "" {
+		m.Correspondence = link("the provider correspondence", "cas:"+mapped.Correspondence)
+	}
 	verdict = link("the verdict", rec.Result.VerdictLocator)
 	rules, got := e.get("the coverage rules", in.Observation.RulesDigest)
 	if !got {

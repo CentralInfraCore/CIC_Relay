@@ -114,8 +114,8 @@ func Authenticate(manifest, signature, document []byte, t *Trust, linked Impleme
 	if !slices.Contains(t.bundle.Authorities[s.SignerKeyID], Role) {
 		return nil, refuse(CodeSignerUnauthorized, "the bundle does not give %s the role %s", s.SignerKeyID, Role)
 	}
-	if !slices.Contains(t.approves[s.SignerKeyID], ManifestVersion) {
-		return nil, refuse(CodeSignerScope, "the bundle does not let %s approve %s", s.SignerKeyID, ManifestVersion)
+	if !slices.Contains(t.approves[s.SignerKeyID], m.Version) {
+		return nil, refuse(CodeSignerScope, "the bundle does not let %s approve %s", s.SignerKeyID, m.Version)
 	}
 	if got := digestOf(document); got != m.AuthoredDocumentDigest {
 		return nil, refuse(CodeDocument, "the document digests to %s, the manifest names %s", got, m.AuthoredDocumentDigest)

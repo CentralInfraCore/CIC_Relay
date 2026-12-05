@@ -23,15 +23,22 @@ import (
 	"centralrelay/pkg/objreqmap"
 )
 
-// ManifestVersion names the manifest contract; a change of any rule is a new identifier.
-const ManifestVersion = "cic-materialization-manifest/1"
+// The manifest contracts; a change of any rule is a new identifier.
+const (
+	// ManifestVersion approves the authored document and what it is read under. It names no workflow input and no
+	// correspondence.
+	ManifestVersion = "cic-materialization-manifest/1"
+	// ManifestVersion2 approves the whole workflow input as well, by its canonical digest, and names the provider
+	// correspondence the object is mapped through, or none. The two requirements are independent.
+	ManifestVersion2 = "cic-materialization-manifest/2"
+)
 
 // The refusal codes of the manifest, its signature and its trust. Each names the requirement that does not hold.
 const (
 	// CodeManifestInvalid: the bytes are not the canonical form of a complete, closed manifest.
 	CodeManifestInvalid = "MANIFEST_INVALID"
-	// CodeCorrespondence: the manifest names a provider correspondence, which no contract here reads yet.
-	CodeCorrespondence = "CORRESPONDENCE_UNSUPPORTED"
+	// CodeCorrespondence: a version 1 manifest names a provider correspondence.
+	CodeCorrespondence = "CORRESPONDENCE_VERSION"
 	// CodeSignatureInvalid: the envelope is not well formed, or the signature does not verify over the manifest.
 	CodeSignatureInvalid = "SIGNATURE_INVALID"
 	// CodeSignatureRole: the signature is not an artifact:sign signature.
@@ -104,6 +111,9 @@ type Manifest struct {
 	Forms        Implementation    `json:"forms"`
 	// CorrespondenceDigest names the provider correspondence the object is mapped with; null: none.
 	CorrespondenceDigest *string `json:"correspondence_digest"`
+	// WorkflowInputDigest is sha256:<hex> of the canonical bytes of the whole workflow input; required in version 2, and
+	// not a member of version 1.
+	WorkflowInputDigest string `json:"workflow_input_digest,omitempty"`
 }
 
 // digestOf is sha256:<hex> of bytes.
@@ -146,7 +156,7 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	if err := canonicalForm(raw, &m); err != nil {
 		return nil, refuse(CodeManifestInvalid, "%v", err)
 	}
-	if m.Version != ManifestVersion {
+	if m.Version != ManifestVersion && m.Version != ManifestVersion2 {
 		return nil, refuse(CodeManifestInvalid, "version %q", m.Version)
 	}
 	for what, d := range map[string]string{"authored_document_digest": m.AuthoredDocumentDigest, "schema.digest": m.Schema.Digest,
@@ -170,8 +180,17 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	if slices.Contains(sorted, "") || len(slices.Compact(sorted)) != len(m.AccessKeys) {
 		return nil, refuse(CodeManifestInvalid, "an access key is empty or repeated")
 	}
-	if m.CorrespondenceDigest != nil {
-		return nil, refuse(CodeCorrespondence, "the manifest names %q", *m.CorrespondenceDigest)
+	if m.CorrespondenceDigest != nil && m.Version != ManifestVersion2 {
+		return nil, refuse(CodeCorrespondence, "a %s manifest", m.Version)
+	}
+	if m.Version == ManifestVersion && m.WorkflowInputDigest != "" {
+		return nil, refuse(CodeManifestInvalid, "workflow_input_digest is not a member of %s", m.Version)
+	}
+	if m.Version == ManifestVersion2 && !isDigest(m.WorkflowInputDigest) {
+		return nil, refuse(CodeManifestInvalid, "workflow_input_digest is not a sha256 digest")
+	}
+	if m.CorrespondenceDigest != nil && !isDigest(*m.CorrespondenceDigest) {
+		return nil, refuse(CodeManifestInvalid, "correspondence_digest is not a sha256 digest")
 	}
 	return &m, nil
 }
