@@ -8,6 +8,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -19,6 +21,24 @@ const MapID2 = "cic-object-request-map/2"
 // CorrespondenceContract names the closed form of a provider correspondence this map reads. It is not a transformation
 // language: there are two operations and everything else is refused.
 const CorrespondenceContract = "cic-provider-correspondence/1"
+
+// CorrespondenceContract2 names the form that also maps lists (MapID3). It has the operations of version 1 and two for
+// lists; a first-element and a rest-records read one attribute together, and neither without the other.
+const CorrespondenceContract2 = "cic-provider-correspondence/2"
+
+// MapID3 names the mapping contract of an object with lists: the key fields of an element are compared themselves, and
+// the observed side of a list is derived from the provider attribute it is mapped to.
+const MapID3 = "cic-object-request-map/3"
+
+// The operations of cic-provider-correspondence/2 for lists.
+const (
+	// OperationRestRecords: the provider attribute is a list of strings, no string twice, and the schema list has one
+	// field, its string key: the elements from position 1 on, one record each.
+	OperationRestRecords = "rest-records"
+	// OperationMapRecords: the provider attribute is an object of string values and the schema list has a string key and
+	// one other field: one record per member, the member name in the key and its value in the other field.
+	OperationMapRecords = "map-records"
+)
 
 // The operations of a field mapping.
 const (
@@ -45,6 +65,9 @@ type FieldMapping struct {
 	Source    string `yaml:"source"`
 	Target    string `yaml:"target"`
 	Operation string `yaml:"operation"`
+	// RequireEmpty names the provider attributes that hold what the schema list also stands for and this mapping does
+	// not read: each has to be observed as an empty object. Required, possibly empty, for map-records; not allowed else.
+	RequireEmpty []string `yaml:"require_empty"`
 }
 
 // Correspondence is a parsed provider correspondence.
@@ -55,7 +78,9 @@ type Correspondence struct {
 	Schema, Version string
 	// Representation names the target representation and ObservedKind the observation kind it is read from.
 	Representation, ObservedKind string
-	fields                       map[string]FieldMapping
+	// Contract is CorrespondenceContract or CorrespondenceContract2.
+	Contract string
+	fields   map[string]FieldMapping
 }
 
 // Field is the mapping of a schema field.
@@ -98,7 +123,7 @@ func ParseCorrespondence(raw []byte) (*Correspondence, error) {
 	if err := dec.Decode(&spec); err != nil {
 		return nil, fail(CodeCorrespondenceInvalid, "the spec: %v", err)
 	}
-	if spec.Kind != "ProviderCorrespondence" || spec.Contract != CorrespondenceContract {
+	if spec.Kind != "ProviderCorrespondence" || (spec.Contract != CorrespondenceContract && spec.Contract != CorrespondenceContract2) {
 		return nil, fail(CodeCorrespondenceInvalid, "kind %q, contract %q", spec.Kind, spec.Contract)
 	}
 	for _, s := range []string{spec.Source.Schema, spec.Source.Version, spec.Target.Representation, spec.Target.ObservedKind} {
@@ -110,25 +135,66 @@ func ParseCorrespondence(raw []byte) (*Correspondence, error) {
 		return nil, fail(CodeCorrespondenceInvalid, "no field mapping")
 	}
 	sum := sha256.Sum256(raw)
-	c := &Correspondence{Digest: "sha256:" + hex.EncodeToString(sum[:]), Schema: spec.Source.Schema, Version: spec.Source.Version,
+	c := &Correspondence{Contract: spec.Contract, Digest: "sha256:" + hex.EncodeToString(sum[:]), Schema: spec.Source.Schema, Version: spec.Source.Version,
 		Representation: spec.Target.Representation, ObservedKind: spec.Target.ObservedKind, fields: map[string]FieldMapping{}}
-	targets := map[string]bool{}
 	for _, f := range spec.Fields {
-		if !plainName(f.Source) || !plainName(f.Target) {
-			return nil, fail(CodeCorrespondenceInvalid, "a mapping needs a plain source and target name, not %q and %q", f.Source, f.Target)
-		}
-		if f.Operation != OperationDirect && f.Operation != OperationFirstElement {
-			return nil, fail(CodeCorrespondenceInvalid, "%s: the operation %q is not supported", f.Source, f.Operation)
+		if err := checkMapping(spec.Contract, f); err != nil {
+			return nil, err
 		}
 		if _, twice := c.fields[f.Source]; twice {
 			return nil, fail(CodeCorrespondenceInvalid, "%s is mapped twice", f.Source)
 		}
-		if targets[f.Target] {
-			return nil, fail(CodeCorrespondenceInvalid, "two fields are read from %s", f.Target)
-		}
-		c.fields[f.Source], targets[f.Target] = f, true
+		c.fields[f.Source] = f
+	}
+	if err := checkTargets(spec.Fields); err != nil {
+		return nil, err
 	}
 	return c, nil
+}
+
+// checkMapping judges one field mapping under its contract.
+func checkMapping(contract string, f FieldMapping) error {
+	if !plainName(f.Source) || !plainName(f.Target) {
+		return fail(CodeCorrespondenceInvalid, "a mapping needs a plain source and target name, not %q and %q", f.Source, f.Target)
+	}
+	lists := contract == CorrespondenceContract2 && (f.Operation == OperationRestRecords || f.Operation == OperationMapRecords)
+	if !lists && f.Operation != OperationDirect && f.Operation != OperationFirstElement {
+		return fail(CodeCorrespondenceInvalid, "%s: the operation %q is not supported by %s", f.Source, f.Operation, contract)
+	}
+	if (f.RequireEmpty != nil) != (f.Operation == OperationMapRecords) {
+		return fail(CodeCorrespondenceInvalid, "%s: require_empty belongs to %s, and to it always", f.Source, OperationMapRecords)
+	}
+	for _, name := range f.RequireEmpty {
+		if !plainName(name) {
+			return fail(CodeCorrespondenceInvalid, "%s: %q is not an attribute name", f.Source, name)
+		}
+	}
+	return nil
+}
+
+// checkTargets requires every attribute to be read by one mapping, except a first-element and a rest-records, which
+// read one attribute together and cover it whole; an attribute required empty is read by no mapping.
+func checkTargets(fields []FieldMapping) error {
+	read := map[string][]string{}
+	for _, f := range fields {
+		read[f.Target] = append(read[f.Target], f.Operation)
+	}
+	for _, f := range fields {
+		ops := read[f.Target]
+		pair := len(ops) == 2 && slices.Contains(ops, OperationFirstElement) && slices.Contains(ops, OperationRestRecords)
+		if len(ops) > 1 && !pair {
+			return fail(CodeCorrespondenceInvalid, "two fields are read from %s", f.Target)
+		}
+		if f.Operation == OperationRestRecords && !pair {
+			return fail(CodeCorrespondenceInvalid, "%s: %s needs the %s of %s", f.Source, OperationRestRecords, OperationFirstElement, f.Target)
+		}
+		for _, name := range f.RequireEmpty {
+			if len(read[name]) > 0 {
+				return fail(CodeCorrespondenceInvalid, "%s is required empty and read", name)
+			}
+		}
+	}
+	return nil
 }
 
 // plainName reports whether s is a non-empty attribute name of letters, digits and underscores.
@@ -144,6 +210,34 @@ func plainName(s string) bool {
 // Map2 is Map under a correspondence: the correspondence has to be of the schema's identity, name only scalar fields of
 // it, and cover every field the plan compares. Keyed lists have no mapping in this contract.
 func Map2(schemaYAML, projectionJSON []byte, c *Correspondence) (*Mapped, error) {
+	if c.Contract != CorrespondenceContract {
+		return nil, fail(CodeCorrespondenceInvalid, "%s maps under %s, not %s", c.Contract, MapID3, MapID2)
+	}
+	shapes, err := sourceShapes(schemaYAML, c)
+	if err != nil {
+		return nil, err
+	}
+	for source := range c.fields {
+		if s, declared := shapes[source]; !declared || s.list {
+			return nil, fail(CodeCorrespondenceIdentity, "%s is not a scalar field of the schema", source)
+		}
+	}
+	m, err := Map(schemaYAML, projectionJSON)
+	if err != nil {
+		return nil, err
+	}
+	if lists := m.Lists(); len(lists) > 0 {
+		return nil, fail(CodeUnmapped, "the plan names the list %s and this contract maps no list", lists[0])
+	}
+	if err := covered(m, c); err != nil {
+		return nil, err
+	}
+	m.CorrespondenceDigest = c.Digest
+	return m, nil
+}
+
+// sourceShapes reads the schema's fields and requires its identity to be the correspondence's source.
+func sourceShapes(schemaYAML []byte, c *Correspondence) (map[string]shape, error) {
 	var doc struct {
 		Spec struct {
 			Identity struct {
@@ -160,29 +254,23 @@ func Map2(schemaYAML, projectionJSON []byte, c *Correspondence) (*Mapped, error)
 	if name := id.Namespace + ":" + id.Kind; name != c.Schema || id.Version != c.Version {
 		return nil, fail(CodeCorrespondenceIdentity, "the schema is %s %s, the correspondence is of %s %s", name, id.Version, c.Schema, c.Version)
 	}
-	m, err := Map(schemaYAML, projectionJSON)
-	if err != nil {
-		return nil, err
-	}
-	shapes, err := schemaShape(schemaYAML)
-	if err != nil {
-		return nil, err
-	}
-	for source := range c.fields {
-		if s, declared := shapes[source]; !declared || s.list {
-			return nil, fail(CodeCorrespondenceIdentity, "%s is not a scalar field of the schema", source)
-		}
-	}
-	if lists := m.Lists(); len(lists) > 0 {
-		return nil, fail(CodeUnmapped, "the plan names the list %s and this contract maps no list", lists[0])
-	}
+	return schemaShape(schemaYAML)
+}
+
+// covered requires a mapping for every scalar the plan compares and for every list it names.
+func covered(m *Mapped, c *Correspondence) error {
+	names := m.Lists()
 	for _, p := range m.PlanPaths {
-		if _, ok := c.fields[p[len("$."):]]; !ok {
-			return nil, fail(CodeUnmapped, "the plan compares %s and the correspondence does not map it", p)
+		if !strings.Contains(p, "[") {
+			names = append(names, p)
 		}
 	}
-	m.CorrespondenceDigest = c.Digest
-	return m, nil
+	for _, p := range names {
+		if _, ok := c.fields[p[len("$."):]]; !ok {
+			return fail(CodeUnmapped, "the plan compares %s and the correspondence does not map it", p)
+		}
+	}
+	return nil
 }
 
 // FirstElement is element 0 of a provider value that has to be a non-empty list of which the first element is a string.

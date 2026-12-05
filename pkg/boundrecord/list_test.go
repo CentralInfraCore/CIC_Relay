@@ -12,8 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A list of keys only has no element comparison at all: the request would be evaluated CONFORMANT whatever the provider
-// holds. No version of the request carries a list yet, so every plan with one is refused, written or not.
+// The requests of object-request-map/1 and /2 carry no list: every plan with one is refused, written or not.
 func TestAPlanWithAListHasNoRequest(t *testing.T) {
 	schema := []byte("spec:\n  config_surface:\n    nodes:\n" +
 		"      - name: displayName\n        shape_type: scalar\n        scalar_type: string\n" +

@@ -443,6 +443,9 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 	}
 	cov := acc.Coverage()
 	for _, e := range req.Observation {
+		if id == objreqmap.MapID3 && strings.Contains(e.Path, "[") {
+			continue // the elements of a list are held to the derived request below, byte for byte
+		}
 		relay, _, ok := attribute(correspondence, e.Path)
 		got, found := cov[relay]
 		if !ok || !found || string(got) != e.Coverage {

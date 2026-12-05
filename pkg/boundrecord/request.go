@@ -6,6 +6,8 @@ package boundrecord
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"centralrelay/pkg/objreqmap"
 	"centralrelay/pkg/observation"
@@ -24,6 +26,10 @@ func mapObject(m InputMaterial, observedKind string) (*objreqmap.Mapped, *objreq
 	}
 	if c.ObservedKind != observedKind {
 		return nil, nil, objreqmap.MapID2, fmt.Errorf("the correspondence is of the kind %q, the observation of %q", c.ObservedKind, observedKind)
+	}
+	if c.Contract == objreqmap.CorrespondenceContract2 {
+		mapped, err := objreqmap.Map3(m.SchemaYAML, m.ObjectProjection, c)
+		return mapped, c, objreqmap.MapID3, err
 	}
 	mapped, err := objreqmap.Map2(m.SchemaYAML, m.ObjectProjection, c)
 	return mapped, c, objreqmap.MapID2, err
@@ -45,18 +51,19 @@ func attribute(c *objreqmap.Correspondence, plan string) (relay, operation strin
 // under the schema's names. Only top-level scalars have a coverage; a plan with another path, or a path covered "observed"
 // for which the state itself has no value (a derived field), has no request in this version.
 func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspondence, acc *observation.Accepted) (observed, request []byte, err *Error) {
-	// a list that the plan names and the observed side does not carry would be compared nowhere: the Engine gives
-	// CONFORMANT for elements that no element comparison reaches, so such a plan has no request here
-	if lists := mapped.Lists(); len(lists) > 0 {
+	// a list that the plan names and the observed side does not carry would be compared nowhere, so a plan with one has
+	// a request only under MapID3, which derives it
+	withLists := correspondence != nil && correspondence.Contract == objreqmap.CorrespondenceContract2
+	if lists := mapped.Lists(); len(lists) > 0 && !withLists {
 		return nil, nil, fail(CodeCoverage, "the plan names the list %s and a list has no coverage in this version", lists[0])
-	}
-	if len(mapped.PlanPaths) == 0 {
-		return nil, nil, fail(CodeCoverage, "the plan compares no path")
 	}
 	cov := acc.Coverage()
 	side := map[string]json.RawMessage{}
 	var list []objreqmap.Coverage
 	for _, p := range mapped.PlanPaths {
+		if strings.Contains(p, "[") && withLists {
+			continue // an element of a list: derived with its list below
+		}
 		relay, operation, ok := attribute(correspondence, p)
 		c, found := cov[relay]
 		if !ok || !found {
@@ -79,12 +86,53 @@ func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspo
 		}
 		side[p[len("$."):]] = value
 	}
+	for _, p := range mapped.Lists() {
+		name := p[len("$."):]
+		f, _ := correspondence.Field(name)
+		value, err := observedAttribute(acc, cov, f.Target)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, other := range f.RequireEmpty {
+			held, err := observedAttribute(acc, cov, other)
+			if err != nil {
+				return nil, nil, err
+			}
+			if eerr := objreqmap.EmptyObject(held); eerr != nil {
+				return nil, nil, fail(CodeObservation, "%s: %s: %v", p, other, eerr)
+			}
+		}
+		records, elements, lerr := mapped.ObserveList(name, f, value)
+		if lerr != nil {
+			return nil, nil, fail(CodeObservation, "%s: %v", p, lerr)
+		}
+		side[name] = records
+		list = append(list, elements...)
+	}
+	// judged after the lists: an element only the observed side names is compared too
+	if len(list) == 0 {
+		return nil, nil, fail(CodeCoverage, "the plan compares no path")
+	}
+	slices.SortFunc(list, func(a, b objreqmap.Coverage) int { return strings.Compare(a.Path, b.Path) })
 	observed = canonical(side)
 	request, berr := objreqmap.BuildRequest(mapped, observed, list)
 	if berr != nil {
 		return nil, nil, fail(CodeRequest, "%v", berr)
 	}
 	return observed, request, nil
+}
+
+// observedAttribute is the value of a provider attribute the answer holds as observed. A list and an attribute required
+// empty are used only so: one that was not observed is not one that is empty.
+func observedAttribute(acc *observation.Accepted, cov map[string]observation.Coverage, name string) (json.RawMessage, *Error) {
+	if c := cov["/"+name]; c != observation.Observed {
+		return nil, fail(CodeCoverage, "the attribute %s is %q, not observed", name, c)
+	}
+	value, has := acc.State[name]
+	if !has {
+		return nil, fail(CodeObservation, "%s is covered observed and the state has no value of its own for it", name)
+	}
+	return value, nil
 }
 
 // DeriveRequest builds the protocol 2 request of the material (its Request member is not read). The caller of an evaluation

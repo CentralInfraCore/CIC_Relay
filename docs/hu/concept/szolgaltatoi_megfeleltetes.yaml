@@ -10,4 +10,4 @@ entrypoint: false
 used_in:
   - design-review
 description: |
-  M-D1: a szolgáltatói megfeleltetés zárt szerződése és a cic-object-request-map/2 kötése.
+  M-D1 és L-D1–L-D4: a szolgáltatói megfeleltetés zárt szerződései és a cic-object-request-map/2, /3 kötése.

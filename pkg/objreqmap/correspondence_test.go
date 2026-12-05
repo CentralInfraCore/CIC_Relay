@@ -39,7 +39,7 @@ func TestTheCorrespondenceIsReadWholeAndClosed(t *testing.T) {
 		[4]string{c.Schema, c.Version, c.Representation, c.ObservedKind})
 	f, ok := c.Field("cidr_block")
 	require.True(t, ok)
-	assert.Equal(t, FieldMapping{"cidr_block", "cidrBlocks", OperationFirstElement}, f)
+	assert.Equal(t, FieldMapping{Source: "cidr_block", Target: "cidrBlocks", Operation: OperationFirstElement}, f)
 	m, err := Map2(schema, projection, c)
 	require.NoError(t, err)
 	assert.Equal(t, c.Digest, m.CorrespondenceDigest)
@@ -51,7 +51,7 @@ func TestTheCorrespondenceIsReadWholeAndClosed(t *testing.T) {
 	text := string(raw)
 	for name, change := range map[string][2]string{
 		"kind":           {"kind: ProviderCorrespondence", "kind: Other"},
-		"contract":       {"cic-provider-correspondence/1", "cic-provider-correspondence/2"},
+		"contract":       {"cic-provider-correspondence/1", "cic-provider-correspondence/3"},
 		"unknown member": {"  contract: cic", "  extra: 1\n  contract: cic"},
 		"unknown inside": {"operation: direct", "operation: direct\n      default: x"},
 		"no source id":   {"version: v0.1.0\n  target", "version: \"\"\n  target"},
