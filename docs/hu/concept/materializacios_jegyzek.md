@@ -57,8 +57,9 @@ kódjával. Receipt-aláírás nincs.
 ## Referencia-vektorok
 
 `pkg/materialization/testdata/make_materialization_vectors.py` a Forms és a Go nélkül írja a projekciót, a receiptet és az
-element evidence-t; a teszt ezeket veti össze a Forms-újraszámolással. Lefedett: szerzői skalár mezők és egy felső szintű
-séma-default. Listák és szerzői hiány nincs lefedve független vektorral.
+element evidence-t; a teszt ezeket veti össze a Forms-újraszámolással. Lefedett: szerzői skalár mezők, felső szintű
+séma-default, string kulcsos lista (fordított sorrendben írt elemek, elemen belüli default), explicit üres lista, skalár és
+lista szerzői hiánya. Nincs lefedve független vektorral: több tagú vagy nem string kulcs, escape-elendő kulcs, item choice.
 
 ## Amit nem állít
 
