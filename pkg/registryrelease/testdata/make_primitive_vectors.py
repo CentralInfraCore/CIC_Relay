@@ -25,7 +25,7 @@ FILES = {
     SCHEMA: "synthetic: grammar\n",
 }
 # strings and scalars on which a careless reading differs from the compiler's
-AWKWARD = {
+AWKWARD: dict[str, object] = {
     "text": 'quote " backslash \\ tab \t newline \n control \x01 del \x7f accent é astral \U0001f600 < > &',
     "yaml11": [
         "yes",
