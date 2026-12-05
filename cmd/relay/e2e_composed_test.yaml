@@ -1,0 +1,11 @@
+---
+package: main
+description: The composed step input end to end with the pinned Oracle module, the binding module and the real evaluator,
+  a stub provider and the independent verifier; runs only where the module and the engine binary are given.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []

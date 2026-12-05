@@ -68,6 +68,8 @@ type e2eRun struct {
 	chain string
 	// accepted are the evaluator policies the run's trust bundle lists
 	accepted []string
+	// stepTexts are the step text pins of a run with composed inputs
+	stepTexts []string
 	// sendPolicies and realizations are the pins the run's operator gives the verifier for the observation binding
 	sendPolicies, realizations []string
 }
@@ -149,6 +151,8 @@ type inputs struct {
 	accepted     []string
 	sendPolicies []string
 	realizations []string
+	// stepTexts are the pins of a run with composed inputs
+	stepTexts []string
 }
 
 func readJSONFile(t *testing.T, path string, into any) {
@@ -199,7 +203,7 @@ func (in *inputs) verify() o1verify.Result {
 		HostInteractions: in.interactions, AuthorizationDecisions: in.decisions, ExecutionContexts: in.contexts, Persistence: in.persistence,
 		Attestations: attest.RecorderVerifier{Authorities: in.recorderAuth, Lookup: func(string) (attest.Material, bool) { return in.material, true }},
 		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted,
-		AcceptedSendPolicies: in.sendPolicies, AcceptedRealizationContexts: in.realizations})
+		AcceptedSendPolicies: in.sendPolicies, AcceptedRealizationContexts: in.realizations, AcceptedStepTexts: in.stepTexts})
 }
 
 func isDir(p string) bool {

@@ -1,0 +1,11 @@
+---
+package: refmodule
+description: The logic of the reference module, one operation that accepts the whole workflow input so the host records
+  its digest as a reference step; it reads nothing and authenticates nothing.
+tags: []
+category: []
+used_in:
+- cmd/cic-reference-module
+entrypoint: false
+related_nodes: []
+objects: []
