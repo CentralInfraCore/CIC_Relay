@@ -41,8 +41,12 @@ const (
 	ClaimIntentOrigin = "intent_origin"
 	// ClaimMaterialization: object, receipt and element evidence derive from authenticated materialization inputs.
 	ClaimMaterialization = "forms_materialization"
-	// ClaimSchemaAdmission: the schema is an admitted release.
+	// ClaimSchemaAdmission: the schema every successful evaluated step was bound with is, byte for byte, a signed registry
+	// release the pinned trust policy admits at the time of the check.
 	ClaimSchemaAdmission = "schema_release_admission"
+	// ClaimExpectedSchema: the admitted schema is the one the authenticated materialization inputs name. An admitted release
+	// is not by itself the expected one; this verifier has no check for it.
+	ClaimExpectedSchema = "expected_schema_release"
 	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
 	ClaimObservationResponse = "observation_response_binding"
 	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
@@ -77,10 +81,14 @@ type Claim struct {
 	Basis []string `json:"basis,omitempty"`
 	// Members says where each member of the composed inputs comes from; only on an established composition claim.
 	Members []ComposedMember `json:"members,omitempty"`
+	// Releases says for the schema of each evaluated step what the pinned policy admitted or refused; CheckedAt is the
+	// verifier's time of that check. Only on the schema admission claim, where a check ran.
+	Releases  []SchemaRelease `json:"releases,omitempty"`
+	CheckedAt string          `json:"checked_at,omitempty"`
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -110,6 +118,16 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 			observation = open(ClaimObservationResponse, true, origin.reason)
 		}
 	}
+	admission := fromEvaluation(ClaimSchemaAdmission)
+	if admission.Status == ClaimEstablished && schemas.reason != "" {
+		admission = open(ClaimSchemaAdmission, true, schemas.reason)
+	}
+	if verified {
+		admission.Releases, admission.CheckedAt = schemas.releases, schemas.checkedAt
+		if admission.Status == ClaimEstablished {
+			admission.Basis = schemas.basis
+		}
+	}
 	composition := fromEvidence(ClaimInputComposition)
 	if verified {
 		if reason := composed.covers(evaluated); reason == "" {
@@ -124,7 +142,8 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		fromEvaluation(ClaimEvaluationBinding),
 		open(ClaimIntentOrigin, true, ReasonNoCheck),
 		open(ClaimMaterialization, true, ReasonNoCheck),
-		open(ClaimSchemaAdmission, true, ReasonNoCheck),
+		admission,
+		open(ClaimExpectedSchema, true, ReasonNoCheck),
 		observation,
 		composition,
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),

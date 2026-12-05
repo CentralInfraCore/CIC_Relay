@@ -18,6 +18,7 @@ package o1verify
 
 import (
 	"bytes"
+	"centralrelay/pkg/registryrelease"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -27,6 +28,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"centralrelay/pkg/evalrecord"
 )
@@ -105,6 +107,8 @@ type Result struct {
 	origin observationOrigin
 	// composition is the outcome of the check of the composed step inputs
 	composition inputComposition
+	// admission is the outcome of the admission of the evaluated schemas
+	admission schemaAdmission
 }
 
 // Attestation is the persistence attestation as carried by the persistence object.
@@ -163,6 +167,11 @@ type Options struct {
 	// AcceptedStepTexts are the sha256:<hex> digests of the step texts the operator accepts as a data flow (IC-9); none: no
 	// input composition is established.
 	AcceptedStepTexts []string
+	// ReleasePolicy is the operator's pinned registry trust policy (ORIGIN-3); nil: no schema is admitted.
+	ReleasePolicy *registryrelease.Policy
+	// Now is the time of the check, from the verifier's own environment, never from the artifact; zero: no schema is
+	// admitted.
+	Now time.Time
 	// PriorClaims are the execution identities of artifacts the caller verified before (WP4-EXEC-3).
 	PriorClaims []ExecutionClaim
 }
@@ -571,7 +580,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }

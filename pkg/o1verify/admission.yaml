@@ -1,0 +1,11 @@
+---
+package: o1verify
+description: Admission of the schema every successful evaluated step was bound with, as a signed registry release under
+  the operator's pinned trust policy at the verifier's own time.
+tags: []
+category: []
+used_in:
+- pkg/o1verify
+entrypoint: false
+related_nodes: []
+objects: []

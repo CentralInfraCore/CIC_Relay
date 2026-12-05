@@ -72,10 +72,30 @@ const (
 	composedRead    = "cic.reference@1.0.accept(input) -> accepted"
 )
 
-// composedInput is the workflow input: everything the binding needs except the observation.
-func composedInput(t *testing.T) map[string]any {
+// bindingRelease is the signed synthetic registry release of the binding schema, with the policy that admits it, from the
+// independent reference vectors. Its keys no longer exist and it admits nothing real.
+func bindingRelease(t *testing.T) (file, policy []byte) {
+	t.Helper()
+	raw, err := os.ReadFile("../../pkg/registryrelease/testdata/vectors.json")
+	require.NoError(t, err)
+	var d struct {
+		Vectors []struct{ Name, File, Policy string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &d))
+	for _, v := range d.Vectors {
+		if v.Name == "an accepted release of the binding schema" {
+			return []byte(v.File), []byte(v.Policy)
+		}
+	}
+	t.Fatal("no release vector of the binding schema")
+	return nil, nil
+}
+
+// composedInput is the workflow input: everything the binding needs except the observation, with schema as the schema.
+func composedInput(t *testing.T, schema []byte) map[string]any {
 	t.Helper()
 	input := bindInput("prod-vcn")
+	input["schema_b64"] = base64.StdEncoding.EncodeToString(schema)
 	delete(input, "observation_b64")
 	b := observeInput(t)["binding"].(map[string]any)
 	b["host"], b["base_path"], b["resource_id"], b["binding_digest"] = sendHost, "/20160918", bindVCN, sendBind
@@ -84,7 +104,7 @@ func composedInput(t *testing.T) map[string]any {
 }
 
 // runComposed runs the three steps; the provider answers with body.
-func runComposed(t *testing.T, root string, host *evalhost.Host, pin string, wasm []byte, body string) (*e2eRun, *cabinet.SetResponse, error) {
+func runComposed(t *testing.T, root string, host *evalhost.Host, pin string, wasm []byte, body string, schema []byte) (*e2eRun, *cabinet.SetResponse, error) {
 	t.Helper()
 	ctx := context.Background()
 	raw, err := os.ReadFile(filepath.Join(root, "module", "module.wasm"))
@@ -194,7 +214,7 @@ func runComposed(t *testing.T, root string, host *evalhost.Host, pin string, was
 	require.NoError(t, err)
 	require.NoError(t, svc.PutWorkflow(wf))
 	callCtx := cabinet.WithPrincipal(ctx, cabinet.Principal{ID: "observer-1", Method: "bearer", Type: cabinet.PrincipalTypeService})
-	resp, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: composedInput(t)})
+	resp, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: composedInput(t, schema)})
 	if run.art != nil {
 		run.chain = run.art.ChainHash
 	}
@@ -212,28 +232,34 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 	for _, s := range []string{composedRead, composedObserve, composedBind} {
 		pins = append(pins, evidencestore.Digest([]byte(s)))
 	}
+	release, releasePolicy := bindingRelease(t)
 	for _, verdict := range []struct{ name, want string }{{"prod-vcn", "CONFORMANT"}, {"drifted", "DRIFT"}} {
 		t.Run(verdict.want, func(t *testing.T) {
-			run, resp, err := runComposed(t, root, host, pin, wasm, composedProvider(verdict.name))
+			run, resp, err := runComposed(t, root, host, pin, wasm, composedProvider(verdict.name), release)
 			require.NoError(t, err)
 			out, err := json.Marshal(resp.Results["result"])
 			require.NoError(t, err)
 			assert.Contains(t, string(out), verdict.want)
 
 			in := run.load(t)
-			in.stepTexts = pins
+			in.stepTexts, in.releasePolicy = pins, releasePolicy
 			res := in.verify()
+			admission := claimOf(t, res, o1verify.ClaimSchemaAdmission)
+			require.Equal(t, o1verify.ClaimEstablished, admission.Status, "%s %v", admission.Reason, admission.Releases)
+			require.Len(t, admission.Releases, 1)
+			assert.Equal(t, 2, admission.Releases[0].Step)
+			assert.Equal(t, sha256Of(release), admission.Releases[0].SchemaDigest, "the admitted bytes are the ones the step was bound with")
 			require.Empty(t, res.Problems, problems(res))
 			require.Equal(t, o1verify.VerdictVerified, res.EvidenceVerdict, res.UnresolvedReferences)
 			assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
 			composition := claimOf(t, res, o1verify.ClaimInputComposition)
 			require.Equal(t, o1verify.ClaimEstablished, composition.Status, composition.Reason)
-			run.stepTexts = pins
+			run.stepTexts, run.releasePolicy = pins, releasePolicy
 			exportRun(t, "composed-"+strings.ToLower(verdict.want), run, o1verify.AcceptanceAccepted)
 			assert.Equal(t, []int{1, 2}, composition.Steps)
 			observation := claimOf(t, res, o1verify.ClaimObservationResponse)
 			assert.Equal(t, o1verify.ClaimEstablished, observation.Status, observation.Reason)
-			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "intent, materialization and schema admission are still open")
+			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "intent, materialization and the expected schema are still open")
 
 			// what the evaluating step read holds exactly the observation the real module returned
 			composed, err := storeOf(t, run).Get(run.art.Steps[2].InputDigest)
@@ -257,9 +283,21 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Equal(t, o1verify.ClaimEstablished, claimOf(t, in.verify(), o1verify.ClaimInputComposition).Status)
 		})
 	}
+	t.Run("a schema altered after signing is bound with, and not admitted", func(t *testing.T) {
+		altered := append([]byte("# altered after signing\n"), release...)
+		run, _, err := runComposed(t, root, host, pin, wasm, composedProvider("prod-vcn"), altered)
+		require.NoError(t, err)
+		in := run.load(t)
+		in.stepTexts, in.releasePolicy = pins, releasePolicy
+		res := in.verify()
+		require.Empty(t, res.Problems, problems(res))
+		admission := claimOf(t, res, o1verify.ClaimSchemaAdmission)
+		assert.Equal(t, o1verify.ReasonSchemaRefused, admission.Reason)
+		assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
+	})
 	t.Run("a number in the provider's answer stops the run before the evaluation", func(t *testing.T) {
 		body := strings.Replace(composedProvider("prod-vcn"), `"lifecycleState"`, `"definedTags":{"ns":{"n":9007199254740993}},"lifecycleState"`, 1)
-		_, resp, err := runComposed(t, root, host, pin, wasm, body)
+		_, resp, err := runComposed(t, root, host, pin, wasm, body, release)
 		assert.Nil(t, resp)
 		require.ErrorContains(t, err, "COMPOSE_NUMERIC_PROFILE")
 	})

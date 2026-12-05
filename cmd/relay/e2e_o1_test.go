@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
@@ -27,6 +28,7 @@ import (
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
 	"centralrelay/pkg/realization"
+	"centralrelay/pkg/registryrelease"
 )
 
 // responseWasm is a minimal guest with the cic ABI whose Call returns the fixed JSON document `response` (read from linear
@@ -72,6 +74,8 @@ type e2eRun struct {
 	stepTexts []string
 	// sendPolicies and realizations are the pins the run's operator gives the verifier for the observation binding
 	sendPolicies, realizations []string
+	// releasePolicy is the registry trust policy the run's operator gives the verifier
+	releasePolicy []byte
 }
 
 const realizationDoc = `{"kind":"CICRealizationContext","version":1,"context_id":"oci-fra-obs","provider":"oci","region":"eu-frankfurt-1",` +
@@ -153,6 +157,8 @@ type inputs struct {
 	realizations []string
 	// stepTexts are the pins of a run with composed inputs
 	stepTexts []string
+	// releasePolicy is the registry trust policy the run's operator gives the verifier
+	releasePolicy []byte
 }
 
 func readJSONFile(t *testing.T, path string, into any) {
@@ -179,6 +185,7 @@ func (r *e2eRun) load(t *testing.T) *inputs {
 	}
 	in.accepted = r.accepted
 	in.sendPolicies, in.realizations = r.sendPolicies, r.realizations
+	in.releasePolicy = r.releasePolicy
 	var p o1verify.Persistence
 	readJSONFile(t, filepath.Join(r.dir, name+".persistence.json"), &p)
 	in.persistence = &p
@@ -198,7 +205,14 @@ func (r *e2eRun) load(t *testing.T) *inputs {
 }
 
 func (in *inputs) verify() o1verify.Result {
-	return o1verify.Verify(in.doc, o1verify.Options{
+	var release *registryrelease.Policy
+	if len(in.releasePolicy) > 0 {
+		var err error
+		if release, err = registryrelease.AdmitPolicy(in.releasePolicy, sha256Of(in.releasePolicy)); err != nil {
+			panic(err) // the reference vectors' policy is well formed
+		}
+	}
+	return o1verify.Verify(in.doc, o1verify.Options{ReleasePolicy: release, Now: time.Now(),
 		Verifier:         o1verify.VerifierInfo{ID: "o1verify", Version: "1", ImplementationDigest: d64("ab")},
 		HostInteractions: in.interactions, AuthorizationDecisions: in.decisions, ExecutionContexts: in.contexts, Persistence: in.persistence,
 		Attestations: attest.RecorderVerifier{Authorities: in.recorderAuth, Lookup: func(string) (attest.Material, bool) { return in.material, true }},

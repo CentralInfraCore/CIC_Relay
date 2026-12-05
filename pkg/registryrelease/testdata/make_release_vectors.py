@@ -183,9 +183,29 @@ def unevaluated(code):
     return {"content_integrity": code, **{name: "NOT_EVALUATED" for name in rest}}
 
 
+BINDING = (
+    b"# a synthetic schema release of the binding acceptance\n"
+    b"metadata:\n  name: synthetic-network-space\n  version: v0.1.0\n"
+    b"spec:\n  config_surface:\n    nodes:\n"
+    b"      - name: displayName\n        shape_type: scalar\n        scalar_type: string\n        mandatory: true\n"
+    b"      - name: dnsLabel\n        shape_type: scalar\n        scalar_type: string\n        optional: true\n"
+)
+
 good = signed_file()
 altered = good.replace(b"kind: Synthetic", b"kind: Altered!!")
 vector("accepted", good, {})
+vector(
+    "an accepted release of the binding schema",
+    signed_file(content=BINDING),
+    {},
+    # authorised as long as the certificates live: the acceptance verifies it at the wall clock
+    policy(
+        signers=[
+            entry(author, "release", not_after="2046-01-01T00:00:00Z"),
+            entry(source, "countersign", not_after="2046-01-01T00:00:00Z"),
+        ]
+    ),
+)
 vector(
     "altered content",
     altered,

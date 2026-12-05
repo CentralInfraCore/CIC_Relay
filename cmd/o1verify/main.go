@@ -30,6 +30,7 @@ import (
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
+	"centralrelay/pkg/registryrelease"
 	"centralrelay/pkg/trustbundle"
 )
 
@@ -70,6 +71,8 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	sendPolicies := fs.String("accept-send-policy", "", "comma-separated send policy digests the operator pinned (observation binding)")
 	realizations := fs.String("accept-realization-context", "", "comma-separated realization context digests the operator pinned (observation binding)")
 	stepTexts := fs.String("accept-step-text", "", "comma-separated sha256 digests of the step texts the operator pinned (input composition)")
+	releasePolicy := fs.String("release-policy", "", "the operator's registry trust policy (schema release admission)")
+	releasePin := fs.String("release-policy-digest", "", "the sha256:<hex> of the exact policy bytes the operator pinned")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -87,10 +90,20 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "6", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "7", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
 
 	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
 	opt.AcceptedStepTexts = list(*stepTexts)
+	opt.Now = now // the time of this process, never one the artifact states
+	if *releasePolicy != "" || *releasePin != "" {
+		raw, err := os.ReadFile(*releasePolicy) // #nosec G304 -- operator-supplied trust-domain path
+		if err != nil {
+			return fail("%v", err)
+		}
+		if opt.ReleasePolicy, err = registryrelease.AdmitPolicy(raw, *releasePin); err != nil {
+			return fail("the release policy is not admitted: %v", err)
+		}
+	}
 
 	if *interactions != "" {
 		if err := readJSON(*interactions, &opt.HostInteractions); err != nil {
