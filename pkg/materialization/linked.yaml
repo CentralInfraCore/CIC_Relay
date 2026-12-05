@@ -1,0 +1,11 @@
+---
+package: materialization
+description: The Forms implementation linked into a binary, from its build information.
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
+---

@@ -18,6 +18,7 @@ import (
 	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/evalrecord"
 	"centralrelay/pkg/evidencestore"
+	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/observation"
 	"centralrelay/pkg/realization"
 )
@@ -69,6 +70,8 @@ type evalStep struct {
 	observed *observed
 	// schema is the schema the bound record was recomputed from, once the record verified
 	schema []byte
+	// material is what the bound record was recomputed from, once it verified
+	material materialization.Step
 }
 
 // refuse reports one problem of the step.
@@ -125,6 +128,7 @@ func (e *evalStep) records() []evalrecord.Record {
 func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result, fail func(string, ...any)) {
 	var observations []observed
 	var schemas []evaluatedSchema
+	var materials []materialStep
 	wf, _ := walk(art, "workflow.id")
 	workflowID, _ := wf.(string)
 	for pos, raw := range steps {
@@ -148,6 +152,7 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 			// listed whether or not it passed: a refusal makes the verdict NOT_VERIFIED, and then no claim reads this list
 			res.evaluated = append(res.evaluated, pos)
 			schemas = append(schemas, evaluatedSchema{pos: pos, bytes: e.schema})
+			materials = append(materials, materialStep{pos: pos, step: e.material})
 			if e.observed != nil {
 				observations = append(observations, *e.observed)
 			}
@@ -155,6 +160,7 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 	}
 	res.origin = bindObservations(steps, opt, res.evaluated, observations)
 	res.admission = admitSchemas(opt.ReleasePolicy, opt.Now, schemas)
+	res.material = judgeMaterialization(opt, materials)
 }
 
 // check applies the rules to a step with records.
@@ -269,6 +275,7 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 		return
 	}
 	e.schema = material.SchemaYAML
+	e.material = materialization.Step{Schema: material.SchemaYAML, Projection: material.ObjectProjection, Receipt: material.Receipt, Evidence: material.Evidence}
 	e.observed = &observed{pos: e.pos, result: material.OracleResponse, resourceID: rec.Input.Observation.RequestedResourceID,
 		scope: rec.Input.Observation.RequestedScope}
 	if deref(r.BindingDigest) != rec.Input.Digest() {

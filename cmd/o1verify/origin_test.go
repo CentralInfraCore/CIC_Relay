@@ -34,7 +34,7 @@ func verifyRecorded(t *testing.T, extra ...string) map[string]any {
 	result := resultOf(doc)
 	assert.Equal(t, "ACCEPTED", result["acceptance"])
 	assert.Equal(t, "NOT_ACCEPTED", result["full_acceptance"])
-	assert.Equal(t, "7", result["verifier"].(map[string]any)["version"])
+	assert.Equal(t, "8", result["verifier"].(map[string]any)["version"])
 	return result
 }
 
@@ -99,6 +99,48 @@ func TestTheReleasePolicyIsTakenOnlyWithItsPin(t *testing.T) {
 	artifact := recordedOrigin + "artifact.json"
 	for _, args := range [][]string{{"--release-policy", path}, {"--release-policy", path, "--release-policy-digest", d("00")},
 		{"--release-policy-digest", digest}, {"--release-policy", path + ".none", "--release-policy-digest", digest}} {
+		code, _, errs := exec(t, append([]string{"--artifact", artifact}, args...)...)
+		assert.Equal(t, 2, code, "%v", args)
+		assert.Contains(t, errs, "o1verify:", "%v", args)
+	}
+}
+
+// materialFiles writes the reference materialisation inputs and returns the flags that supply them.
+func materialFiles(t *testing.T) (inputs, trust []string) {
+	t.Helper()
+	raw, err := os.ReadFile("../../pkg/materialization/testdata/vectors.json")
+	require.NoError(t, err)
+	var v struct {
+		Bundle       string
+		BundleDigest string `json:"bundle_digest"`
+		Binding      struct{ Manifest, Signature, Document string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	dir := t.TempDir()
+	write := func(name, content string) string {
+		path := filepath.Join(dir, name)
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+		return path
+	}
+	return []string{"--materialization-manifest", write("m.json", v.Binding.Manifest), "--materialization-signature", write("s.json", v.Binding.Signature),
+			"--authored-document", write("d.yaml", v.Binding.Document)},
+		[]string{"--materialization-trust", write("b.json", v.Bundle), "--materialization-trust-digest", v.BundleDigest}
+}
+
+func TestTheMaterialisationInputsAreTakenOnlyWholeAndTheTrustOnlyWithItsPin(t *testing.T) {
+	inputs, trust := materialFiles(t)
+	assert.Equal(t, "NO_MATERIALIZATION_TRUST", claimNamed(t, verifyRecorded(t, inputs...), "intent_origin")["reason"])
+	assert.Equal(t, "NO_MATERIALIZATION_INPUTS", claimNamed(t, verifyRecorded(t, trust...), "intent_origin")["reason"])
+	// the command reads the linked Forms implementation from its own build information: the manifest, which names the
+	// go.sum pin, is admitted, and the recorded run (fabricated receipts, another schema) is refused step by step
+	both := append(append([]string(nil), inputs...), trust...)
+	result := verifyRecorded(t, both...)
+	assert.Equal(t, "INTENT_NOT_NAMED", claimNamed(t, result, "intent_origin")["reason"])
+	assert.Equal(t, "SCHEMA_NOT_EXPECTED", claimNamed(t, result, "forms_materialization")["reason"])
+
+	artifact := recordedOrigin + "artifact.json"
+	for _, args := range [][]string{inputs[:2], inputs[2:], trust[:2], trust[2:], {trust[0], trust[1], trust[2], d("00")},
+		{trust[0], trust[1] + ".none", trust[2], trust[3]}} {
 		code, _, errs := exec(t, append([]string{"--artifact", artifact}, args...)...)
 		assert.Equal(t, 2, code, "%v", args)
 		assert.Contains(t, errs, "o1verify:", "%v", args)

@@ -47,6 +47,9 @@ const (
 	// ClaimExpectedSchema: the admitted schema is the one the authenticated materialization inputs name. An admitted release
 	// is not by itself the expected one; this verifier has no check for it.
 	ClaimExpectedSchema = "expected_schema_release"
+	// ClaimWorkflowInput: every member of the raw workflow input has an authenticated origin. The manifest covers the
+	// authored document and what it is read under, not the rest of the input (the requested resource among it).
+	ClaimWorkflowInput = "workflow_input_origin"
 	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
 	ClaimObservationResponse = "observation_response_binding"
 	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
@@ -88,7 +91,7 @@ type Claim struct {
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -128,6 +131,18 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 			admission.Basis = schemas.basis
 		}
 	}
+	// authored is one claim of the materialisation: it holds only on its own check
+	authored := func(id string, m materialClaim) Claim {
+		c := fromEvaluation(id)
+		if c.Status != ClaimEstablished {
+			return c
+		}
+		if m.reason != "" {
+			return open(id, true, m.reason)
+		}
+		c.Basis = m.basis
+		return c
+	}
 	composition := fromEvidence(ClaimInputComposition)
 	if verified {
 		if reason := composed.covers(evaluated); reason == "" {
@@ -140,12 +155,13 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		fromEvidence(ClaimProofChain),
 		fromEvaluation(ClaimEvaluator),
 		fromEvaluation(ClaimEvaluationBinding),
-		open(ClaimIntentOrigin, true, ReasonNoCheck),
-		open(ClaimMaterialization, true, ReasonNoCheck),
+		authored(ClaimIntentOrigin, material.origin),
+		authored(ClaimMaterialization, material.derived),
 		admission,
-		open(ClaimExpectedSchema, true, ReasonNoCheck),
+		authored(ClaimExpectedSchema, material.expected),
 		observation,
 		composition,
+		open(ClaimWorkflowInput, true, ReasonNoCheck),
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),
 		open(ClaimEffectiveConfig, false, ReasonNoCheck),
 		open(ClaimResponseHeaders, false, ReasonNoCheck),

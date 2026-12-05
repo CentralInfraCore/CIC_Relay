@@ -45,7 +45,7 @@ POLICY = "sha256:" + hashlib.sha256(b"cic-wp4-acceptance-policy/1").hexdigest()
 
 
 def pins(package):
-    """The operator pins of the observation binding, the step texts and the release policy, where the package has them."""
+    """The operator pins of a package and the signed inputs that go with them, where the package has them."""
     path = package / "pins.json"
     if not path.is_file():
         return []
@@ -64,6 +64,19 @@ def pins(package):
             "/p/release-policy.json",
             "--release-policy-digest",
             given["release_policy"],
+        ]
+    if "materialization_trust" in given:
+        flags += [
+            "--materialization-manifest",
+            "/p/materialization-manifest.json",
+            "--materialization-signature",
+            "/p/materialization-signature.json",
+            "--authored-document",
+            "/p/authored-document.yaml",
+            "--materialization-trust",
+            "/p/materialization-trust.json",
+            "--materialization-trust-digest",
+            given["materialization_trust"],
         ]
     return flags
 
@@ -128,7 +141,10 @@ ORIGIN = (
     "schema_release_admission",
     "expected_schema_release",
     "observation_response_binding",
+    "workflow_input_origin",
 )
+# what the signed materialisation inputs of a composed package establish, under the operator's pinned trust
+AUTHORED = ("intent_origin", "forms_materialization", "expected_schema_release")
 
 
 def expect(what, ok, detail):
@@ -165,6 +181,7 @@ def main():
             proven.add("observation_response_binding")
         if name in COMPOSED:
             proven.add("schema_release_admission")
+            proven.update(AUTHORED)
         unproven = [i for i in ORIGIN if i not in proven]
         expect(
             f"{name}: the unproven origins stay open and the full acceptance is refused",
@@ -192,15 +209,25 @@ def main():
                 claim["schema_release_admission"] == "ESTABLISHED",
                 result,
             )
+            expect(
+                f"{name}: the authored intent, the expected schema and the materialisation are established",
+                all(claim[i] == "ESTABLISHED" for i in AUTHORED),
+                result,
+            )
             _, unpinned = verify(package, binary, image, pinned=False)
             reasons = {c["id"]: c.get("reason") for c in unpinned["result"]["claims"]}
             expect(
-                f"{name}: without the operator's pins neither is established",
+                f"{name}: without the operator's pins none is established",
                 (
                     reasons["step_input_composition"],
                     reasons["schema_release_admission"],
+                    reasons["forms_materialization"],
                 )
-                == ("STEP_TEXT_NOT_PINNED", "NO_RELEASE_POLICY"),
+                == (
+                    "STEP_TEXT_NOT_PINNED",
+                    "NO_RELEASE_POLICY",
+                    "NO_MATERIALIZATION_TRUST",
+                ),
                 reasons,
             )
         if want == "ACCEPTED":

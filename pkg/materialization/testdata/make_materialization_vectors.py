@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Reference vectors of the materialisation manifest and the recompute, built without Forms and without Go.
+
+The receipt, the object projection and the element evidence of a flat scalar document are written here from the Forms
+contract (canonical JSON, sha256 digests), so a difference between this and the Forms module is a finding and not a
+self-comparison. The signing key is synthetic and derived from a fixed text: it admits nothing real. Covered: authored
+scalar fields and one top-level schema default; lists and authored absences are not covered.
+"""
+
+import base64
+import hashlib
+import json
+import pathlib
+import re
+
+import yaml
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+FORMS = "github.com/CentralInfraCore/cic-primitive-forms/go"
+GRAMMAR = "cic-primitives-73ae469-6a188078"
+ACCESS = ["value", "access", "modify", "inherit", "default_injection", "conformance"]
+
+
+def canonical(value):
+    """The canonical JSON text of a value, as bytes."""
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()
+
+
+def digest(data):
+    """sha256:<hex> of bytes."""
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def forms_identity():
+    """The Forms module as go.mod and go.sum of this repository pin it."""
+    gosum = (ROOT / "go.sum").read_text()
+    match = re.search(
+        rf"^{re.escape(FORMS)} (\S+) (h1:\S+)$", gosum, flags=re.MULTILINE
+    )
+    return {"module": FORMS, "version": match.group(1), "sum": match.group(2)}
+
+
+def binding_release():
+    """The signed synthetic release of the binding schema, from the release vectors."""
+    vectors = json.loads(
+        (ROOT / "pkg/registryrelease/testdata/vectors.json").read_text()
+    )["vectors"]
+    return next(
+        v["file"]
+        for v in vectors
+        if v["name"] == "an accepted release of the binding schema"
+    ).encode()
+
+
+class Signer:
+    """A synthetic ed25519 key."""
+
+    def __init__(self, label):
+        seed = hashlib.sha256(b"synthetic materialisation signer " + label).digest()
+        self.key = ed25519.Ed25519PrivateKey.from_private_bytes(seed)
+        self.spki = self.key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        self.key_id = digest(self.spki)
+
+    def envelope(self, manifest, role="artifact:sign"):
+        """The signature carrier over the manifest bytes in a role."""
+        message = (
+            f"CICRELSIGv1\nartifact_sha256={digest(manifest)}\nrole={role}\n"
+            f"signer_key_id={self.key_id}\nsigner_alg=ed25519\n"
+        ).encode()
+        return canonical(
+            {
+                "version": "cic-materialization-signature/1",
+                "manifest_digest": digest(manifest),
+                "role": role,
+                "signer_key_id": self.key_id,
+                "signer_alg": "ed25519",
+                "spki_b64": base64.b64encode(self.spki).decode(),
+                "signature_b64": base64.b64encode(self.key.sign(message)).decode(),
+            }
+        )
+
+
+def bundle(authorities):
+    """A release admission trust bundle with the given authority entries."""
+    return canonical(
+        {
+            "version": 1,
+            "anchors": ["synthetic"],
+            "authorities": authorities,
+            "required_roles": ["artifact:sign"],
+            "initial_checkpoint": {"min_head_sequence": 1},
+        }
+    )
+
+
+def materialise(schema, document, release, forms, capabilities):
+    """The projection, receipt and element evidence of a flat scalar document."""
+    spec = yaml.safe_load(schema)["spec"]
+    authored = yaml.safe_load(document)
+    fields, applied = [], []
+    for node in spec["config_surface"]["nodes"]:
+        name = node["name"]
+        if name in authored:
+            value, provenance = authored[name], "authored"
+        elif "default" in node:
+            value, provenance = node["default"], "schema_default"
+            applied.append(
+                {
+                    "path": "$." + name,
+                    "rule": "schema-default",
+                    "value_digest": digest(canonical(value)),
+                }
+            )
+        else:
+            continue
+        fields.append(
+            {
+                "capability": capabilities[name],
+                "key": name,
+                "provenance": provenance,
+                "value": value,
+            }
+        )
+    projection = canonical({"fields": sorted(fields, key=lambda f: f["key"])})
+    identity = spec["identity"]
+    receipt = canonical(
+        {
+            "materialization": {
+                "receipt_schema_version": 1,
+                **release,
+                "schema_name": identity["namespace"] + ":" + identity["kind"],
+                "schema_version": identity["version"],
+                "schema_digest": digest(schema),
+                "engine_identity": forms["module"],
+                "engine_version": forms["version"],
+                "input_digest": digest(canonical(authored)),
+                "output_digest": digest(projection),
+                "applied_defaults": sorted(applied, key=lambda a: a["path"]),
+                "derived_values": [],
+            }
+        }
+    )
+    evidence = canonical(
+        {
+            "element_evidence": {
+                "evidence_schema_version": 1,
+                "output_digest": digest(projection),
+                "receipt_digest": digest(receipt),
+                "applied_defaults": [],
+            }
+        }
+    )
+    return projection, receipt, evidence
+
+
+def case(schema, document, capabilities, signer):
+    """A whole consistent case: manifest, signature, document, schema and the three products."""
+    forms = forms_identity()
+    release = {
+        "primitive_release": "v0.2.0",
+        "primitive_source_commit": "73ae469",
+        "primitive_build_hash": digest(b"synthetic primitive build"),
+        "grammar_sha256": digest(b"synthetic grammar"),
+        "grammar_schema_sha256": digest(b"synthetic grammar schema"),
+    }
+    identity = yaml.safe_load(schema)["spec"]["identity"]
+    manifest = canonical(
+        {
+            "version": "cic-materialization-manifest/1",
+            "authored_document_digest": digest(document),
+            "schema": {
+                "digest": digest(schema),
+                "name": identity["namespace"] + ":" + identity["kind"],
+                "version": identity["version"],
+            },
+            "grammar": GRAMMAR,
+            "access_keys": ACCESS,
+            "capabilities": capabilities,
+            "release": release,
+            "forms": forms,
+            "correspondence_digest": None,
+        }
+    )
+    projection, receipt, evidence = materialise(
+        schema, document, release, forms, capabilities
+    )
+    return {
+        "schema": schema.decode(),
+        "document": document.decode(),
+        "manifest": manifest.decode(),
+        "signature": signer.envelope(manifest).decode(),
+        "projection": projection.decode(),
+        "receipt": receipt.decode(),
+        "evidence": evidence.decode(),
+    }
+
+
+DEFAULTED = (
+    b"spec:\n  identity:\n    kind: SyntheticDefaulted\n    namespace: cic:synthetic\n    version: v0.2.0\n"
+    b"  config_surface:\n    nodes:\n"
+    b"      - name: displayName\n        shape_type: scalar\n        scalar_type: string\n        mandatory: true\n"
+    b"      - name: tier\n        shape_type: scalar\n        scalar_type: string\n        optional: true\n        default: standard\n"
+)
+
+
+def main():
+    """Write the vectors."""
+    author, plain, outsider = Signer(b"author"), Signer(b"plain"), Signer(b"outsider")
+    trust = bundle(
+        [
+            {
+                "key_id": author.key_id,
+                "roles": ["artifact:sign"],
+                "approves": ["cic-materialization-manifest/1"],
+            },
+            {"key_id": plain.key_id, "roles": ["artifact:sign"]},
+        ]
+    )
+    binding = case(
+        binding_release(),
+        b"displayName: prod-vcn\ndnsLabel: prod\n",
+        {"displayName": "implemented", "dnsLabel": "implemented"},
+        author,
+    )
+    defaulted = case(
+        DEFAULTED,
+        b"displayName: prod-vcn\n",
+        {"displayName": "implemented", "tier": "implemented"},
+        author,
+    )
+    manifest = binding["manifest"].encode()
+    signatures = {
+        "plain": plain.envelope(manifest).decode(),
+        "outsider": outsider.envelope(manifest).decode(),
+        "countersign": author.envelope(manifest, "artifact:countersign").decode(),
+    }
+    out = {
+        "forms": forms_identity(),
+        "bundle": trust.decode(),
+        "bundle_digest": digest(trust),
+        "binding": binding,
+        "defaulted": defaulted,
+        "signatures": signatures,
+    }
+    (HERE / "vectors.json").write_text(
+        json.dumps(out, indent=1, sort_keys=True) + "\n"
+    )
+    print("vectors written")
+
+
+if __name__ == "__main__":
+    main()

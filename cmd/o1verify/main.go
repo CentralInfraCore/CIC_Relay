@@ -24,10 +24,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"strings"
 	"time"
 
 	"centralrelay/pkg/evidencestore"
+	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
 	"centralrelay/pkg/registryrelease"
@@ -73,6 +75,11 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	stepTexts := fs.String("accept-step-text", "", "comma-separated sha256 digests of the step texts the operator pinned (input composition)")
 	releasePolicy := fs.String("release-policy", "", "the operator's registry trust policy (schema release admission)")
 	releasePin := fs.String("release-policy-digest", "", "the sha256:<hex> of the exact policy bytes the operator pinned")
+	manifest := fs.String("materialization-manifest", "", "the author's signed materialisation input manifest")
+	manifestSig := fs.String("materialization-signature", "", "the artifact:sign signature of the manifest")
+	authored := fs.String("authored-document", "", "the authored document the manifest names")
+	materialTrust := fs.String("materialization-trust", "", "the operator's bundle of who approves materialisation inputs")
+	materialPin := fs.String("materialization-trust-digest", "", "the sha256:<hex> of the exact bundle bytes the operator pinned")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -90,7 +97,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "7", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "8", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
 
 	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
 	opt.AcceptedStepTexts = list(*stepTexts)
@@ -103,6 +110,29 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 		if opt.ReleasePolicy, err = registryrelease.AdmitPolicy(raw, *releasePin); err != nil {
 			return fail("the release policy is not admitted: %v", err)
 		}
+	}
+
+	// the Forms implementation is the one linked into this process, as its own build information names it
+	opt.Forms = materialization.Linked(debug.ReadBuildInfo())
+	if *materialTrust != "" || *materialPin != "" {
+		raw, err := os.ReadFile(*materialTrust) // #nosec G304 -- operator-supplied trust-domain path
+		if err != nil {
+			return fail("%v", err)
+		}
+		if opt.MaterializationTrust, err = materialization.AdmitTrust(raw, *materialPin); err != nil {
+			return fail("the materialisation trust is not admitted: %v", err)
+		}
+	}
+	if *manifest != "" || *manifestSig != "" || *authored != "" {
+		var supplied o1verify.Materialization
+		for path, into := range map[string]*[]byte{*manifest: &supplied.Manifest, *manifestSig: &supplied.Signature, *authored: &supplied.Document} {
+			raw, err := os.ReadFile(path) // #nosec G304 -- operator-supplied input path
+			if err != nil {
+				return fail("the materialisation inputs are the manifest, its signature and the authored document together: %v", err)
+			}
+			*into = raw
+		}
+		opt.Materialization = &supplied
 	}
 
 	if *interactions != "" {

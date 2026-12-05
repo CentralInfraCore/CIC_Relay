@@ -21,6 +21,7 @@ import (
 	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/realization"
 	"centralrelay/pkg/wasmcanon"
@@ -91,11 +92,40 @@ func bindingRelease(t *testing.T) (file, policy []byte) {
 	return nil, nil
 }
 
+// e2eMaterial is the signed materialisation inputs of the binding, and the operator's bundle that authorises the signer.
+type e2eMaterial struct {
+	supplied o1verify.Materialization
+	bundle   []byte
+	forms    materialization.Implementation
+	products map[string]string
+}
+
+// bindingMaterial is the independent reference case of the binding release: the object, the receipt and the evidence the
+// run is bound with were written without Forms, and the verifier recomputes them with Forms.
+func bindingMaterial(t *testing.T) *e2eMaterial {
+	t.Helper()
+	raw, err := os.ReadFile("../../pkg/materialization/testdata/vectors.json")
+	require.NoError(t, err)
+	var v struct {
+		Forms   materialization.Implementation
+		Bundle  string
+		Binding struct{ Manifest, Signature, Document, Projection, Receipt, Evidence string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	c := v.Binding
+	return &e2eMaterial{supplied: o1verify.Materialization{Manifest: []byte(c.Manifest), Signature: []byte(c.Signature), Document: []byte(c.Document)},
+		bundle: []byte(v.Bundle), forms: v.Forms,
+		products: map[string]string{"object_projection_b64": c.Projection, "receipt_b64": c.Receipt, "evidence_b64": c.Evidence}}
+}
+
 // composedInput is the workflow input: everything the binding needs except the observation, with schema as the schema.
 func composedInput(t *testing.T, schema []byte) map[string]any {
 	t.Helper()
 	input := bindInput("prod-vcn")
 	input["schema_b64"] = base64.StdEncoding.EncodeToString(schema)
+	for member, text := range bindingMaterial(t).products {
+		input[member] = base64.StdEncoding.EncodeToString([]byte(text))
+	}
 	delete(input, "observation_b64")
 	b := observeInput(t)["binding"].(map[string]any)
 	b["host"], b["base_path"], b["resource_id"], b["binding_digest"] = sendHost, "/20160918", bindVCN, sendBind
@@ -242,8 +272,13 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Contains(t, string(out), verdict.want)
 
 			in := run.load(t)
-			in.stepTexts, in.releasePolicy = pins, releasePolicy
+			in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, bindingMaterial(t)
 			res := in.verify()
+			for _, id := range []string{o1verify.ClaimIntentOrigin, o1verify.ClaimMaterialization, o1verify.ClaimExpectedSchema} {
+				c := claimOf(t, res, id)
+				assert.Equal(t, o1verify.ClaimEstablished, c.Status, "%s %s", id, c.Reason)
+			}
+			assert.Equal(t, o1verify.ReasonNoCheck, claimOf(t, res, o1verify.ClaimWorkflowInput).Reason)
 			admission := claimOf(t, res, o1verify.ClaimSchemaAdmission)
 			require.Equal(t, o1verify.ClaimEstablished, admission.Status, "%s %v", admission.Reason, admission.Releases)
 			require.Len(t, admission.Releases, 1)
@@ -254,12 +289,12 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
 			composition := claimOf(t, res, o1verify.ClaimInputComposition)
 			require.Equal(t, o1verify.ClaimEstablished, composition.Status, composition.Reason)
-			run.stepTexts, run.releasePolicy = pins, releasePolicy
+			run.stepTexts, run.releasePolicy, run.authored = pins, releasePolicy, bindingMaterial(t)
 			exportRun(t, "composed-"+strings.ToLower(verdict.want), run, o1verify.AcceptanceAccepted)
 			assert.Equal(t, []int{1, 2}, composition.Steps)
 			observation := claimOf(t, res, o1verify.ClaimObservationResponse)
 			assert.Equal(t, o1verify.ClaimEstablished, observation.Status, observation.Reason)
-			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "intent, materialization and the expected schema are still open")
+			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "the origin of the whole workflow input is still open")
 
 			// what the evaluating step read holds exactly the observation the real module returned
 			composed, err := storeOf(t, run).Get(run.art.Steps[2].InputDigest)
@@ -288,11 +323,13 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 		run, _, err := runComposed(t, root, host, pin, wasm, composedProvider("prod-vcn"), altered)
 		require.NoError(t, err)
 		in := run.load(t)
-		in.stepTexts, in.releasePolicy = pins, releasePolicy
+		in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, bindingMaterial(t)
 		res := in.verify()
 		require.Empty(t, res.Problems, problems(res))
 		admission := claimOf(t, res, o1verify.ClaimSchemaAdmission)
 		assert.Equal(t, o1verify.ReasonSchemaRefused, admission.Reason)
+		assert.Equal(t, materialization.CodeSchemaNotExpected, claimOf(t, res, o1verify.ClaimExpectedSchema).Reason)
+		assert.Equal(t, materialization.CodeSchemaNotExpected, claimOf(t, res, o1verify.ClaimMaterialization).Reason)
 		assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
 	})
 	t.Run("a number in the provider's answer stops the run before the evaluation", func(t *testing.T) {

@@ -1,6 +1,6 @@
 # ORIGIN-4: a verifier állításlistája és a teljes elfogadás
 
-**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `7`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as és későbbi verziók eredményét **nem** fogadja el.
+**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `8`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as és későbbi verziók eredményét **nem** fogadja el.
 
 ## Mezők
 
@@ -9,7 +9,7 @@
 | `claims` | rögzített sorrendű lista: `id`, `status` (`ESTABLISHED` / `NOT_ESTABLISHED`), `mandatory`, nem igazolt állításnál `reason`, kiértékelési és megfigyelési állításnál `steps`, a megfigyelési kötésnél `basis` (az operátori pinek), a séma-admissziónál `releases` és `checked_at` is |
 | `full_acceptance` | `ACCEPTED` csak akkor, ha `acceptance` = `ACCEPTED` **és** minden kötelező állítás igazolt; egyébként `NOT_ACCEPTED`, illetve ha az `acceptance` nem értékelt, `NOT_EVALUATED` |
 
-A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönti el a saját ellenőrzéseiből. Nincs kapcsoló, bemenet vagy artifact-mező, amely állítást hozzáadna, elvenne, lazítana vagy kijelentene. A hívó által megadott operátori pinek (kiértékelő policy, küldési policy, realization context, lépésszöveg, registry trust policy) azt mondják meg, mely operátori dokumentumok elfogadottak; nélkülük az állítás nem igazolt. A lista, egy jelentés vagy a kötelezőség változása új verifier-verzió.
+A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönti el a saját ellenőrzéseiből. Nincs kapcsoló, bemenet vagy artifact-mező, amely állítást hozzáadna, elvenne, lazítana vagy kijelentene. A hívó által megadott operátori pinek (kiértékelő policy, küldési policy, realization context, lépésszöveg, registry trust policy, materializációs bundle) azt mondják meg, mely operátori dokumentumok elfogadottak; nélkülük az állítás nem igazolt. A lista, egy jelentés vagy a kötelezőség változása új verifier-verzió.
 
 ## Állítások
 
@@ -18,12 +18,13 @@ A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönt
 | `proof_chain_integrity` | igen | `evidence_verdict` = `VERIFIED` |
 | `evaluator_authorization` | igen | `VERIFIED`, és van sikeres kiértékelt lépés; a `steps` sorolja fel |
 | `evaluation_binding` | igen | ugyanígy |
-| `intent_origin` | igen | még nincs ellenőrzés |
-| `forms_materialization` | igen | még nincs ellenőrzés (ORIGIN-2) |
+| `intent_origin` | igen | minden sikeres kiértékelt lépés receiptje a hitelesített szerzői dokumentumot nevezi meg bemenetként ([`materializacios_jegyzek.md`](materializacios_jegyzek.md)) |
+| `forms_materialization` | igen | a receipt, az objektum és az element evidence bájtra azonos a hitelesített bemenetekből végzett Forms-újraszámolással |
 | `schema_release_admission` | igen | minden sikeres kiértékelt lépés sémabájtjai a pinelt trust policy szerint elfogadott release-t adnak ([`registry_release_ellenorzes.md`](registry_release_ellenorzes.md)) |
-| `expected_schema_release` | igen | még nincs ellenőrzés: az elvárt release-t hitelesített bemenet nevezi meg (ORIGIN-2) |
+| `expected_schema_release` | igen | a lépés sémája bájtra a hitelesített jegyzékben megnevezett release |
 | `observation_response_binding` | igen | [`poc-observation-origin.md`](poc-observation-origin.md) lánca minden sikeres kiértékelt lépésre fennáll |
 | `step_input_composition` | igen | [`osszetett_lepesbemenet.md`](osszetett_lepesbemenet.md): **minden sikeres kiértékelt lépés bemenete összeállítás**, minden összeállító lépés bemenete a megőrzött bájtokból újraépíthető, és az adatút minden lépésszövege pinelt (`--accept-step-text`) |
+| `workflow_input_origin` | igen | még nincs ellenőrzés: a nyers workflow input minden tagjának eredete (a jegyzék ezt nem fedi) |
 | `composition_source_tokens` | nem | a forrásszámok eredeti írásmódja nem része az evidenciának (`NO_RAW_EVIDENCE`) |
 | `observation_effective_config` | nem | még nincs ellenőrzés |
 | `observation_response_headers` | nem | még nincs ellenőrzés |
@@ -51,4 +52,6 @@ A közzétett `cic:o1:verification-result` séma zárt, és **nem változik**: n
 
 | `7` | **nem fogadja el:** a `6`-os tagjai, továbbá új állítás (`expected_schema_release`), a `claims` elemein `releases`, `checked_at` és új `reason` értékek |
 
-Aki a `3`–`7` verziójú eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.
+| `8` | a `7`-essel azonos tagok; új állítás (`workflow_input_origin`), `basis` a materializációs állításokon, új `reason` értékek |
+
+Aki a `3`–`8` verziójú eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.

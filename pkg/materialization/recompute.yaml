@@ -1,0 +1,11 @@
+---
+package: materialization
+description: The per-step checks: authored input, expected schema and the byte-exact Forms recompute of receipt, object and element evidence.
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
+---

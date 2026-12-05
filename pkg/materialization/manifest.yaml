@@ -1,0 +1,11 @@
+---
+package: materialization
+description: The closed, canonical materialisation input manifest and its refusal codes.
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects: []
+---

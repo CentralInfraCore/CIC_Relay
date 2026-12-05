@@ -186,7 +186,8 @@ def unevaluated(code):
 BINDING = (
     b"# a synthetic schema release of the binding acceptance\n"
     b"metadata:\n  name: synthetic-network-space\n  version: v0.1.0\n"
-    b"spec:\n  config_surface:\n    nodes:\n"
+    b"spec:\n  identity:\n    kind: SyntheticNetworkSpace\n    namespace: cic:synthetic\n    version: v0.1.0\n"
+    b"  config_surface:\n    nodes:\n"
     b"      - name: displayName\n        shape_type: scalar\n        scalar_type: string\n        mandatory: true\n"
     b"      - name: dnsLabel\n        shape_type: scalar\n        scalar_type: string\n        optional: true\n"
 )
