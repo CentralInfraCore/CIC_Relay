@@ -57,3 +57,19 @@ func TestAListIsUsedOnlyWhenTheAnswerObservesIt(t *testing.T) {
 		assert.ErrorContains(t, err, c.text, name)
 	}
 }
+
+// An object that plans nothing but a list compares the elements of both sides: with none on either side there is nothing
+// compared and no request.
+func TestAListAloneNeedsAnElementOnOneSide(t *testing.T) {
+	only := func(observed string) InputMaterial {
+		m := networkInput(t, `"freeformTags":`+observed+`,"definedTags":{}`)
+		m.ObjectProjection = []byte(`{"fields":[{"key":"tags","value":[]}]}`)
+		return m
+	}
+	_, err := DeriveRequest(only(`{}`), vcnKind, vcnID)
+	require.Error(t, err)
+	assert.Equal(t, CodeCoverage, code(t, err).Code)
+	request, err := DeriveRequest(only(`{"a":"1"}`), vcnKind, vcnID)
+	require.NoError(t, err)
+	assert.Contains(t, string(request), `"coverage":"observed","path":"$.tags[{key=\"a\"}].key"`)
+}

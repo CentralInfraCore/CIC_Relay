@@ -30,3 +30,13 @@ func TestAPlanWithAListHasNoRequest(t *testing.T) {
 		assert.Equal(t, CodeCoverage, code(t, err).Code, name)
 	}
 }
+
+// A plan that compares nothing has no request: there would be nothing a verdict could be about.
+func TestAPlanThatComparesNothingHasNoRequest(t *testing.T) {
+	m := InputMaterial{SchemaYAML: []byte("spec:\n  config_surface:\n    nodes:\n      - name: displayName\n        shape_type: scalar\n        scalar_type: string\n"),
+		ObjectProjection: []byte(`{"fields":[]}`), Rules: rules(t), Scope: realization.Context{ScopeID: vcnScope},
+		OracleResponse: answer(`{"id":"` + vcnID + `","compartmentId":"` + vcnScope + `","displayName":"prod-vcn"}`)}
+	_, err := DeriveRequest(m, vcnKind, vcnID)
+	require.Error(t, err)
+	assert.Equal(t, CodeCoverage, code(t, err).Code)
+}

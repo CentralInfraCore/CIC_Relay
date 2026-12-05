@@ -109,6 +109,10 @@ func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspo
 		side[name] = records
 		list = append(list, elements...)
 	}
+	// judged after the lists: an element only the observed side names is compared too
+	if len(list) == 0 {
+		return nil, nil, fail(CodeCoverage, "the plan compares no path")
+	}
 	slices.SortFunc(list, func(a, b objreqmap.Coverage) int { return strings.Compare(a.Path, b.Path) })
 	observed = canonical(side)
 	request, berr := objreqmap.BuildRequest(mapped, observed, list)

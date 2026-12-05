@@ -83,6 +83,8 @@ Szabályok:
   az ismétlődés a teljes forráslistára vonatkozik, és a terv vagy mindkettőt nevezi meg, vagy egyiket sem.
 - Lista és `require_empty` attribútum csak **megfigyelt** coverage mellett használható; a meg nem figyelt lista nem
   azonos a megfigyelt üres listával, és nincs belőle kérés (`BOUND_COVERAGE_MISMATCH`).
+- Ha a terv csak listát nevez meg, és sem az intentben, sem a megfigyelt oldalon nincs elem, semmi nem hasonlítódik
+  össze: nincs kérés.
 - A nem üres `require_empty` attribútum: nincs kérés (`BOUND_OBSERVATION_MISMATCH`, benne
   `OBJREQ_ATTRIBUTE_NOT_EMPTY`).
 - A `NetworkSpaceOracleCloud` leírása szerint a `tags` mező `freeformTags` és `definedTags` együtt: a PoC-ban a `freeformTags` olvasott, a
