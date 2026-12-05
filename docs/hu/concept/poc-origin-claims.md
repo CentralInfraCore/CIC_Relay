@@ -35,7 +35,7 @@ A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönt
 | `provider_attestation` | nem | a PoC nem állítja (`NOT_CLAIMED`) |
 | `independent_time_evidence` | nem | a követelmény tulajdonosi döntés (D3), addig `OWNER_DECISION_PENDING` |
 
-Következmény: ma **egyetlen artifact sem kaphat** `full_acceptance` = `ACCEPTED` értéket. Az `acceptance` jelentése nem változott.
+Következmény: `full_acceptance` = `ACCEPTED` csak akkor adható, ha az operátor és a hívó minden fenti bemenetet és pint megad. Szintetikus bizalmi környezetben ez mérve van ([`teljes_acceptance_meres.md`](teljes_acceptance_meres.md)); valódi release-admisszióval **nincs**. Az `acceptance` jelentése nem változott.
 
 ## Állítási határ
 

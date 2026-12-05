@@ -350,7 +350,7 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Equal(t, []int{1, 2}, composition.Steps)
 			observation := claimOf(t, res, o1verify.ClaimObservationResponse)
 			assert.Equal(t, o1verify.ClaimEstablished, observation.Status, observation.Reason)
-			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "the identity of the grammar release is still open")
+			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "no primitive release is supplied to these runs, so the grammar claim stays open")
 			// a version 1 manifest authenticates the object and approves no workflow input
 			in = run.load(t)
 			in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, bindingMaterial(t)

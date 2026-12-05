@@ -10,7 +10,7 @@ grammar-fájlok azonosságát kell ellenőrizni, nem csak a release rekord áll�
 |---|---|
 | envelope 3 rekord ellenőrzése (`registryrelease.VerifyPrimitive`), `grammarrelease.Check`, claim és CLI | kód és teszt, **szintetikus** rekord, grammar-fájlok, PKI és policy |
 | a publikált `primitives/@v0.2.1` rekord | helyben egyszer mérve (2026-12-05): a Go a publikált `build_hash`-t számolja ki, mindkét aláírás ellenőrzése sikeres; bizalmi lánc nem volt vizsgálva (üres policy: elutasítás). Nem CI-teszt |
-| teljes `o1verify` acceptance futási csomagon, `wp4-acceptance` | **nincs mérve**: a referencia-jegyzékek release-tagjai helykitöltők, ezért a claim ott nyitott (`NO_PRIMITIVE_RELEASE`) |
+| teljes `o1verify` acceptance futási csomagon, `wp4-acceptance` | **mérve** a publikált grammar-fájlokkal és szintetikusan újraaláírt rekorddal ([`teljes_acceptance_meres.md`](teljes_acceptance_meres.md)) |
 | valódi bizalmi környezet (Root CA elfogadás, valódi policy) | **HOLD** |
 
 ## Amit a claim állít

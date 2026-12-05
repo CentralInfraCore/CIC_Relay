@@ -33,7 +33,18 @@ REQUIRED = [
     "composed-drift",
     "mapped-conformant",
     "mapped-drift",
+    "full-general-conformant",
+    "full-general-drift",
+    "full-oracle-conformant",
+    "full-oracle-drift",
 ]
+# the packages of the combined measurement: a published network schema with everything signed for it synthetically
+FULL = (
+    "full-general-conformant",
+    "full-general-drift",
+    "full-oracle-conformant",
+    "full-oracle-drift",
+)
 # what observation_response_binding must say where the operator pins are given
 BOUND = {
     "observed": ("ESTABLISHED", None),
@@ -42,6 +53,10 @@ BOUND = {
     "composed-drift": ("ESTABLISHED", None),
     "mapped-conformant": ("ESTABLISHED", None),
     "mapped-drift": ("ESTABLISHED", None),
+    "full-general-conformant": ("ESTABLISHED", None),
+    "full-general-drift": ("ESTABLISHED", None),
+    "full-oracle-conformant": ("ESTABLISHED", None),
+    "full-oracle-drift": ("ESTABLISHED", None),
 }
 # the packages of a run with composed inputs: the real Oracle module's answer, composed into the evaluated input
 COMPOSED = (
@@ -49,7 +64,7 @@ COMPOSED = (
     "composed-drift",
     "mapped-conformant",
     "mapped-drift",
-)
+) + FULL
 POLICY = "sha256:" + hashlib.sha256(b"cic-wp4-acceptance-policy/1").hexdigest()
 
 
@@ -86,6 +101,17 @@ def pins(package):
             "/p/materialization-trust.json",
             "--materialization-trust-digest",
             given["materialization_trust"],
+        ]
+    if "primitive_release_policy" in given:
+        flags += [
+            "--primitive-release",
+            "/p/primitive-release.yaml",
+            "--grammar-dir",
+            "/p/grammar",
+            "--primitive-release-policy",
+            "/p/primitive-release-policy.json",
+            "--primitive-release-policy-digest",
+            given["primitive_release_policy"],
         ]
     return flags
 
@@ -171,6 +197,43 @@ def expect(what, ok, detail):
     print(f"PASS: {what}")
 
 
+def refuse_grammar(package, binary, image):
+    """A full package loses its full acceptance with a changed grammar file, and with the published record, which the
+    synthetic trust does not admit."""
+    published = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "pkg/grammarrelease/testdata/cic-primitives-73ae469/primitives-v0.2.1.yaml.fixture"
+    )
+    changes = {
+        "a grammar file changed by one byte": (
+            "grammar/schemas/atomic/role.yaml",
+            lambda raw: raw + b"\n",
+            "GRAMMAR_FILES_MISMATCH",
+        ),
+        "the published primitive release under the synthetic trust": (
+            "primitive-release.yaml",
+            lambda raw: published.read_bytes(),
+            "PRIMITIVE_RELEASE_REFUSED",
+        ),
+    }
+    for what, (file, change, reason) in changes.items():
+        with tempfile.TemporaryDirectory() as work:
+            changed = pathlib.Path(work) / "changed"
+            shutil.copytree(package, changed)
+            (changed / file).write_bytes(change((changed / file).read_bytes()))
+            code, doc = verify(changed, binary, image)
+            result = doc["result"]
+            claim = next(
+                c for c in result["claims"] if c["id"] == "grammar_release_identity"
+            )
+            expect(
+                f"{package.name}: {what} refuses the full acceptance",
+                (claim["status"], claim.get("reason"), result["full_acceptance"])
+                == ("NOT_ESTABLISHED", reason, "NOT_ACCEPTED"),
+                (code, result),
+            )
+
+
 def main():
     """Judge every package, then the damaged copy and the claims."""
     root, binary, image = (
@@ -199,13 +262,24 @@ def main():
         if name in COMPOSED:
             proven.add("schema_release_admission")
             proven.update(AUTHORED)
-        unproven = [i for i in ORIGIN if i not in proven]
-        expect(
-            f"{name}: the unproven origins stay open and the full acceptance is refused",
-            result["full_acceptance"] == "NOT_ACCEPTED"
-            and all(claim[i] == "NOT_ESTABLISHED" for i in unproven),
-            result,
-        )
+        if name in FULL:
+            mandatory = [c for c in result["claims"] if c["mandatory"]]
+            expect(
+                f"{name}: every mandatory claim is established and the full acceptance holds",
+                result["full_acceptance"] == "ACCEPTED"
+                and set(ORIGIN) | set(EVALUATION) <= {c["id"] for c in mandatory}
+                and all(c["status"] == "ESTABLISHED" for c in mandatory),
+                result,
+            )
+            refuse_grammar(package, binary, image)
+        else:
+            unproven = [i for i in ORIGIN if i not in proven]
+            expect(
+                f"{name}: the unproven origins stay open and the full acceptance is refused",
+                result["full_acceptance"] == "NOT_ACCEPTED"
+                and all(claim[i] == "NOT_ESTABLISHED" for i in unproven),
+                result,
+            )
         if name in BOUND:
             bound = next(
                 c for c in result["claims"] if c["id"] == "observation_response_binding"

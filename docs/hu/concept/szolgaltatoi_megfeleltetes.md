@@ -11,8 +11,7 @@ ProviderCorrespondence aláírt release-ként, a `cic-schema-registry` #134 dön
 | szerződés, leképezés, kötés, jegyzék `/2`, `provider_correspondence` claim (`o1verify` 9) | kód és teszt; a `wp4-acceptance` kapuban valódi Engine-nel és Oracle-modullal, **szintetikus** séma- és megfeleltetés-release-szel, aláíróval és bundle-lel mérve |
 | valódi, aláírt megfeleltetés-release a registryben | **nincs:** éles aláírás tulajdonosi HOLD; ezért a képesség scaffold |
 | listák (`cic-provider-correspondence/2`, `cic-object-request-map/3`) | kód és teszt; a publikált, szolgáltatófüggetlen `general/NetworkSpace` séma bájtjain, **szintetikus** megfeleltetéssel és szolgáltatói válaszokkal, a pinelt Engine-nel mérve (lásd lent) |
-| a `general/NetworkSpace` séma teljes lánca (release-admisszió, Forms materializáció, jegyzék, `wp4-acceptance`) | **nincs mérve** |
-| a `NetworkSpaceOracleCloud` specializáció | **nincs mérve**; külön acceptance szükséges |
+| a `general/NetworkSpace` és a `NetworkSpaceOracleCloud` séma teljes lánca (release-admisszió, Forms materializáció, jegyzék, `wp4-acceptance`) | **mérve**, külön-külön, **szintetikusan** újraaláírt séma- és grammar-rekorddal ([`teljes_acceptance_meres.md`](teljes_acceptance_meres.md)) |
 | a registry mai `network-space.correspondence.yaml` fájlja | más alakú dokumentációs konvenció, ez a szerződés nem olvassa |
 
 ## A dokumentum

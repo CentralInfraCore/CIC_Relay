@@ -234,10 +234,18 @@ def workflow_input(schema, products, correspondence):
     }
 
 
-def case(schema, document, capabilities, signer, correspondence=None, approve=False):
+def case(
+    schema,
+    document,
+    capabilities,
+    signer,
+    correspondence=None,
+    approve=False,
+    members_of_release=None,
+):
     """A whole consistent case: manifest, signature, document, schema and the three products."""
     forms = forms_identity()
-    release = {
+    release = members_of_release or {
         "primitive_release": "v0.2.0",
         "primitive_source_commit": "73ae469",
         "primitive_build_hash": digest(b"synthetic primitive build"),

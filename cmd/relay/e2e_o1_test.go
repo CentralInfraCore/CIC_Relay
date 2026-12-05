@@ -77,6 +77,9 @@ type e2eRun struct {
 	sendPolicies, realizations []string
 	// releasePolicy is the registry trust policy the run's operator gives the verifier
 	releasePolicy []byte
+	// grammar is the primitive release record with the grammar files, and the operator's policy of primitive releases
+	grammar         *o1verify.PrimitiveRelease
+	primitivePolicy []byte
 	// authored is the signed materialisation inputs with the operator's trust, where the run has them
 	authored *e2eMaterial
 }
@@ -162,6 +165,9 @@ type inputs struct {
 	stepTexts []string
 	// releasePolicy is the registry trust policy the run's operator gives the verifier
 	releasePolicy []byte
+	// grammar is the primitive release record with the grammar files, and the operator's policy of primitive releases
+	grammar         *o1verify.PrimitiveRelease
+	primitivePolicy []byte
 	// authored is the signed materialisation inputs with the operator's trust, where the run has them
 	authored *e2eMaterial
 }
@@ -191,6 +197,7 @@ func (r *e2eRun) load(t *testing.T) *inputs {
 	in.accepted = r.accepted
 	in.sendPolicies, in.realizations = r.sendPolicies, r.realizations
 	in.releasePolicy = r.releasePolicy
+	in.grammar, in.primitivePolicy = r.grammar, r.primitivePolicy
 	in.authored = r.authored
 	var p o1verify.Persistence
 	readJSONFile(t, filepath.Join(r.dir, name+".persistence.json"), &p)
@@ -224,6 +231,14 @@ func (in *inputs) verify() o1verify.Result {
 		Attestations: attest.RecorderVerifier{Authorities: in.recorderAuth, Lookup: func(string) (attest.Material, bool) { return in.material, true }},
 		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted,
 		AcceptedSendPolicies: in.sendPolicies, AcceptedRealizationContexts: in.realizations, AcceptedStepTexts: in.stepTexts}
+	opt.PrimitiveRelease = in.grammar
+	if len(in.primitivePolicy) > 0 {
+		p, err := registryrelease.AdmitPolicy(in.primitivePolicy, sha256Of(in.primitivePolicy))
+		if err != nil {
+			panic(err) // the reference vectors' policy is well formed
+		}
+		opt.PrimitivePolicy = p
+	}
 	if m := in.authored; m != nil {
 		trust, err := materialization.AdmitTrust(m.bundle, sha256Of(m.bundle))
 		if err != nil {
