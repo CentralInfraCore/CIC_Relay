@@ -173,6 +173,9 @@ func Map2(schemaYAML, projectionJSON []byte, c *Correspondence) (*Mapped, error)
 			return nil, fail(CodeCorrespondenceIdentity, "%s is not a scalar field of the schema", source)
 		}
 	}
+	if lists := m.Lists(); len(lists) > 0 {
+		return nil, fail(CodeUnmapped, "the plan names the list %s and this contract maps no list", lists[0])
+	}
 	for _, p := range m.PlanPaths {
 		if _, ok := c.fields[p[len("$."):]]; !ok {
 			return nil, fail(CodeUnmapped, "the plan compares %s and the correspondence does not map it", p)

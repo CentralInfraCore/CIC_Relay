@@ -316,6 +316,18 @@ func contains(list []string, s string) bool {
 	return false
 }
 
+// Lists are the paths of the collections the plan names. The intent carries them; nothing derives their observed side yet.
+func (m *Mapped) Lists() []string {
+	collections, _ := m.Plan["collections"].([]any)
+	out := make([]string, 0, len(collections))
+	for _, c := range collections {
+		entry, _ := c.(map[string]any)
+		path, _ := entry["path"].(string)
+		out = append(out, path)
+	}
+	return out
+}
+
 // Canonical is the byte form the two implementations must agree on: {"intent","leaf_paths","plan","plan_paths"} with sorted keys, no spaces.
 func (m *Mapped) Canonical() []byte {
 	var b bytes.Buffer

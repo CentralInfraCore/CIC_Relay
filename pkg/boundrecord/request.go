@@ -45,6 +45,11 @@ func attribute(c *objreqmap.Correspondence, plan string) (relay, operation strin
 // under the schema's names. Only top-level scalars have a coverage; a plan with another path, or a path covered "observed"
 // for which the state itself has no value (a derived field), has no request in this version.
 func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspondence, acc *observation.Accepted) (observed, request []byte, err *Error) {
+	// a list that the plan names and the observed side does not carry would be compared nowhere: the Engine gives
+	// CONFORMANT for elements that no element comparison reaches, so such a plan has no request here
+	if lists := mapped.Lists(); len(lists) > 0 {
+		return nil, nil, fail(CodeCoverage, "the plan names the list %s and a list has no coverage in this version", lists[0])
+	}
 	cov := acc.Coverage()
 	side := map[string]json.RawMessage{}
 	var list []objreqmap.Coverage

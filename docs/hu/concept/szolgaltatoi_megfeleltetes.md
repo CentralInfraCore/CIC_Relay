@@ -10,7 +10,7 @@ ProviderCorrespondence aláírt release-ként, a `cic-schema-registry` #134 dön
 |---|---|
 | szerződés, leképezés, kötés, jegyzék `/2`, `provider_correspondence` claim (`o1verify` 9) | kód és teszt; a `wp4-acceptance` kapuban valódi Engine-nel és Oracle-modullal, **szintetikus** séma- és megfeleltetés-release-szel, aláíróval és bundle-lel mérve |
 | valódi, aláírt megfeleltetés-release a registryben | **nincs:** éles aláírás tulajdonosi HOLD; ezért a képesség scaffold |
-| a valódi `NetworkSpaceOracleCloud` séma | **nem képezhető le:** a map a nem kulcsos listát (`secondary_cidr_blocks`) tartalmazó sémát egészben elutasítja; a registry mai `network-space.correspondence.yaml` fájlja más alakú dokumentációs konvenció, ez a szerződés nem olvassa |
+| a valódi `NetworkSpaceOracleCloud` séma | **nem dolgozható fel:** két kulcsos listát tartalmaz (`secondary_cidr_blocks`, kulcs `cidr`; `tags`, kulcs `key`), amelyekre sem megfeleltetés, sem megfigyelt oldal nincs; a registry mai `network-space.correspondence.yaml` fájlja más alakú dokumentációs konvenció, ez a szerződés nem olvassa |
 
 ## A dokumentum
 
@@ -43,7 +43,13 @@ szabály (snake_case–camelCase) nem létezik: ami nincs felsorolva, nincs lek�
 | a terv olyan mezőt hasonlít, amelynek nincs megfeleltetése | `OBJREQ_FIELD_UNMAPPED` |
 | más megfigyelési fajta | `BOUND_MAP_MISMATCH` |
 
-Kulcsos listának ebben a szerződésben nincs megfeleltetése.
+Kulcsos listának ebben a szerződésben nincs megfeleltetése: a listát tartalmazó objektum leképezése egészben elutasított
+(`OBJREQ_FIELD_UNMAPPED`).
+
+**Lista a kérésben (a `/1` útvonalon is):** a kötési rekord kérése egyetlen lista megfigyelt oldalát sem vezeti le, ezért a
+listát megnevező terv elutasított (`BOUND_COVERAGE_MISMATCH`). Indok, mérve a pinelt Engine-nel: a csak kulcsmezőből álló
+kulcsos listának nincs elem-összehasonlítása, és az Engine `CONFORMANT` verdiktet ad üres `fields` mellett akkor is, ha a
+szolgáltatónál több vagy kevesebb elem van, vagy a lista meg sem figyelt.
 
 ## Kötés
 

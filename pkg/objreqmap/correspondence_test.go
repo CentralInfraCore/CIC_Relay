@@ -120,3 +120,22 @@ func TestAPlainNameIsLettersDigitsAndUnderscores(t *testing.T) {
 		assert.False(t, plainName(s), s)
 	}
 }
+
+// A list the correspondence could not map is not left out of the comparison: the whole mapping is refused.
+func TestASchemaWithAListHasNoMapping(t *testing.T) {
+	schema, projection, raw := networkVector(t)
+	c, err := ParseCorrespondence(raw)
+	require.NoError(t, err)
+	withList := string(schema)
+	at := strings.Index(withList, "      - name: cidr_block")
+	require.Positive(t, at)
+	withList = withList[:at] + "      - name: blocks\n        shape_type: collection\n        collection_variant: list\n" +
+		"        item_fields:\n          - {name: cidr, role: key, shape_type: scalar, scalar_type: string}\n" + withList[at:]
+	listed := strings.Replace(string(projection), `{"fields":[`, `{"fields":[{"key":"blocks","value":[]},`, 1)
+	require.NotEqual(t, string(projection), listed)
+	_, err = Map2([]byte(withList), []byte(listed), c)
+	assert.Equal(t, CodeUnmapped, refused(t, err))
+	plain, err := Map([]byte(withList), []byte(listed))
+	require.NoError(t, err, "version 1 maps the intent as before")
+	assert.Equal(t, []string{"$.blocks"}, plain.Lists())
+}
