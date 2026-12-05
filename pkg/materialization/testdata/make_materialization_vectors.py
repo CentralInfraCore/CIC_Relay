@@ -250,9 +250,7 @@ def main():
         "defaulted": defaulted,
         "signatures": signatures,
     }
-    (HERE / "vectors.json").write_text(
-        json.dumps(out, indent=1, sort_keys=True) + "\n"
-    )
+    (HERE / "vectors.json").write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
     print("vectors written")
 
 
