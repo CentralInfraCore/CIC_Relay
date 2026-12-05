@@ -50,6 +50,9 @@ func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspo
 	if lists := mapped.Lists(); len(lists) > 0 {
 		return nil, nil, fail(CodeCoverage, "the plan names the list %s and a list has no coverage in this version", lists[0])
 	}
+	if len(mapped.PlanPaths) == 0 {
+		return nil, nil, fail(CodeCoverage, "the plan compares no path")
+	}
 	cov := acc.Coverage()
 	side := map[string]json.RawMessage{}
 	var list []objreqmap.Coverage
