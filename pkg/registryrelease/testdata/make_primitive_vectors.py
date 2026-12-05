@@ -12,9 +12,8 @@ import hashlib
 import json
 import pathlib
 
-import yaml
-
 import make_release_vectors as r
+import yaml
 
 VERSION = "9.9.0"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
