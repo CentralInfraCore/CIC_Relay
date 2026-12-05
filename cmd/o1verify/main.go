@@ -24,11 +24,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"time"
 
 	"centralrelay/pkg/evidencestore"
+	"centralrelay/pkg/grammarrelease"
 	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
@@ -51,6 +53,35 @@ func readJSON(path string, into any) error {
 		return fmt.Errorf("%s: unexpected data after the JSON value", path)
 	}
 	return nil
+}
+
+// primitiveRelease reads the record and, from the directory, exactly the files of the grammar pin the manifest names:
+// the directory is not walked, and no path comes from the record.
+func primitiveRelease(record, dir string, m *o1verify.Materialization) (*o1verify.PrimitiveRelease, error) {
+	if record == "" || dir == "" || m == nil {
+		return nil, errors.New("--primitive-release and --grammar-dir go together and with the materialisation inputs")
+	}
+	raw, err := os.ReadFile(record) // #nosec G304 -- operator-supplied input path
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := materialization.ParseManifest(m.Manifest)
+	if err != nil {
+		return nil, fmt.Errorf("the grammar of the manifest: %w", err)
+	}
+	pin, known := grammarrelease.Pins()[manifest.Grammar]
+	if !known {
+		return nil, fmt.Errorf("no grammar pin %q is known", manifest.Grammar)
+	}
+	files := map[string][]byte{}
+	for path := range pin.Files {
+		content, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(path))) // #nosec G304 -- a built-in pin path under the operator's directory
+		if err != nil {
+			return nil, err
+		}
+		files[path] = content
+	}
+	return &o1verify.PrimitiveRelease{Record: raw, Files: files}, nil
 }
 
 // run executes the command; it returns the exit code.
@@ -80,6 +111,10 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	authored := fs.String("authored-document", "", "the authored document the manifest names")
 	materialTrust := fs.String("materialization-trust", "", "the operator's bundle of who approves materialisation inputs")
 	materialPin := fs.String("materialization-trust-digest", "", "the sha256:<hex> of the exact bundle bytes the operator pinned")
+	primitive := fs.String("primitive-release", "", "the signed PrimitiveRelease record of the grammar")
+	grammarDir := fs.String("grammar-dir", "", "the directory holding the grammar files under their paths in that record")
+	primitivePolicy := fs.String("primitive-release-policy", "", "the operator's trust policy of primitive releases")
+	primitivePin := fs.String("primitive-release-policy-digest", "", "the sha256:<hex> of the exact policy bytes the operator pinned")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -97,7 +132,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "9", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "10", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
 
 	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
 	opt.AcceptedStepTexts = list(*stepTexts)
@@ -133,6 +168,23 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 			*into = raw
 		}
 		opt.Materialization = &supplied
+	}
+
+	if *primitivePolicy != "" || *primitivePin != "" {
+		raw, err := os.ReadFile(*primitivePolicy) // #nosec G304 -- operator-supplied trust-domain path
+		if err != nil {
+			return fail("%v", err)
+		}
+		if opt.PrimitivePolicy, err = registryrelease.AdmitPolicy(raw, *primitivePin); err != nil {
+			return fail("the primitive release policy is not admitted: %v", err)
+		}
+	}
+	if *primitive != "" || *grammarDir != "" {
+		supplied, err := primitiveRelease(*primitive, *grammarDir, opt.Materialization)
+		if err != nil {
+			return fail("%v", err)
+		}
+		opt.PrimitiveRelease = supplied
 	}
 
 	if *interactions != "" {

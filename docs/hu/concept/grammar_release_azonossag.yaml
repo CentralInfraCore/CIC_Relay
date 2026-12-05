@@ -1,0 +1,13 @@
+tags:
+  - doc
+  - security
+related_nodes:
+  - docs/hu/concept/poc-origin-claims
+category:
+  - concept
+  - security
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  PR-D1: a grammar release azonosságának ellenőrzése a PrimitiveRelease envelope 3 rekorddal.

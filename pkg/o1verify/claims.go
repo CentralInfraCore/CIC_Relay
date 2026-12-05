@@ -51,7 +51,7 @@ const (
 	// approves, and what was evaluated takes its caller members from it.
 	ClaimWorkflowInput = "workflow_input_origin"
 	// ClaimGrammarRelease: the grammar files the object was materialised under are those of an admitted primitive
-	// release. The manifest's release members are the author's statement; this verifier has no check of the files yet.
+	// release, and the manifest's release members are what that release's record says.
 	ClaimGrammarRelease = "grammar_release_identity"
 	// ClaimClientBytes: the bytes the client sent are retained and are what the canonical input was read from.
 	ClaimClientBytes = "workflow_input_client_bytes"
@@ -171,7 +171,7 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		composition,
 		authored(ClaimWorkflowInput, judgeWorkflowInput(material, composed, evaluated)),
 		authored(ClaimCorrespondence, material.mapped),
-		open(ClaimGrammarRelease, true, ReasonNoCheck),
+		authored(ClaimGrammarRelease, material.grammar),
 		open(ClaimClientBytes, false, ReasonNoRawEvidence),
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),
 		open(ClaimEffectiveConfig, false, ReasonNoCheck),
