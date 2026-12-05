@@ -45,9 +45,10 @@ type materialClaim struct {
 	basis  []string
 }
 
-// materialOutcome are the claims the signed inputs carry.
+// materialOutcome are the claims the signed inputs carry, and the authenticated manifest where there is one.
 type materialOutcome struct {
 	origin, expected, derived, mapped materialClaim
+	approved                          *materialization.Authenticated
 }
 
 // every is one claim over all steps: the code of the first refusal, or the basis when there is none.
@@ -73,7 +74,7 @@ func refusalCode(err error) string {
 func judgeMaterialization(opt Options, steps []materialStep) materialOutcome {
 	none := func(reason string) materialOutcome {
 		c := materialClaim{reason: reason}
-		return materialOutcome{c, c, c, c}
+		return materialOutcome{origin: c, expected: c, derived: c, mapped: c}
 	}
 	if opt.MaterializationTrust == nil {
 		return none(ReasonNoMaterializationTrust)
@@ -90,7 +91,7 @@ func judgeMaterialization(opt Options, steps []materialStep) materialOutcome {
 		return none(refusalCode(err))
 	}
 	basis := []string{a.TrustDigest, a.ManifestDigest, a.Signer}
-	return materialOutcome{origin: every(steps, basis, a.CheckOrigin), expected: every(steps, basis, a.CheckExpectedSchema),
+	return materialOutcome{approved: a, origin: every(steps, basis, a.CheckOrigin), expected: every(steps, basis, a.CheckExpectedSchema),
 		derived: every(steps, basis, a.CheckMaterialization), mapped: judgeCorrespondence(opt, a, steps, basis)}
 }
 
@@ -114,4 +115,26 @@ func judgeCorrespondence(opt Options, a *materialization.Authenticated, steps []
 	}
 	c.basis = append(append([]string(nil), basis...), *a.Manifest.CorrespondenceDigest, opt.ReleasePolicy.Digest)
 	return c
+}
+
+// judgeWorkflowInput is the claim on the whole workflow input: the authenticated manifest approves the canonical bytes
+// an execution read whole, those bytes are retained, and the composition of the evaluated input is established, so that
+// every member it takes from the caller comes from them.
+func judgeWorkflowInput(material materialOutcome, composed inputComposition, evaluated []int) materialClaim {
+	// the manifest, its signer and the trust have to hold before anything of the run is compared with it
+	if material.approved == nil {
+		return materialClaim{reason: material.origin.reason}
+	}
+	if reason := composed.covers(evaluated); reason != "" {
+		return materialClaim{reason: reason}
+	}
+	if composed.caller.reason != "" {
+		return materialClaim{reason: composed.caller.reason}
+	}
+	if err := material.approved.CheckWorkflowInput(composed.caller.digest); err != nil {
+		return materialClaim{reason: refusalCode(err)}
+	}
+	a := material.approved
+	basis := []string{a.TrustDigest, a.ManifestDigest, a.Signer, "workflow_input=" + composed.caller.digest}
+	return materialClaim{basis: append(basis, composed.basis...)}
 }

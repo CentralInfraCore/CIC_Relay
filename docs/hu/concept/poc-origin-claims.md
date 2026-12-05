@@ -24,8 +24,10 @@ A listát, a sorrendet, a kötelezőséget és minden státuszt a verifier dönt
 | `expected_schema_release` | igen | a lépés sémája bájtra a hitelesített jegyzékben megnevezett release |
 | `observation_response_binding` | igen | [`poc-observation-origin.md`](poc-observation-origin.md) lánca minden sikeres kiértékelt lépésre fennáll |
 | `step_input_composition` | igen | [`osszetett_lepesbemenet.md`](osszetett_lepesbemenet.md): **minden sikeres kiértékelt lépés bemenete összeállítás**, minden összeállító lépés bemenete a megőrzött bájtokból újraépíthető, és az adatút minden lépésszövege pinelt (`--accept-step-text`) |
-| `workflow_input_origin` | igen | még nincs ellenőrzés: a nyers workflow input minden tagjának eredete (a jegyzék ezt nem fedi) |
+| `workflow_input_origin` | igen | a hitelesített `/2` jegyzék a bemenetet egészben olvasó lépés megőrzött kanonikus bájtjait hagyja jóvá, és a `step_input_composition` igazolt ([`materializacios_jegyzek.md`](materializacios_jegyzek.md)) |
 | `provider_correspondence` | igen | a lépések pontosan a jegyzékben megnevezett, elfogadott release-ű megfeleltetéssel (vagy megnevezés híján anélkül) lettek leképezve ([`szolgaltatoi_megfeleltetes.md`](szolgaltatoi_megfeleltetes.md)) |
+| `grammar_release_identity` | igen | még nincs ellenőrzés (PR-D1): a használt grammar-fájlok azonossága elfogadott `PrimitiveRelease` rekorddal. Amíg nincs, a `full_acceptance` nem teljesülhet |
+| `workflow_input_client_bytes` | nem | a kliens által küldött bájtok nem maradnak meg (`NO_RAW_EVIDENCE`) |
 | `composition_source_tokens` | nem | a forrásszámok eredeti írásmódja nem része az evidenciának (`NO_RAW_EVIDENCE`) |
 | `observation_effective_config` | nem | még nincs ellenőrzés |
 | `observation_response_headers` | nem | még nincs ellenőrzés |
@@ -54,6 +56,6 @@ A közzétett `cic:o1:verification-result` séma zárt, és **nem változik**: n
 | `7` | **nem fogadja el:** a `6`-os tagjai, továbbá új állítás (`expected_schema_release`), a `claims` elemein `releases`, `checked_at` és új `reason` értékek |
 
 | `8` | a `7`-essel azonos tagok; új állítás (`workflow_input_origin`), `basis` a materializációs állításokon, új `reason` értékek |
-| `9` | a `8`-assal azonos tagok; új állítás (`provider_correspondence`) és új `reason` értékek |
+| `9` | a `8`-assal azonos tagok; új állítások (`provider_correspondence`, `grammar_release_identity`, `workflow_input_client_bytes`), a `workflow_input_origin` ellenőrzést kapott, és új `reason` értékek |
 
 Aki a `3`–`8` verziójú eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.

@@ -64,6 +64,12 @@ type inputComposition struct {
 	steps   []int
 	members []ComposedMember
 	basis   []string
+	caller  callerInput
+}
+
+// callerInput is the workflow input a successful step read whole: its digest, or why there is none to speak of.
+type callerInput struct {
+	digest, reason string
 }
 
 // compositionCheck is the state of the check of one artifact.
@@ -141,6 +147,7 @@ func checkComposition(raw []any, opt Options, fail func(string, ...any)) inputCo
 		}
 	}
 	c.out.reason = c.missing
+	c.out.caller = c.wholeInput()
 	slices.Sort(c.out.basis)
 	c.out.basis = slices.Compact(c.out.basis)
 	return c.out
@@ -163,6 +170,31 @@ func (c *compositionCheck) callerReads() {
 			c.fail("CALLER_INPUT_INCONSISTENT: step %d read another workflow input than an earlier step", i)
 		}
 	}
+}
+
+// wholeInput is the input of the first successful step that read the workflow input whole, if its canonical bytes are
+// retained. callerReads has already refused readings that differ.
+func (c *compositionCheck) wholeInput() callerInput {
+	for i, s := range c.read {
+		if s.Input != stepinput.InputKey || str(c.steps[i], "outcome.execution") != "SUCCEEDED" {
+			continue
+		}
+		digest := str(c.steps[i], "input_digest")
+		b, reason := retained(c.opt, digest)
+		if reason != "" {
+			return callerInput{reason: reason}
+		}
+		v, err := stepinput.Admit(b)
+		if err == nil {
+			var canonical []byte
+			if canonical, err = stepinput.Canonical(v); err == nil && bytes.Equal(canonical, b) {
+				return callerInput{digest: digest}
+			}
+		}
+		c.fail("COMPOSITION_SOURCE_NOT_CANONICAL: step %d: the retained workflow input %s", i, digest)
+		return callerInput{reason: ReasonNoReferenceStep}
+	}
+	return callerInput{reason: ReasonNoReferenceStep}
 }
 
 // pins requires the operator's pin for the text of every step on the data path (IC-9).

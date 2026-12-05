@@ -68,7 +68,7 @@ func (s *relayServer) repoCIHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req RepoCIRequest
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := decodeClientBody(body, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}

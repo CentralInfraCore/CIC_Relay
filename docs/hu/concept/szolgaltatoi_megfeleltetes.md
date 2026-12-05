@@ -53,14 +53,15 @@ Kulcsos listának ebben a szerződésben nincs megfeleltetése.
   binding a megfeleltetés bájtjait köti. A rekord alakja nem változott; a `verifier.id` a használt map azonosítója.
 - A kötőmodul opcionális bemenete `correspondence_b64`; jelen, de üres érték elutasított. A bájtokat a modul átadja az
   evidenciatárnak.
-- A jegyzék `cic-materialization-manifest/2` pontosan akkor, ha `correspondence_digest` nem `null`. Az aláíró bundle
-  bejegyzésének a `/2` jóváhagyására külön fel kell hatalmaznia.
+- Megfeleltetést csak `cic-materialization-manifest/2` nevezhet meg; a `/2` `correspondence_digest` tagja lehet `null`
+  is. Az aláíró bundle bejegyzésének a `/2` jóváhagyására külön fel kell hatalmaznia.
 
 ## `provider_correspondence` claim (kötelező)
 
 Igazolt, ha hitelesített jegyzék mellett minden sikeres kiértékelt lépés pontosan a jegyzékben megnevezett
 megfeleltetéssel lett leképezve, és az a pinelt registry trust policy szerint a verifier idején elfogadott release.
-Ha a jegyzék nem nevez meg megfeleltetést (`/1`), akkor igazolt, ha a lépések sem használtak.
+Ha a hitelesített jegyzék nem nevez meg megfeleltetést (`/1`, vagy `/2` `null` értékkel), akkor igazolt, ha a tényleges
+kiértékelés sem használ.
 
 Nem állítja: hogy a megfeleltetés a szolgáltatói API szemantikáját helyesen írja le (ez az aláíró állítása), és a
 `first-element` további elemeiről semmit.

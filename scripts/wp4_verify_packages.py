@@ -152,6 +152,7 @@ ORIGIN = (
     "observation_response_binding",
     "workflow_input_origin",
     "provider_correspondence",
+    "grammar_release_identity",
 )
 # what the signed materialisation inputs of a composed package establish, under the operator's pinned trust
 AUTHORED = (
@@ -159,6 +160,7 @@ AUTHORED = (
     "forms_materialization",
     "expected_schema_release",
     "provider_correspondence",
+    "workflow_input_origin",
 )
 
 
@@ -225,7 +227,7 @@ def main():
                 result,
             )
             expect(
-                f"{name}: the authored intent, the expected schema and the materialisation are established",
+                f"{name}: the authored intent, the expected schema, the materialisation and the workflow input are established",
                 all(claim[i] == "ESTABLISHED" for i in AUTHORED),
                 result,
             )

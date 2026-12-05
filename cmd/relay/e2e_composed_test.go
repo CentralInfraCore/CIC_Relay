@@ -151,6 +151,21 @@ func mappedInput(t *testing.T) map[string]any {
 	return input
 }
 
+// approvedMaterial is the binding case under a version 2 manifest: the same object, with the whole workflow input of the
+// composed run approved, written without this package, and no correspondence.
+func approvedMaterial(t *testing.T) *e2eMaterial {
+	t.Helper()
+	raw, err := os.ReadFile("../../pkg/materialization/testdata/vectors.json")
+	require.NoError(t, err)
+	var v struct {
+		Approved struct{ Manifest, Signature, Document string }
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	m := bindingMaterial(t)
+	m.supplied = o1verify.Materialization{Manifest: []byte(v.Approved.Manifest), Signature: []byte(v.Approved.Signature), Document: []byte(v.Approved.Document)}
+	return m
+}
+
 // composedInput is the workflow input: everything the binding needs except the observation, with schema as the schema.
 func composedInput(t *testing.T, schema []byte) map[string]any {
 	t.Helper()
@@ -311,13 +326,15 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Contains(t, string(out), verdict.want)
 
 			in := run.load(t)
-			in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, bindingMaterial(t)
+			in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, approvedMaterial(t)
 			res := in.verify()
 			for _, id := range []string{o1verify.ClaimIntentOrigin, o1verify.ClaimMaterialization, o1verify.ClaimExpectedSchema, o1verify.ClaimCorrespondence} {
 				c := claimOf(t, res, id)
 				assert.Equal(t, o1verify.ClaimEstablished, c.Status, "%s %s", id, c.Reason)
 			}
-			assert.Equal(t, o1verify.ReasonNoCheck, claimOf(t, res, o1verify.ClaimWorkflowInput).Reason)
+			approval := claimOf(t, res, o1verify.ClaimWorkflowInput)
+			assert.Equal(t, o1verify.ClaimEstablished, approval.Status, approval.Reason)
+			assert.Equal(t, o1verify.ReasonNoCheck, claimOf(t, res, o1verify.ClaimGrammarRelease).Reason)
 			admission := claimOf(t, res, o1verify.ClaimSchemaAdmission)
 			require.Equal(t, o1verify.ClaimEstablished, admission.Status, "%s %v", admission.Reason, admission.Releases)
 			require.Len(t, admission.Releases, 1)
@@ -328,12 +345,18 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
 			composition := claimOf(t, res, o1verify.ClaimInputComposition)
 			require.Equal(t, o1verify.ClaimEstablished, composition.Status, composition.Reason)
-			run.stepTexts, run.releasePolicy, run.authored = pins, releasePolicy, bindingMaterial(t)
+			run.stepTexts, run.releasePolicy, run.authored = pins, releasePolicy, approvedMaterial(t)
 			exportRun(t, "composed-"+strings.ToLower(verdict.want), run, o1verify.AcceptanceAccepted)
 			assert.Equal(t, []int{1, 2}, composition.Steps)
 			observation := claimOf(t, res, o1verify.ClaimObservationResponse)
 			assert.Equal(t, o1verify.ClaimEstablished, observation.Status, observation.Reason)
-			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "the origin of the whole workflow input is still open")
+			assert.Equal(t, o1verify.AcceptanceNotAccepted, res.FullAcceptance, "the identity of the grammar release is still open")
+			// a version 1 manifest authenticates the object and approves no workflow input
+			in = run.load(t)
+			in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, bindingMaterial(t)
+			older := in.verify()
+			assert.Equal(t, materialization.CodeNoWorkflowInput, claimOf(t, older, o1verify.ClaimWorkflowInput).Reason)
+			assert.Equal(t, o1verify.ClaimEstablished, claimOf(t, older, o1verify.ClaimMaterialization).Status)
 
 			// what the evaluating step read holds exactly the observation the real module returned
 			composed, err := storeOf(t, run).Get(run.art.Steps[2].InputDigest)
@@ -376,7 +399,7 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 			require.Empty(t, res.Problems, problems(res))
 			require.Equal(t, o1verify.VerdictVerified, res.EvidenceVerdict, res.UnresolvedReferences)
 			for _, id := range []string{o1verify.ClaimIntentOrigin, o1verify.ClaimMaterialization, o1verify.ClaimExpectedSchema,
-				o1verify.ClaimCorrespondence, o1verify.ClaimSchemaAdmission, o1verify.ClaimInputComposition} {
+				o1verify.ClaimCorrespondence, o1verify.ClaimSchemaAdmission, o1verify.ClaimInputComposition, o1verify.ClaimWorkflowInput} {
 				c := claimOf(t, res, id)
 				assert.Equal(t, o1verify.ClaimEstablished, c.Status, "%s %s", id, c.Reason)
 			}
@@ -388,22 +411,38 @@ func TestComposedE2E_RealEngineAndOracleModule(t *testing.T) {
 
 			// under the manifest of the unmapped case nothing of the mapped run is established
 			in = run.load(t)
-			in.stepTexts, in.releasePolicy, in.authored = mappedPins, releasePolicy, bindingMaterial(t)
-			assert.Equal(t, materialization.CodeCorrespondenceNotExpected, claimOf(t, in.verify(), o1verify.ClaimCorrespondence).Reason)
+			in.stepTexts, in.releasePolicy, in.authored = mappedPins, releasePolicy, approvedMaterial(t)
+			foreign := in.verify()
+			assert.Equal(t, materialization.CodeCorrespondenceNotExpected, claimOf(t, foreign, o1verify.ClaimCorrespondence).Reason)
+			assert.Equal(t, materialization.CodeWorkflowInput, claimOf(t, foreign, o1verify.ClaimWorkflowInput).Reason)
 		})
 	}
+	t.Run("a member the author did not approve is composed in, and only the input approval stays open", func(t *testing.T) {
+		payload := composedInput(t, release)
+		payload["registry_commit"] = "0000000"
+		run, _, err := runSteps(t, root, host, pin, wasm, composedProvider("prod-vcn"), composedBind, payload)
+		require.NoError(t, err)
+		in := run.load(t)
+		in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, approvedMaterial(t)
+		res := in.verify()
+		require.Empty(t, res.Problems, problems(res))
+		assert.Equal(t, materialization.CodeWorkflowInput, claimOf(t, res, o1verify.ClaimWorkflowInput).Reason)
+		assert.Equal(t, o1verify.ClaimEstablished, claimOf(t, res, o1verify.ClaimMaterialization).Status)
+		assert.Equal(t, o1verify.ClaimEstablished, claimOf(t, res, o1verify.ClaimInputComposition).Status)
+	})
 	t.Run("a schema altered after signing is bound with, and not admitted", func(t *testing.T) {
 		altered := append([]byte("# altered after signing\n"), release...)
 		run, _, err := runComposed(t, root, host, pin, wasm, composedProvider("prod-vcn"), altered)
 		require.NoError(t, err)
 		in := run.load(t)
-		in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, bindingMaterial(t)
+		in.stepTexts, in.releasePolicy, in.authored = pins, releasePolicy, approvedMaterial(t)
 		res := in.verify()
 		require.Empty(t, res.Problems, problems(res))
 		admission := claimOf(t, res, o1verify.ClaimSchemaAdmission)
 		assert.Equal(t, o1verify.ReasonSchemaRefused, admission.Reason)
 		assert.Equal(t, materialization.CodeSchemaNotExpected, claimOf(t, res, o1verify.ClaimExpectedSchema).Reason)
 		assert.Equal(t, materialization.CodeSchemaNotExpected, claimOf(t, res, o1verify.ClaimMaterialization).Reason)
+		assert.Equal(t, materialization.CodeWorkflowInput, claimOf(t, res, o1verify.ClaimWorkflowInput).Reason)
 		assert.Equal(t, o1verify.AcceptanceAccepted, res.Acceptance)
 	})
 	t.Run("a number in the provider's answer stops the run before the evaluation", func(t *testing.T) {

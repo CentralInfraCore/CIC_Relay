@@ -306,14 +306,8 @@ func Admit(raw []byte) (any, error) {
 	if len(raw) > MaxBytes {
 		return nil, refuse(CodeSize, "%d bytes, more than %d", len(raw), MaxBytes)
 	}
-	if !utf8.Valid(raw) {
-		return nil, refuse(CodeText, "not valid UTF-8")
-	}
-	if err := strictjson.Unique(raw); err != nil {
-		return nil, refuse(CodeText, "%v", err)
-	}
-	if !pairedSurrogates(raw) {
-		return nil, refuse(CodeText, "an unpaired surrogate escape")
+	if err := Unambiguous(raw); err != nil {
+		return nil, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -322,6 +316,21 @@ func Admit(raw []byte) (any, error) {
 		return nil, refuse(CodeText, "%v", err)
 	}
 	return v, numbers(v)
+}
+
+// Unambiguous refuses bytes that a decoder would read with a loss or in one of several ways: not one JSON value, not
+// valid UTF-8, a repeated object key, or an unpaired surrogate escape. It says nothing about numbers.
+func Unambiguous(raw []byte) error {
+	if !utf8.Valid(raw) {
+		return refuse(CodeText, "not valid UTF-8")
+	}
+	if err := strictjson.Unique(raw); err != nil {
+		return refuse(CodeText, "%v", err)
+	}
+	if !pairedSurrogates(raw) {
+		return refuse(CodeText, "an unpaired surrogate escape")
+	}
+	return nil
 }
 
 // AdmitDecoded admits a value that reaches the host already decoded, so that the writing of its numbers can no longer

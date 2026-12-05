@@ -25,10 +25,11 @@ import (
 
 // The manifest contracts; a change of any rule is a new identifier.
 const (
-	// ManifestVersion is the manifest of an object that reaches the provider under the schema's own names: it names no
+	// ManifestVersion approves the authored document and what it is read under. It names no workflow input and no
 	// correspondence.
 	ManifestVersion = "cic-materialization-manifest/1"
-	// ManifestVersion2 is the manifest of an object mapped through a provider correspondence: it names it by digest.
+	// ManifestVersion2 approves the whole workflow input as well, by its canonical digest, and names the provider
+	// correspondence the object is mapped through, or none. The two requirements are independent.
 	ManifestVersion2 = "cic-materialization-manifest/2"
 )
 
@@ -36,7 +37,7 @@ const (
 const (
 	// CodeManifestInvalid: the bytes are not the canonical form of a complete, closed manifest.
 	CodeManifestInvalid = "MANIFEST_INVALID"
-	// CodeCorrespondence: a version 1 manifest names a provider correspondence, or a version 2 manifest names none.
+	// CodeCorrespondence: a version 1 manifest names a provider correspondence.
 	CodeCorrespondence = "CORRESPONDENCE_VERSION"
 	// CodeSignatureInvalid: the envelope is not well formed, or the signature does not verify over the manifest.
 	CodeSignatureInvalid = "SIGNATURE_INVALID"
@@ -110,6 +111,9 @@ type Manifest struct {
 	Forms        Implementation    `json:"forms"`
 	// CorrespondenceDigest names the provider correspondence the object is mapped with; null: none.
 	CorrespondenceDigest *string `json:"correspondence_digest"`
+	// WorkflowInputDigest is sha256:<hex> of the canonical bytes of the whole workflow input; required in version 2, and
+	// not a member of version 1.
+	WorkflowInputDigest string `json:"workflow_input_digest,omitempty"`
 }
 
 // digestOf is sha256:<hex> of bytes.
@@ -176,8 +180,14 @@ func ParseManifest(raw []byte) (*Manifest, error) {
 	if slices.Contains(sorted, "") || len(slices.Compact(sorted)) != len(m.AccessKeys) {
 		return nil, refuse(CodeManifestInvalid, "an access key is empty or repeated")
 	}
-	if (m.CorrespondenceDigest != nil) != (m.Version == ManifestVersion2) {
+	if m.CorrespondenceDigest != nil && m.Version != ManifestVersion2 {
 		return nil, refuse(CodeCorrespondence, "a %s manifest", m.Version)
+	}
+	if m.Version == ManifestVersion && m.WorkflowInputDigest != "" {
+		return nil, refuse(CodeManifestInvalid, "workflow_input_digest is not a member of %s", m.Version)
+	}
+	if m.Version == ManifestVersion2 && !isDigest(m.WorkflowInputDigest) {
+		return nil, refuse(CodeManifestInvalid, "workflow_input_digest is not a sha256 digest")
 	}
 	if m.CorrespondenceDigest != nil && !isDigest(*m.CorrespondenceDigest) {
 		return nil, refuse(CodeManifestInvalid, "correspondence_digest is not a sha256 digest")

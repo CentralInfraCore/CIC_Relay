@@ -183,7 +183,58 @@ def materialise(schema, document, release, forms, capabilities):
     return projection, receipt, evidence
 
 
-def case(schema, document, capabilities, signer, correspondence=None):
+def relay_canonical(value):
+    """The canonical bytes of a workflow input as the proof chain hashes them: sorted keys, no spaces, and the five
+    characters the Go encoder escapes."""
+    text = canonical(value).decode()
+    for character in ("<", ">", "&", "\u2028", "\u2029"):
+        text = text.replace(character, f"\\u{ord(character):04x}")
+    return text.encode()
+
+
+def workflow_input(schema, products, correspondence):
+    """The whole workflow input of the composed acceptance run, as the author knows it before the run."""
+    sample = ROOT / "cmd/relay/testdata/provider-schemas/sample-observe-request.json"
+    binding = json.loads(sample.read_text())["binding"]
+    resource = "ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample"
+    binding.update(
+        {
+            "host": "iaas.eu-frankfurt-1.oraclecloud.com",
+            "base_path": "/20160918",
+            "resource_id": resource,
+            "binding_digest": "sha256:" + "ab" * 32,
+        }
+    )
+    links = (
+        "schema",
+        "object",
+        "receipt",
+        "evidence",
+        "map",
+        "request",
+        "observation",
+    )
+    members = {
+        "schema_b64": schema,
+        **{f"{name}_b64": value for name, value in products.items()},
+    }
+    if correspondence is not None:
+        members["correspondence_b64"] = correspondence
+    return {
+        **{name: base64.b64encode(value).decode() for name, value in members.items()},
+        "binding": binding,
+        "scope_id": "ocid1.compartment.oc1..bbbbbbbbexample",
+        "observed_kind": "cic:network:vcn",
+        "requested_resource_id": resource,
+        "registry_commit": "6db77d4",
+        "verifiers": {
+            link: {"id": "test", "version": "1", "source_pin": "test@1"}
+            for link in links
+        },
+    }
+
+
+def case(schema, document, capabilities, signer, correspondence=None, approve=False):
     """A whole consistent case: manifest, signature, document, schema and the three products."""
     forms = forms_identity()
     release = {
@@ -194,26 +245,37 @@ def case(schema, document, capabilities, signer, correspondence=None):
         "grammar_schema_sha256": digest(b"synthetic grammar schema"),
     }
     identity = yaml.safe_load(schema)["spec"]["identity"]
-    version = 1 if correspondence is None else 2
-    manifest = canonical(
-        {
-            "version": f"cic-materialization-manifest/{version}",
-            "authored_document_digest": digest(document),
-            "schema": {
-                "digest": digest(schema),
-                "name": identity["namespace"] + ":" + identity["kind"],
-                "version": identity["version"],
-            },
-            "grammar": GRAMMAR,
-            "access_keys": ACCESS,
-            "capabilities": capabilities,
-            "release": release,
-            "forms": forms,
-            "correspondence_digest": correspondence and digest(correspondence),
-        }
-    )
     projection, receipt, evidence = materialise(
         schema, document, release, forms, capabilities
+    )
+    members = {
+        "authored_document_digest": digest(document),
+        "schema": {
+            "digest": digest(schema),
+            "name": identity["namespace"] + ":" + identity["kind"],
+            "version": identity["version"],
+        },
+        "grammar": GRAMMAR,
+        "access_keys": ACCESS,
+        "capabilities": capabilities,
+        "release": release,
+        "forms": forms,
+        "correspondence_digest": correspondence and digest(correspondence),
+    }
+    version, approved = 1, {}
+    if approve or correspondence is not None:
+        # version 2 approves the whole workflow input
+        products = {
+            "object_projection": projection,
+            "receipt": receipt,
+            "evidence": evidence,
+        }
+        given = workflow_input(schema, products, correspondence)
+        version = 2
+        members["workflow_input_digest"] = digest(relay_canonical(given))
+        approved = {"workflow_input": relay_canonical(given).decode()}
+    manifest = canonical(
+        {"version": f"cic-materialization-manifest/{version}", **members}
     )
     return {
         "schema": schema.decode(),
@@ -223,6 +285,7 @@ def case(schema, document, capabilities, signer, correspondence=None):
         "projection": projection.decode(),
         "receipt": receipt.decode(),
         "evidence": evidence.decode(),
+        **approved,
     }
 
 
@@ -340,6 +403,14 @@ def main():
         {"displayName": "implemented", "dnsLabel": "implemented"},
         author,
     )
+    # the same object, with the whole workflow input approved and no correspondence
+    approved = case(
+        release_vector("an accepted release of the binding schema"),
+        b"displayName: prod-vcn\ndnsLabel: prod\n",
+        {"displayName": "implemented", "dnsLabel": "implemented"},
+        author,
+        approve=True,
+    )
     defaulted = case(
         DEFAULTED,
         b"displayName: prod-vcn\n",
@@ -357,6 +428,7 @@ def main():
         "bundle": trust.decode(),
         "bundle_digest": digest(trust),
         "binding": binding,
+        "approved": approved,
         "defaulted": defaulted,
         "network": mapped_case(author),
         **keyed_cases(author),

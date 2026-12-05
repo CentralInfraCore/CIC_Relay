@@ -33,8 +33,10 @@ func TestTheClaimListOfAVerifiedEvaluation(t *testing.T) {
 		`{"id":"expected_schema_release","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_MATERIALIZATION_TRUST"}`,
 		`{"id":"observation_response_binding","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_SEND_RECORD"}`,
 		`{"id":"step_input_composition","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_COMPOSITION"}`,
-		`{"id":"workflow_input_origin","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_CHECK_IMPLEMENTED"}`,
+		`{"id":"workflow_input_origin","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_MATERIALIZATION_TRUST"}`,
 		`{"id":"provider_correspondence","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_MATERIALIZATION_TRUST"}`,
+		`{"id":"grammar_release_identity","status":"NOT_ESTABLISHED","mandatory":true,"reason":"NO_CHECK_IMPLEMENTED"}`,
+		`{"id":"workflow_input_client_bytes","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_RAW_EVIDENCE"}`,
 		`{"id":"composition_source_tokens","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_RAW_EVIDENCE"}`,
 		`{"id":"observation_effective_config","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_CHECK_IMPLEMENTED"}`,
 		`{"id":"observation_response_headers","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_CHECK_IMPLEMENTED"}`,
@@ -95,14 +97,14 @@ func TestAnAcceptedOperationIsNotFullyAccepted(t *testing.T) {
 	r := Verify(doc, o)
 	require.Equal(t, AcceptanceAccepted, r.Acceptance)
 	assert.Equal(t, AcceptanceNotAccepted, r.FullAcceptance)
-	require.Len(t, r.Claims, 17)
+	require.Len(t, r.Claims, 19)
 	assert.Equal(t, ClaimEstablished, r.Claims[0].Status)
 	assert.Equal(t, ReasonNoEvaluatedStep, r.Claims[2].Reason)
 }
 
 func TestAnUnreadableArtifactStillCarriesTheWholeList(t *testing.T) {
 	r := Verify([]byte("{"), opts())
-	require.Len(t, r.Claims, 17)
+	require.Len(t, r.Claims, 19)
 	assert.Equal(t, ReasonEvidenceNotVerified, r.Claims[0].Reason)
 	assert.Equal(t, AcceptanceNotEvaluated, r.FullAcceptance)
 }

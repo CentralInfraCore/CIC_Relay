@@ -27,6 +27,10 @@ const (
 	CodeEvidenceMismatch = "EVIDENCE_MISMATCH"
 	// CodeCorrespondenceNotExpected: the step was not mapped through exactly the correspondence the manifest names.
 	CodeCorrespondenceNotExpected = "CORRESPONDENCE_NOT_EXPECTED"
+	// CodeNoWorkflowInput: the manifest is of a version that approves no workflow input.
+	CodeNoWorkflowInput = "MANIFEST_WITHOUT_WORKFLOW_INPUT"
+	// CodeWorkflowInput: the workflow input the execution read is not the one the manifest approves.
+	CodeWorkflowInput = "WORKFLOW_INPUT_NOT_APPROVED"
 )
 
 // surface is the one surface Forms materialises: the authored intent.
@@ -122,6 +126,18 @@ func (a *Authenticated) CheckCorrespondence(s Step) error {
 	}
 	if want == nil || s.Correspondence == nil || digestOf(s.Correspondence) != *want {
 		return refuse(CodeCorrespondenceNotExpected, "the manifest and the step do not name the same correspondence")
+	}
+	return nil
+}
+
+// CheckWorkflowInput establishes that digest, of the canonical bytes of the workflow input an execution read whole, is
+// the one the manifest approves. It approves those bytes, not the bytes the client sent, and no single execution.
+func (a *Authenticated) CheckWorkflowInput(digest string) error {
+	if a.Manifest.Version != ManifestVersion2 {
+		return refuse(CodeNoWorkflowInput, "a %s manifest", a.Manifest.Version)
+	}
+	if digest != a.Manifest.WorkflowInputDigest {
+		return refuse(CodeWorkflowInput, "the execution read %s, the manifest approves %s", digest, a.Manifest.WorkflowInputDigest)
 	}
 	return nil
 }
