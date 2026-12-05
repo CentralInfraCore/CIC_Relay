@@ -10,8 +10,9 @@ ProviderCorrespondence aláírt release-ként, a `cic-schema-registry` #134 dön
 |---|---|
 | szerződés, leképezés, kötés, jegyzék `/2`, `provider_correspondence` claim (`o1verify` 9) | kód és teszt; a `wp4-acceptance` kapuban valódi Engine-nel és Oracle-modullal, **szintetikus** séma- és megfeleltetés-release-szel, aláíróval és bundle-lel mérve |
 | valódi, aláírt megfeleltetés-release a registryben | **nincs:** éles aláírás tulajdonosi HOLD; ezért a képesség scaffold |
-| listák (`cic-provider-correspondence/2`, `cic-object-request-map/3`) | kód és teszt; a publikált hálózati séma bájtjain, **szintetikus** megfeleltetéssel és szolgáltatói válaszokkal, a pinelt Engine-nel mérve (lásd lent) |
-| a publikált hálózati séma teljes lánca (release-admisszió, Forms materializáció, jegyzék, `wp4-acceptance`) | **nincs mérve** |
+| listák (`cic-provider-correspondence/2`, `cic-object-request-map/3`) | kód és teszt; a publikált, szolgáltatófüggetlen `general/NetworkSpace` séma bájtjain, **szintetikus** megfeleltetéssel és szolgáltatói válaszokkal, a pinelt Engine-nel mérve (lásd lent) |
+| a `general/NetworkSpace` séma teljes lánca (release-admisszió, Forms materializáció, jegyzék, `wp4-acceptance`) | **nincs mérve** |
+| a `NetworkSpaceOracleCloud` specializáció | **nincs mérve**; külön acceptance szükséges |
 | a registry mai `network-space.correspondence.yaml` fájlja | más alakú dokumentációs konvenció, ez a szerződés nem olvassa |
 
 ## A dokumentum
@@ -84,13 +85,13 @@ Szabályok:
   azonos a megfigyelt üres listával, és nincs belőle kérés (`BOUND_COVERAGE_MISMATCH`).
 - A nem üres `require_empty` attribútum: nincs kérés (`BOUND_OBSERVATION_MISMATCH`, benne
   `OBJREQ_ATTRIBUTE_NOT_EMPTY`).
-- A hálózati séma `tags` mezője `freeformTags` és `definedTags` együtt: a PoC-ban a `freeformTags` olvasott, a
+- A `NetworkSpaceOracleCloud` leírása szerint a `tags` mező `freeformTags` és `definedTags` együtt: a PoC-ban a `freeformTags` olvasott, a
   `definedTags` pedig `require_empty`. Névteres tagek támogatása nincs.
 
 Mért esetek (`cmd/relay/e2e_network_test.go`, a `scripts/engine_vertical_slice.sh` futtatja): azonos és átrendezett
 elemek `CONFORMANT`; többlet, hiány, eltérő érték, felcserélt elsődleges blokk `DRIFT`; megfigyelt üres lista üres
 intenttel `CONFORMANT`; meg nem figyelt lista, ismétlődés, nem üres vagy meg nem figyelt `definedTags`: nincs kérés. A
-séma bájtjai a publikáltak (`pkg/boundrecord/testdata/network-space/`); a megfeleltetés, az intent projekció és a
+séma bájtjai a publikált `general/NetworkSpace` sémáéi (`pkg/boundrecord/testdata/network-space/`, CC BY-NC-SA 4.0); a megfeleltetés, az intent projekció és a
 szolgáltatói válaszok kézzel írt, szintetikus anyagok, release-admisszió nem történt.
 
 ## `provider_correspondence` claim (kötelező)
