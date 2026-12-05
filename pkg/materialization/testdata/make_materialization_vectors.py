@@ -4,7 +4,9 @@
 The receipt, the object projection and the element evidence of a flat scalar document are written here from the Forms
 contract (canonical JSON, sha256 digests), so a difference between this and the Forms module is a finding and not a
 self-comparison. The signing key is synthetic and derived from a fixed text: it admits nothing real. Covered: authored
-scalar fields and one top-level schema default; lists and authored absences are not covered.
+scalar fields, a top-level schema default, a keyed list with a string key (elements written out of order, a schema default
+inside an element), an explicitly empty list, and the authored absence of a scalar and of a list. Not covered: lists with
+several key members, non-string keys, keys that need escaping, item choices.
 """
 
 import base64
@@ -101,34 +103,58 @@ def bundle(authorities):
     )
 
 
+def elements(name, node, records):
+    """The value of a keyed list field and the schema defaults inside its elements, as evidence entries."""
+    (key,) = [f["name"] for f in node["item_fields"] if f.get("role") == "key"]
+    built, applied = [], []
+    for record in records:
+        # the element identity path of a string key: the byte order of these texts is the order of the object
+        path = f"$.{name}[{{{key}={json.dumps(record[key])}}}]"
+        filled = dict(record)
+        for item in node["item_fields"]:
+            if item["name"] not in record and "default" in item:
+                filled[item["name"]] = item["default"]
+                applied.append(
+                    {
+                        "path": f"{path}.{item['name']}",
+                        "rule": "schema-default",
+                        "value_digest": digest(canonical(item["default"])),
+                    }
+                )
+        built.append((path, filled))
+    return [record for _, record in sorted(built)], applied
+
+
 def materialise(schema, document, release, forms, capabilities):
-    """The projection, receipt and element evidence of a flat scalar document."""
+    """The projection, receipt and element evidence of a document of scalars and keyed lists."""
     spec = yaml.safe_load(schema)["spec"]
     authored = yaml.safe_load(document)
-    fields, applied = [], []
+    absent = authored.get("authored_absent", [])
+    fields, applied, inside = [], [], []
     for node in spec["config_surface"]["nodes"]:
         name = node["name"]
-        if name in authored:
-            value, provenance = authored[name], "authored"
+        field = {"key": name, "provenance": "authored"}
+        if name in absent:
+            pass  # declared absent by the author: present, without a value
+        elif node["shape_type"] == "collection":
+            if name not in authored:
+                continue
+            field["value"], entries = elements(name, node, authored[name])
+            inside += entries
+        elif name in authored:
+            field["value"] = authored[name]
         elif "default" in node:
-            value, provenance = node["default"], "schema_default"
+            field["value"], field["provenance"] = node["default"], "schema_default"
             applied.append(
                 {
                     "path": "$." + name,
                     "rule": "schema-default",
-                    "value_digest": digest(canonical(value)),
+                    "value_digest": digest(canonical(node["default"])),
                 }
             )
         else:
             continue
-        fields.append(
-            {
-                "capability": capabilities[name],
-                "key": name,
-                "provenance": provenance,
-                "value": value,
-            }
-        )
+        fields.append({"capability": capabilities[name], **field})
     projection = canonical({"fields": sorted(fields, key=lambda f: f["key"])})
     identity = spec["identity"]
     receipt = canonical(
@@ -154,7 +180,7 @@ def materialise(schema, document, release, forms, capabilities):
                 "evidence_schema_version": 1,
                 "output_digest": digest(projection),
                 "receipt_digest": digest(receipt),
-                "applied_defaults": [],
+                "applied_defaults": sorted(inside, key=lambda a: a["path"]),
             }
         }
     )
@@ -211,6 +237,40 @@ DEFAULTED = (
 )
 
 
+KEYED = (
+    b"spec:\n  identity:\n    kind: SyntheticKeyed\n    namespace: cic:synthetic\n    version: v0.3.0\n"
+    b"  config_surface:\n    nodes:\n"
+    b"      - name: displayName\n        shape_type: scalar\n        scalar_type: string\n        mandatory: true\n"
+    b"      - name: note\n        shape_type: scalar\n        scalar_type: string\n        optional: true\n"
+    b"      - name: routes\n        shape_type: collection\n        collection_variant: list\n        optional: true\n"
+    b"        item_fields:\n"
+    b"          - name: to\n            shape_type: scalar\n            scalar_type: string\n            role: key\n"
+    b"          - name: via\n            shape_type: scalar\n            scalar_type: string\n            optional: true\n"
+    b"          - name: metric\n            shape_type: scalar\n            scalar_type: integer\n"
+    b"            optional: true\n            default: 100\n"
+)
+
+
+def keyed_cases(signer):
+    """The keyed list and authored absence cases of one schema."""
+    documents = {
+        # written in the reverse of the identity order, one element with the default left out
+        "keyed": (
+            b"displayName: d\nroutes:\n  - to: 192.168.0.0/16\n  - to: 10.0.0.0/8\n    via: g\n    metric: 7\n  - to: 172.16.0.0/12\n",
+            ("displayName", "routes"),
+        ),
+        "empty": (b"displayName: d\nroutes: []\n", ("displayName", "routes")),
+        "absent": (
+            b"displayName: d\nauthored_absent:\n  - routes\n  - note\n",
+            ("displayName", "note", "routes"),
+        ),
+    }
+    return {
+        name: case(KEYED, document, {f: "implemented" for f in fields}, signer)
+        for name, (document, fields) in documents.items()
+    }
+
+
 def main():
     """Write the vectors."""
     author, plain, outsider = Signer(b"author"), Signer(b"plain"), Signer(b"outsider")
@@ -248,6 +308,7 @@ def main():
         "bundle_digest": digest(trust),
         "binding": binding,
         "defaulted": defaulted,
+        **keyed_cases(author),
         "signatures": signatures,
     }
     (HERE / "vectors.json").write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")

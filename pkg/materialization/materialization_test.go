@@ -22,6 +22,9 @@ type vectorSet struct {
 	BundleDigest string `json:"bundle_digest"`
 	Binding      vectorCase
 	Defaulted    vectorCase
+	Keyed        vectorCase
+	Empty        vectorCase
+	Absent       vectorCase
 	Signatures   map[string]string
 }
 
@@ -63,7 +66,8 @@ func code(t *testing.T, err error) string {
 // The vectors are written without Forms: agreement is a comparison of two implementations.
 func TestFormsRecomputesWhatTheIndependentReferenceWrote(t *testing.T) {
 	v := vectors(t)
-	for name, c := range map[string]vectorCase{"binding": v.Binding, "defaulted": v.Defaulted} {
+	for name, c := range map[string]vectorCase{"binding": v.Binding, "defaulted": v.Defaulted, "keyed": v.Keyed, "empty": v.Empty,
+		"absent": v.Absent} {
 		a := authenticated(t, c)
 		assert.NoError(t, a.CheckOrigin(step(c)), name)
 		assert.NoError(t, a.CheckExpectedSchema(step(c)), name)
@@ -71,6 +75,22 @@ func TestFormsRecomputesWhatTheIndependentReferenceWrote(t *testing.T) {
 		assert.Equal(t, a.TrustDigest, v.BundleDigest, name)
 	}
 	assert.Contains(t, v.Defaulted.Receipt, `"rule":"schema-default"`)
+	// the elements are in identity order whatever order they were written in, and their defaults are in the evidence
+	assert.Contains(t, v.Keyed.Projection, `"value":[{"metric":7,"to":"10.0.0.0/8","via":"g"},{"metric":100,"to":"172.16.0.0/12"},{"metric":100,"to":"192.168.0.0/16"}]`)
+	assert.Contains(t, v.Keyed.Evidence, `"path":"$.routes[{to=\"172.16.0.0/12\"}].metric"`)
+	assert.Contains(t, v.Empty.Projection, `{"capability":"implemented","key":"routes","provenance":"authored","value":[]}`)
+	assert.Contains(t, v.Absent.Projection, `{"capability":"implemented","key":"note","provenance":"authored"},{"capability":"implemented","key":"routes","provenance":"authored"}`)
+}
+
+// An authored absence, an explicitly empty list and an omitted list are three different statements.
+func TestAbsenceEmptinessAndOmissionAreNotInterchangeable(t *testing.T) {
+	v := vectors(t)
+	for name, pair := range map[string][2]vectorCase{"absent as empty": {v.Absent, v.Empty}, "empty as absent": {v.Empty, v.Absent},
+		"keyed as empty": {v.Keyed, v.Empty}} {
+		a := authenticated(t, pair[0])
+		assert.Equal(t, CodeIntentNotNamed, code(t, a.CheckOrigin(step(pair[1]))), name)
+		assert.Equal(t, CodeReceiptMismatch, code(t, a.CheckMaterialization(step(pair[1]))), name)
+	}
 }
 
 func TestAStepThatIsNotTheRecomputedOneIsRefusedByName(t *testing.T) {
