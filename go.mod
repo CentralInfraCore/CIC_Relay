@@ -18,7 +18,7 @@ require (
 	gopkg.in/yaml.v3 v3.0.1
 )
 
-require github.com/CentralInfraCore/cic-primitive-forms/go v0.0.0-20261204192251-f12801700f4d
+require github.com/CentralInfraCore/cic-primitive-forms/go v0.0.0-20261205134208-3656153ca44c
 
 require (
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
