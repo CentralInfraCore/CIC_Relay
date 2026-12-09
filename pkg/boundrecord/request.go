@@ -107,6 +107,10 @@ func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspo
 			return nil, nil, fail(CodeObservation, "%s: %v", p, lerr)
 		}
 		side[name] = records
+		// the list itself has its own coverage entry since the evaluator contract 0.2.0 (EVAL-CLI.md, "the list itself is covered by the
+		// observation entry of the list path"; none means UNOBSERVED). It is "observed" exactly here: observedAttribute above refused
+		// an attribute that was not observed, so no list is ever claimed observed that the answer did not cover
+		list = append(list, objreqmap.Coverage{Path: p, Coverage: string(observation.Observed)})
 		list = append(list, elements...)
 	}
 	// judged after the lists: an element only the observed side names is compared too
