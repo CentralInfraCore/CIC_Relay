@@ -14,7 +14,7 @@ import (
 
 // Protocol admission: the client speaks exactly one protocol, never falls back and never accepts a downgrade.
 
-const v2Verdict = `{"verdict_schema_version":2,"path_scheme":"cic-path/1","object":"CONFORMANT"}`
+const v2Verdict = `{"verdict_schema_version":4,"path_scheme":"cic-path/1","object":"CONFORMANT"}`
 
 // v2Body is a compliant protocol 2 engine; mut rewrites the pieces a test wants to break.
 func v2Body(proto, pathScheme, idScheme, profile, verdict string) string {
@@ -89,12 +89,14 @@ func TestNoDowngradeAndNoUpgrade(t *testing.T) {
 
 func TestAProtocol2AnswerMustEchoTheSchemesAndTheVerdictMustBeV2(t *testing.T) {
 	cases := map[string]string{
-		"legacy path scheme":          v2Body("2", "engine-path/0", "cic-elemid/1", "cic-poc-numeric/1", v2Verdict),
-		"legacy identity scheme":      v2Body("2", "cic-path/1", "engine-elemkey/0", "cic-poc-numeric/1", v2Verdict),
-		"another profile":             v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/2", v2Verdict),
-		"a version 1 verdict":         v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":1,"object":"CONFORMANT"}`),
-		"a verdict without scheme":    v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":2,"object":"CONFORMANT"}`),
-		"a verdict of another scheme": v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":2,"path_scheme":"engine-path/0","object":"CONFORMANT"}`),
+		"legacy path scheme":           v2Body("2", "engine-path/0", "cic-elemid/1", "cic-poc-numeric/1", v2Verdict),
+		"legacy identity scheme":       v2Body("2", "cic-path/1", "engine-elemkey/0", "cic-poc-numeric/1", v2Verdict),
+		"another profile":              v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/2", v2Verdict),
+		"a version 1 verdict":          v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":1,"object":"CONFORMANT"}`),
+		"the superseded version 2":     v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":2,"path_scheme":"cic-path/1","object":"CONFORMANT"}`),
+		"a version above the contract": v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":5,"path_scheme":"cic-path/1","object":"CONFORMANT"}`),
+		"a verdict without scheme":     v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":4,"object":"CONFORMANT"}`),
+		"a verdict of another scheme":  v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":4,"path_scheme":"engine-path/0","object":"CONFORMANT"}`),
 	}
 	for name, body := range cases {
 		_, err := clientV2(t, body, nil).Evaluate(context.Background(), []byte(v2Req))

@@ -109,7 +109,7 @@ func TestRealEngineV2AConformantKeyedListAndTheProfile(t *testing.T) {
 	res, err := c.Evaluate(context.Background(), v2Request(p, l, rev(l)))
 	require.NoError(t, err)
 	assert.Contains(t, string(res.Verdict), `"object":"CONFORMANT"`)
-	assert.Contains(t, string(res.Verdict), `"verdict_schema_version":2`)
+	assert.Contains(t, string(res.Verdict), `"verdict_schema_version":4`)
 	// a number outside the profile is refused at the boundary, with the side
 	big := []interface{}{map[string]interface{}{"key": "env", "value": "prod", "n": json.Number("9007199254740992")}}
 	_, err = c.Evaluate(context.Background(), v2Request(p, big, l))

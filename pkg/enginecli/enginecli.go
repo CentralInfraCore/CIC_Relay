@@ -35,6 +35,9 @@ const (
 	ProtocolLegacy = 1
 	// ProtocolV2 is protocol 2.
 	ProtocolV2 = 2
+	// VerdictSchemaVersionV2 is the verdict_schema_version of a protocol 2 verdict, exactly (cic-primitive-engine docs/EVAL-CLI.md,
+	// contract 0.3.0: protocol 1 writes 3, protocol 2 writes 4). Another number is refused, never "at least".
+	VerdictSchemaVersionV2 = 4
 	// PathSchemeV2 is the path grammar a protocol 2 answer must echo.
 	PathSchemeV2 = "cic-path/1"
 	// IdentitySchemeV2 is the element identity a protocol 2 answer must echo.
@@ -391,8 +394,8 @@ func (c *Client) accept(request, raw []byte, exit int) (*Result, error) {
 			Version int    `json:"verdict_schema_version"`
 			Scheme  string `json:"path_scheme"`
 		}
-		if err := json.Unmarshal(env.Verdict, &v); err != nil || v.Version != 2 || v.Scheme != PathSchemeV2 {
-			return nil, fail(CodeProtocol, "the verdict is not a verdict_schema_version 2 document of %s", PathSchemeV2)
+		if err := json.Unmarshal(env.Verdict, &v); err != nil || v.Version != VerdictSchemaVersionV2 || v.Scheme != PathSchemeV2 {
+			return nil, fail(CodeProtocol, "the verdict is not a verdict_schema_version %d document of %s", VerdictSchemaVersionV2, PathSchemeV2)
 		}
 	}
 	sent := digest(request)

@@ -121,7 +121,7 @@ func TestRealEngineV2ResponseBinding(t *testing.T) {
 		{"envelope identity scheme", `s|"identity_scheme":"cic-elemid/1"|"identity_scheme":"engine-elemkey/0"|`, CodeProtocol},
 		{"envelope numeric profile", `s|"profile":"cic-poc-numeric/1"|"profile":"cic-poc-numeric/2"|`, CodeProtocol},
 		{"verdict path scheme", `s|("observation_digest":"sha256:[0-9a-f]+","path_scheme":")cic-path/1|\1engine-path/0|`, CodeProtocol},
-		{"verdict schema version", `s|"verdict_schema_version":2|"verdict_schema_version":1|`, CodeProtocol},
+		{"verdict schema version", `s|"verdict_schema_version":4|"verdict_schema_version":2|`, CodeProtocol},
 	}
 	for _, c := range cases {
 		t.Run("refused: modified "+c.name, func(t *testing.T) {
