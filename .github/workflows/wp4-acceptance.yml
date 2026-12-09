@@ -18,8 +18,8 @@ permissions:
 env:
   # Moving the Engine pin or its binary digest is a reviewed change to this file, followed by a fresh run of this gate.
   ENGINE_REPOSITORY: CentralInfraCore/cic-primitive-engine
-  ENGINE_COMMIT: 109d3e2b57b7b21bef3c5e29e2f2335e422b9860
-  ENGINE_SHA256: sha256:758b214766992984fd93e0a88c266bc163395532ac4f11d5e943b8898f10268a
+  ENGINE_COMMIT: 91c412d30fd4d510bcf0c9550125fcb84013f840
+  ENGINE_SHA256: sha256:16089aba96fd69741b93f014008d6bc97d4646e239fba8c75b3def47f81c9eef
   # Moving the module pin is likewise a reviewed change to this file.
   MODULE_REPOSITORY: CentralInfraCore/cic-module-oracle-cloud
   MODULE_COMMIT: a59e0fc473dbc8073dba64c5ba7caf9bf48d69c3
