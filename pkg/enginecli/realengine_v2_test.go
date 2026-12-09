@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,10 +50,41 @@ type pairV2 struct {
 	} `json:"protocol2_expect"`
 }
 
+// held reports whether the observed list has the element field path names: the element whose key declaration spells the identity in
+// the path, with a value for the field. Since the evaluator contract 0.3.0 an entry has to agree with the observed value, so a path
+// the observed side does not hold is covered "absent", not "observed".
+func (p pairV2) held(path string, observed []interface{}) bool {
+	for _, e := range observed {
+		m, ok := e.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		var id []string
+		for _, k := range p.Keys {
+			v, isString := m[k.Name].(string)
+			if !isString {
+				id = nil
+				break
+			}
+			id = append(id, k.Name+"="+strconv.Quote(v))
+		}
+		if id != nil && path == "$.tags[{"+strings.Join(id, ",")+"}].value" {
+			_, has := m["value"]
+			return has
+		}
+	}
+	return false
+}
+
 func v2Request(p pairV2, intent, observed []interface{}) []byte {
-	var obs []map[string]string
+	// the list has an entry of its own (contract 0.2.0: none means UNOBSERVED); the elements follow what the observed side holds
+	obs := []map[string]string{{"path": "$.tags", "coverage": "observed"}}
 	for _, path := range p.Paths {
-		obs = append(obs, map[string]string{"path": path, "coverage": "observed"})
+		coverage := "observed"
+		if !p.held(path, observed) {
+			coverage = "absent"
+		}
+		obs = append(obs, map[string]string{"path": path, "coverage": coverage})
 	}
 	b, _ := json.Marshal(map[string]interface{}{
 		"protocol": 2, "path_scheme": PathSchemeV2, "identity_scheme": IdentitySchemeV2, "profile": ProfilePoC,
