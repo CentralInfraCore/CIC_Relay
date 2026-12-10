@@ -36,7 +36,8 @@ func TestARequestCarriesTheListsOfBothSides(t *testing.T) {
 	text := string(request)
 	assert.Contains(t, text, `"observed":{"cidr_block":"10.0.0.0/16","dns_label":"prod","secondary_cidr_blocks":[{"cidr":"10.2.0.0/16"}],"tags":[]}`)
 	assert.Contains(t, text, `"observation":[{"coverage":"observed","path":"$.cidr_block"},{"coverage":"observed","path":"$.dns_label"},`+
-		`{"coverage":"absent","path":"$.secondary_cidr_blocks[{cidr=\"10.1.0.0/16\"}].cidr"},{"coverage":"observed","path":"$.secondary_cidr_blocks[{cidr=\"10.2.0.0/16\"}].cidr"}]`)
+		`{"coverage":"observed","path":"$.secondary_cidr_blocks"},`+
+		`{"coverage":"absent","path":"$.secondary_cidr_blocks[{cidr=\"10.1.0.0/16\"}].cidr"},{"coverage":"observed","path":"$.secondary_cidr_blocks[{cidr=\"10.2.0.0/16\"}].cidr"},{"coverage":"observed","path":"$.tags"}]`)
 }
 
 func TestAListIsUsedOnlyWhenTheAnswerObservesIt(t *testing.T) {
@@ -58,15 +59,23 @@ func TestAListIsUsedOnlyWhenTheAnswerObservesIt(t *testing.T) {
 	}
 }
 
-// An object that plans nothing but a list compares the elements of both sides: with none on either side there is nothing
-// compared and no request.
-func TestAListAloneNeedsAnElementOnOneSide(t *testing.T) {
+// An object that plans nothing but a list: the list itself has a coverage entry and so a verdict of its own (evaluator contract
+// 0.2.0), so an observed list with no element on either side is a request (the engine judges the empty list), and a list the answer
+// does not observe is still no request.
+func TestAListAloneIsJudgedWhenObserved(t *testing.T) {
 	only := func(observed string) InputMaterial {
 		m := networkInput(t, `"freeformTags":`+observed+`,"definedTags":{}`)
 		m.ObjectProjection = []byte(`{"fields":[{"key":"tags","value":[]}]}`)
 		return m
 	}
-	_, err := DeriveRequest(only(`{}`), vcnKind, vcnID)
+	empty, err := DeriveRequest(only(`{}`), vcnKind, vcnID)
+	require.NoError(t, err)
+	assert.Contains(t, string(empty), `{"coverage":"observed","path":"$.tags"}`)
+	_, err = DeriveRequest(func() InputMaterial {
+		m := networkInput(t, `"definedTags":{}`)
+		m.ObjectProjection = []byte(`{"fields":[{"key":"tags","value":[]}]}`)
+		return m
+	}(), vcnKind, vcnID)
 	require.Error(t, err)
 	assert.Equal(t, CodeCoverage, code(t, err).Code)
 	request, err := DeriveRequest(only(`{"a":"1"}`), vcnKind, vcnID)
