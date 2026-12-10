@@ -13,7 +13,7 @@ A [`wp4-evaluation-evidence.md`](wp4-evaluation-evidence.md) 10. szakaszának ve
 
 | Jel | Mi futtatja |
 |---|---|
-| **E** | valódi Engine (`109d3e2`, `sha256:758b2147…`): `scripts/engine_vertical_slice.sh`, CI-ben a `wp4-acceptance` workflow, a futás `wp4-acceptance` artifactjával |
+| **E** | valódi Engine (`91c412d`, `sha256:16089aba…9eef`): `scripts/engine_vertical_slice.sh`, CI-ben a `wp4-acceptance` workflow, a futás `wp4-acceptance` artifactjával |
 | **V** | az E futás exportált csomagjai, külön, hálózat nélküli `o1verify` folyamatban (`scripts/wp4_verify_packages.py`) |
 | **T** | a rendes Go tesztfutás (Engine nélkül; CI: `verify`, `coverage`) |
 

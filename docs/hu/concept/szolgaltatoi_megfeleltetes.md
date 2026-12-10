@@ -49,9 +49,10 @@ Kulcsos listának az `/1` szerződésben nincs megfeleltetése: a listát tartal
 (`OBJREQ_FIELD_UNMAPPED`).
 
 **Lista az `object-request-map/1` és `/2` kérésében:** a kötési rekord kérése egyetlen lista megfigyelt oldalát sem vezeti le, ezért a
-listát megnevező terv elutasított (`BOUND_COVERAGE_MISMATCH`). Indok, mérve a pinelt Engine-nel: a csak kulcsmezőből álló
-kulcsos listának nincs elem-összehasonlítása, és az Engine `CONFORMANT` verdiktet ad üres `fields` mellett akkor is, ha a
-szolgáltatónál több vagy kevesebb elem van, vagy a lista meg sem figyelt.
+listát megnevező terv elutasított (`BOUND_OBSERVATION_COVERAGE`). Indok: ezekben a változatokban a kérés a lista megfigyelt
+oldalát nem képezi le, és a listát az Engine-nek sem lehet másképp átadni. (A korábbi indoklás, hogy a csak kulcsmezőből álló
+kulcsos listára az Engine üres `fields` mellett `CONFORMANT` verdiktet adna, a pinelt Engine 0.3.0-val nem áll: az ilyen tervet,
+vagyis olyan listát, amelynek nincs összehasonlított elem-mezője, az Engine `E_PLAN_INVALID`-dal elutasítja.)
 
 ## Kötés
 
@@ -81,9 +82,14 @@ Szabályok:
 - Ismételt elemazonosság elutasított, az intentben és a megfigyelt oldalon is. A `first-element` és a `rest-records` párnál
   az ismétlődés a teljes forráslistára vonatkozik, és a terv vagy mindkettőt nevezi meg, vagy egyiket sem.
 - Lista és `require_empty` attribútum csak **megfigyelt** coverage mellett használható; a meg nem figyelt lista nem
-  azonos a megfigyelt üres listával, és nincs belőle kérés (`BOUND_COVERAGE_MISMATCH`).
-- Ha a terv csak listát nevez meg, és sem az intentben, sem a megfigyelt oldalon nincs elem, semmi nem hasonlítódik
-  össze: nincs kérés.
+  azonos a megfigyelt üres listával, és nincs belőle kérés (`BOUND_OBSERVATION_COVERAGE`).
+- A kérés a lista **saját útvonalához** is `observed` lefedettségi bejegyzést ad, pontosan akkor, ha a szolgáltatói attribútumot
+  a válasz megfigyeltnek fedi (az Engine szerződése, 0.2.0: a lista saját bejegyzése nélkül a lista verdiktje `UNOBSERVED`, az
+  objektumé `INCOMPLETE`). A kötési rekord ellenőrzése a kérést újra levezeti és bájtra összeveti, ezért a kimaradt vagy más
+  lefedettséget állító lista-bejegyzés elutasított.
+- A **megfigyelt üres lista értékelhető állapot**: ha a terv csak listát nevez meg, és sem az intentben, sem a megfigyelt
+  oldalon nincs elem, van kérés, és az Engine verdiktje `CONFORMANT` (az intent tartalmazza a listát) vagy `DRIFT`. A meg nem
+  figyelt lista továbbra sem ad kérést.
 - A nem üres `require_empty` attribútum: nincs kérés (`BOUND_OBSERVATION_MISMATCH`, benne
   `OBJREQ_ATTRIBUTE_NOT_EMPTY`).
 - A `NetworkSpaceOracleCloud` leírása szerint a `tags` mező `freeformTags` és `definedTags` együtt: a PoC-ban a `freeformTags` olvasott, a
