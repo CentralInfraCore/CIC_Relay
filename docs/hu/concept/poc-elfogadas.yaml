@@ -1,0 +1,16 @@
+tags:
+  - doc
+  - testing
+  - acceptance
+related_nodes:
+  - docs/hu/concept/wp4-acceptance
+  - docs/hu/concept/teljes_acceptance_meres
+  - docs/hu/concept/poc-origin-claims
+category:
+  - concept
+  - testing
+entrypoint: false
+used_in:
+  - design-review
+description: |
+  Az izolált PoC elfogadási tervezete: hatókör, kötelező elfogadási állítások, commithoz és digesthez kötött evidencia (Engine 91c412d, Relay 53e12cd), a használat előfeltételei, az elfogadott korlátok és backlog, a még nem teljesített feltételek. Nem mérési dokumentum, és nem végleges ACCEPTED állapot.
