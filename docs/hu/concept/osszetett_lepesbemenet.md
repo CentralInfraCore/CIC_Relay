@@ -51,7 +51,7 @@ igazolja. Az eredeti számtokenekről a verifier nem állít semmit.
 ## Mérés a valódi Engine-nel és Oracle-modullal (2026-12-05, izolált környezet)
 
 `cmd/relay` `TestComposedE2E_RealEngineAndOracleModule`: `cic-module-oracle-cloud` `a59e0fc`, `cic-primitive-engine`
-`109d3e2` (bináris `sha256:758b2147…268a`), a valódi kötési modul; a szolgáltató csonk, kulcs, felhő és hálózat nélkül.
+`91c412d` (bináris `sha256:16089aba…9eef`), a valódi kötési modul; a szolgáltató csonk, kulcs, felhő és hálózat nélkül.
 
 | Eset | Eredmény |
 |---|---|
