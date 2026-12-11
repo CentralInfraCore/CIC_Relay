@@ -792,9 +792,9 @@ def _pinned(name):
 
 
 def test_check_tools_accepts_the_pinned_versions_and_names_them():
-    r = _check_tools("go=go1.26.11", f"gremlins={GREMLINS}", surface="mutation-go")
+    r = _check_tools("go=go1.26.12", f"gremlins={GREMLINS}", surface="mutation-go")
     assert r.returncode == 0, r.stderr
-    assert "tools pinned (mutation-go): go=go1.26.11" in r.stdout
+    assert "tools pinned (mutation-go): go=go1.26.12" in r.stdout
 
 
 @pytest.mark.parametrize("surface", sorted(_surfaces()))
@@ -847,20 +847,20 @@ def test_check_tools_a_required_tool_that_is_not_declared_is_unverifiable(
         ),
         (
             "mutation-go",
-            ["go=go1.26.11", f"gremlins=v0.6.0 h1:{'A' * 43}="],
+            ["go=go1.26.12", f"gremlins=v0.6.0 h1:{'A' * 43}="],
             "TOOL_UNUSABLE",
             "UNUSABLE",
         ),
         (
             "mutation-go",
-            ["go=go1.26.11", "gremlins="],
+            ["go=go1.26.12", "gremlins="],
             "TOOL_UNVERIFIABLE",
             "UNVERIFIABLE",
         ),
         ("coverage-go", ["go=unknown"], "TOOL_UNVERIFIABLE", "UNVERIFIABLE"),
         (
             "coverage-go",
-            ["go=go1.26.11", "mystery=1.0"],
+            ["go=go1.26.12", "mystery=1.0"],
             "TOOL_NOT_PINNED",
             "UNVERIFIABLE",
         ),
@@ -880,13 +880,13 @@ def test_check_tools_with_no_tool_is_an_error_not_a_pass():
 
 
 def test_check_tools_a_surface_is_required_and_must_exist():
-    assert _check_tools("go=go1.26.11", surface=None).returncode == 2
-    r = _check_tools("go=go1.26.11", surface="no-such-surface")
+    assert _check_tools("go=go1.26.12", surface=None).returncode == 2
+    r = _check_tools("go=go1.26.12", surface="no-such-surface")
     assert r.returncode == 1 and "not a measuring surface" in r.stderr
 
 
 def test_check_tools_one_bad_tool_among_good_ones_still_rejects():
-    r = _check_tools("go=go1.26.11", "rustc=9.9.9", surface="coverage-rust")
+    r = _check_tools("go=go1.26.12", "rustc=9.9.9", surface="coverage-rust")
     assert r.returncode == 1 and "rustc" in r.stdout
 
 
