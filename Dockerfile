@@ -1,7 +1,7 @@
 # Use a slim, modern Python image.
 # Pinned to the linux/amd64 manifest digest for hermetic, reproducible builds.
 # To re-pin: docker manifest inspect python:3.11-slim | jq '.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest'
-FROM python:3.11-slim@sha256:b701198cb708b68d9413ca67d6311bd97c9389a2c5fe4da0511fc652642366cd
+FROM python:3.11-slim@sha256:807598ca5fc229ee3c3df79960185d05138befcd43ebc337d0a0ac3d19612285
 
 # Set a working directory
 WORKDIR /app
