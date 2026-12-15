@@ -3,6 +3,7 @@ package schemapipeline
 import (
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,4 +37,15 @@ func TestComputeTreeDigest_BindsPathsAndSymlinkTargets(t *testing.T) {
 	require.NoError(t, os.Symlink("../outside", target))
 	_, err = computeTreeDigest(one)
 	require.ErrorContains(t, err, "escapes build directory")
+
+	require.NoError(t, os.Remove(target))
+	require.NoError(t, os.Symlink(filepath.Join(string(filepath.Separator), "outside"), target))
+	_, err = computeTreeDigest(one)
+	require.ErrorContains(t, err, "absolute source-tree symlink")
+
+	require.NoError(t, os.Remove(target))
+	fifo := filepath.Join(one, "pipe")
+	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	_, err = computeTreeDigest(one)
+	require.ErrorContains(t, err, "unsupported source-tree object")
 }
