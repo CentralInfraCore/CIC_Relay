@@ -2,8 +2,6 @@ package schemapipeline_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -450,10 +448,7 @@ func TestStart_ComputesTreeDigest_NonEmpty(t *testing.T) {
 	out := result.(map[string]interface{})
 	treeDigest, _ := out["source_tree_digest"].(string)
 	assert.True(t, strings.HasPrefix(treeDigest, "sha256:"), "tree digest should have sha256: prefix")
-	emptyTreeHash := "sha256:" + func() string {
-		sum := sha256.Sum256([]byte("empty-tree"))
-		return hex.EncodeToString(sum[:])
-	}()
+	emptyTreeHash := "sha256:98de47cc105df6b5bf0b0dcade9fa20728c2b92ae00f0f606c1c834dfba42beb"
 	assert.NotEqual(t, emptyTreeHash, treeDigest, "non-empty clone should differ from empty-tree hash")
 }
 
@@ -584,7 +579,7 @@ type brokenSymlinkRunner struct{ buildDir string }
 func (r *brokenSymlinkRunner) Run(_ context.Context, _ string, name string, args ...string) (string, int, error) {
 	if name == "git" && len(args) > 0 && args[0] == "clone" {
 		_ = os.MkdirAll(r.buildDir, 0o755)
-		_ = os.Symlink("/nonexistent-target-xyz", filepath.Join(r.buildDir, "broken.yaml"))
+		_ = os.Symlink("missing-target-xyz", filepath.Join(r.buildDir, "broken.yaml"))
 		return "", 0, nil
 	}
 	if name == "git" {
@@ -593,19 +588,48 @@ func (r *brokenSymlinkRunner) Run(_ context.Context, _ string, name string, args
 	return "sha256:imgabc\n", 0, nil
 }
 
-func TestStart_ComputesTreeDigest_UnreadableFile(t *testing.T) {
+func TestStart_ComputesTreeDigest_BindsBrokenSymlinkTarget(t *testing.T) {
 	buildDir := t.TempDir()
 	cfg := &schemapipeline.PipelineConfig{
 		BuildDir:         buildDir,
 		BuilderContainer: "cic-builder",
 		Runner:           &brokenSymlinkRunner{buildDir: buildDir},
 	}
-	_, err := cfg.NewStartFunc()(context.Background(), map[string]interface{}{
+	result, err := cfg.NewStartFunc()(context.Background(), map[string]interface{}{
 		"repo_url": "https://git.example.com", "branch": "main",
 		"schema": "pg", "version": "v1",
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "tree digest")
+	require.NoError(t, err)
+	assert.NotEmpty(t, result.(map[string]interface{})["source_tree_digest"])
+}
+
+func TestComputeTreeDigest_BindsPathsAndSymlinkTargets(t *testing.T) {
+	one := t.TempDir()
+	two := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(one, "a"), []byte("ab"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(one, "b"), []byte("c"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(two, "a"), []byte("a"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(two, "b"), []byte("bc"), 0o644))
+	d1, err := computeTreeDigest(one)
+	require.NoError(t, err)
+	d2, err := computeTreeDigest(two)
+	require.NoError(t, err)
+	assert.NotEqual(t, d1, d2, "path and file boundaries must be committed")
+
+	target := filepath.Join(one, "link")
+	require.NoError(t, os.Symlink("outside-A", target))
+	d3, err := computeTreeDigest(one)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(target))
+	require.NoError(t, os.Symlink("outside-B", target))
+	d4, err := computeTreeDigest(one)
+	require.NoError(t, err)
+	assert.NotEqual(t, d3, d4, "symlink target bytes must be committed without dereferencing")
+
+	require.NoError(t, os.Remove(target))
+	require.NoError(t, os.Symlink("../outside", target))
+	_, err = computeTreeDigest(one)
+	require.ErrorContains(t, err, "escapes build directory")
 }
 
 // gitAndRealFileRunner creates schema.yaml AND a .git dir during clone.
@@ -642,7 +666,7 @@ func TestStart_ComputesTreeDigest_GitDirExcluded(t *testing.T) {
 	})
 	require.NoError(t, err)
 	out := result.(map[string]interface{})
-	const wantDigest = "sha256:b3c2bdff36856b39752acd3293aee207b76caee40b2270bf031b5a6d92a2432a"
+	const wantDigest = "sha256:f7649720d3ff9dc6a9cc806bba6b193201fd656e4663fd693adaab4fdc4a1509"
 	assert.Equal(t, wantDigest, out["source_tree_digest"],
 		".git directory must be excluded from tree digest")
 }

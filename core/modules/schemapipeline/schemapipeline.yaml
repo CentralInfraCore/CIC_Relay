@@ -123,21 +123,13 @@ objects:
   - merkle.LeafHash
 - name: computeTreeDigest
   kind: func
-  description: 'computeTreeDigest returns a content-addressable digest of the source
-    tree at buildDir. Algorithm (normalization rules): - Traversal: filepath.WalkDir
-    in OS readdir order (UTF-8 byte order on Linux/ext4). - Scope: regular files only.
-    Directories, symlinks, and device files are skipped. The .git directory is excluded
-    entirely. - Path encoding: each file''s path is the slash-free relative path from
-    buildDir, using the OS-native path separator (always ''/'' on Linux). No normalization
-    of line endings, permissions, timestamps, or ownership is performed. - Per-file
-    hash: raw sha256 of file bytes (no length prefix, no mode bits). - Accumulator:
-    single SHA-256 updated with (rel_path_bytes || file_sha256_bytes) for each file
-    in WalkDir order. No delimiter between path and hash — the fixed 32-byte sha256
-    length makes the concatenation unambiguous. - Result format: "sha256:<lowercase-hex-of-accumulator>".
-    - Empty / missing directory: returns sha256("empty-tree") prefixed with "sha256:".
-    Limitation: this digest is NOT portable across OS/filesystem types that sort directory
-    entries differently from Linux ext4. It is suitable for Docker-based pipelines
-    where the build directory always lives on the same host filesystem.'
+  description: 'computeTreeDigest returns sha256:<hex> over the deterministic
+    cic-source-tree/v2 framed inventory. It includes regular file content digests,
+    permission modes, and symlink target bytes, excludes the .git directory,
+    slash-normalizes and byte-sorts paths, and length-frames each path and content length. Unsupported
+    special filesystem objects fail closed. Git source_ref remains the authority
+    for committed source identity and mode bits; this digest binds the checked-out
+    build inputs. Empty/missing directories hash the versioned empty inventory.'
   references: []
   calls:
   - Sum

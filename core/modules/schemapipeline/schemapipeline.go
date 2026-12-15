@@ -15,13 +15,16 @@ package schemapipeline
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"centralrelay/pkg/merkle"
@@ -167,7 +170,7 @@ func (c *PipelineConfig) NewStartFunc() func(context.Context, interface{}) (inte
 		}
 		sourceRef = strings.TrimSpace(sourceRef)
 
-		// Compute tree digest: sha256 of all tracked file paths+contents.
+		// Bind the checked-out source inventory and bytes before downstream steps.
 		treeDigest, err := computeTreeDigest(buildDir)
 		if err != nil {
 			return nil, fmt.Errorf("cic.pipeline.start: tree digest: %w", err)
@@ -458,32 +461,28 @@ func computeStepHash(step string, leaves map[string]string) string {
 	return merkle.HexMerkleRoot(items)
 }
 
-// computeTreeDigest returns a content-addressable digest of the source tree at buildDir.
-//
-// Algorithm (normalization rules):
-//
-//   - Traversal: filepath.WalkDir in OS readdir order (UTF-8 byte order on Linux/ext4).
-//   - Scope: regular files only. Directories, symlinks, and device files are skipped.
-//     The .git directory is excluded entirely.
-//   - Path encoding: each file's path is the slash-free relative path from buildDir,
-//     using the OS-native path separator (always '/' on Linux). No normalization of
-//     line endings, permissions, timestamps, or ownership is performed.
-//   - Per-file hash: raw sha256 of file bytes (no length prefix, no mode bits).
-//   - Accumulator: single SHA-256 updated with (rel_path_bytes || file_sha256_bytes)
-//     for each file in WalkDir order. No delimiter between path and hash — the
-//     fixed 32-byte sha256 length makes the concatenation unambiguous.
-//   - Result format: "sha256:<lowercase-hex-of-accumulator>".
-//   - Empty / missing directory: returns sha256("empty-tree") prefixed with "sha256:".
-//
-// Limitation: this digest is NOT portable across OS/filesystem types that sort
-// directory entries differently from Linux ext4. It is suitable for Docker-based
-// pipelines where the build directory always lives on the same host filesystem.
+// computeTreeDigest hashes a deterministic inventory of regular files and
+// symlink target bytes beneath buildDir. The .git directory is excluded.
+// Paths are slash-normalized and byte-sorted. Each record is domain-separated
+// and length-framed, so neither path/file boundaries nor symlinks are silently
+// omitted. Special filesystem objects fail closed. Git source_ref remains the
+// authority for committed modes and the original source tree; this digest binds
+// the checked-out build inputs visible to the pipeline.
 func computeTreeDigest(buildDir string) (string, error) {
-	if _, err := os.Stat(buildDir); os.IsNotExist(err) {
-		sum := sha256.Sum256([]byte("empty-tree"))
-		return "sha256:" + hex.EncodeToString(sum[:]), nil
+	type entry struct {
+		path   string
+		kind   byte
+		mode   uint32
+		size   uint64
+		digest [sha256.Size]byte
 	}
-	h := sha256.New()
+	entries := make([]entry, 0)
+	if _, err := os.Lstat(buildDir); os.IsNotExist(err) {
+		sum := sha256.Sum256([]byte("cic-source-tree/v2\x00"))
+		return "sha256:" + hex.EncodeToString(sum[:]), nil
+	} else if err != nil {
+		return "", err
+	}
 	err := filepath.WalkDir(buildDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -494,18 +493,81 @@ func computeTreeDigest(buildDir string) (string, error) {
 			}
 			return nil
 		}
-		rel, _ := filepath.Rel(buildDir, path)
-		data, err := os.ReadFile(path)
+		rel, err := filepath.Rel(buildDir, path)
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(data)
-		h.Write([]byte(rel))
-		h.Write(sum[:])
+		info, err := os.Lstat(path)
+		if err != nil {
+			return err
+		}
+		var kind byte
+		mode := uint32(info.Mode().Perm())
+		var size uint64
+		var contentDigest [sha256.Size]byte
+		switch {
+		case info.Mode().IsRegular():
+			kind = 'f'
+			var file *os.File
+			file, err = os.Open(path)
+			if err == nil {
+				content := sha256.New()
+				sizeInt, copyErr := io.Copy(content, file)
+				closeErr := file.Close()
+				if copyErr != nil {
+					return copyErr
+				}
+				if closeErr != nil {
+					return closeErr
+				}
+				size = uint64(sizeInt)
+				copy(contentDigest[:], content.Sum(nil))
+			}
+		case info.Mode()&os.ModeSymlink != 0:
+			kind = 'l'
+			var target string
+			target, err = os.Readlink(path)
+			if err == nil {
+				if filepath.IsAbs(target) {
+					return fmt.Errorf("absolute source-tree symlink is not allowed: %q", rel)
+				}
+				resolved := filepath.Clean(filepath.Join(filepath.Dir(path), target))
+				inside, relErr := filepath.Rel(buildDir, resolved)
+				if relErr != nil || inside == ".." || strings.HasPrefix(inside, ".."+string(filepath.Separator)) {
+					return fmt.Errorf("source-tree symlink escapes build directory: %q", rel)
+				}
+				data := []byte(target)
+				size = uint64(len(data))
+				contentDigest = sha256.Sum256(data)
+			}
+		default:
+			return fmt.Errorf("unsupported source-tree object %q (%s)", rel, info.Mode().String())
+		}
+		if err != nil {
+			return err
+		}
+		entries = append(entries, entry{path: filepath.ToSlash(rel), kind: kind, mode: mode,
+			size: size, digest: contentDigest})
 		return nil
 	})
 	if err != nil {
 		return "", err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].path < entries[j].path })
+	h := sha256.New()
+	h.Write([]byte("cic-source-tree/v2\x00"))
+	for _, item := range entries {
+		pathBytes := []byte(item.path)
+		h.Write([]byte{item.kind})
+		var frame [8]byte
+		binary.BigEndian.PutUint64(frame[:], uint64(item.mode))
+		h.Write(frame[:])
+		binary.BigEndian.PutUint64(frame[:], uint64(len(pathBytes)))
+		h.Write(frame[:])
+		h.Write(pathBytes)
+		binary.BigEndian.PutUint64(frame[:], item.size)
+		h.Write(frame[:])
+		h.Write(item.digest[:])
 	}
 	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
