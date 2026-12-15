@@ -55,6 +55,7 @@ func TestStart_Success(t *testing.T) {
 	mr := &mockRunner{}
 	mr.expectNext("git clone", "", 0)
 	mr.expectNext("git rev-parse", "abc123def456\n", 0)
+	mr.expectNext("git status", "", 0)
 	mr.expectNext("docker inspect", "sha256:imageabc\n", 0)
 
 	// Note: Start calls os.RemoveAll(buildDir) before clone;
@@ -129,6 +130,8 @@ func TestStart_CommitTakesFullCloneAndChecksOut(t *testing.T) {
 	mr := &mockRunner{}
 	mr.expectNext("git clone", "", 0)
 	mr.expectNext("git checkout", "", 0)
+	mr.expectNext("git rev-parse", "0123456789abcdef0123456789abcdef01234567\n", 0)
+	mr.expectNext("git status", "", 0)
 	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), Runner: mr}
 	fn := cfg.NewStartFunc()
 	_, _ = fn(context.Background(), map[string]interface{}{
@@ -147,6 +150,8 @@ func TestStart_CommitTakesFullCloneAndChecksOut(t *testing.T) {
 func TestStart_WithoutCommitStaysShallow(t *testing.T) {
 	mr := &mockRunner{}
 	mr.expectNext("git clone", "", 0)
+	mr.expectNext("git rev-parse", "abc123\n", 0)
+	mr.expectNext("git status", "", 0)
 	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), Runner: mr}
 	fn := cfg.NewStartFunc()
 	_, _ = fn(context.Background(), map[string]interface{}{
@@ -422,6 +427,9 @@ func (r *fileCreatingRunner) Run(_ context.Context, _ string, name string, args 
 		_ = os.WriteFile(filepath.Join(r.buildDir, "schema.yaml"), []byte("kind: Schema\n"), 0o644)
 		return "", 0, nil
 	}
+	if name == "git" && len(args) > 0 && args[0] == "status" {
+		return "", 0, nil
+	}
 	if name == "git" {
 		return "abc123def456\n", 0, nil
 	}
@@ -548,6 +556,19 @@ func TestStart_RevParseError(t *testing.T) {
 	require.ErrorContains(t, err, "git rev-parse HEAD")
 }
 
+func TestStart_RejectsDirtyCheckoutAgainstSourceRef(t *testing.T) {
+	mr := &mockRunner{}
+	mr.expectNext("git clone", "", 0)
+	mr.expectNext("git rev-parse", "0123456789abcdef\n", 0)
+	mr.expectNext("git status", " M schema.yaml\n", 0)
+	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), Runner: mr}
+	_, err := cfg.NewStartFunc()(context.Background(), map[string]interface{}{
+		"repo_url": "https://git.example.com", "branch": "main",
+		"schema": "pg", "version": "v1",
+	})
+	require.ErrorContains(t, err, "source checkout differs from source_ref")
+}
+
 func TestRelease_MissingSchema(t *testing.T) {
 	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), BuilderContainer: "c", Runner: &mockRunner{}}
 	fn := cfg.NewReleaseFunc()
@@ -580,6 +601,9 @@ func (r *brokenSymlinkRunner) Run(_ context.Context, _ string, name string, args
 	if name == "git" && len(args) > 0 && args[0] == "clone" {
 		_ = os.MkdirAll(r.buildDir, 0o755)
 		_ = os.Symlink("missing-target-xyz", filepath.Join(r.buildDir, "broken.yaml"))
+		return "", 0, nil
+	}
+	if name == "git" && len(args) > 0 && args[0] == "status" {
 		return "", 0, nil
 	}
 	if name == "git" {
@@ -641,6 +665,9 @@ func (r *gitAndRealFileRunner) Run(_ context.Context, _ string, name string, arg
 		_ = os.WriteFile(filepath.Join(r.buildDir, "schema.yaml"), []byte("kind: Schema\n"), 0o644)
 		_ = os.MkdirAll(filepath.Join(r.buildDir, ".git"), 0o755)
 		_ = os.WriteFile(filepath.Join(r.buildDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+		return "", 0, nil
+	}
+	if name == "git" && len(args) > 0 && args[0] == "status" {
 		return "", 0, nil
 	}
 	if name == "git" {

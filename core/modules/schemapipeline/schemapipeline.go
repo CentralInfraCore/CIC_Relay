@@ -170,6 +170,20 @@ func (c *PipelineConfig) NewStartFunc() func(context.Context, interface{}) (inte
 		}
 		sourceRef = strings.TrimSpace(sourceRef)
 
+		// A commit identifier alone does not prove that the checked-out bytes
+		// still match that commit. Reject modified, deleted, or untracked inputs
+		// before deriving the content inventory.
+		status, code, err := r.Run(ctx, buildDir, "git", "status", "--porcelain", "--untracked-files=all")
+		if err != nil {
+			return nil, fmt.Errorf("cic.pipeline.start: git status: %w", err)
+		}
+		if code != 0 {
+			return nil, fmt.Errorf("cic.pipeline.start: git status exit %d: %s", code, strings.TrimSpace(status))
+		}
+		if strings.TrimSpace(status) != "" {
+			return nil, fmt.Errorf("cic.pipeline.start: source checkout differs from source_ref: %s", strings.TrimSpace(status))
+		}
+
 		// Bind the checked-out source inventory and bytes before downstream steps.
 		treeDigest, err := computeTreeDigest(buildDir)
 		if err != nil {
