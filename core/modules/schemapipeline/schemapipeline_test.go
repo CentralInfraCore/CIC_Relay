@@ -2,8 +2,6 @@ package schemapipeline_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -57,6 +55,7 @@ func TestStart_Success(t *testing.T) {
 	mr := &mockRunner{}
 	mr.expectNext("git clone", "", 0)
 	mr.expectNext("git rev-parse", "abc123def456\n", 0)
+	mr.expectNext("git status", "", 0)
 	mr.expectNext("docker inspect", "sha256:imageabc\n", 0)
 
 	// Note: Start calls os.RemoveAll(buildDir) before clone;
@@ -131,6 +130,8 @@ func TestStart_CommitTakesFullCloneAndChecksOut(t *testing.T) {
 	mr := &mockRunner{}
 	mr.expectNext("git clone", "", 0)
 	mr.expectNext("git checkout", "", 0)
+	mr.expectNext("git rev-parse", "0123456789abcdef0123456789abcdef01234567\n", 0)
+	mr.expectNext("git status", "", 0)
 	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), Runner: mr}
 	fn := cfg.NewStartFunc()
 	_, _ = fn(context.Background(), map[string]interface{}{
@@ -149,6 +150,8 @@ func TestStart_CommitTakesFullCloneAndChecksOut(t *testing.T) {
 func TestStart_WithoutCommitStaysShallow(t *testing.T) {
 	mr := &mockRunner{}
 	mr.expectNext("git clone", "", 0)
+	mr.expectNext("git rev-parse", "abc123\n", 0)
+	mr.expectNext("git status", "", 0)
 	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), Runner: mr}
 	fn := cfg.NewStartFunc()
 	_, _ = fn(context.Background(), map[string]interface{}{
@@ -424,6 +427,9 @@ func (r *fileCreatingRunner) Run(_ context.Context, _ string, name string, args 
 		_ = os.WriteFile(filepath.Join(r.buildDir, "schema.yaml"), []byte("kind: Schema\n"), 0o644)
 		return "", 0, nil
 	}
+	if name == "git" && len(args) > 0 && args[0] == "status" {
+		return "", 0, nil
+	}
 	if name == "git" {
 		return "abc123def456\n", 0, nil
 	}
@@ -450,10 +456,7 @@ func TestStart_ComputesTreeDigest_NonEmpty(t *testing.T) {
 	out := result.(map[string]interface{})
 	treeDigest, _ := out["source_tree_digest"].(string)
 	assert.True(t, strings.HasPrefix(treeDigest, "sha256:"), "tree digest should have sha256: prefix")
-	emptyTreeHash := "sha256:" + func() string {
-		sum := sha256.Sum256([]byte("empty-tree"))
-		return hex.EncodeToString(sum[:])
-	}()
+	emptyTreeHash := "sha256:98de47cc105df6b5bf0b0dcade9fa20728c2b92ae00f0f606c1c834dfba42beb"
 	assert.NotEqual(t, emptyTreeHash, treeDigest, "non-empty clone should differ from empty-tree hash")
 }
 
@@ -553,6 +556,19 @@ func TestStart_RevParseError(t *testing.T) {
 	require.ErrorContains(t, err, "git rev-parse HEAD")
 }
 
+func TestStart_RejectsDirtyCheckoutAgainstSourceRef(t *testing.T) {
+	mr := &mockRunner{}
+	mr.expectNext("git clone", "", 0)
+	mr.expectNext("git rev-parse", "0123456789abcdef\n", 0)
+	mr.expectNext("git status", " M schema.yaml\n", 0)
+	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), Runner: mr}
+	_, err := cfg.NewStartFunc()(context.Background(), map[string]interface{}{
+		"repo_url": "https://git.example.com", "branch": "main",
+		"schema": "pg", "version": "v1",
+	})
+	require.ErrorContains(t, err, "source checkout differs from source_ref")
+}
+
 func TestRelease_MissingSchema(t *testing.T) {
 	cfg := &schemapipeline.PipelineConfig{BuildDir: t.TempDir(), BuilderContainer: "c", Runner: &mockRunner{}}
 	fn := cfg.NewReleaseFunc()
@@ -584,7 +600,10 @@ type brokenSymlinkRunner struct{ buildDir string }
 func (r *brokenSymlinkRunner) Run(_ context.Context, _ string, name string, args ...string) (string, int, error) {
 	if name == "git" && len(args) > 0 && args[0] == "clone" {
 		_ = os.MkdirAll(r.buildDir, 0o755)
-		_ = os.Symlink("/nonexistent-target-xyz", filepath.Join(r.buildDir, "broken.yaml"))
+		_ = os.Symlink("missing-target-xyz", filepath.Join(r.buildDir, "broken.yaml"))
+		return "", 0, nil
+	}
+	if name == "git" && len(args) > 0 && args[0] == "status" {
 		return "", 0, nil
 	}
 	if name == "git" {
@@ -593,19 +612,19 @@ func (r *brokenSymlinkRunner) Run(_ context.Context, _ string, name string, args
 	return "sha256:imgabc\n", 0, nil
 }
 
-func TestStart_ComputesTreeDigest_UnreadableFile(t *testing.T) {
+func TestStart_ComputesTreeDigest_BindsBrokenSymlinkTarget(t *testing.T) {
 	buildDir := t.TempDir()
 	cfg := &schemapipeline.PipelineConfig{
 		BuildDir:         buildDir,
 		BuilderContainer: "cic-builder",
 		Runner:           &brokenSymlinkRunner{buildDir: buildDir},
 	}
-	_, err := cfg.NewStartFunc()(context.Background(), map[string]interface{}{
+	result, err := cfg.NewStartFunc()(context.Background(), map[string]interface{}{
 		"repo_url": "https://git.example.com", "branch": "main",
 		"schema": "pg", "version": "v1",
 	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "tree digest")
+	require.NoError(t, err)
+	assert.NotEmpty(t, result.(map[string]interface{})["source_tree_digest"])
 }
 
 // gitAndRealFileRunner creates schema.yaml AND a .git dir during clone.
@@ -617,6 +636,9 @@ func (r *gitAndRealFileRunner) Run(_ context.Context, _ string, name string, arg
 		_ = os.WriteFile(filepath.Join(r.buildDir, "schema.yaml"), []byte("kind: Schema\n"), 0o644)
 		_ = os.MkdirAll(filepath.Join(r.buildDir, ".git"), 0o755)
 		_ = os.WriteFile(filepath.Join(r.buildDir, ".git", "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
+		return "", 0, nil
+	}
+	if name == "git" && len(args) > 0 && args[0] == "status" {
 		return "", 0, nil
 	}
 	if name == "git" {
@@ -642,7 +664,7 @@ func TestStart_ComputesTreeDigest_GitDirExcluded(t *testing.T) {
 	})
 	require.NoError(t, err)
 	out := result.(map[string]interface{})
-	const wantDigest = "sha256:b3c2bdff36856b39752acd3293aee207b76caee40b2270bf031b5a6d92a2432a"
+	const wantDigest = "sha256:f7649720d3ff9dc6a9cc806bba6b193201fd656e4663fd693adaab4fdc4a1509"
 	assert.Equal(t, wantDigest, out["source_tree_digest"],
 		".git directory must be excluded from tree digest")
 }
