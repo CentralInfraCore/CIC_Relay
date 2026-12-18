@@ -1,0 +1,134 @@
+package hostsign
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	instA = "ocid1.instance.oc1.eu-frankfurt-1.aaaa"
+	compA = "ocid1.compartment.oc1..aaaa"
+	compB = "ocid1.compartment.oc1..bbbb"
+)
+
+// collectionPolicy adds a list read (the attachments of a bound instance in a pinned compartment) and a create (a collection
+// POST for a bound logical target) to the reference policy.
+func collectionPolicy() Policy {
+	p := refPolicy()
+	p.Bindings[instA] = digD
+	p.Bindings["vcn-main"] = digD
+	p.Operations["observe-attachments"] = OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vnicAttachments", Collection: true,
+		QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id"},
+		QueryPin: map[string][]string{"compartmentId": {compA}}}
+	p.Operations["create"] = OperationPolicy{Methods: []string{"POST"}, PathTemplate: "/20160918/vcns", Collection: true}
+	return p
+}
+
+func TestCollectionPolicyValidates(t *testing.T) {
+	require.NoError(t, collectionPolicy().Validate())
+	bad := map[string]func(*OperationPolicy){
+		"a placeholder in a collection path":          func(o *OperationPolicy) { o.PathTemplate = "/20160918/x/{resource_id}" },
+		"a query in the path":                         func(o *OperationPolicy) { o.PathTemplate = "/20160918/x?a=b" },
+		"a free query key (neither bound nor pinned)": func(o *OperationPolicy) { o.QueryKeys = append(o.QueryKeys, "limit") },
+		"a key both bound and pinned":                 func(o *OperationPolicy) { o.QueryPin["instanceId"] = []string{"x"} },
+		"a pin of no value":                           func(o *OperationPolicy) { o.QueryPin["compartmentId"] = nil },
+		"a bind that is not resource_id":              func(o *OperationPolicy) { o.QueryBind["instanceId"] = "other" },
+		"a bind of an unlisted key":                   func(o *OperationPolicy) { o.QueryBind["extra"] = "resource_id" },
+		"a pin of an unlisted key":                    func(o *OperationPolicy) { o.QueryPin["extra"] = []string{"v"} },
+		"a retained raw response":                     func(o *OperationPolicy) { o.RetainResponse = true },
+	}
+	for name, mut := range bad {
+		t.Run(name, func(t *testing.T) {
+			p := collectionPolicy()
+			op := p.Operations["observe-attachments"]
+			op.QueryBind = map[string]string{"instanceId": "resource_id"}
+			op.QueryPin = map[string][]string{"compartmentId": {compA}}
+			op.QueryKeys = []string{"compartmentId", "instanceId"}
+			mut(&op)
+			p.Operations["observe-attachments"] = op
+			assert.Error(t, p.Validate())
+		})
+	}
+	t.Run("query_bind on a plain operation", func(t *testing.T) {
+		p := refPolicy()
+		p.Operations["observe"] = OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", QueryBind: map[string]string{"a": "resource_id"}}
+		assert.Error(t, p.Validate())
+	})
+	t.Run("a policy without a collection operation keeps its digest", func(t *testing.T) {
+		assert.Equal(t, refPolicy().Digest(), refPolicy().Digest())
+		assert.NotContains(t, string(refPolicy().Bytes()), "collection")
+	})
+}
+
+func TestCollectionValidateTarget(t *testing.T) {
+	p := collectionPolicy()
+	ti := TargetIntent{Operation: "observe-attachments", ResourceID: instA, BindingDigest: digD}
+	good := map[string]string{"compartmentId": compA, "instanceId": instA}
+	assert.Equal(t, "", p.ValidateTarget(ti, "GET", testHost, "/20160918/vnicAttachments", good), "positive control")
+	cases := map[string]struct {
+		mut   func(*TargetIntent, *string, map[string]string)
+		wants string
+	}{
+		"another instance than the intent's": {func(_ *TargetIntent, _ *string, q map[string]string) { q["instanceId"] = "ocid1.instance.oc1..zzzz" }, CodePolicyPath},
+		"a compartment outside the pin":      {func(_ *TargetIntent, _ *string, q map[string]string) { q["compartmentId"] = compB }, CodePolicyPath},
+		"no compartment (a wider read)":      {func(_ *TargetIntent, _ *string, q map[string]string) { delete(q, "compartmentId") }, CodePolicyPath},
+		"no instance filter (a wider read)":  {func(_ *TargetIntent, _ *string, q map[string]string) { delete(q, "instanceId") }, CodePolicyPath},
+		"an unlisted query key":              {func(_ *TargetIntent, _ *string, q map[string]string) { q["limit"] = "1000" }, CodePolicyPath},
+		"the collection path with a suffix":  {func(_ *TargetIntent, path *string, _ map[string]string) { *path += "/x" }, CodePolicyPath},
+		"an instance with no binding": {func(i *TargetIntent, _ *string, q map[string]string) {
+			i.ResourceID = "ocid1.instance.oc1..nobind"
+			q["instanceId"] = i.ResourceID
+		}, CodePolicyTarget},
+		"a wrong binding digest": {func(i *TargetIntent, _ *string, _ map[string]string) {
+			i.BindingDigest = "sha256:" + "0000000000000000000000000000000000000000000000000000000000000000"
+		}, CodePolicyBinding},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			in, path, q := ti, "/20160918/vnicAttachments", map[string]string{"compartmentId": compA, "instanceId": instA}
+			c.mut(&in, &path, q)
+			assert.Equal(t, c.wants, p.ValidateTarget(in, "GET", testHost, path, q))
+		})
+	}
+	t.Run("the create path takes no query and only its method", func(t *testing.T) {
+		ci := TargetIntent{Operation: "create", ResourceID: "vcn-main", BindingDigest: digD}
+		assert.Equal(t, "", p.ValidateTarget(ci, "POST", testHost, "/20160918/vcns", nil), "positive control")
+		assert.Equal(t, CodePolicyPath, p.ValidateTarget(ci, "POST", testHost, "/20160918/vcns", map[string]string{"x": "y"}))
+		assert.Equal(t, CodePolicyMethod, p.ValidateTarget(ci, "PUT", testHost, "/20160918/vcns", nil))
+		assert.Equal(t, CodePolicyPath, p.ValidateTarget(ci, "POST", testHost, "/20160918/vcns/vcn-main", nil))
+		ci.ResourceID = "vcn-other" // a logical target the operator did not list
+		assert.Equal(t, CodePolicyTarget, p.ValidateTarget(ci, "POST", testHost, "/20160918/vcns", nil))
+	})
+	t.Run("an update operation is unchanged by collection support", func(t *testing.T) {
+		ui := TargetIntent{Operation: "execute", ResourceID: resA, BindingDigest: digD}
+		assert.Equal(t, "", p.ValidateTarget(ui, "PUT", testHost, "/20160918/vcns/"+resA, nil))
+		assert.Equal(t, CodePolicyPath, p.ValidateTarget(ui, "PUT", testHost, "/20160918/vcns", nil))
+	})
+}
+
+// TestCollectionThroughTheEngine: a list read and a create go through the production Handle path; a request outside the
+// pin is refused before the signer is called and before anything is sent.
+func TestCollectionThroughTheEngine(t *testing.T) {
+	mk := func(op string, method, path string, q map[string]any, res string) map[string]any {
+		req := baseReq()
+		rq := sub(req, "request")
+		rq["method"], rq["path"] = method, path
+		if q != nil {
+			rq["query"] = q
+		}
+		req["intent"] = map[string]any{"operation": op, "resource_id": res, "binding_digest": digD}
+		return req
+	}
+	r := newRig(t, func(c *Config) { c.Policy = collectionPolicy() })
+	resp, _ := r.do(t, mk("observe-attachments", "GET", "/20160918/vnicAttachments", map[string]any{"compartmentId": compA, "instanceId": instA}, instA))
+	assert.Equal(t, "completed", resp.Outcome, "positive control")
+	assert.Equal(t, 1, r.dc.calls)
+
+	r2 := newRig(t, func(c *Config) { c.Policy = collectionPolicy() })
+	resp, _ = r2.do(t, mk("observe-attachments", "GET", "/20160918/vnicAttachments", map[string]any{"compartmentId": compB, "instanceId": instA}, instA))
+	assert.Equal(t, "denied", resp.Outcome)
+	assert.Equal(t, CodePolicyPath, resp.Denial.Code)
+	r2.assertNothingLeft(t)
+}

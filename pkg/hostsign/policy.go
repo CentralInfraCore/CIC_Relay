@@ -56,6 +56,16 @@ type OperationPolicy struct {
 	// RetainResponse is the operator's decision to keep the raw response body of the operation as evidence. The body may
 	// hold sensitive data. Only a GET operation without query keys may be retained: the record names neither.
 	RetainResponse bool `json:"retain_response,omitempty"`
+	// Collection makes the operation a request on a collection path (a list read, a create): the path_template then holds no
+	// {resource_id}, the request path must equal it exactly, and the intent's resource_id names the object the request is
+	// about (an instance whose attachments are listed, the logical target a create is made for). The resource_id still needs
+	// its binding digest in Bindings. Omitted when false, so the digest of a policy without it is unchanged.
+	Collection bool `json:"collection,omitempty"`
+	// QueryBind makes a query key of a collection operation carry exactly the intent's resource_id (the value is "resource_id").
+	QueryBind map[string]string `json:"query_bind,omitempty"`
+	// QueryPin makes a query key of a collection operation carry one of the listed values and no other; it is how the operator
+	// pins a scope (a compartment) instead of leaving the value to the guest.
+	QueryPin map[string][]string `json:"query_pin,omitempty"`
 }
 
 // Policy is the operator-owned deployment policy the host validates every request against.
@@ -110,6 +120,39 @@ func (p Policy) Validate() error {
 		}
 		if op.RetainResponse && (len(op.QueryKeys) != 0 || len(op.Methods) != 1 || op.Methods[0] != "GET") {
 			return fmt.Errorf("policy: operation %q: retain_response needs the method GET alone and no query keys", name)
+		}
+		if !op.Collection && (len(op.QueryBind) != 0 || len(op.QueryPin) != 0) {
+			return fmt.Errorf("policy: operation %q: query_bind and query_pin belong to a collection operation", name)
+		}
+		if op.Collection {
+			if strings.Contains(op.PathTemplate, resourcePlaceholder) || !strings.HasPrefix(op.PathTemplate, "/") ||
+				strings.ContainsAny(op.PathTemplate, "?#{}") || pathTrickRe.MatchString(op.PathTemplate) {
+				return fmt.Errorf("policy: operation %q: a collection path_template must start with / and hold no placeholder", name)
+			}
+			if op.RetainResponse {
+				return fmt.Errorf("policy: operation %q: a collection operation keeps no raw response", name)
+			}
+			for _, k := range op.QueryKeys {
+				_, bound := op.QueryBind[k]
+				pins, pinned := op.QueryPin[k]
+				if bound == pinned { // neither (free value) or both (ambiguous)
+					return fmt.Errorf("policy: operation %q: query key %q of a collection operation needs exactly one of query_bind and query_pin", name, k)
+				}
+				if pinned && len(pins) == 0 {
+					return fmt.Errorf("policy: operation %q: query key %q is pinned to no value", name, k)
+				}
+			}
+			for k, v := range op.QueryBind {
+				if v != "resource_id" || !contains(op.QueryKeys, k) {
+					return fmt.Errorf("policy: operation %q: query_bind %q must bind a listed query key to resource_id", name, k)
+				}
+			}
+			for k := range op.QueryPin {
+				if !contains(op.QueryKeys, k) {
+					return fmt.Errorf("policy: operation %q: query_pin %q is not a listed query key", name, k)
+				}
+			}
+			continue
 		}
 		if strings.Count(op.PathTemplate, resourcePlaceholder) != 1 || !strings.HasPrefix(op.PathTemplate, "/") ||
 			strings.ContainsAny(op.PathTemplate, "?#") {
@@ -206,12 +249,35 @@ func (p Policy) ValidateTarget(in TargetIntent, method, host, path string, query
 	if want != in.BindingDigest {
 		return CodePolicyBinding
 	}
-	if pathTrickRe.MatchString(path) || path != strings.Replace(op.PathTemplate, resourcePlaceholder, in.ResourceID, 1) {
+	wantPath := strings.Replace(op.PathTemplate, resourcePlaceholder, in.ResourceID, 1)
+	if pathTrickRe.MatchString(path) || path != wantPath {
 		return CodePolicyPath
 	}
-	for k := range query {
+	for k, v := range query {
 		if !contains(op.QueryKeys, k) {
 			return CodePolicyPath
+		}
+		if !op.Collection {
+			continue
+		}
+		if _, bound := op.QueryBind[k]; bound {
+			if v != in.ResourceID {
+				return CodePolicyPath
+			}
+		} else if !contains(op.QueryPin[k], v) {
+			return CodePolicyPath
+		}
+	}
+	if op.Collection { // every bound or pinned key must be present: a missing scope is not a wider one
+		for k := range op.QueryBind {
+			if _, ok := query[k]; !ok {
+				return CodePolicyPath
+			}
+		}
+		for k := range op.QueryPin {
+			if _, ok := query[k]; !ok {
+				return CodePolicyPath
+			}
 		}
 	}
 	return ""
