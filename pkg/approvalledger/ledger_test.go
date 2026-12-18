@@ -74,7 +74,7 @@ func TestReserveRefusals(t *testing.T) {
 			r := mkref("a", "op|a")
 			wantCode(t, l.Reserve(context.Background(), r), "")
 			wantCode(t, l.MarkUncertain(r, "timeout"), "")
-		}, mkref("a", "op|a"), approvalid.CodeAlreadyConsumed, mkref("b", "op|a")},
+		}, mkref("a", "op|a"), approvalid.CodeAlreadyConsumed, mkref("b", "op|b")},
 		{"target busy, other approval", func(t *testing.T, l *Ledger) { wantCode(t, l.Reserve(context.Background(), mkref("a", "op|a")), "") },
 			mkref("b", "op|a"), approvalid.CodeTargetBusy, mkref("b", "op|b")},
 	}
@@ -176,7 +176,9 @@ func TestRestartConvertsReserved(t *testing.T) {
 	}
 	wantCode(t, l2.Reserve(context.Background(), a), approvalid.CodeAlreadyConsumed)
 	wantCode(t, l2.Reserve(context.Background(), b), approvalid.CodeAlreadyConsumed)
-	wantCode(t, l2.Reserve(context.Background(), mkref("d", "op|a")), "") // the target is free again: nothing is in flight
+	// v6: the target of an UNCERTAIN write stays closed until a resolution; a new approval does not reopen it
+	wantCode(t, l2.Reserve(context.Background(), mkref("d", "op|a")), approvalid.CodeTargetUncertain)
+	wantCode(t, l2.Reserve(context.Background(), mkref("d", "op|d")), "") // a target nobody left uncertain is free
 	l2.Close()
 	l3, err := Open(dir) // a third process sees the same, durably
 	if err != nil {
@@ -184,9 +186,10 @@ func TestRestartConvertsReserved(t *testing.T) {
 	}
 	defer l3.Close()
 	wantCode(t, l3.Reserve(context.Background(), a), approvalid.CodeAlreadyConsumed)
-	if s, _ := l3.State(mkref("d", "op|a").ApprovalDigest); s != StateUncertain {
+	if s, _ := l3.State(mkref("d", "op|d").ApprovalDigest); s != StateUncertain {
 		t.Fatal(s)
 	}
+	wantCode(t, l3.Reserve(context.Background(), mkref("e", "op|a")), approvalid.CodeTargetUncertain) // durable across the restart
 }
 
 func TestHeadAdvancesAndChainsAcrossRestart(t *testing.T) {

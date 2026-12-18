@@ -43,7 +43,13 @@ func (r Ref) Valid() bool {
 // 5: added CodeMinApprovalVersionLowered, the refusal of a bundle that lowers the minimum acceptable Approval
 // generation. It is a different state change from CodeRevocationsShrink (the set of revoked Approvals shrank) and does
 // not extend its meaning. Again additive.
-const ContractVersion = 5
+//
+// 6: added the codes of the unresolved-uncertainty rule: CodeTargetUncertain (a target on which an UNCERTAIN write has not
+// been resolved accepts no new reservation, whatever Approval is presented and however much time has passed),
+// CodeTargetOccupied (the logical target of a create is already realised by an earlier create) and CodeNotUncertain (a
+// resolution was asked for an Approval that is not UNCERTAIN). Again additive; but the ledger no longer frees a target when
+// a write ends UNCERTAIN, which is a change of the rule of a reservation, not of the name of a code.
+const ContractVersion = 6
 
 // Refusal codes. A refusal is fail-closed: nothing is signed, sent or reserved.
 const (
@@ -91,6 +97,14 @@ const (
 	CodeAlreadyConsumed = "APPROVAL_ALREADY_CONSUMED"
 	// CodeTargetBusy refuses a reservation because another Approval already holds the same target.
 	CodeTargetBusy = "TARGET_BUSY"
+	// CodeTargetUncertain refuses a reservation because an earlier write on the same target ended UNCERTAIN and no
+	// resolution has closed it. A new Approval or the passing of time does not.
+	CodeTargetUncertain = "TARGET_UNCERTAIN"
+	// CodeTargetOccupied refuses a reservation because the logical target of a create is already realised by an earlier
+	// create that completed, or whose uncertain outcome was resolved as effected.
+	CodeTargetOccupied = "TARGET_OCCUPIED"
+	// CodeNotUncertain refuses a resolution for an Approval that is not UNCERTAIN.
+	CodeNotUncertain = "APPROVAL_NOT_UNCERTAIN"
 	// CodeLedgerCorrupt refuses to use a ledger whose content fails its own integrity checks.
 	CodeLedgerCorrupt = "LEDGER_CORRUPT"
 	// CodeLedgerRollback refuses to use a ledger that looks older than its high-water mark, a suspected rollback.

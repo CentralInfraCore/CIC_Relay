@@ -36,6 +36,20 @@ const (
 	StateCompleted = "COMPLETED"
 	// StateUncertain marks an entry whose outcome is unknown; it is never converted back to unused.
 	StateUncertain = "UNCERTAIN"
+	// StateResolved is the state of an UNCERTAIN approval after a resolution entry. The approval stays consumed: it is
+	// never reserved again. Only the target is affected, according to the outcome.
+	StateResolved = "RESOLVED"
+	// StateResolverUsed is the state of an approval that authorised a resolution. It is consumed by that resolution and
+	// is never reserved or used as a resolver again.
+	StateResolverUsed = "RESOLVER_USED"
+)
+
+// Outcomes of a resolution: what the evidence shows about the write whose outcome was unknown.
+const (
+	// OutcomeEffected: the write took effect.
+	OutcomeEffected = "EFFECTED"
+	// OutcomeNotEffected: the write did not take effect.
+	OutcomeNotEffected = "NOT_EFFECTED"
 )
 
 // ReasonRestart is the reason recorded when a RESERVED entry of an earlier process is converted on Open.
@@ -92,6 +106,18 @@ type entry struct {
 	OPCRequestID   string `json:"opc_request_id,omitempty"`
 	Reason         string `json:"reason,omitempty"`
 	PrevDigest     string `json:"prev_digest"`
+
+	// Creates marks a RESERVED entry of a write that creates the object named by its target (v6; absent in a v5 ledger).
+	Creates bool `json:"creates,omitempty"`
+	// The fields below belong to a RESOLVED entry only (v6).
+	// Outcome is OutcomeEffected or OutcomeNotEffected.
+	Outcome string `json:"outcome,omitempty"`
+	// EvidenceDigest is the digest of the evidence the resolution rests on. The ledger does not judge it.
+	EvidenceDigest string `json:"evidence_digest,omitempty"`
+	// ResolutionDigest is the digest of the resolution the resolver approval was given for. The ledger does not judge it.
+	ResolutionDigest string `json:"resolution_digest,omitempty"`
+	// ResolverApprovalDigest is the approval that authorised the resolution; it is consumed by it.
+	ResolverApprovalDigest string `json:"resolver_approval_digest,omitempty"`
 }
 
 // highWater is the content of the high-water file: the sequence number and head digest the ledger must still contain.
@@ -103,7 +129,8 @@ type highWater struct {
 // entryShape is the strict JSON shape of a ledger entry: unknown or missing keys are refused.
 var entryShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{"seq": nil, "state": nil, "approval_digest": nil, "decision_digest": nil,
-		"target": nil, "status": nil, "etag": nil, "opc_request_id": nil, "reason": nil, "prev_digest": nil},
+		"target": nil, "status": nil, "etag": nil, "opc_request_id": nil, "reason": nil, "prev_digest": nil,
+		"creates": nil, "outcome": nil, "evidence_digest": nil, "resolution_digest": nil, "resolver_approval_digest": nil},
 	Required: []string{"seq", "state", "approval_digest", "decision_digest", "target", "prev_digest"},
 }
 
@@ -115,8 +142,9 @@ var highWaterShape = &strictjson.Shape{
 
 // rec is the current state of one Approval, folded from its ledger entries.
 type rec struct {
-	ref   approvalid.Ref
-	state string
+	ref     approvalid.Ref
+	state   string
+	creates bool
 }
 
 // view is the verified in-memory image of the ledger file.
@@ -126,6 +154,8 @@ type view struct {
 	head       string
 	byApproval map[string]*rec
 	busy       map[string]string // target -> approval_digest of the RESERVED entry
+	blocked    map[string]string // target -> approval_digest of an UNCERTAIN entry that no resolution has closed
+	occupied   map[string]string // target -> approval_digest of the create that realised the target
 }
 
 // lineDigest returns the "sha256:<hex>" digest of one ledger line as stored, the value the next entry chains to.
@@ -136,7 +166,7 @@ func lineDigest(line []byte) string {
 
 // newView returns the view of an empty ledger: its head is GenesisDigest and nothing is reserved.
 func newView() *view {
-	return &view{head: GenesisDigest, byApproval: map[string]*rec{}, busy: map[string]string{}}
+	return &view{head: GenesisDigest, byApproval: map[string]*rec{}, busy: map[string]string{}, blocked: map[string]string{}, occupied: map[string]string{}}
 }
 
 // verify parses and fully verifies the ledger bytes: framing, strict shape, canonical form, dense seq, hash chain,
@@ -186,6 +216,12 @@ func verify(raw []byte) (*view, error) {
 // apply checks the entry against the state machine and updates the indexes.
 func (v *view) apply(e entry, ref approvalid.Ref) error {
 	cur := v.byApproval[e.ApprovalDigest]
+	if e.State != StateResolved && (e.Outcome != "" || e.EvidenceDigest != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
+		return errors.New("only a RESOLVED entry carries resolution fields")
+	}
+	if e.State != StateReserved && e.Creates {
+		return errors.New("only a RESERVED entry carries the creates mark")
+	}
 	switch e.State {
 	case StateReserved:
 		if e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason != "" {
@@ -197,7 +233,13 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		if other, ok := v.busy[e.Target]; ok {
 			return fmt.Errorf("target already reserved by %s", other)
 		}
-		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateReserved}
+		if other, ok := v.blocked[e.Target]; ok {
+			return fmt.Errorf("target is blocked by the unresolved UNCERTAIN approval %s", other)
+		}
+		if other, ok := v.occupied[e.Target]; ok {
+			return fmt.Errorf("target is occupied by the create of approval %s", other)
+		}
+		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateReserved, creates: e.Creates}
 		v.busy[e.Target] = e.ApprovalDigest
 	case StateCompleted, StateUncertain:
 		if e.State == StateCompleted {
@@ -218,6 +260,48 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		}
 		cur.state = e.State
 		delete(v.busy, e.Target)
+		if e.State == StateUncertain {
+			// the target stays closed: nothing is in flight, but what the write did is not known
+			v.blocked[e.Target] = e.ApprovalDigest
+		} else if cur.creates && e.Status >= 200 && e.Status < 300 {
+			v.occupied[e.Target] = e.ApprovalDigest
+		}
+	case StateResolved:
+		if e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason != "" {
+			return errors.New("a RESOLVED entry carries outcome fields of another state")
+		}
+		if e.Outcome != OutcomeEffected && e.Outcome != OutcomeNotEffected {
+			return fmt.Errorf("a RESOLVED entry needs the outcome %s or %s", OutcomeEffected, OutcomeNotEffected)
+		}
+		for name, d := range map[string]string{"evidence_digest": e.EvidenceDigest, "resolution_digest": e.ResolutionDigest, "resolver_approval_digest": e.ResolverApprovalDigest} {
+			if !approvalid.ValidDigest(d) {
+				return fmt.Errorf("a RESOLVED entry needs a digest in %s", name)
+			}
+		}
+		if cur == nil || cur.state != StateUncertain {
+			return errors.New("resolution of an approval that is not UNCERTAIN")
+		}
+		if cur.ref != ref {
+			return errors.New("resolution does not match the uncertain ref")
+		}
+		if e.ResolverApprovalDigest == e.ApprovalDigest {
+			return errors.New("an approval cannot resolve its own uncertainty")
+		}
+		if other, ok := v.byApproval[e.ResolverApprovalDigest]; ok {
+			return fmt.Errorf("the resolver approval is already present as %s", other.state)
+		}
+		if v.blocked[e.Target] != e.ApprovalDigest {
+			return errors.New("the target is not blocked by this approval")
+		}
+		cur.state = StateResolved
+		delete(v.blocked, e.Target)
+		v.byApproval[e.ResolverApprovalDigest] = &rec{
+			ref:   approvalid.Ref{ApprovalDigest: e.ResolverApprovalDigest, DecisionDigest: e.ResolutionDigest, Target: e.Target},
+			state: StateResolverUsed,
+		}
+		if e.Outcome == OutcomeEffected && cur.creates {
+			v.occupied[e.Target] = e.ApprovalDigest
+		}
 	default:
 		return fmt.Errorf("unknown state %q", clip(e.State))
 	}
@@ -416,13 +500,19 @@ func (l *Ledger) writeHighWater(v *view) error {
 // and only then adopts the new in-memory view. On any failure the ledger is marked broken: the disk may or may not hold
 // the new entries, so nothing more is accepted until a restart re-reads the disk (where RESERVED becomes UNCERTAIN).
 func (l *Ledger) appendLocked(es ...entry) error {
-	nv := &view{seq: l.v.seq, head: l.v.head, byApproval: map[string]*rec{}, busy: map[string]string{}}
+	nv := &view{seq: l.v.seq, head: l.v.head, byApproval: map[string]*rec{}, busy: map[string]string{}, blocked: map[string]string{}, occupied: map[string]string{}}
 	for k, r := range l.v.byApproval {
 		c := *r
 		nv.byApproval[k] = &c
 	}
 	for k, a := range l.v.busy {
 		nv.busy[k] = a
+	}
+	for k, a := range l.v.blocked {
+		nv.blocked[k] = a
+	}
+	for k, a := range l.v.occupied {
+		nv.occupied[k] = a
 	}
 	raw := append([]byte(nil), l.v.raw...)
 	for _, e := range es {
@@ -481,10 +571,24 @@ func (l *Ledger) guard() error {
 	return nil
 }
 
-// Reserve durably reserves ref. It returns nil only when the RESERVED entry and the high-water mark are on stable
-// storage; the caller signs and sends only after that. Refusals: CodeBadRef, CodeAlreadyConsumed (the approval is
-// present in any state), CodeTargetBusy (another RESERVED entry for the target, even for another approval).
+// Reserve durably reserves ref for a write that changes or removes an existing object. It returns nil only when the
+// RESERVED entry and the high-water mark are on stable storage; the caller signs and sends only after that. Refusals:
+// CodeBadRef, CodeAlreadyConsumed (the approval is present in any state), CodeTargetUncertain (an earlier write on the
+// target ended UNCERTAIN and no resolution has closed it), CodeTargetOccupied, CodeTargetBusy (another RESERVED entry
+// for the target, even for another approval).
 func (l *Ledger) Reserve(ctx context.Context, ref approvalid.Ref) error {
+	return l.reserve(ctx, ref, false)
+}
+
+// ReserveCreate is Reserve for a write that creates the object its target names. A create that completes with a 2xx
+// status, or whose uncertain outcome is resolved as effected, leaves the target occupied: a second create for the same
+// logical target is refused with CodeTargetOccupied until the target is released.
+func (l *Ledger) ReserveCreate(ctx context.Context, ref approvalid.Ref) error {
+	return l.reserve(ctx, ref, true)
+}
+
+// reserve is the common part of Reserve and ReserveCreate.
+func (l *Ledger) reserve(ctx context.Context, ref approvalid.Ref, creates bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -499,11 +603,69 @@ func (l *Ledger) Reserve(ctx context.Context, ref approvalid.Ref) error {
 	if cur, ok := l.v.byApproval[ref.ApprovalDigest]; ok {
 		return refuse(approvalid.CodeAlreadyConsumed, "the approval is already %s", cur.state)
 	}
+	if other, ok := l.v.blocked[ref.Target]; ok {
+		return refuse(approvalid.CodeTargetUncertain, "an earlier write on the target ended UNCERTAIN (approval %s) and is not resolved", other)
+	}
+	if other, ok := l.v.occupied[ref.Target]; ok {
+		return refuse(approvalid.CodeTargetOccupied, "the target is occupied by the create of approval %s", other)
+	}
 	if other, ok := l.v.busy[ref.Target]; ok {
 		return refuse(approvalid.CodeTargetBusy, "the target is reserved by approval %s", other)
 	}
 	return l.appendLocked(entry{State: StateReserved, ApprovalDigest: ref.ApprovalDigest,
-		DecisionDigest: ref.DecisionDigest, Target: ref.Target})
+		DecisionDigest: ref.DecisionDigest, Target: ref.Target, Creates: creates})
+}
+
+// Resolution is what authorises the closing of an UNCERTAIN write. The ledger records it and does not judge it: whether
+// the evidence shows the outcome and whether the resolver approval is valid is the verifier's and the controller's work.
+type Resolution struct {
+	// Outcome is OutcomeEffected or OutcomeNotEffected.
+	Outcome string
+	// EvidenceDigest is the digest of the evidence the outcome rests on.
+	EvidenceDigest string
+	// ResolutionDigest is the digest of the resolution document the resolver approval was given for.
+	ResolutionDigest string
+	// ResolverApprovalDigest is the Approval that authorised the resolution. It is consumed by it.
+	ResolverApprovalDigest string
+}
+
+// Resolve records the resolution of an UNCERTAIN approval, exactly once. The uncertain approval stays consumed and is
+// never reserved again; the resolver approval is consumed too. A NOT_EFFECTED resolution frees the target. An EFFECTED
+// resolution frees it as well, except for a create, whose logical target is then occupied. Time passing, or another
+// approval for the target, does not do this.
+func (l *Ledger) Resolve(ref approvalid.Ref, r Resolution) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.guard(); err != nil {
+		return err
+	}
+	if !ref.Valid() {
+		return refuse(approvalid.CodeBadRef, "the ref is malformed")
+	}
+	if r.Outcome != OutcomeEffected && r.Outcome != OutcomeNotEffected {
+		return refuse(approvalid.CodeBadRef, "the outcome is not %s or %s", OutcomeEffected, OutcomeNotEffected)
+	}
+	for _, d := range []string{r.EvidenceDigest, r.ResolutionDigest, r.ResolverApprovalDigest} {
+		if !approvalid.ValidDigest(d) {
+			return refuse(approvalid.CodeBadRef, "the resolution holds a digest that is malformed")
+		}
+	}
+	cur, ok := l.v.byApproval[ref.ApprovalDigest]
+	if !ok || cur.ref != ref {
+		return refuse(approvalid.CodeBadRef, "no uncertain entry matches the ref")
+	}
+	if cur.state != StateUncertain {
+		return refuse(approvalid.CodeNotUncertain, "the approval is %s, not UNCERTAIN", cur.state)
+	}
+	if r.ResolverApprovalDigest == ref.ApprovalDigest {
+		return refuse(approvalid.CodeBadRef, "an approval cannot resolve its own uncertainty")
+	}
+	if other, ok := l.v.byApproval[r.ResolverApprovalDigest]; ok {
+		return refuse(approvalid.CodeAlreadyConsumed, "the resolver approval is already %s", other.state)
+	}
+	return l.appendLocked(entry{State: StateResolved, ApprovalDigest: ref.ApprovalDigest, DecisionDigest: ref.DecisionDigest,
+		Target: ref.Target, Outcome: r.Outcome, EvidenceDigest: r.EvidenceDigest, ResolutionDigest: r.ResolutionDigest,
+		ResolverApprovalDigest: r.ResolverApprovalDigest})
 }
 
 // transition validates that ref is the RESERVED entry and appends the terminal entry.

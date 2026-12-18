@@ -45,7 +45,7 @@ func TestVersionOneCodesAreUnchanged(t *testing.T) {
 }
 
 func TestVersionTwoCodes(t *testing.T) {
-	assert.Equal(t, 5, ContractVersion)
+	assert.Equal(t, 6, ContractVersion)
 	assert.Equal(t, "DECISION_MALFORMED", CodeDecisionMalformed)
 	assert.Equal(t, "APPROVAL_WINDOW_OUTSIDE_DECISION", CodeApprovalWindowOutsideDecision)
 	assert.NotEqual(t, CodeApprovalMalformed, CodeDecisionMalformed)
@@ -59,8 +59,17 @@ func TestVersionThreeCodes(t *testing.T) {
 	assert.Equal(t, "APPROVAL_WINDOW_OUTSIDE_DECISION", CodeApprovalWindowOutsideDecision)
 }
 
+func TestVersionSixCodes(t *testing.T) {
+	assert.Equal(t, 6, ContractVersion)
+	assert.Equal(t, "TARGET_UNCERTAIN", CodeTargetUncertain)
+	assert.Equal(t, "TARGET_OCCUPIED", CodeTargetOccupied)
+	assert.Equal(t, "APPROVAL_NOT_UNCERTAIN", CodeNotUncertain)
+	// the version-1 spelling of the nearest existing code is untouched
+	assert.Equal(t, "TARGET_BUSY", CodeTargetBusy)
+}
+
 func TestVersionFourCodes(t *testing.T) {
-	assert.Equal(t, 5, ContractVersion)
+	assert.Equal(t, 6, ContractVersion)
 	assert.Equal(t, "OBSERVE_DIGEST_UNBOUND", CodeObserveDigestUnbound)
 	assert.Equal(t, "SCS_DIGEST_MISMATCH", CodeSCSDigestMismatch)
 	assert.Equal(t, "DERIVATION_UNSUPPORTED", CodeDerivationUnsupported)
@@ -72,7 +81,7 @@ func TestVersionFourCodes(t *testing.T) {
 }
 
 func TestVersionFiveCode(t *testing.T) {
-	assert.Equal(t, 5, ContractVersion)
+	assert.Equal(t, 6, ContractVersion)
 	assert.Equal(t, "MIN_APPROVAL_VERSION_LOWERED", CodeMinApprovalVersionLowered)
 	// a different requirement from the revocation list shrinking, and that code keeps its spelling
 	assert.NotEqual(t, CodeRevocationsShrink, CodeMinApprovalVersionLowered)
