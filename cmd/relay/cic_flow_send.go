@@ -166,5 +166,5 @@ func engineRealization() *hostsign.Realization {
 		return &hostsign.Realization{}
 	}
 	c := admittedRealization.Context
-	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath, Document: admittedRealization.Raw}
+	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath, Document: admittedRealization.Raw, Scope: c.ScopeID}
 }

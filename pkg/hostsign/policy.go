@@ -61,7 +61,9 @@ type OperationPolicy struct {
 	// about (an instance whose attachments are listed, the logical target a create is made for). The resource_id still needs
 	// its binding digest in Bindings. Omitted when false, so the digest of a policy without it is unchanged.
 	Collection bool `json:"collection,omitempty"`
-	// QueryBind makes a query key of a collection operation carry exactly the intent's resource_id (the value is "resource_id").
+	// QueryBind makes a query key of a collection operation carry exactly the intent's resource_id (the value "resource_id") or
+	// the realization context's scope (the value "scope"), so the query of an execution is fully determined by what the execution
+	// is about and the context it runs in.
 	QueryBind map[string]string `json:"query_bind,omitempty"`
 	// QueryPin makes a query key of a collection operation carry one of the listed values and no other; it is how the operator
 	// pins a scope (a compartment) instead of leaving the value to the guest.
@@ -81,10 +83,11 @@ type Policy struct {
 	// RecordSignedAt makes the host write the time of a signed request into its record. Omitted when false, so the
 	// digest of a policy without it is unchanged.
 	RecordSignedAt bool `json:"record_signed_at,omitempty"`
-	// RecordQuery makes the host write the digest of the request's canonical query into every record (record form 2). Omitted
-	// when false, so the digest of a policy without it, and the bytes of the records it produces, are unchanged.
-	RecordQuery bool   `json:"record_query,omitempty"`
-	Limits      Limits `json:"limits"`
+	// RecordVersion is the record form the host writes under this policy: absent (0) is the form every existing record has; 2 adds
+	// record_version and the digest of the request's canonical query to every record. No other value is a policy. Omitted when 0,
+	// so the digest of a policy without it, and the bytes of the records it produces, are unchanged.
+	RecordVersion int    `json:"record_version,omitempty"`
+	Limits        Limits `json:"limits"`
 }
 
 var (
@@ -101,6 +104,9 @@ const resourcePlaceholder = "{resource_id}"
 
 // Validate rejects a policy that cannot be enforced unambiguously (fail-closed at configuration).
 func (p Policy) Validate() error {
+	if p.RecordVersion != 0 && p.RecordVersion != RecordFormQuery {
+		return fmt.Errorf("policy: record_version %d is not a record form", p.RecordVersion)
+	}
 	if len(p.Hosts) == 0 {
 		return errors.New("policy: no hosts")
 	}
@@ -146,8 +152,8 @@ func (p Policy) Validate() error {
 				}
 			}
 			for k, v := range op.QueryBind {
-				if v != "resource_id" || !contains(op.QueryKeys, k) {
-					return fmt.Errorf("policy: operation %q: query_bind %q must bind a listed query key to resource_id", name, k)
+				if (v != QueryBindResource && v != QueryBindScope) || !contains(op.QueryKeys, k) {
+					return fmt.Errorf("policy: operation %q: query_bind %q must bind a listed query key to resource_id or scope", name, k)
 				}
 			}
 			for k := range op.QueryPin {
@@ -235,6 +241,12 @@ type TargetIntent struct {
 // the request is within the policy, else the POLICY_* code of the first failing step, in the
 // fixed order: (1) operation, (2) host, (3) method, (4) resource, (5) binding digest, (6) path+query.
 func (p Policy) ValidateTarget(in TargetIntent, method, host, path string, query map[string]string) string {
+	return p.ValidateTargetIn("", in, method, host, path, query)
+}
+
+// ValidateTargetIn is ValidateTarget in a realization context of the given scope. A query key bound to the scope must carry
+// exactly it; with no scope (an empty string) such a key can carry nothing, so the request is refused.
+func (p Policy) ValidateTargetIn(scope string, in TargetIntent, method, host, path string, query map[string]string) string {
 	op, ok := p.Operations[in.Operation]
 	if !ok {
 		return CodePolicyTarget
@@ -263,8 +275,9 @@ func (p Policy) ValidateTarget(in TargetIntent, method, host, path string, query
 		if !op.Collection {
 			continue
 		}
-		if _, bound := op.QueryBind[k]; bound {
-			if v != in.ResourceID {
+		if kind, bound := op.QueryBind[k]; bound {
+			want, ok := bindValue(kind, in.ResourceID, scope)
+			if !ok || v != want {
 				return CodePolicyPath
 			}
 		} else if !contains(op.QueryPin[k], v) {
@@ -286,51 +299,59 @@ func (p Policy) ValidateTarget(in TargetIntent, method, host, path string, query
 	return ""
 }
 
-// maxQueryCandidates bounds the queries an operation can be checked against: a larger set is not enumerated.
-const maxQueryCandidates = 256
+// The values of query_bind.
+const (
+	// QueryBindResource binds a query key to the intent's resource_id.
+	QueryBindResource = "resource_id"
+	// QueryBindScope binds a query key to the realization context's scope.
+	QueryBindScope = "scope"
+)
 
-// QueryDigests returns the digest of every canonical query the operation allows for resourceID, in the form a record of form 2
-// carries it, and true only when the allowed queries are a finite set that can be listed. A key bound to the resource takes the
-// resource id, a pinned key takes each of its pinned values (the product of the pinned lists); an operation with no query keys
-// allows exactly the empty query. An operation whose query values are free (a query key that is neither bound nor pinned) or
-// whose set exceeds maxQueryCandidates cannot be checked, and returns false: a verifier then refuses to call the query bound.
-func (op OperationPolicy) QueryDigests(resourceID string) ([]string, bool) {
+// bindValue is the value a bound query key carries: the resource or the scope. A scope bound to no scope is no value.
+func bindValue(kind, resourceID, scope string) (string, bool) {
+	switch kind {
+	case QueryBindResource:
+		return resourceID, resourceID != ""
+	case QueryBindScope:
+		return scope, scope != ""
+	}
+	return "", false
+}
+
+// ExpectedQuery returns the one query an execution about resourceID in scope sends under this operation: a bound key takes the
+// resource or the scope, a pinned key its one pinned value; an operation with no query keys sends none. It returns false when the
+// query is not determined by the execution: a key that is neither bound nor pinned (free), or pinned to more than one value (the
+// execution's choice is then not recoverable from what the verifier holds), or a bound key with nothing to bind to. A verifier
+// refuses to call such a query bound.
+func (op OperationPolicy) ExpectedQuery(resourceID, scope string) (map[string]string, bool) {
 	if len(op.QueryKeys) == 0 {
-		return []string{sha([]byte(""))}, true
+		return map[string]string{}, true
 	}
 	if !op.Collection {
 		return nil, false
 	}
-	combos := []map[string]string{{}}
+	q := make(map[string]string, len(op.QueryKeys))
 	for _, k := range op.QueryKeys {
-		var values []string
-		switch {
-		case op.QueryBind[k] == "resource_id":
-			values = []string{resourceID}
-		case len(op.QueryPin[k]) > 0:
-			values = op.QueryPin[k]
-		default:
-			return nil, false
-		}
-		next := make([]map[string]string, 0, len(combos)*len(values))
-		for _, c := range combos {
-			for _, v := range values {
-				n := make(map[string]string, len(c)+1)
-				for ck, cv := range c {
-					n[ck] = cv
-				}
-				n[k] = v
-				next = append(next, n)
+		if kind, bound := op.QueryBind[k]; bound {
+			v, ok := bindValue(kind, resourceID, scope)
+			if !ok {
+				return nil, false
 			}
-		}
-		if len(next) > maxQueryCandidates {
+			q[k] = v
+		} else if len(op.QueryPin[k]) == 1 {
+			q[k] = op.QueryPin[k][0]
+		} else {
 			return nil, false
 		}
-		combos = next
 	}
-	out := make([]string, 0, len(combos))
-	for _, c := range combos {
-		out = append(out, sha([]byte(CanonicalQuery(c))))
+	return q, true
+}
+
+// ExpectedQueryDigest is the digest of ExpectedQuery's canonical form, as a record of form 2 carries it.
+func (op OperationPolicy) ExpectedQueryDigest(resourceID, scope string) (string, bool) {
+	q, ok := op.ExpectedQuery(resourceID, scope)
+	if !ok {
+		return "", false
 	}
-	return out, true
+	return sha([]byte(CanonicalQuery(q))), true
 }

@@ -56,11 +56,21 @@ type Realization struct {
 	BasePath string
 	// Document are the bytes of the admitted context, kept as evidence beside a retained response.
 	Document []byte
+	// Scope is the context's scope id (the compartment): what a query key bound to "scope" carries.
+	Scope string
 }
 
 // Collector keeps one object of a step's evidence under its content address; it refuses what exceeds its limits.
 type Collector interface {
 	Add(object []byte) (string, error)
+}
+
+// scope is the realization context's scope, or "" with no context.
+func (e *Engine) scope() string {
+	if e.cfg.Realization == nil {
+		return ""
+	}
+	return e.cfg.Realization.Scope
 }
 
 // Permits reports whether a request to the host and path lies inside the context.
@@ -330,9 +340,9 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 		d := sha(body)
 		rec.RequestBodySHA256 = &d
 	}
-	if e.cfg.Policy.RecordQuery {
+	if e.cfg.Policy.RecordVersion == RecordFormQuery {
 		qd := sha([]byte(CanonicalQuery(rq.Query)))
-		rec.QuerySHA256 = &qd
+		rec.RecordVersion, rec.QuerySHA256 = RecordFormQuery, &qd
 	}
 	deny := func(code, detail string) []byte {
 		rec.Decision = "denied"
@@ -392,7 +402,7 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	}
 	// 2. policy: operation, host, method, resource, binding digest, path (SS-03). Before any signing.
 	ti := TargetIntent{Operation: w.Intent.Operation, ResourceID: w.Intent.ResourceID, BindingDigest: w.Intent.BindingDigest}
-	if code := e.cfg.Policy.ValidateTarget(ti, method, rq.Host, rq.Path, rq.Query); code != "" {
+	if code := e.cfg.Policy.ValidateTargetIn(e.scope(), ti, method, rq.Host, rq.Path, rq.Query); code != "" {
 		return deny(code, "")
 	}
 	// 2b. the module manifest egress (manifest ∩ policy).

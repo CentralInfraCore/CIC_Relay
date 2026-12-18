@@ -130,7 +130,8 @@ func TestAPolicyThatDoesNotRecordTheTimeDoesNotRequireIt(t *testing.T) {
 // no query) binds.
 func TestARecordingPolicyWithTheEmptyQueryDigestBinds(t *testing.T) {
 	c := goodOrigin()
-	c.policy.RecordQuery = true
+	c.policy.RecordVersion = 2
+	c.record["record_version"] = json.Number("2")
 	c.record["query_sha256"] = sha([]byte(""))
 	assert.Empty(t, c.run().reason)
 }
@@ -191,31 +192,56 @@ func TestEveryBrokenLinkLeavesTheObservationUnbound(t *testing.T) {
 			c.policy.RecordSignedAt = true
 			c.record["signed_at"] = "2026-12-11T20:00:06+01:00"
 		}, ReasonSignedAtMissing},
-		"a query-recording policy and no query digest": {func(c *originCase) { c.policy.RecordQuery = true }, ReasonQueryMismatch},
+		"a form 2 policy and a form 1 record": {func(c *originCase) { c.policy.RecordVersion = 2 }, ReasonQueryMismatch},
+		"a form 2 policy, the version but no query": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
+		}, ReasonQueryMismatch},
+		"a form 2 policy, the query but no version": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
+		"a form 2 policy and another version": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("3")
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
+		"a form 2 policy and a version that is text": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = "2"
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
 		"a query digest of another query": {func(c *originCase) {
-			c.policy.RecordQuery = true
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
 			c.record["query_sha256"] = sha([]byte("compartmentId=x"))
 		}, ReasonQueryMismatch},
 		"a query digest that is malformed": {func(c *originCase) {
-			c.policy.RecordQuery = true
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
 			c.record["query_sha256"] = "sha256:x"
 		}, ReasonQueryMismatch},
 		"a query digest that is no text": {func(c *originCase) {
-			c.policy.RecordQuery = true
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
 			c.record["query_sha256"] = json.Number("1")
 		}, ReasonQueryMismatch},
-		"a query digest under a policy that does not record it": {func(c *originCase) { c.record["query_sha256"] = sha([]byte("")) }, ReasonQueryMismatch},
-		"an unpinned send policy":                               {func(c *originCase) { c.pinPolicy = false }, ReasonSendPolicyNotPinned},
-		"an unpinned context":                                   {func(c *originCase) { c.pinContext = false }, ReasonRealizationNotPinned},
-		"two contexts in one workflow":                          {func(c *originCase) { c.evalContext = "sha256:" + strings.Repeat("0", 64) }, ReasonRealizationNotPinned},
-		"a context that is not one":                             {func(c *originCase) { c.context = `{"kind":"x"}` }, ReasonTargetMismatch},
-		"another host":                                          {func(c *originCase) { c.record["host"] = "evil.example.com" }, ReasonTargetMismatch},
-		"another path":                                          {func(c *originCase) { c.record["path_sha256"] = sha([]byte("/20160918/vcns/x")) }, ReasonTargetMismatch},
-		"a path outside the context":                            {func(c *originCase) { c.context = strings.Replace(c.context, `"/20160918"`, `"/20200101"`, 1) }, ReasonTargetMismatch},
-		"a request with a body":                                 {func(c *originCase) { c.record["request_body_sha256"] = originBind }, ReasonTargetMismatch},
-		"an operation the policy has not":                       {func(c *originCase) { c.record["intent"].(map[string]any)["operation"] = "other" }, ReasonTargetMismatch},
-		"another binding":                                       {func(c *originCase) { c.record["intent"].(map[string]any)["binding_digest"] = "sha256:x" }, ReasonTargetMismatch},
-		"an object the policy has not bound":                    {func(c *originCase) { c.policy.Bindings = map[string]string{} }, ReasonTargetMismatch},
+		"a query digest under a form 1 policy": {func(c *originCase) {
+			c.record["record_version"] = json.Number("2")
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
+		"a version alone under a form 1 policy": {func(c *originCase) { c.record["record_version"] = json.Number("2") }, ReasonQueryMismatch},
+		"an unpinned send policy":               {func(c *originCase) { c.pinPolicy = false }, ReasonSendPolicyNotPinned},
+		"an unpinned context":                   {func(c *originCase) { c.pinContext = false }, ReasonRealizationNotPinned},
+		"two contexts in one workflow":          {func(c *originCase) { c.evalContext = "sha256:" + strings.Repeat("0", 64) }, ReasonRealizationNotPinned},
+		"a context that is not one":             {func(c *originCase) { c.context = `{"kind":"x"}` }, ReasonTargetMismatch},
+		"another host":                          {func(c *originCase) { c.record["host"] = "evil.example.com" }, ReasonTargetMismatch},
+		"another path":                          {func(c *originCase) { c.record["path_sha256"] = sha([]byte("/20160918/vcns/x")) }, ReasonTargetMismatch},
+		"a path outside the context":            {func(c *originCase) { c.context = strings.Replace(c.context, `"/20160918"`, `"/20200101"`, 1) }, ReasonTargetMismatch},
+		"a request with a body":                 {func(c *originCase) { c.record["request_body_sha256"] = originBind }, ReasonTargetMismatch},
+		"an operation the policy has not":       {func(c *originCase) { c.record["intent"].(map[string]any)["operation"] = "other" }, ReasonTargetMismatch},
+		"another binding":                       {func(c *originCase) { c.record["intent"].(map[string]any)["binding_digest"] = "sha256:x" }, ReasonTargetMismatch},
+		"an object the policy has not bound":    {func(c *originCase) { c.policy.Bindings = map[string]string{} }, ReasonTargetMismatch},
 		"a policy that allows a query": {func(c *originCase) {
 			op := c.policy.Operations["observe"]
 			op.QueryKeys = []string{"lifecycleState"}

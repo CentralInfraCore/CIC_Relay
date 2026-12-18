@@ -408,16 +408,26 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 			}
 			b.WriteString("signed_at=" + sv + "\n")
 		}
-		// record form 2: written only under a policy that records the query; a record without the member digests as before
-		if v, ok := walk(r, "query_sha256"); ok {
-			sv, err := scalar(v, ok)
+		// record form 2: record_version and query_sha256 together, written only under a policy that says so; a record with neither
+		// digests as before
+		rv, hasVersion := walk(r, "record_version")
+		qv, hasQuery := walk(r, "query_sha256")
+		if hasVersion != hasQuery {
+			return "", fmt.Errorf("record %d: record_version and query_sha256 are one form: both or neither", want)
+		}
+		if hasVersion {
+			vs, err := scalar(rv, true)
+			if err != nil || vs != "2" {
+				return "", fmt.Errorf("record %d: record_version is not a record form this verifier reads", want)
+			}
+			qs, err := scalar(qv, true)
 			if err != nil {
 				return "", fmt.Errorf("record %d: query_sha256: %v", want, err)
 			}
-			if !digestRE.MatchString(sv) {
+			if !digestRE.MatchString(qs) {
 				return "", fmt.Errorf("record %d: query_sha256 is not sha256:<64 lowercase hex>", want)
 			}
-			b.WriteString("query_sha256=" + sv + "\n")
+			b.WriteString("record_version=" + vs + "\nquery_sha256=" + qs + "\n")
 		}
 		lines = append(lines, fmt.Sprintf("%d:%s", want, sha([]byte(b.String()))))
 	}

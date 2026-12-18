@@ -22,23 +22,49 @@ func TestRecordFormTwoIsAdditive(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(b1), "query_sha256")
 	q := sha([]byte("a=b"))
-	r.QuerySHA256 = &q
+	r.RecordVersion, r.QuerySHA256 = 2, &q
 	b2, err := RecordBytes(r)
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(string(b2), "query_sha256="+q+"\n"))
-	assert.Equal(t, string(b1)+"query_sha256="+q+"\n", string(b2), "form 2 only appends")
+	assert.True(t, strings.HasSuffix(string(b2), "record_version=2\nquery_sha256="+q+"\n"))
+	assert.Equal(t, string(b1)+"record_version=2\nquery_sha256="+q+"\n", string(b2), "form 2 only appends")
 	d1, _ := RecordDigest(baseRecord())
 	d2, _ := RecordDigest(r)
 	assert.NotEqual(t, d1, d2)
 	other := sha([]byte("a=c"))
-	r.QuerySHA256 = &other
+	r.RecordVersion, r.QuerySHA256 = 2, &other
 	d3, _ := RecordDigest(r)
 	assert.NotEqual(t, d2, d3, "the digest covers the value")
 	// with signed_at too: signed_at first, then the query digest
 	at := "2026-12-12T10:30:00Z"
-	r.SignedAt, r.QuerySHA256 = &at, &q
+	r.SignedAt, r.RecordVersion, r.QuerySHA256 = &at, 2, &q
 	b, _ := RecordBytes(r)
-	assert.Contains(t, string(b), "signed_at="+at+"\nquery_sha256="+q+"\n")
+	assert.Contains(t, string(b), "signed_at="+at+"\nrecord_version=2\nquery_sha256="+q+"\n")
+}
+
+// a form is its version and its member together: half of one is not a record, and no other version is one.
+func TestARecordIsItsVersionAndItsMemberTogether(t *testing.T) {
+	q := sha([]byte("a=b"))
+	r := baseRecord()
+	r.QuerySHA256 = &q
+	_, err := RecordBytes(r)
+	assert.ErrorIs(t, err, ErrBadValue)
+	r = baseRecord()
+	r.RecordVersion = 2
+	_, err = RecordBytes(r)
+	assert.ErrorIs(t, err, ErrBadValue)
+	r = baseRecord()
+	r.RecordVersion, r.QuerySHA256 = 3, &q
+	_, err = RecordBytes(r)
+	assert.ErrorIs(t, err, ErrBadValue)
+	valid := func(v int) Policy {
+		p := refPolicy()
+		p.RecordVersion = v
+		return p
+	}
+	assert.NoError(t, valid(0).Validate(), "positive control: no version")
+	assert.NoError(t, valid(2).Validate(), "positive control: form 2")
+	assert.Error(t, valid(3).Validate())
+	assert.Error(t, valid(1).Validate())
 }
 
 func TestCanonicalQueryIsTheTargetsQuery(t *testing.T) {
@@ -60,7 +86,7 @@ func TestEngineWritesTheQueryDigestOnlyUnderTheFlag(t *testing.T) {
 		return req
 	}
 	want := sha([]byte(CanonicalQuery(map[string]string{"compartmentId": compA, "instanceId": instA})))
-	flagged := func(c *Config) { c.Policy = collectionPolicy(); c.Policy.RecordQuery = true }
+	flagged := func(c *Config) { c.Policy = collectionPolicy(); c.Policy.RecordVersion = 2 }
 	r := newRig(t, flagged)
 	resp, _ := r.do(t, mk())
 	require.Equal(t, "completed", resp.Outcome)
@@ -78,7 +104,7 @@ func TestEngineWritesTheQueryDigestOnlyUnderTheFlag(t *testing.T) {
 	require.NotNil(t, rec2.QuerySHA256)
 	assert.Equal(t, sha([]byte(CanonicalQuery(map[string]string{"compartmentId": compB, "instanceId": instA}))), *rec2.QuerySHA256)
 	// a request with no query under the flag: the digest of the empty query, never absent
-	r3 := newRig(t, func(c *Config) { c.Policy.RecordQuery = true })
+	r3 := newRig(t, func(c *Config) { c.Policy.RecordVersion = 2 })
 	r3.do(t, baseReq())
 	require.NotNil(t, r3.e.Log().Records()[0].QuerySHA256)
 	assert.Equal(t, sha([]byte("")), *r3.e.Log().Records()[0].QuerySHA256)
@@ -89,41 +115,81 @@ func TestEngineWritesTheQueryDigestOnlyUnderTheFlag(t *testing.T) {
 	// the flag changes the policy digest; a policy without it keeps its digest and bytes
 	p := collectionPolicy()
 	p2 := p
-	p2.RecordQuery = true
+	p2.RecordVersion = 2
 	assert.NotEqual(t, p.Digest(), p2.Digest())
-	assert.NotContains(t, string(p.Bytes()), "record_query")
+	assert.NotContains(t, string(p.Bytes()), "record_version")
 }
 
-func TestQueryDigestsEnumeratesTheAllowedQueries(t *testing.T) {
+func TestExpectedQueryIsTheOneTheExecutionSends(t *testing.T) {
+	op := OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vnicAttachments", Collection: true,
+		QueryKeys: []string{"compartmentId", "instanceId", "kind"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"},
+		QueryPin: map[string][]string{"kind": {"primary"}}}
+	q, ok := op.ExpectedQuery(instA, compA)
+	require.True(t, ok)
+	assert.Equal(t, map[string]string{"compartmentId": compA, "instanceId": instA, "kind": "primary"}, q)
+	d, ok := op.ExpectedQueryDigest(instA, compA)
+	require.True(t, ok)
+	assert.Equal(t, sha([]byte(CanonicalQuery(q))), d)
+	d2, _ := op.ExpectedQueryDigest(instA, compB)
+	assert.NotEqual(t, d, d2, "the scope decides")
+	d3, _ := op.ExpectedQueryDigest("ocid1.instance.oc1..zzzz", compA)
+	assert.NotEqual(t, d, d3, "the object decides")
+	_, ok = op.ExpectedQuery(instA, "")
+	assert.False(t, ok, "a scope-bound key with no scope")
+	_, ok = op.ExpectedQuery("", compA)
+	assert.False(t, ok, "a resource-bound key with no resource")
+	plain, ok := refPolicy().Operations["observe"].ExpectedQuery(resA, compA)
+	require.True(t, ok)
+	assert.Empty(t, plain)
+	free := OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/x/{resource_id}", QueryKeys: []string{"limit"}}
+	_, ok = free.ExpectedQuery(resA, compA)
+	assert.False(t, ok)
+	two := op
+	two.QueryPin = map[string][]string{"kind": {"primary", "secondary"}}
+	_, ok = two.ExpectedQuery(instA, compA)
+	assert.False(t, ok, "two pinned values: not determined")
+}
+
+// TestAScopeBoundKeyCarriesTheContextsScope: the host enforces the same binding the verifier recomputes.
+func TestAScopeBoundKeyCarriesTheContextsScope(t *testing.T) {
 	p := collectionPolicy()
 	op := p.Operations["observe-attachments"]
-	ds, ok := op.QueryDigests(instA)
-	require.True(t, ok)
-	assert.Equal(t, []string{sha([]byte(CanonicalQuery(map[string]string{"compartmentId": compA, "instanceId": instA})))}, ds)
-	// two pinned compartments: two candidates, each distinct
-	op.QueryPin = map[string][]string{"compartmentId": {compA, compB}}
-	ds, ok = op.QueryDigests(instA)
-	require.True(t, ok)
-	require.Len(t, ds, 2)
-	assert.NotEqual(t, ds[0], ds[1])
-	// the resource id decides the bound key
-	other, _ := op.QueryDigests("ocid1.instance.oc1..zzzz")
-	assert.NotContains(t, other, ds[0])
-	// no query keys: exactly the empty query
-	plain, ok := p.Operations["observe"].QueryDigests(resA)
-	require.True(t, ok)
-	assert.Equal(t, []string{sha([]byte(""))}, plain)
-	// free values (a non-collection operation with query keys), or too many candidates: not checkable
-	free := OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/x/{resource_id}", QueryKeys: []string{"limit"}}
-	_, ok = free.QueryDigests(resA)
-	assert.False(t, ok)
-	many := op
-	pins := make([]string, 17)
-	for i := range pins {
-		pins[i] = strings.Repeat("x", i+1)
+	op.QueryBind = map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}
+	op.QueryPin = nil
+	p.Operations["observe-attachments"] = op
+	require.NoError(t, p.Validate())
+	ti := TargetIntent{Operation: "observe-attachments", ResourceID: instA, BindingDigest: digD}
+	q := map[string]string{"compartmentId": compA, "instanceId": instA}
+	path := "/20160918/vnicAttachments"
+	assert.Equal(t, "", p.ValidateTargetIn(compA, ti, "GET", testHost, path, q), "positive control")
+	assert.Equal(t, CodePolicyPath, p.ValidateTargetIn(compB, ti, "GET", testHost, path, q), "another scope than the context's")
+	assert.Equal(t, CodePolicyPath, p.ValidateTargetIn("", ti, "GET", testHost, path, q), "no scope: nothing to bind to")
+	assert.Equal(t, CodePolicyPath, p.ValidateTarget(ti, "GET", testHost, path, q), "ValidateTarget has no scope")
+	op.QueryBind["compartmentId"] = "tenancy"
+	p.Operations["observe-attachments"] = op
+	assert.Error(t, p.Validate(), "only resource_id and scope are binds")
+	// through the engine: the realization's scope is the one that counts
+	mk := func() map[string]any {
+		req := baseReq()
+		rq := sub(req, "request")
+		rq["path"] = path
+		rq["query"] = map[string]any{"compartmentId": compA, "instanceId": instA}
+		req["intent"] = map[string]any{"operation": "observe-attachments", "resource_id": instA, "binding_digest": digD}
+		return req
 	}
-	many.QueryKeys = []string{"a", "b", "instanceId"}
-	many.QueryPin = map[string][]string{"a": pins, "b": pins}
-	_, ok = many.QueryDigests(instA)
-	assert.False(t, ok, "17*17 > 256")
+	good := collectionPolicy()
+	good.Operations["observe-attachments"] = OperationPolicy{Methods: []string{"GET"}, PathTemplate: path, Collection: true,
+		QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}}
+	run := func(scope string) Response {
+		r := newRig(t, func(c *Config) {
+			c.Policy = good
+			c.Realization = &Realization{Host: testHost, BasePath: "/20160918", Scope: scope}
+		})
+		resp, _ := r.do(t, mk())
+		return resp
+	}
+	assert.Equal(t, "completed", run(compA).Outcome)
+	denied := run(compB)
+	require.NotNil(t, denied.Denial)
+	assert.Equal(t, CodePolicyPath, denied.Denial.Code)
 }

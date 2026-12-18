@@ -40,12 +40,18 @@ type Record struct {
 	// header names. It is not evidence that the request was sent or received. Written only under a policy with record_signed_at; absent, the record's bytes are what they were before the
 	// member existed. It is the relay's own clock, not an independent time.
 	SignedAt *string `json:"signed_at,omitempty"`
-	// QuerySHA256 is the digest of the canonical query of the request that was signed (CanonicalQuery, "" for none), the
-	// query counterpart of PathSHA256. It is the record form 2: written exactly when the pinned policy has record_query, and
-	// then always, so a record without it under such a policy, or with it under another, is not a record of that policy. The
-	// values themselves never enter the record: a verifier recomputes the digest from the request the approval allowed.
+	// RecordVersion names the record form: absent for the form every record had before, RecordFormQuery for the form that carries
+	// QuerySHA256. It is written exactly when the pinned policy has the same record_version, so a verifier compares the two and a
+	// record of one form is never read under the other's rules.
+	RecordVersion int `json:"record_version,omitempty"`
+	// QuerySHA256 is the digest of the canonical query of the request that was signed (CanonicalQuery, "" for none), the query
+	// counterpart of PathSHA256. It is part of form 2 and only of it. The values themselves never enter the record: a verifier
+	// recomputes the digest from the request the execution made.
 	QuerySHA256 *string `json:"query_sha256,omitempty"`
 }
+
+// RecordFormQuery is record_version 2: the form that carries record_version and the digest of the request's query.
+const RecordFormQuery = 2
 
 // ErrSeqGapOrOrder is returned by InteractionsDigest for a list that is not contiguous from 0.
 var ErrSeqGapOrOrder = errors.New("SEQ_GAP_OR_ORDER")
@@ -92,8 +98,11 @@ func RecordBytes(r Record) ([]byte, error) {
 	if r.SignedAt != nil {
 		pairs = append(pairs, [2]string{"signed_at", *r.SignedAt})
 	}
-	if r.QuerySHA256 != nil {
-		pairs = append(pairs, [2]string{"query_sha256", *r.QuerySHA256})
+	switch {
+	case r.RecordVersion == RecordFormQuery && r.QuerySHA256 != nil:
+		pairs = append(pairs, [2]string{"record_version", strconv.Itoa(r.RecordVersion)}, [2]string{"query_sha256", *r.QuerySHA256})
+	case r.RecordVersion != 0 || r.QuerySHA256 != nil:
+		return nil, ErrBadValue // a form is its version and its member together, or neither
 	}
 	var b strings.Builder
 	for _, kv := range pairs {
