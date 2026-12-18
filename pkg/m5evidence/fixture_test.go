@@ -81,6 +81,7 @@ type spec struct {
 	recMut         func(map[string]any)
 	polMut         func(*Policy, tkey, tkey)
 	filesMut       func(map[string][]byte)
+	prior          []ledgerLine // ledger entries between the other execution and this one
 	manifest       map[string]any
 	dropProofStep  string
 	otherLedger    bool // default true: a previous execution precedes this one in the ledger
@@ -163,6 +164,12 @@ type ledgerLine struct {
 	OPC      string `json:"opc_request_id,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	Prev     string `json:"prev_digest"`
+
+	Creates  bool   `json:"creates,omitempty"`
+	Outcome  string `json:"outcome,omitempty"`
+	Evidence string `json:"evidence_digest,omitempty"`
+	Document string `json:"resolution_digest,omitempty"`
+	Resolver string `json:"resolver_approval_digest,omitempty"`
 }
 
 // built is a package ready to verify, with the pieces a test may want to read.
@@ -263,6 +270,9 @@ func build(t *testing.T, s *spec) *built {
 		add(ledgerLine{State: "RESERVED", Approval: hx("a"), Decision: hx("b"), Target: "update-resource|res-0"})
 		add(ledgerLine{State: "COMPLETED", Approval: hx("a"), Decision: hx("b"), Target: "update-resource|res-0", Status: 200, ETag: "etag-0", OPC: "opc-0"})
 		h2 = prev
+	}
+	for _, p := range s.prior {
+		add(p)
 	}
 	add(ledgerLine{State: "RESERVED", Approval: apDigest, Decision: decDigest, Target: target})
 	add(ledgerLine{State: "COMPLETED", Approval: apDigest, Decision: decDigest, Target: target, Status: s.ledgerStatus, ETag: "etag-2", OPC: "opc-1"})

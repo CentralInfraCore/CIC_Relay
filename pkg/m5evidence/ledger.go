@@ -21,12 +21,17 @@ type ledgerEntry struct {
 	etag     string
 	opc      string
 	reason   string
+	// creates marks a RESERVED entry of a create.
+	creates bool
+	// outcome, evidence, resolution and resolver belong to a RESOLVED entry only.
+	outcome, evidence, resolution, resolver string
 }
 
 // ledgerKeys are the members a ledger line may carry.
 var ledgerKeys = map[string]bool{
 	"seq": true, "state": true, "approval_digest": true, "decision_digest": true, "target": true, "status": true,
 	"etag": true, "opc_request_id": true, "reason": true, "prev_digest": true,
+	"creates": true, "outcome": true, "evidence_digest": true, "resolution_digest": true, "resolver_approval_digest": true,
 }
 
 // ledgerInt reads a non-negative integer member of a decoded ledger line.
@@ -48,8 +53,11 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 	var entries []ledgerEntry
 	var heads []string
 	prev := genesisDigest
-	state := map[string]string{} // approval_digest -> state
-	busy := map[string]string{}  // target -> approval_digest
+	state := map[string]string{}    // approval_digest -> state
+	busy := map[string]string{}     // target -> approval_digest
+	blocked := map[string]string{}  // target -> UNCERTAIN approval_digest that no resolution has closed
+	occupied := map[string]string{} // target -> approval_digest of the create that realised it
+	creates := map[string]bool{}    // approval_digest -> the entry was a create
 	for i, line := range bytes.Split(raw[:len(raw)-1], []byte{'\n'}) {
 		n := uint64(i + 1)
 		m, err := decodeObject(line)
@@ -70,6 +78,20 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		e.etag, _ = m["etag"].(string)
 		e.opc, _ = m["opc_request_id"].(string)
 		e.reason, _ = m["reason"].(string)
+		e.creates, _ = m["creates"].(bool)
+		e.outcome, _ = m["outcome"].(string)
+		e.evidence, _ = m["evidence_digest"].(string)
+		e.resolution, _ = m["resolution_digest"].(string)
+		e.resolver, _ = m["resolver_approval_digest"].(string)
+		if _, has := m["creates"]; has && !e.creates {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: creates is present but not true", n)
+		}
+		if st != "RESOLVED" && (e.outcome != "" || e.evidence != "" || e.resolution != "" || e.resolver != "") {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: resolution members on a state that is not RESOLVED", n)
+		}
+		if st != "RESERVED" && e.creates {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the creates mark is only for RESERVED", n)
+		}
 		if s, ok := ledgerInt(m, "status"); ok {
 			e.status = int(s)
 		}
@@ -87,14 +109,45 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			if _, held := busy[e.target]; held {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the target is already reserved", n)
 			}
+			if _, held := blocked[e.target]; held {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the target is reserved while an UNCERTAIN write on it is not resolved", n)
+			}
+			if _, held := occupied[e.target]; held {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the target is reserved while an earlier create occupies it", n)
+			}
 			state[e.approval] = st
 			busy[e.target] = e.approval
+			creates[e.approval] = e.creates
 		case "COMPLETED", "UNCERTAIN":
 			if state[e.approval] != "RESERVED" {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a transition for an approval that is not reserved", n)
 			}
 			state[e.approval] = st
 			delete(busy, e.target)
+			if st == "UNCERTAIN" {
+				blocked[e.target] = e.approval
+			} else if creates[e.approval] && e.status >= 200 && e.status < 300 {
+				occupied[e.target] = e.approval
+			}
+		case "RESOLVED":
+			if state[e.approval] != "UNCERTAIN" || blocked[e.target] != e.approval {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a resolution for an approval that is not UNCERTAIN", n)
+			}
+			if e.outcome != "EFFECTED" && e.outcome != "NOT_EFFECTED" {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a resolution needs the outcome EFFECTED or NOT_EFFECTED", n)
+			}
+			if !approvalid.ValidDigest(e.evidence) || !approvalid.ValidDigest(e.resolution) || !approvalid.ValidDigest(e.resolver) {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a resolution needs the digests of its evidence, document and resolver", n)
+			}
+			if _, seen := state[e.resolver]; seen {
+				return nil, nil, refuse(ReasonApprovalReused, "entry %d: the resolver approval was already used", n)
+			}
+			state[e.approval] = st
+			state[e.resolver] = "RESOLVER_USED"
+			delete(blocked, e.target)
+			if e.outcome == "EFFECTED" && creates[e.approval] {
+				occupied[e.target] = e.approval
+			}
 		default:
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: unknown state", n)
 		}
