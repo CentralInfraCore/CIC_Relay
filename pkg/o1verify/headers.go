@@ -1,6 +1,5 @@
 package o1verify
 
-
 import (
 	"bytes"
 	"encoding/json"
