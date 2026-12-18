@@ -3,6 +3,7 @@ package o1verify
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -296,4 +297,46 @@ func TestTheSelectUniqueRuleIsParsedStrictly(t *testing.T) {
 	assert.False(t, ok, "a state rule with a require")
 	_, ok = parseProfile([]byte(head + `{"field":"f","from":"a","rule":"rename"}]}`))
 	assert.True(t, ok, "a state rule alone")
+}
+
+// The module's correspondence documents (cic-module-oracle-cloud, module/correspondence), copied byte for byte. The module's own
+// test holds the same two digests: a document changed on one side only fails that side's test.
+const (
+	moduleVCNProfileDigest      = "sha256:81d5c26b320b1d9cb80714a0eaee958d2e2595e1fb91d4f2b2a96592889b5e65"
+	moduleInstanceProfileDigest = "sha256:7ea0b0b5d11f2f472d4c5cfff31d8bc1cacf86715a4d98a8016d3e01e025b859"
+)
+
+func moduleProfile(t *testing.T, name string) []byte {
+	raw, err := os.ReadFile("testdata/module-profiles/" + name + ".json")
+	require.NoError(t, err)
+	return raw
+}
+
+func TestTheModulesCorrespondenceDocumentsAreTheProfilesTheOperatorPins(t *testing.T) {
+	for name, digest := range map[string]string{"vcn": moduleVCNProfileDigest, "instance": moduleInstanceProfileDigest} {
+		raw := moduleProfile(t, name)
+		assert.Equal(t, digest, sha(raw), name+": the copy is not the module's document, or the pin is stale")
+		p, ok := parseProfile(raw)
+		require.True(t, ok, name+" is a profile the verifier reads")
+		assert.Equal(t, []string{"observe"}, p.Operations)
+		assert.NotEmpty(t, p.ResourceKind)
+		assert.NotEmpty(t, p.Projection)
+	}
+}
+
+func TestTheModulesInstanceProfileDerivesTheSubnetFromAProvenSinglePage(t *testing.T) {
+	list := `[` + relList(originRes, "ATTACHING", 1, "ocid1.subnet.oc1..new") + `,` + relList(originRes, "ATTACHED", 0, relSubnet) + `]`
+	build := func(headers http.Header, observed bool, subnet string) *originCase {
+		c := relCase(t, list, headers, observed)
+		c.profiles = [][]byte{moduleProfile(t, "instance")}
+		c.result = `{"state":` + originBody + `,"effective_config":{"compartmentId":"` + originScope + `","displayName":"prod"` + subnet + `},"provider_metadata":{"resource_id":"x"}}`
+		return c
+	}
+	with := `,"subnetId":"` + relSubnet + `"`
+	got := build(onePage(), true, with).run()
+	assert.Empty(t, got.effective.reason, "the module's own rule, applied by the verifier to the recorded list")
+	assert.True(t, got.effective.checked)
+	assert.Equal(t, ReasonEffectiveConfigMismatch, build(onePage(), true, "").run().effective.reason, "a module that left the proven subnet out")
+	assert.Equal(t, ReasonListNotComplete, build(http.Header{"Opc-Next-Page": {"p2"}}, true, with).run().effective.reason)
+	assert.Equal(t, ReasonHeaderUnobservable, build(nil, false, with).run().effective.reason)
 }

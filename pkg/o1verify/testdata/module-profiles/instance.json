@@ -1,0 +1,63 @@
+{
+  "kind": "CICEffectiveConfigProfileV1",
+  "resource_kind": "cic:compute:instance",
+  "doc": "The compute instance's effective configuration: the contract's fields as the read state has them, plus subnetId, which OCI does not read back from the instance and keeps in the VNIC attachment instead. The subnet is the provider coordinate of the instance's primary VNIC and is derived only from a list read that is proven to be one page (no opc-next-page); the unique live (ATTACHED) attachment of this instance must also be the primary one (nicIndex 0) and name a subnet OCID. It is the provider coordinate, not the model's logical subnet reference.",
+  "operations": [
+    "observe"
+  ],
+  "projection": [
+    "agentConfig",
+    "availabilityConfig",
+    "availabilityDomain",
+    "capacityReservationId",
+    "clusterPlacementGroupId",
+    "compartmentId",
+    "computeClusterId",
+    "createVnicDetails",
+    "dedicatedVmHostId",
+    "definedTags",
+    "displayName",
+    "extendedMetadata",
+    "faultDomain",
+    "freeformTags",
+    "hostnameLabel",
+    "imageId",
+    "instanceConfigurationId",
+    "instanceOptions",
+    "ipxeScript",
+    "isAIEnterpriseEnabled",
+    "isPvEncryptionInTransitEnabled",
+    "launchOptions",
+    "launchVolumeAttachments",
+    "licensingConfigs",
+    "metadata",
+    "placementConstraintDetails",
+    "platformConfig",
+    "preemptibleInstanceConfig",
+    "securityAttributes",
+    "shape",
+    "shapeConfig",
+    "sourceDetails",
+    "subnetId",
+    "timeMaintenanceRebootDue",
+    "updateOperationConstraint"
+  ],
+  "derivations": [
+    {
+      "field": "subnetId",
+      "rule": "select-unique",
+      "read": "observe-attachments",
+      "where": {
+        "instanceId": "$resource_id",
+        "lifecycleState": "ATTACHED"
+      },
+      "require": {
+        "nicIndex": 0
+      },
+      "pick": "subnetId",
+      "pattern": "^ocid1\\.subnet\\.",
+      "single_page_header": "opc-next-page",
+      "doc": "OCI keeps the instance-subnet relation in the VNIC attachment. Without a proven single page the list is not shown to be the whole, and no relation is reported."
+    }
+  ]
+}
