@@ -387,7 +387,8 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 		}
 	}
 	// 3. the signing profile builds the canonical string; the date is the host's.
-	date := e.cfg.Now().UTC().Format(http.TimeFormat)
+	now := e.cfg.Now().UTC()
+	date := now.Format(http.TimeFormat)
 	guestHeaders := map[string]string{}
 	for k, v := range rq.Headers {
 		guestHeaders[strings.ToLower(k)] = v
@@ -401,6 +402,11 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	sig, err := key.Signer.Sign(ctx, prep.StringToSign)
 	if err != nil {
 		return fail(CodeSignerError, "signer failed", nil)
+	}
+	// the member is written only once a signature exists: a failed profile or Vault call leaves none
+	if e.cfg.Policy.RecordSignedAt {
+		signed := now.Format(time.RFC3339)
+		rec.SignedAt = &signed
 	}
 	// 5. controlled HTTP.
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(lim.TimeoutMS)*time.Millisecond)

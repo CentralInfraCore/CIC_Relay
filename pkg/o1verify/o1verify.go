@@ -397,6 +397,17 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 			}
 			b.WriteString("intent." + f + "=" + sv + "\n")
 		}
+		// written only by a policy that records it; a record without the member digests as before
+		if v, ok := walk(r, "signed_at"); ok {
+			sv, err := scalar(v, ok)
+			if err != nil {
+				return "", fmt.Errorf("record %d: signed_at: %v", want, err)
+			}
+			if !validSignedAt(sv) {
+				return "", fmt.Errorf("record %d: signed_at is not RFC 3339 in UTC", want)
+			}
+			b.WriteString("signed_at=" + sv + "\n")
+		}
 		lines = append(lines, fmt.Sprintf("%d:%s", want, sha([]byte(b.String()))))
 	}
 	return sha([]byte(strings.Join(lines, "\n") + "\n")), nil
@@ -603,4 +614,10 @@ func finish(res *Result, opt Options) Result {
 	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
+}
+
+// validSignedAt accepts only the form the host writes: RFC 3339, UTC, second precision.
+func validSignedAt(s string) bool {
+	t, err := time.Parse(time.RFC3339, s)
+	return err == nil && t.UTC().Format(time.RFC3339) == s && strings.HasSuffix(s, "Z")
 }

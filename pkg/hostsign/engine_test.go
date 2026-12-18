@@ -618,3 +618,74 @@ func TestPolicyValidateAndDigest(t *testing.T) {
 	assert.NotEqual(t, a.Digest(), b.Digest())
 	_ = bytes.MinRead
 }
+
+// the signing time: written by the host under a policy that records it, in the form the verifier accepts, equal to the
+// instant of the request's date header, and absent (the record's bytes unchanged) under a policy that does not.
+func TestSignedAtIsTheHostSigningTime(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Policy.RecordSignedAt = true })
+	resp, _ := r.do(t, baseReq())
+	require.Equal(t, "completed", resp.Outcome)
+	rec := r.e.Log().Records()[0]
+	require.NotNil(t, rec.SignedAt)
+	assert.Equal(t, "2026-11-27T12:00:00Z", *rec.SignedAt)
+	assert.Equal(t, "Fri, 27 Nov 2026 12:00:00 GMT", r.dc.got.Header.Get("date"), "the same instant as the signed date header")
+	raw, err := json.Marshal(rec)
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"signed_at":"2026-11-27T12:00:00Z"`)
+}
+
+func TestWithoutTheRecordingPolicyTheRecordIsAsBefore(t *testing.T) {
+	r := newRig(t, nil)
+	_, _ = r.do(t, baseReq())
+	rec := r.e.Log().Records()[0]
+	assert.Nil(t, rec.SignedAt)
+	raw, err := json.Marshal(rec)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "signed_at")
+	bytesNow, err := RecordBytes(rec)
+	require.NoError(t, err)
+	assert.NotContains(t, string(bytesNow), "signed_at")
+}
+
+func TestSignedAtIsRecordedForADeniedRequestOnlyIfSigned(t *testing.T) {
+	r := newRig(t, func(c *Config) { c.Policy.RecordSignedAt = true })
+	req := baseReq()
+	sub(req, "request")["method"] = "DELETE"
+	resp, _ := r.do(t, req)
+	require.Equal(t, "denied", resp.Outcome)
+	assert.Nil(t, r.e.Log().Records()[0].SignedAt, "a denied request was never signed")
+}
+
+// the four outcomes around the signature: the member exists exactly when a signature was produced.
+func TestSignedAtExistsExactlyWhenASignatureWasProduced(t *testing.T) {
+	rec := func(r *rig) Record { recs := r.e.Log().Records(); return recs[len(recs)-1] }
+	on := func(c *Config) { c.Policy.RecordSignedAt = true }
+
+	r := newRig(t, on)
+	req := baseReq()
+	sub(req, "request")["method"] = "DELETE"
+	resp, _ := r.do(t, req)
+	require.Equal(t, "denied", resp.Outcome)
+	assert.Nil(t, rec(r).SignedAt, "policy refusal: no signature")
+	r.assertNothingLeft(t)
+
+	r = newRig(t, on)
+	r.sg.err = errors.New("vault down")
+	resp, _ = r.do(t, baseReq())
+	require.Equal(t, "failed", resp.Outcome)
+	assert.Equal(t, CodeSignerError, resp.Failure.Code)
+	assert.Nil(t, rec(r).SignedAt, "failed Vault signature: no signature")
+
+	r = newRig(t, on)
+	r.dc.err = errors.New("connection reset")
+	resp, _ = r.do(t, baseReq())
+	require.Equal(t, "failed", resp.Outcome)
+	assert.Equal(t, CodeTransportError, resp.Failure.Code)
+	require.NotNil(t, rec(r).SignedAt, "signed, send failed: the signature exists")
+	assert.Equal(t, "2026-11-27T12:00:00Z", *rec(r).SignedAt)
+
+	r = newRig(t, on)
+	resp, _ = r.do(t, baseReq())
+	require.Equal(t, "completed", resp.Outcome)
+	require.NotNil(t, rec(r).SignedAt)
+}

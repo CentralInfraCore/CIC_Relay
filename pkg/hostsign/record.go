@@ -36,6 +36,10 @@ type Record struct {
 	ProfileDigest        string       `json:"profile_digest"`
 	SigningProfileDigest string       `json:"signing_profile_digest"`
 	Intent               RecordIntent `json:"intent"`
+	// SignedAt is the host clock's time at which the request was signed, RFC 3339 in UTC: the instant the request's date
+	// header names. It is not evidence that the request was sent or received. Written only under a policy with record_signed_at; absent, the record's bytes are what they were before the
+	// member existed. It is the relay's own clock, not an independent time.
+	SignedAt *string `json:"signed_at,omitempty"`
 }
 
 // ErrSeqGapOrOrder is returned by InteractionsDigest for a list that is not contiguous from 0.
@@ -79,6 +83,9 @@ func RecordBytes(r Record) ([]byte, error) {
 		{"profile_digest", r.ProfileDigest}, {"signing_profile_digest", r.SigningProfileDigest},
 		{"intent.operation", r.Intent.Operation}, {"intent.resource_id", r.Intent.ResourceID},
 		{"intent.binding_digest", r.Intent.BindingDigest},
+	}
+	if r.SignedAt != nil {
+		pairs = append(pairs, [2]string{"signed_at", *r.SignedAt})
 	}
 	var b strings.Builder
 	for _, kv := range pairs {

@@ -29,6 +29,8 @@ const (
 	ReasonNoSendRecord = "NO_SEND_RECORD"
 	// ReasonSendPolicyNotPinned: the policy the read was made under is not one the operator pinned.
 	ReasonSendPolicyNotPinned = "SEND_POLICY_NOT_PINNED"
+	// ReasonSignedAtMissing: the pinned policy records the signing time, and the record has none or a malformed one.
+	ReasonSignedAtMissing = "SIGNED_AT_MISSING"
 	// ReasonRealizationNotPinned: the two steps do not name one realization context the operator pinned.
 	ReasonRealizationNotPinned = "REALIZATION_NOT_PINNED"
 	// ReasonEvidenceNotRetained: the policy, the context or the raw response is not in the evidence.
@@ -205,6 +207,13 @@ func requested(policyBytes []byte, c realization.Context, record map[string]any,
 	}
 	if c.ScopeID != o.scope {
 		return ReasonScopeMismatch
+	}
+	// a pinned policy that records the signing time requires it in the record, in the form the host writes
+	if p.RecordSignedAt {
+		at, ok := record["signed_at"].(string)
+		if !ok || !validSignedAt(at) {
+			return ReasonSignedAtMissing
+		}
 	}
 	return ""
 }

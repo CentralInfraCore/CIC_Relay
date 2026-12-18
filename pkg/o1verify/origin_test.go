@@ -112,6 +112,20 @@ func TestAnObservationOfTheRecordedResponseIsBound(t *testing.T) {
 	assert.Equal(t, []string{"realization_context=" + realization.Digest([]byte(c.context)), "send_policy=" + c.policy.Digest()}, got.basis)
 }
 
+// positive control of the signed_at cases: the same recording policy with a well-formed member binds.
+func TestARecordingPolicyWithAWellFormedSignedAtBinds(t *testing.T) {
+	c := goodOrigin()
+	c.policy.RecordSignedAt = true
+	c.record["signed_at"] = "2026-12-11T19:00:06Z"
+	assert.Empty(t, c.run().reason)
+}
+
+// a policy that does not record the time does not require it (the evidence made before the member existed).
+func TestAPolicyThatDoesNotRecordTheTimeDoesNotRequireIt(t *testing.T) {
+	c := goodOrigin()
+	assert.Empty(t, c.run().reason)
+}
+
 func TestEveryBrokenLinkLeavesTheObservationUnbound(t *testing.T) {
 	foreign := strings.Replace(originBody, `"prod"`, `"other"`, 1)
 	cases := map[string]struct {
@@ -155,6 +169,19 @@ func TestEveryBrokenLinkLeavesTheObservationUnbound(t *testing.T) {
 		"the reading step was not allowed": {func(c *originCase) {
 			c.sendStep["outcome"] = map[string]any{"execution": "SUCCEEDED", "authorization": "DENIED"}
 		}, ReasonNoSendRecord},
+		"a recording policy and no signed_at": {func(c *originCase) { c.policy.RecordSignedAt = true }, ReasonSignedAtMissing},
+		"a signed_at that is no text": {func(c *originCase) {
+			c.policy.RecordSignedAt = true
+			c.record["signed_at"] = json.Number("1")
+		}, ReasonSignedAtMissing},
+		"a signed_at with a space": {func(c *originCase) {
+			c.policy.RecordSignedAt = true
+			c.record["signed_at"] = "2026-12-11 19:00:06"
+		}, ReasonSignedAtMissing},
+		"a signed_at with an offset": {func(c *originCase) {
+			c.policy.RecordSignedAt = true
+			c.record["signed_at"] = "2026-12-11T20:00:06+01:00"
+		}, ReasonSignedAtMissing},
 		"an unpinned send policy":            {func(c *originCase) { c.pinPolicy = false }, ReasonSendPolicyNotPinned},
 		"an unpinned context":                {func(c *originCase) { c.pinContext = false }, ReasonRealizationNotPinned},
 		"two contexts in one workflow":       {func(c *originCase) { c.evalContext = "sha256:" + strings.Repeat("0", 64) }, ReasonRealizationNotPinned},

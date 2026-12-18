@@ -67,8 +67,11 @@ type Policy struct {
 	ResponseHeaderAllowlist []string                   `json:"response_header_allowlist"`
 	// ObservationOnly makes the policy an observation profile: no method but GET/HEAD leaves the
 	// host, whatever the operations list allows.
-	ObservationOnly bool   `json:"observation_only"`
-	Limits          Limits `json:"limits"`
+	ObservationOnly bool `json:"observation_only"`
+	// RecordSignedAt makes the host write the time of a signed request into its record. Omitted when false, so the
+	// digest of a policy without it is unchanged.
+	RecordSignedAt bool   `json:"record_signed_at,omitempty"`
+	Limits         Limits `json:"limits"`
 }
 
 var (
