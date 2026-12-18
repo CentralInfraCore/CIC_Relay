@@ -60,7 +60,8 @@ const (
 	ClaimCorrespondence = "provider_correspondence"
 	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
 	ClaimObservationResponse = "observation_response_binding"
-	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
+	// ClaimEffectiveConfig: the effective configuration of the observation is the one a pinned profile gives from the recorded
+	// response: its declared fields copied, the others derived by the profile's rules, and nothing else.
 	ClaimEffectiveConfig = "observation_effective_config"
 	// ClaimResponseHeaders: response header values of the observation (etag, request id) are the provider's.
 	ClaimResponseHeaders = "observation_response_headers"
@@ -129,6 +130,16 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 			observation = open(ClaimObservationResponse, true, origin.reason)
 		}
 	}
+	effective := open(ClaimEffectiveConfig, false, ReasonNoCheck)
+	if observation.Status == ClaimEstablished && origin.effective.checked {
+		effective = fromEvaluation(ClaimEffectiveConfig)
+		effective.Mandatory = false
+		if origin.effective.reason == "" {
+			effective.Basis = origin.effective.basis
+		} else {
+			effective = open(ClaimEffectiveConfig, false, origin.effective.reason)
+		}
+	}
 	admission := fromEvaluation(ClaimSchemaAdmission)
 	if admission.Status == ClaimEstablished && schemas.reason != "" {
 		admission = open(ClaimSchemaAdmission, true, schemas.reason)
@@ -174,7 +185,7 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		authored(ClaimGrammarRelease, material.grammar),
 		open(ClaimClientBytes, false, ReasonNoRawEvidence),
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),
-		open(ClaimEffectiveConfig, false, ReasonNoCheck),
+		effective,
 		open(ClaimResponseHeaders, false, ReasonNoCheck),
 		open(ClaimObservationTime, false, ReasonNoCheck),
 		open(ClaimProviderAttestation, false, ReasonNeverClaimed),

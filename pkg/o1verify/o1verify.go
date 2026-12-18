@@ -168,6 +168,9 @@ type Options struct {
 	// AcceptedRealizationContexts are the realization context digests the operator pinned (ORIGIN-1); none: no observation
 	// is bound.
 	AcceptedRealizationContexts []string
+	// AcceptedEffectiveConfigProfiles are the digests of the effective-configuration profiles the operator pinned; none: the
+	// effective configuration is not checked (and its claim says so).
+	AcceptedEffectiveConfigProfiles []string
 	// AcceptedStepTexts are the sha256:<hex> digests of the step texts the operator accepts as a data flow (IC-9); none: no
 	// input composition is established.
 	AcceptedStepTexts []string

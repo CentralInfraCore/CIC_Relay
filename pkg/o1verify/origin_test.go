@@ -54,6 +54,8 @@ type originCase struct {
 	pinContext  bool
 	scope       string
 	resource    string
+	// profiles are effective-configuration profile documents the operator pinned and the evidence retains
+	profiles [][]byte
 	// after changes the evidence once it is complete
 	after func(c *originCase, ev originEvidence)
 }
@@ -89,12 +91,18 @@ func (c *originCase) run() observationOrigin {
 		c.evalContext = contextDigest
 	}
 	ev := originEvidence{c.policy.Digest(): policy, contextDigest: []byte(c.context), sha([]byte(c.body)): []byte(c.body)}
+	for _, raw := range c.profiles {
+		ev[sha(raw)] = raw
+	}
 	if c.after != nil {
 		c.after(c, ev)
 	}
 	c.sendStep["references"] = map[string]any{"execution_context": map[string]any{"digest": "send"}, "host_interactions": map[string]any{"digest": "list"}}
 	opt := Options{Evidence: ev, HostInteractions: map[string][]map[string]any{"list": {c.record}},
 		ExecutionContexts: map[string]map[string]any{"send": {"realization_context_digest": contextDigest}, "eval": {"realization_context_digest": c.evalContext}}}
+	for _, raw := range c.profiles {
+		opt.AcceptedEffectiveConfigProfiles = append(opt.AcceptedEffectiveConfigProfiles, sha(raw))
+	}
 	if c.pinPolicy {
 		opt.AcceptedSendPolicies = []string{c.policy.Digest()}
 	}

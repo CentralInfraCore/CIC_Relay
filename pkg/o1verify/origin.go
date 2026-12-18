@@ -64,6 +64,8 @@ type observed struct {
 type observationOrigin struct {
 	reason string
 	basis  []string
+	// effective is the outcome of the check of the effective configuration, made only for a bound observation.
+	effective effectiveOutcome
 }
 
 // bindObservations binds the observation of every evaluated step; one that has none to bind is not bound.
@@ -72,15 +74,25 @@ func bindObservations(steps []any, opt Options, evaluated []int, observations []
 		return observationOrigin{reason: ReasonNoSendRecord}
 	}
 	var basis []string
+	var effective effectiveOutcome
 	for _, o := range observations {
-		pins, reason := bindObservation(steps, opt, o)
+		pins, reason, eff := bindObservation(steps, opt, o)
 		if reason != "" {
 			return observationOrigin{reason: reason}
 		}
 		basis = append(basis, pins...)
+		if eff.checked {
+			effective.checked = true
+			if effective.reason == "" {
+				effective.reason = eff.reason
+			}
+			effective.basis = append(effective.basis, eff.basis...)
+		}
 	}
 	slices.Sort(basis)
-	return observationOrigin{basis: slices.Compact(basis)}
+	slices.Sort(effective.basis)
+	effective.basis = slices.Compact(effective.basis)
+	return observationOrigin{basis: slices.Compact(basis), effective: effective}
 }
 
 // latestRead finds the last answered read of the object that an earlier successful, allowed step recorded; the observation
@@ -136,59 +148,64 @@ func document(raw []byte) (map[string]any, bool) {
 }
 
 // bindObservation binds one observation and returns the pins used, or the reason it is not bound.
-func bindObservation(steps []any, opt Options, o observed) ([]string, string) {
+func bindObservation(steps []any, opt Options, o observed) ([]string, string, effectiveOutcome) {
 	step, record := latestRead(steps, opt, o)
 	if record == nil {
-		return nil, ReasonNoSendRecord
+		return nil, ReasonNoSendRecord, effectiveOutcome{}
 	}
 	if status, ok := record["status"].(json.Number); !ok || status.String() != "200" {
-		return nil, ReasonNoSendRecord
+		return nil, ReasonNoSendRecord, effectiveOutcome{}
 	}
 	policyDigest := str(record, "policy_digest")
 	if !slices.Contains(opt.AcceptedSendPolicies, policyDigest) {
-		return nil, ReasonSendPolicyNotPinned
+		return nil, ReasonSendPolicyNotPinned, effectiveOutcome{}
 	}
 	sendCtx := opt.ExecutionContexts[str(step, "references.execution_context.digest")]
 	evalStep, _ := steps[o.pos].(map[string]any)
 	contextDigest := str(sendCtx, "realization_context_digest")
 	if contextDigest != str(opt.ExecutionContexts[str(evalStep, "references.execution_context.digest")], "realization_context_digest") ||
 		!slices.Contains(opt.AcceptedRealizationContexts, contextDigest) {
-		return nil, ReasonRealizationNotPinned
+		return nil, ReasonRealizationNotPinned, effectiveOutcome{}
 	}
 	policyBytes, reason := retained(opt, policyDigest)
 	if reason != "" {
-		return nil, reason
+		return nil, reason, effectiveOutcome{}
 	}
 	contextBytes, reason := retained(opt, contextDigest)
 	if reason != "" {
-		return nil, reason
+		return nil, reason, effectiveOutcome{}
 	}
 	admitted, err := realization.Admit(contextBytes, contextDigest)
 	if err != nil {
-		return nil, ReasonTargetMismatch
+		return nil, ReasonTargetMismatch, effectiveOutcome{}
 	}
 	if reason := requested(policyBytes, admitted.Context, record, o); reason != "" {
-		return nil, reason
+		return nil, reason, effectiveOutcome{}
 	}
 	body, reason := retained(opt, str(record, "response_body_sha256"))
 	if reason != "" {
-		return nil, reason
+		return nil, reason, effectiveOutcome{}
 	}
 	answer, ok := document(body)
 	result, readable := document(o.result)
 	if !ok || !readable {
-		return nil, ReasonDuplicateKey
+		return nil, ReasonDuplicateKey, effectiveOutcome{}
 	}
 	if str(answer, "id") != o.resourceID {
-		return nil, ReasonTargetMismatch
+		return nil, ReasonTargetMismatch, effectiveOutcome{}
 	}
 	if str(answer, "compartmentId") != o.scope {
-		return nil, ReasonScopeMismatch
+		return nil, ReasonScopeMismatch, effectiveOutcome{}
 	}
 	if !reflect.DeepEqual(result["state"], any(answer)) {
-		return nil, ReasonStateMismatch
+		return nil, ReasonStateMismatch, effectiveOutcome{}
 	}
-	return []string{"realization_context=" + contextDigest, "send_policy=" + policyDigest}, ""
+	pins := []string{"realization_context=" + contextDigest, "send_policy=" + policyDigest}
+	if len(opt.AcceptedEffectiveConfigProfiles) == 0 {
+		return pins, "", effectiveOutcome{}
+	}
+	reason, basis := checkEffective(opt, str(record, "intent.operation"), body, o.result)
+	return pins, "", effectiveOutcome{checked: true, reason: reason, basis: basis}
 }
 
 // requested checks that the recorded request is the pinned policy's read of the requested object, inside the pinned context,
