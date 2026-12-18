@@ -23,6 +23,8 @@ objects:
   implements: []
   references:
   - cabinet.ProofTrace
+  - cabinet.ProofStatus
+  - cabinet.EvidenceV2Status
 - name: repoCIHandler
   kind: method
   receiver: relayServer
@@ -32,8 +34,6 @@ objects:
   - uuid.New
   - logrus.Fields
   - cabinet.SetPayload
-  - cabinet.IsUnauthorized
-  - cabinet.IsTimeout
   calls:
   - Close
   - Encode
@@ -42,10 +42,7 @@ objects:
   - Set
   - Setx
   - String
-  - Warn
   - WithError
   - WithField
   - WithFields
-  - cabinet.IsTimeout
-  - cabinet.IsUnauthorized
   - uuid.New

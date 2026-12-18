@@ -1,0 +1,186 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TestStepAuthority_AnObserveStepCannotSendAWrite
+  kind: func
+  description: ''
+  references:
+  - hostsign.CodeStepOperation
+  - hostsign.CodeStepEffect
+  - require.NoError
+  - assert.Nil
+  - require.NotNil
+  - require.Len
+  - assert.Equal
+  - assert.Empty
+  - o1verify.VerdictVerified
+  calls:
+  - assert.Empty
+  - assert.Equal
+  - assert.Nil
+  - require.Len
+  - require.NoError
+  - require.NotNil
+- name: TestStepAuthority_AnUnauthenticatedCallerCausesNoProviderEffect
+  kind: func
+  description: ''
+  references:
+  - assert.True
+  - cabinet.IsUnauthorized
+  - assert.Nil
+  - assert.NotEqual
+  - o1verify.AcceptanceAccepted
+  calls:
+  - assert.Nil
+  - assert.NotEqual
+  - assert.True
+  - cabinet.IsUnauthorized
+- name: TestStepAuthority_SignAndActuateReachNothing
+  kind: func
+  description: A real guest of a verified module, run outside an authorized step,
+    gets nothing through any cic-flow call; sign and actuate get nothing even inside
+    one.
+  references:
+  - hostsign.WithStepAuthority
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalWrite
+  - hostsign.BoundarySignSend
+  - api.Module
+  - require.Positive
+  - assert.Contains
+  - assert.Nil
+  calls:
+  - assert.Contains
+  - assert.Nil
+  - hostsign.WithStepAuthority
+  - require.Positive
+- name: TestStepAuthority_GitNeedsTheEffectOfItsCall
+  kind: func
+  description: ''
+  references:
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalRead
+  - hostsign.EffectExternalWrite
+  - hostsign.EffectLocal
+  - assert.False
+  - assert.Equal
+  - assert.True
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.True
+- name: TestStepAuthority_SetWithoutATokenCausesNoProviderEffect
+  kind: func
+  description: 'The same through the HTTP API: /set without a token is refused for
+    a provider workflow before anything is signed or sent; with the token the same
+    call goes out.'
+  references:
+  - require.True
+  - cabinet.IsUnauthorized
+  - logrus.New
+  - cabinet.SetPayload
+  - require.NoError
+  - assert.Equal
+  - assert.Nil
+  - require.NotNil
+  calls:
+  - ServeHTTP
+  - Set
+  - SetOutput
+  - String
+  - assert.Equal
+  - assert.Nil
+  - cabinet.IsUnauthorized
+  - logrus.New
+  - require.NoError
+  - require.NotNil
+  - require.True
+- name: TestStepAuthority_TheHTTPCapabilityIsProtected
+  kind: func
+  description: 'The native http capability sends to an external system and binds no
+    step effect: an unauthenticated caller never reaches it.'
+  references:
+  - assert.Contains
+  calls:
+  - assert.Contains
+- name: TestStepAuthority_AGitCallOfAnAuthorizedStepReachesNothing
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - cabinet.ParseProfile
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - cabinet.NewModuleProfileBinding
+  - cabinet.ProfileDigest
+  - cabinet.PinnedProfile
+  - logrus.New
+  - cabinet.NewMemModuleStore
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithGenericDispatch
+  - cabinet.WithEffectPolicy
+  - cabinet.EffectLocal
+  - cabinet.EffectExternalRead
+  - cabinet.WithPayloadValidator
+  - cabinet.WithRealizationContext
+  - cabinet.WithProtectedModules
+  - cabinet.WithTraceV2
+  - cabinet.ProofArtifactV2
+  - cabinet.ModuleProfileBinding
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - cabinet.SetPayload
+  - assert.Empty
+  - assert.Zero
+  - assert.Equal
+  - o1verify.VerdictVerified
+  calls:
+  - Checksum
+  - Close
+  - ID
+  - Put
+  - PutWorkflow
+  - SetModuleProfile
+  - Setx
+  - assert.Empty
+  - assert.Equal
+  - assert.Zero
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewModuleProfileBinding
+  - cabinet.NewWorkflow
+  - cabinet.ParseProfile
+  - cabinet.ProfileDigest
+  - cabinet.WithEffectPolicy
+  - cabinet.WithGenericDispatch
+  - cabinet.WithPayloadValidator
+  - cabinet.WithPrincipal
+  - cabinet.WithProtectedModules
+  - cabinet.WithRealizationContext
+  - cabinet.WithTraceV2
+  - logrus.New
+  - require.NoError
+- name: gitStepModuleYAML
+  kind: const
+  description: 'A module that is granted git.fetch, run as the observe step of an
+    authenticated caller through the production wiring and recorder: the call is the
+    effect the step may have, and it still reaches nothing.'
+  references: []

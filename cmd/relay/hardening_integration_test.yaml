@@ -98,6 +98,7 @@ objects:
   - cabinet.WithRecorder
   - recorder.NewWorkflowRecorder
   - cabinet.WithEvidenceRequired
+  - cabinet.WithEffectFreeNative
   - cabinet.WithProtectedModules
   - cabinet.NewModuleDescriptor
   - cabinet.BaseBlock
@@ -120,6 +121,7 @@ objects:
   - cabinet.NewMemWorkflowStore
   - cabinet.NewModuleDescriptor
   - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
   - cabinet.WithEvidenceRequired
   - cabinet.WithProtectedModules
   - cabinet.WithRecorder

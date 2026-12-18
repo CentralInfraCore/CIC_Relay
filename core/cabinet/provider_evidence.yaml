@@ -1,0 +1,36 @@
+---
+package: cabinet
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: providerComponent
+  kind: method
+  receiver: cabinetService
+  description: 'providerComponent says whether the component is bound to an ABI profile:
+    only such a step can be given an external effect.'
+  references: []
+  calls:
+  - RLock
+  - RUnlock
+- name: refuseUnrecordableProvider
+  kind: method
+  receiver: cabinetService
+  description: 'refuseUnrecordableProvider refuses, before any step runs, a workflow
+    with a provider step when what it does could not be recorded: ProofTrace V2 recording
+    must be on; where evidence is required, a recorder too; and every step must have
+    the executed identity without which no artifact of the run is built. That storing
+    the artifact will succeed cannot be checked in advance; Setx reports it afterwards.'
+  references: []
+  calls:
+  - ExecutedIdentity
+  - ID
+  - cabinetService.GetModule
+- name: CodeEvidenceNotRecordable
+  kind: const
+  description: CodeEvidenceNotRecordable is the refusal, before the first step, of
+    a workflow with a provider step whose execution could not be recorded.
+  references: []

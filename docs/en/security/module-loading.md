@@ -55,7 +55,7 @@ An unsigned module that is admitted by the opt-in:
 
 ## 5. What the host surface is
 
-Signed or not, a loaded module can only import the host modules the relay registers: `git`, `cic-flow` and WASI. A test (`TestHostSurface_MatchesThePolicyTable`) enumerates them from the production wiring and compares every function with a reviewed table. It fails when a function appears that the table does not classify, when a classified one disappears, and when a host module is registered in a way the enumeration cannot see. A new host function therefore needs a deliberate, reviewed edit of that table.
+Signed or not, a loaded module can only import the host modules the relay registers: `git`, `cic-flow`, `cic-eval` and WASI. A test (`TestHostSurface_MatchesThePolicyTable`) enumerates them from the production wiring and compares every function with a reviewed table. It fails when a function appears that the table does not classify, when a classified one disappears, and when a host module is registered in a way the enumeration cannot see. A new host function therefore needs a deliberate, reviewed edit of that table.
 
 ## 6. Behaviour changes
 

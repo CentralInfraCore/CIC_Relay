@@ -48,9 +48,14 @@ objects:
   kind: func
   description: ''
   references:
+  - hostsign.WithStepAuthority
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalWrite
+  - hostsign.BoundarySignSend
   - require.Positive
   - require.NoError
   calls:
+  - hostsign.WithStepAuthority
   - require.NoError
   - require.Positive
 - name: TestSend_ThroughRegistryAndHostFunction

@@ -1,0 +1,16 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestStepDenial
+  kind: func
+  description: 'Every combination of authority, method and body: only a write step
+    sends anything but a body-less read.'
+  references: []
+  calls: []

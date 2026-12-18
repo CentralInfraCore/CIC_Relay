@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"time"
 
 	"centralrelay/pkg/strictjson"
@@ -35,15 +36,16 @@ const (
 	ProtocolLegacy = 1
 	// ProtocolV2 is protocol 2.
 	ProtocolV2 = 2
-	// VerdictSchemaVersionV2 is the verdict_schema_version of a protocol 2 verdict, exactly (cic-primitive-engine docs/EVAL-CLI.md,
-	// contract 0.3.0: protocol 1 writes 3, protocol 2 writes 4). Another number is refused, never "at least".
-	VerdictSchemaVersionV2 = 4
 	// PathSchemeV2 is the path grammar a protocol 2 answer must echo.
 	PathSchemeV2 = "cic-path/1"
 	// IdentitySchemeV2 is the element identity a protocol 2 answer must echo.
 	IdentitySchemeV2 = "cic-elemid/1"
 	// ProfilePoC is the numeric profile a protocol 2 answer must echo.
 	ProfilePoC = "cic-poc-numeric/1"
+	// VerdictSchemaVersion is the one protocol 2 verdict contract that is accepted, of a run and of a recorded answer alike
+	// (evaluator 0.3.0). Evidence of an earlier contract is not accepted by this code: it is verified with the verifier of its
+	// time. There is no fallback to another version.
+	VerdictSchemaVersion = 4
 )
 
 // Codes of every refusal, stable for callers and for the audit trail.
@@ -367,6 +369,10 @@ func (c *Client) accept(request, raw []byte, exit int) (*Result, error) {
 	if err := strictjson.Scan(bytes.TrimRight(raw, "\n"), envelopeShape(c.cfg.Protocol)); err != nil {
 		return nil, fail(CodeMalformed, "%v", err)
 	}
+	// the verdict is a leaf of the envelope shape: its keys, at any depth, must be unambiguous too
+	if err := strictjson.Unique(bytes.TrimRight(raw, "\n")); err != nil {
+		return nil, fail(CodeMalformed, "%v", err)
+	}
 	var env envelope
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return nil, fail(CodeMalformed, "%v", err)
@@ -390,12 +396,9 @@ func (c *Client) accept(request, raw []byte, exit int) (*Result, error) {
 		if env.PathScheme != PathSchemeV2 || env.IdentityScheme != IdentitySchemeV2 || env.Profile != c.cfg.Profile {
 			return nil, fail(CodeProtocol, "the answer names path_scheme %q, identity_scheme %q, profile %q", env.PathScheme, env.IdentityScheme, env.Profile)
 		}
-		var v struct {
-			Version int    `json:"verdict_schema_version"`
-			Scheme  string `json:"path_scheme"`
-		}
-		if err := json.Unmarshal(env.Verdict, &v); err != nil || v.Version != VerdictSchemaVersionV2 || v.Scheme != PathSchemeV2 {
-			return nil, fail(CodeProtocol, "the verdict is not a verdict_schema_version %d document of %s", VerdictSchemaVersionV2, PathSchemeV2)
+		v, err := strictjson.Members(env.Verdict, "verdict_schema_version", "path_scheme")
+		if err != nil || string(v["verdict_schema_version"]) != strconv.Itoa(VerdictSchemaVersion) || string(v["path_scheme"]) != `"`+PathSchemeV2+`"` {
+			return nil, fail(CodeProtocol, "the verdict is not a verdict_schema_version %d document of %s", VerdictSchemaVersion, PathSchemeV2)
 		}
 	}
 	sent := digest(request)

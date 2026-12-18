@@ -1,0 +1,36 @@
+---
+package: cabinet
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestStepAuthority_OnlyAnAuthenticatedPrincipalGetsAny
+  kind: func
+  description: 'The gate''s effect alone grants nothing: the second layer behind the
+    refusal of unauthenticated provider workflows.'
+  references:
+  - hostsign.EffectExternalWrite
+  - hostsign.BoundarySignSend
+  - assert.Equal
+  - hostsign.StepAuthority
+  calls:
+  - WithPrincipal
+  - assert.Equal
+- name: TestStepAuthority_AnOuterAuthorityIsReplaced
+  kind: func
+  description: A step with nothing to grant does not keep an authority its context
+    already carries.
+  references:
+  - hostsign.WithStepAuthority
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalWrite
+  - assert.Equal
+  - hostsign.StepAuthorityFrom
+  calls:
+  - assert.Equal
+  - hostsign.StepAuthorityFrom
+  - hostsign.WithStepAuthority

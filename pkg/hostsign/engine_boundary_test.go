@@ -39,7 +39,7 @@ func (d sizedDoer) Do(*http.Request) (*http.Response, error) {
 
 func (r *rig) handle(t *testing.T, raw []byte) (map[string]any, string) {
 	t.Helper()
-	out := r.e.Handle(context.Background(), raw)
+	out := r.e.Handle(stepFor(context.Background(), raw), raw)
 	var m map[string]any
 	require.NoError(t, json.Unmarshal(out, &m), string(out))
 	return m, string(out)

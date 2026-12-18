@@ -2,17 +2,21 @@
 
 A relay a WASM moduloknak típusos `git` host modult kínál. A modul soha nem kap shellt vagy útvonalat: egy **regisztrált repository** azonosítójával hivatkozik a repóra, és egy kis műveletkészletből kér egyet. Ez a dokumentum az operátor, a modulszerző és a relay közti szerződés.
 
+> **Jelenleg egyetlen git művelet sem fut modulból.** A hívásnak külső hatása lenne, amelyről sem az interakciós lista, sem az artifact nem tárol rekordot, így a verifier olyan bizonyítékot fogadna el, amely a hatást nem mutatja. Amíg a hatás és a bizonyítéka nincs összekötve, minden hívás elutasított (`GIT_NOT_RECORDED`), operátori felülbírálat nélkül. Ugyanez áll a natív `cic.pipeline.start` komponensre (`NATIVE_GIT_NOT_RECORDED`). **Törő változás:** a gitet hívó modul hibaválaszt kap. A relay saját git-használata (bizonyítékrögzítés, IaC-forrás, szinkron) nem változik. A lenti capability-szerződést a relay betöltéskor és híváskor továbbra is ellenőrzi; a jogosult hívás is elutasítással végződik.
+
 ## 1. Mit hívhat egy modul
 
 Modul csak akkor töltődik be, ha olyan tanúsítványt hordoz, amelynek lánca ellenőrizhető; tanúsítvány nélkülit elutasít, kivéve ha egy `dev` operátor explicit opt-int ad, és akkor sem kap capabilityt. A betöltés a modul és a manifest feletti kriptográfiai aláírást még nem ellenőrzi (nyitott: #162), ezért az alábbi „aláírt manifest" ellenőrzött tanúsítvánnyal szállított manifestet jelent, nem hitelesítettet. Lásd [module-loading.md](module-loading.md).
 
+A hívás a manifesten felül **a futó lépés jogosultságát** is igényli. Jogosultsága csak annak a lépésnek van, amelynek komponense ABI-profilhoz kötött, amelyet hitelesített principal indított, és amelynek effektjét az operátor effekt-policyje (`CIC_ABI_ALLOWED_EFFECTS`) megengedi. A `status`, `fetch` és `clone` `external-read` vagy `external-write` effektet, a `checkout` és `commit` `external-write` effektet igényel. Effekt-policy, principal vagy profilkötés nélkül minden git hívás elutasított, érvényes manifest mellett is.
+
 | Függvény | Engedett | Megjegyzés |
 |---|---|---|
-| `git.status` | igen | a regisztrált repository munkafájának állapota |
-| `git.fetch` | igen | a repository egy konfigurált remote-járól |
-| `git.checkout` | igen | létező branch, tag vagy commit; a csak távoli branchnévből nem jön létre követő ág |
-| `git.commit` | igen | pontosan a kérésben megnevezett útvonalak; a korábban mástól stage-elt változás nem kerül bele |
-| `git.clone` | igen | csak a manifestben felsorolt pontos forrásról, a regisztrált helyre |
+| `git.status` | **nem** (`GIT_NOT_RECORDED`) | a regisztrált repository munkafájának állapota |
+| `git.fetch` | **nem** (`GIT_NOT_RECORDED`) | a repository egy konfigurált remote-járól |
+| `git.checkout` | **nem** (`GIT_NOT_RECORDED`) | létező branch, tag vagy commit; a csak távoli branchnévből nem jön létre követő ág |
+| `git.commit` | **nem** (`GIT_NOT_RECORDED`) | pontosan a kérésben megnevezett útvonalak; a korábban mástól stage-elt változás nem kerül bele |
+| `git.clone` | **nem** (`GIT_NOT_RECORDED`) | csak a manifestben felsorolt pontos forrásról, a regisztrált helyre |
 | `git.push` | **nem** | visszavonva, lásd az 5. szakaszt |
 
 ## 2. A capability manifest
@@ -87,3 +91,4 @@ A push visszavezetése külön döntés és külön munkacsomag.
 - A `checkout <név>` többé nem hoz létre helyi követő ágat a csak távoli névből.
 - A 3. szakasz allowlistjén kívüli konfigurációjú repositoryk elutasítottak, amíg meg nem tisztítják őket.
 - A globális git-konfiguráció nem olvasódik többé.
+- A git hívás a manifest-grant mellett a futó lépés jogosultságát is igényli (1. szakasz); a korábban effekt-policy vagy token nélkül futó git-et hívó workflow elutasítást kap.

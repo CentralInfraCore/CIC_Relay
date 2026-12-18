@@ -21,6 +21,8 @@ objects:
   implements: []
   references:
   - cabinet.ProofTrace
+  - cabinet.ProofStatus
+  - cabinet.EvidenceV2Status
 - name: compileHandler
   kind: method
   receiver: relayServer
@@ -31,8 +33,6 @@ objects:
   - logrus.Fields
   - schemacompile.ValidateSchemaRef
   - cabinet.SetPayload
-  - cabinet.IsUnauthorized
-  - cabinet.IsTimeout
   calls:
   - Close
   - Encode
@@ -41,11 +41,8 @@ objects:
   - Set
   - Setx
   - String
-  - Warn
   - WithError
   - WithField
   - WithFields
-  - cabinet.IsTimeout
-  - cabinet.IsUnauthorized
   - schemacompile.ValidateSchemaRef
   - uuid.New

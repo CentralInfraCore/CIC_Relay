@@ -1,0 +1,23 @@
+---
+package: trustbundle
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAcceptedProfileIDsAreABIProfileIDs
+  kind: func
+  description: 'accepted_profiles names profiles exactly as the ABI profile names
+    itself: a bundle that could not name a profile could never admit one.'
+  references: []
+  calls:
+  - Admit
+  - As
+  - Date
+  - Digest
+  - Errorf
+  - Fatalf
+  - Repeat

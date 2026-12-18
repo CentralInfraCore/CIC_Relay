@@ -1,6 +1,6 @@
 # ORIGIN-4: a verifier állításlistája és a teljes elfogadás
 
-**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `10`). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as és későbbi verziók eredményét **nem** fogadja el.
+**Státusz: implemented** (`pkg/o1verify/claims.go`, verifier verzió `15` (a `14` óta)). Szerződéses kiegészítés a `cic:o1:verification-result` eredményhez: két új, kötelezően jelen lévő mező. A verifier aláírása a teljes eredményre vonatkozik, ezért ezeket is fedi; új aláírási formátum nincs. A korábban közzétett zárt séma (`additionalProperties: false`) a `3`-as és későbbi verziók eredményét **nem** fogadja el.
 
 ## Mezők
 
@@ -58,5 +58,22 @@ A közzétett `cic:o1:verification-result` séma zárt, és **nem változik**: n
 | `8` | a `7`-essel azonos tagok; új állítás (`workflow_input_origin`), `basis` a materializációs állításokon, új `reason` értékek |
 | `9` | a `8`-assal azonos tagok; új állítások (`provider_correspondence`, `grammar_release_identity`, `workflow_input_client_bytes`), a `workflow_input_origin` ellenőrzést kapott, és új `reason` értékek |
 | `10` | a `9`-essel azonos tagok és állítások; a `grammar_release_identity` ellenőrzést kapott, új `reason` értékek |
+| `14` | a `10`-essel azonos tagok és állítások; szigorúbb ellenőrzések, lásd lent |
+
+### A `14`-es verzió a `10`-eshez képest
+
+A `11`–`13` fejlesztési szám volt, kiadás nélkül. A `14` nem fogadja el visszamenőleg és nem migrálja a korábbi eredményeket: egy eredmény azt a verziót nevezi meg, amelyik hozta. Ugyanarra a bizonyítékra a `14` szigorúbb lehet, enyhébb nem.
+
+| Változás | Kód | Hatás |
+|---|---|---|
+| elküldött interakció a lépés engedélyező, hitelesített sign+send döntése nélkül | `HOST_INTERACTION_UNAUTHORIZED` | probléma |
+| az interakció más műveletet nevez meg, mint a döntés | `HOST_INTERACTION_OPERATION_MISMATCH` | probléma |
+| a HTTP-metódus nem fér a döntés effektjébe | `HOST_INTERACTION_EFFECT_MISMATCH` | probléma |
+| elutasítottként rögzített interakció választ hordoz | `HOST_INTERACTION_DENIED_BUT_ANSWERED` | probléma |
+| ismerten hatással bíró natív komponens lépése (`http@1.0`, `cic.artifact.sign@1.0`, `cic.pipeline.*@1.0`, `cic.repo.build@1.0`, `ci.build@1.0`): a hatásairól nincs rekord | `NATIVE_EFFECT_NOT_COVERED` | feloldatlan hivatkozás, `NOT_VERIFIED` |
+| engedélyező döntés principalja nem hiteles (azonosító, módszer, ismert vagy üres típus a feltétel, ugyanaz a szabály, mint a hostban) | `AUTHORIZATION_WITHOUT_PRINCIPAL` (meglévő kód, szigorúbb feltétel) | probléma |
+| a kiértékelő verdiktje kétféleképpen olvasható (kétszer szereplő kulcs, más betűállású kulcs) | a kiértékelési rekord meglévő hibakódjai | probléma |
+
+A host-interakciók effekt-ellenőrzése a `LegacyDigestOnlyAuthorization` könyvtári opcióval nem fut; a parancssori verifier ezt nem kínálja. A natív lépés feloldatlanként jelölése ettől az opciótól független. **Ez nem teljes körű effektlefedettségi bizonyítás:** a lista azonosítók felsorolása, ami nincs rajta, arról a verifier nem állítja, hogy hatásmentes; az artifact nem jelöli, hogy egy lépés natív-e. Teljes fehérlistás szerződéshez új bizonyítékformátum kell.
 
 Aki a `3`–`8` verziójú eredményt sémával ellenőrzi, annak új, saját azonosítójú sémaverzió kell; ilyet még nem adtunk ki. A `cic-flow.send` válaszának két új kódja (`EVIDENCE_UNAVAILABLE`, `EVIDENCE_NOT_KEPT`) ugyanígy a közzétett válaszséma bővítése, és csak bekapcsolt megőrzésnél fordulhat elő. A küldési policy `retain_response` tagja nélkül a policy digestje változatlan.

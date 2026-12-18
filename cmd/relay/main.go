@@ -213,19 +213,25 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	json.NewEncoder(w).Encode(map[string]string{"error": msg, "code": code})
 }
 
-// writeEvidenceRequired answers 503 for a workflow that ran but whose proof was not
-// persisted while evidence is required. Besides the usual error/code it states
-// structurally that the execution completed, so a client does not retry it blindly,
-// and returns the chain hash of the executed workflow.
+// writeEvidenceRequired answers 503 for a workflow whose proof was not persisted although it had to be. It states
+// structurally whether the execution completed or its outcome is indeterminate, and in both cases that a retry is not
+// safe: the external operation may already have happened. It returns the chain hash where one exists.
 func writeEvidenceRequired(w http.ResponseWriter, err error) {
 	body := map[string]any{
-		"error":               err.Error(),
-		"code":                "evidence_required",
-		"execution_completed": true,
-		"proof":               cabinet.ProofStatus{Persisted: false},
+		"error":      err.Error(),
+		"code":       "evidence_required",
+		"execution":  "completed",
+		"retry_safe": false,
+		"proof":      cabinet.ProofStatus{Persisted: false},
 	}
 	var evErr *cabinet.EvidenceRequiredError
-	if errors.As(err, &evErr) {
+	known := errors.As(err, &evErr)
+	if known && evErr.Indeterminate {
+		body["execution"] = "indeterminate" // neither completed nor not executed is claimed
+	} else {
+		body["execution_completed"] = true
+	}
+	if known {
 		body["chain_hash"] = evErr.ChainHash
 		body["proof"] = cabinet.ProofStatus{Persisted: false, ErrorCode: evErr.ErrorCode}
 	}
@@ -385,34 +391,7 @@ func (s *relayServer) setHandler(w http.ResponseWriter, r *http.Request) {
 	// options.priority valid) before delegating to Cabinet.Setx().
 	resp, err := cabinet.NewAPI(s.api).Set(r.Context(), &payload)
 	if err != nil {
-		if cabinet.IsTimeout(err) {
-			traceStatus = "timeout"
-			logEntry.WithField("outcome", "timeout").WithError(err).Warn("Workflow execution timed out")
-			writeError(w, http.StatusGatewayTimeout, "timeout", "Workflow execution timed out: "+err.Error())
-			return
-		}
-		if cabinet.IsUnauthorized(err) {
-			traceStatus = "rejected"
-			logEntry.WithField("outcome", "unauthorized").WithError(err).Warn("Protected operation without an authenticated principal")
-			unauthorized(w, "Authentication is required for the protected operation of this workflow")
-			return
-		}
-		if cabinet.IsEvidenceRequired(err) {
-			// The workflow ran, but its proof was not persisted and evidence is required.
-			traceStatus = "error"
-			logEntry.WithField("outcome", "evidence_required").WithError(err).Error("Workflow executed but its proof was not persisted")
-			writeEvidenceRequired(w, err)
-			return
-		}
-		if cabinet.IsInvalid(err) {
-			traceStatus = "rejected"
-			logEntry.WithField("outcome", "invalid_request").WithError(err).Warn("Invalid request")
-			writeError(w, http.StatusBadRequest, "invalid_request", "Invalid request: "+err.Error())
-			return
-		}
-		traceStatus = "error"
-		logEntry.WithField("outcome", "internal_error").WithError(err).Error("Internal server error during Set operation")
-		writeError(w, http.StatusInternalServerError, "internal_error", "Internal server error: "+err.Error())
+		traceStatus = writeExecutionError(w, logEntry, "Workflow execution", err)
 		return
 	}
 
@@ -722,12 +701,8 @@ func main() {
 		logger.WithError(err).Fatal("FATAL: invalid generic-dispatch configuration")
 	}
 	if genericDispatch {
-		// No production code path registers a ModuleProfileBinding yet
-		// (WP-03 does not activate this; the #162/WP-02 acceptance gates that, see
-		// jobs/o1-wp03-abi-profile-dispatch/ref/02-abi-profile-wire.md §7), so this flag
-		// is currently a no-op even when set — logged so that a future change to that
-		// no-op status shows up as a behavior change, not a silent one.
-		logger.Warn("Generic ABI-profile dispatch enabled: no ABI-profile binding is registered in this build, so this currently has no effect")
+		// A module admitted with an ABI-profile binding (bootstrap registers it at load) runs through the profile gate.
+		logger.Warn("Generic ABI-profile dispatch enabled: modules admitted with an ABI profile run through the profile gate and can be authorized for an external effect; a workflow with such a step is refused unless ProofTrace V2 recording is on (" + traceV2DirEnv + ")")
 	}
 
 	// Build artifact signer for cic.artifact.sign — uses the same Vault key as the recorder.
@@ -803,6 +778,11 @@ func main() {
 		logger.WithError(err).Fatal("FATAL: invalid ABI effect policy")
 	}
 	traceOpts = append(traceOpts, effectOpts...)
+	nativeOpts, err := nativeHTTPOptionFromEnv()
+	if err != nil {
+		logger.WithError(err).Fatal("FATAL: invalid native HTTP permission")
+	}
+	traceOpts = append(traceOpts, nativeOpts...)
 	traceOpts = append(traceOpts, cabinet.WithRealizationContext(realizationDigest))
 	traceOpts = append(traceOpts, cabinet.WithPayloadValidator(operatorValidator{})) // INT-07: payloads are validated against the pinned schema bodies
 	cabinetSvc, err := cabinet.NewCabinetService(context.Background(), schemaStore, moduleStore, workflowStore, wasmConfig, append(traceOpts, recorderOpt, cabinet.WithEvidenceRequired(evidenceRequired), cabinet.WithProtectedModules(protectedModuleIDs...), cabinet.WithGenericDispatch(genericDispatch), obsOpt)...)

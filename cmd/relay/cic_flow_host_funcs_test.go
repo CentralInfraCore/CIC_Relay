@@ -34,10 +34,12 @@ type stubDoer struct {
 	resp   *http.Response
 	err    error
 	gotReq *http.Request
+	calls  int
 }
 
 func (d *stubDoer) Do(req *http.Request) (*http.Response, error) {
 	d.gotReq = req
+	d.calls++
 	return d.resp, d.err
 }
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"centralrelay/pkg/hostsign"
 	"context"
 	"encoding/json"
 
@@ -12,9 +13,8 @@ import (
 )
 
 // makeGitHostSetupFn returns a WasmManagerConfig.HostSetupFn that registers the
-// typed git host module ("git") on the wazero runtime.
-// WASM modules can import these functions to perform git operations through the
-// relay's capability boundary — they never receive arbitrary exec access.
+// typed git host module ("git") on the wazero runtime. A module that imports its
+// functions still links; no call reaches a repository (gitNotRecorded says why).
 func makeGitHostSetupFn(gitOps nexusgit.GitOps, authz gitAuthorizer) func(ctx context.Context, r wazero.Runtime) error {
 	return func(ctx context.Context, r wazero.Runtime) error {
 		return registerGitHostFunctions(ctx, r, gitOps, authz)
@@ -62,10 +62,24 @@ func authorized(authz gitAuthorizer, op string, inner gitHostFn) gitHostFn {
 		if !ok || id.Name != mod.Name() {
 			return gitWriteError(mod, outPtr, outLen, "git: the caller is not an identified module instance")
 		}
+		if !stepAllowsGit(hostsign.StepAuthorityFrom(ctx), op) {
+			return gitWriteError(mod, outPtr, outLen, "git: the step's authority does not cover "+op)
+		}
 		if err := authz.authorizeGit(id, op, req); err != nil {
 			return gitWriteError(mod, outPtr, outLen, err.Error())
 		}
 		return inner(ctx, mod, reqPtr, reqLen, outPtr, outLen)
+	}
+}
+
+// stepAllowsGit is the effect a git call needs of the step's authority: reading a remote or the operator's repository needs an
+// external effect, changing the repository an external write. A call without an authorized step is refused.
+func stepAllowsGit(a hostsign.StepAuthority, op string) bool {
+	switch op {
+	case "clone", "fetch", "status":
+		return a.Effect == hostsign.EffectExternalRead || a.Effect == hostsign.EffectExternalWrite
+	default:
+		return a.Effect == hostsign.EffectExternalWrite
 	}
 }
 
@@ -77,29 +91,29 @@ func authorized(authz gitAuthorizer, op string, inner gitHostFn) gitHostFn {
 // The caller passes a JSON-encoded request in WASM linear memory at (reqPtr, reqLen).
 // The response JSON is written to (outPtr, outLen), and the return value is the number
 // of bytes written, or -1 on error.
-func registerGitHostFunctions(ctx context.Context, r wazero.Runtime, gitOps nexusgit.GitOps, authz gitAuthorizer) error {
+func registerGitHostFunctions(ctx context.Context, r wazero.Runtime, _ nexusgit.GitOps, authz gitAuthorizer) error {
 	b := r.NewHostModuleBuilder("git")
 
 	b.NewFunctionBuilder().
-		WithFunc(authorized(authz, "clone", makeCloneFn(gitOps))).
+		WithFunc(authorized(authz, "clone", unrecordedGitFn)).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("clone")
 
 	b.NewFunctionBuilder().
-		WithFunc(authorized(authz, "fetch", makeFetchFn(gitOps))).
+		WithFunc(authorized(authz, "fetch", unrecordedGitFn)).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("fetch")
 
 	b.NewFunctionBuilder().
-		WithFunc(authorized(authz, "checkout", makeCheckoutFn(gitOps))).
+		WithFunc(authorized(authz, "checkout", unrecordedGitFn)).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("checkout")
 
 	b.NewFunctionBuilder().
-		WithFunc(authorized(authz, "commit", makeCommitFn(gitOps))).
+		WithFunc(authorized(authz, "commit", unrecordedGitFn)).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("commit")
@@ -111,7 +125,7 @@ func registerGitHostFunctions(ctx context.Context, r wazero.Runtime, gitOps nexu
 		Export("push")
 
 	b.NewFunctionBuilder().
-		WithFunc(authorized(authz, "status", makeStatusFn(gitOps))).
+		WithFunc(authorized(authz, "status", unrecordedGitFn)).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("status")
@@ -120,77 +134,15 @@ func registerGitHostFunctions(ctx context.Context, r wazero.Runtime, gitOps nexu
 	return err
 }
 
-// --- host function factories ---
+// gitNotRecorded is why no git operation runs for a guest. The call would have an external effect of which neither the
+// interaction list nor the artifact holds a record, so a verifier would accept evidence that does not show it. Until the
+// effect and its evidence are bound, every operation is refused, with no operator override.
+const gitNotRecorded = "no git operation runs for a guest: its effect is not recorded as evidence (GIT_NOT_RECORDED)"
 
-// makeCloneFn creates a WASM host function that clones a git repository.
-func makeCloneFn(ops nexusgit.GitOps) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
-	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
-		var req struct {
-			RepoID string `json:"repo_id"`
-			URL    string `json:"url"`
-			Branch string `json:"branch"`
-		}
-		if !gitReadJSON(mod, reqPtr, reqLen, &req) {
-			return gitWriteError(mod, outPtr, outLen, "bad request JSON")
-		}
-		if err := ops.Clone(ctx, req.RepoID, req.URL, req.Branch); err != nil {
-			return gitWriteError(mod, outPtr, outLen, err.Error())
-		}
-		return gitWriteJSON(mod, outPtr, outLen, map[string]bool{"ok": true})
-	}
-}
-
-// makeFetchFn creates a WASM host function that fetches updates from a git remote.
-func makeFetchFn(ops nexusgit.GitOps) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
-	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
-		var req struct {
-			RepoID string `json:"repo_id"`
-			Remote string `json:"remote"`
-		}
-		if !gitReadJSON(mod, reqPtr, reqLen, &req) {
-			return gitWriteError(mod, outPtr, outLen, "bad request JSON")
-		}
-		if err := ops.Fetch(ctx, req.RepoID, req.Remote); err != nil {
-			return gitWriteError(mod, outPtr, outLen, err.Error())
-		}
-		return gitWriteJSON(mod, outPtr, outLen, map[string]bool{"ok": true})
-	}
-}
-
-// makeCheckoutFn creates a WASM host function that checks out a git reference.
-func makeCheckoutFn(ops nexusgit.GitOps) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
-	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
-		var req struct {
-			RepoID string `json:"repo_id"`
-			Ref    string `json:"ref"`
-		}
-		if !gitReadJSON(mod, reqPtr, reqLen, &req) {
-			return gitWriteError(mod, outPtr, outLen, "bad request JSON")
-		}
-		if err := ops.Checkout(ctx, req.RepoID, req.Ref); err != nil {
-			return gitWriteError(mod, outPtr, outLen, err.Error())
-		}
-		return gitWriteJSON(mod, outPtr, outLen, map[string]bool{"ok": true})
-	}
-}
-
-// makeCommitFn creates a WASM host function that commits changes to a git repository.
-func makeCommitFn(ops nexusgit.GitOps) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
-	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
-		var req struct {
-			RepoID  string   `json:"repo_id"`
-			Message string   `json:"message"`
-			Paths   []string `json:"paths"`
-		}
-		if !gitReadJSON(mod, reqPtr, reqLen, &req) {
-			return gitWriteError(mod, outPtr, outLen, "bad request JSON")
-		}
-		hash, err := ops.Commit(ctx, req.RepoID, req.Message, req.Paths)
-		if err != nil {
-			return gitWriteError(mod, outPtr, outLen, err.Error())
-		}
-		return gitWriteJSON(mod, outPtr, outLen, map[string]string{"hash": hash})
-	}
+// unrecordedGitFn is the end of every git host function but push: the caller has been checked as before, and nothing is
+// reached. ExecGitOps stays for the relay's own use of git.
+func unrecordedGitFn(_ context.Context, mod api.Module, _, _, outPtr, outLen uint32) int32 {
+	return gitWriteError(mod, outPtr, outLen, "git: "+gitNotRecorded)
 }
 
 // pushDisabledFn is the git.push host function: it exists so that a module that imports it still links, and
@@ -198,23 +150,6 @@ func makeCommitFn(ops nexusgit.GitOps) func(context.Context, api.Module, uint32,
 // GitOps.Push (gitPushDisabled says why).
 func pushDisabledFn(_ context.Context, mod api.Module, _, _, outPtr, outLen uint32) int32 {
 	return gitWriteError(mod, outPtr, outLen, "git: "+gitPushDisabled)
-}
-
-// makeStatusFn creates a WASM host function that queries the status of a git repository.
-func makeStatusFn(ops nexusgit.GitOps) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
-	return func(ctx context.Context, mod api.Module, reqPtr, reqLen, outPtr, outLen uint32) int32 {
-		var req struct {
-			RepoID string `json:"repo_id"`
-		}
-		if !gitReadJSON(mod, reqPtr, reqLen, &req) {
-			return gitWriteError(mod, outPtr, outLen, "bad request JSON")
-		}
-		entries, err := ops.Status(ctx, req.RepoID)
-		if err != nil {
-			return gitWriteError(mod, outPtr, outLen, err.Error())
-		}
-		return gitWriteJSON(mod, outPtr, outLen, map[string]interface{}{"entries": entries})
-	}
 }
 
 // --- ABI helpers ---

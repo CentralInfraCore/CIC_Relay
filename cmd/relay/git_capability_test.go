@@ -56,7 +56,7 @@ func instUnder(name, artifact, manifestYAML string) cabinet.InstanceIdentity {
 // A nil identity is a call that does not come from a managed instance.
 func invokeAs(fn gitHostFn, mod *minMod, id *cabinet.InstanceIdentity, req interface{}) map[string]interface{} {
 	const outOff = 4096
-	ctx := context.Background()
+	ctx := writeStep(context.Background())
 	if id != nil {
 		ctx = cabinet.WithInstanceIdentity(ctx, *id)
 	}
@@ -341,7 +341,7 @@ func TestGitHostModule_EndToEnd(t *testing.T) {
 	require.NoError(t, registerGitHostFunctions(context.Background(), rt, ops, reg))
 	assert.Len(t, rt.Module("git").ExportedFunctionDefinitions(), 6)
 
-	statusFn := authorized(reg, "status", makeStatusFn(ops))
+	statusFn := authorized(reg, "status", unrecordedGitFn)
 	granted := newMod(8192)
 	granted.name = "granted@1"
 	gid := inst("granted@1", "art-1")

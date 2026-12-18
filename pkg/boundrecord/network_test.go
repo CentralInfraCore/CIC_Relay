@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"centralrelay/pkg/observation"
 	"centralrelay/pkg/realization"
 
 	"github.com/stretchr/testify/assert"
@@ -37,7 +38,80 @@ func TestARequestCarriesTheListsOfBothSides(t *testing.T) {
 	assert.Contains(t, text, `"observed":{"cidr_block":"10.0.0.0/16","dns_label":"prod","secondary_cidr_blocks":[{"cidr":"10.2.0.0/16"}],"tags":[]}`)
 	assert.Contains(t, text, `"observation":[{"coverage":"observed","path":"$.cidr_block"},{"coverage":"observed","path":"$.dns_label"},`+
 		`{"coverage":"observed","path":"$.secondary_cidr_blocks"},`+
-		`{"coverage":"absent","path":"$.secondary_cidr_blocks[{cidr=\"10.1.0.0/16\"}].cidr"},{"coverage":"observed","path":"$.secondary_cidr_blocks[{cidr=\"10.2.0.0/16\"}].cidr"},{"coverage":"observed","path":"$.tags"}]`)
+		`{"coverage":"absent","path":"$.secondary_cidr_blocks[{cidr=\"10.1.0.0/16\"}].cidr"},{"coverage":"observed","path":"$.secondary_cidr_blocks[{cidr=\"10.2.0.0/16\"}].cidr"},`+
+		`{"coverage":"observed","path":"$.tags"}]`)
+}
+
+// listsObserved is a network answer in which every compared attribute agrees with the object.
+const listsObserved = `"dnsLabel":"prod","cidrBlocks":["10.0.0.0/16","10.1.0.0/16"],"freeformTags":{},"definedTags":{}`
+
+// networkBinding is the input binding of the network object with the given answer, with its request derived.
+func networkBinding(t *testing.T) (InputBinding, InputMaterial) {
+	t.Helper()
+	m := networkInput(t, listsObserved)
+	m.Receipt = receiptFor(objDigest)
+	m.Evidence = evidenceFor(objDigest, Digest(m.Receipt))
+	request, err := DeriveRequest(m, vcnKind, vcnID)
+	require.NoError(t, err)
+	m.Request = request
+	b, err := NewInput(m, meta)
+	require.NoError(t, err)
+	return b, m
+}
+
+// editObservation rewrites the observation list of a request; the result keeps the canonical form of the original.
+func editObservation(t *testing.T, request []byte, old, new string) []byte {
+	t.Helper()
+	require.Equal(t, 1, strings.Count(string(request), old), old)
+	return []byte(strings.Replace(string(request), old, new, 1))
+}
+
+// A request whose list coverage is not what the answer gives is not this binding, although every scalar agrees and the
+// record names the edited bytes: a list left out, one claimed unobserved, and a list claimed observed beside an answer
+// that does not hold its attribute.
+func TestTheVerifierHoldsTheCoverageOfAListToTheAnswer(t *testing.T) {
+	b, m := networkBinding(t)
+	require.NoError(t, VerifyInput(b, m))
+	const tags = `,{"coverage":"observed","path":"$.tags"}`
+	for name, c := range map[string]struct{ old, new, code string }{
+		"left out":           {tags, "", CodeRequest},
+		"claimed unobserved": {tags, `,{"coverage":"unobserved","path":"$.tags"}`, CodeCoverage},
+	} {
+		edited, material := b, m
+		material.Request = editObservation(t, m.Request, c.old, c.new)
+		edited.Request.Digest = Digest(material.Request)
+		err := VerifyInput(edited, material)
+		require.Error(t, err, name)
+		assert.Equal(t, c.code, code(t, err).Code, name)
+	}
+	// the answer without the attribute, the request still claiming the list observed
+	other, material := b, m
+	material.OracleResponse = networkInput(t, `"dnsLabel":"prod","cidrBlocks":["10.0.0.0/16","10.1.0.0/16"],"definedTags":{}`).OracleResponse
+	acc, err := observation.Accept(material.Rules, vcnKind, vcnID, material.Scope, observation.Outcome{Result: material.OracleResponse})
+	require.NoError(t, err)
+	other.Observation.Digest = Digest(material.OracleResponse)
+	other.Observation.DerivationDigest = acc.DerivationDigest
+	err = VerifyInput(other, material)
+	require.Error(t, err)
+	assert.Equal(t, CodeCoverage, code(t, err).Code)
+}
+
+// A record made under cic-object-request-map/3 is not accepted: neither as it was written, with a request that says
+// nothing about a list as a whole, nor with today's request under the old name. Nothing is migrated.
+func TestARecordOfTheReplacedListMappingIsRefused(t *testing.T) {
+	b, m := networkBinding(t)
+	require.NoError(t, VerifyInput(b, m))
+	old := m
+	old.Request = editObservation(t, m.Request, `,{"coverage":"observed","path":"$.secondary_cidr_blocks"}`, "")
+	old.Request = editObservation(t, old.Request, `,{"coverage":"observed","path":"$.tags"}`, "")
+	for name, material := range map[string]InputMaterial{"as written": old, "today's request": m} {
+		replaced := b
+		replaced.Map.Verifier.ID = "cic-object-request-map/3"
+		replaced.Request.Digest = Digest(material.Request)
+		err := VerifyInput(replaced, material)
+		require.Error(t, err, name)
+		assert.Equal(t, CodeMap, code(t, err).Code, name)
+	}
 }
 
 func TestAListIsUsedOnlyWhenTheAnswerObservesIt(t *testing.T) {

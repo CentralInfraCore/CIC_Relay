@@ -7,12 +7,12 @@ description: 'Package enginecli is the Relay''s client of the evaluator process 
   authority: the verdict comes from it and from nowhere else. This package therefore
   does no evaluation; it only runs the process and refuses anything it cannot bind.
   What it enforces: the executable is pinned by the sha256 of its bytes and the bytes
-  that were hashed are the bytes that run (the verified copy is executed, not the
-  path); the process gets an empty environment, no inherited descriptors and its own
-  process group, which is killed on timeout; request and response are size-bounded;
-  the response is read strictly (no unknown or repeated keys); the protocol number,
-  the request digest and the verdict digest must all match what this client computed
-  itself.'
+  that were hashed are the bytes that run (they are copied into a write-sealed memory
+  object, digested after sealing and executed from it, never from a path); the process
+  gets an empty environment, no inherited descriptors and its own process group, which
+  is killed on timeout; request and response are size-bounded; the response is read
+  strictly (no unknown or repeated keys); the protocol number, the request digest
+  and the verdict digest must all match what this client computed itself.'
 tags: []
 category: []
 used_in: []
@@ -99,10 +99,18 @@ objects:
 - name: stage
   kind: method
   receiver: Client
-  description: stage copies the verified bytes of the executable into a private directory
-    and returns the copy's path.
+  description: stage seals the executable's bytes, checks the pin against the sealed
+    content and makes the empty private working directory.
   references: []
-  calls: []
+  calls:
+  - Close
+- name: selfContained
+  kind: func
+  description: selfContained accepts only an ELF executable that names no interpreter
+    and imports no library.
+  references: []
+  calls:
+  - ImportedLibraries
 - name: Evaluate
   kind: method
   receiver: Client
@@ -111,6 +119,7 @@ objects:
   references: []
   calls:
   - Bytes
+  - Close
   - Start
   - Wait
 - name: accept
@@ -119,12 +128,23 @@ objects:
   description: accept reads the response strictly and checks every binding.
   references:
   - strictjson.Scan
+  - strictjson.Unique
+  - strictjson.Members
   calls:
+  - strictjson.Members
   - strictjson.Scan
+  - strictjson.Unique
 - name: clip
   kind: func
   description: clip bounds an engine-controlled string before it is repeated in an
     error.
+  references: []
+  calls: []
+- name: AcceptResponse
+  kind: func
+  description: 'AcceptResponse applies the contract''s checks to the stored answer
+    of a successful protocol 2 run, without running anything: for who verifies evidence.
+    The result names no binary: the bytes do not say which one wrote them.'
   references: []
   calls: []
 - name: waitDelay
@@ -200,6 +220,11 @@ objects:
   kind: const
   description: 'CodeDigestMismatch: the response is not bound to the request sent,
     or its verdict digest does not cover its verdict.'
+  references: []
+- name: CodeNotSelfContained
+  kind: const
+  description: 'CodeNotSelfContained: a self-contained executable was required and
+    this one needs a loader or a shared library.'
   references: []
 - name: CodeIdentity
   kind: const

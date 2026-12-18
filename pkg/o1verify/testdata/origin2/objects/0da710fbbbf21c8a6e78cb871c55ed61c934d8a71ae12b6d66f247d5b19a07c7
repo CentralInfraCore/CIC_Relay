@@ -1,0 +1,11 @@
+spec:
+  config_surface:
+    nodes:
+      - name: displayName
+        shape_type: scalar
+        scalar_type: string
+        mandatory: true
+      - name: dnsLabel
+        shape_type: scalar
+        scalar_type: string
+        optional: true

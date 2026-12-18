@@ -1,6 +1,7 @@
 package main
 
 import (
+	"centralrelay/pkg/hostsign"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,7 +18,6 @@ import (
 	"github.com/tetratelabs/wazero"
 
 	"centralrelay/core/cabinet"
-	nexusgit "centralrelay/core/nexus/git"
 )
 
 // sleb encodes v as a signed LEB128 (wasm i32.const immediates and section sizes use LEB128).
@@ -89,7 +89,12 @@ func guestCalling(op, requestJSON string) []byte {
 // decoded response the host function wrote into the guest's memory.
 func runGuest(t *testing.T, rt wazero.Runtime, instanceName string, ident *cabinet.InstanceIdentity, op, requestJSON string) map[string]interface{} {
 	t.Helper()
-	ctx := context.Background()
+	return runGuestIn(t, writeStep(context.Background()), rt, instanceName, ident, op, requestJSON)
+}
+
+// runGuestIn is runGuest under the given context, which is what carries the step's authority.
+func runGuestIn(t *testing.T, ctx context.Context, rt wazero.Runtime, instanceName string, ident *cabinet.InstanceIdentity, op, requestJSON string) map[string]interface{} {
+	t.Helper()
 	if ident != nil { // what the WasmManager does: the identity travels on the context of every call
 		ctx = cabinet.WithInstanceIdentity(ctx, *ident)
 	}
@@ -121,7 +126,6 @@ func TestGitFromARealGuest(t *testing.T) {
 	marker := filepath.Join(dir, "ran.marker")
 	script := filepath.Join(dir, "prog.sh")
 	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho ran > '"+marker+"'\nexit 1\n"), 0o755))
-	_ = work
 
 	// The manifest grants repo "r" with remotes that include a hostile string and an unconfigured name,
 	// so authorization lets them through and the argument validation underneath is what must stop them.
@@ -149,10 +153,10 @@ capability_manifest:
 	reqJSON := func(v map[string]interface{}) string { b, _ := json.Marshal(v); return string(b) }
 	errOf := func(out map[string]interface{}) string { s, _ := out["error"].(string); return s }
 
-	t.Run("allowed and harmless: status", func(t *testing.T) {
+	t.Run("a granted status is authorized and refused", func(t *testing.T) {
 		out := runGuest(t, rt, "granted@1", &gid, "status", reqJSON(map[string]interface{}{"repo_id": "r"}))
-		assert.Empty(t, errOf(out), "%v", out)
-		assert.Contains(t, out, "entries")
+		assert.Equal(t, "git: "+gitNotRecorded, errOf(out), "authorized, and still nothing is reached: %v", out)
+		assert.NotContains(t, out, "entries")
 	})
 	t.Run("authorization stops a module that has no grant", func(t *testing.T) {
 		out := runGuest(t, rt, "stranger@1", &sid, "status", reqJSON(map[string]interface{}{"repo_id": "r"}))
@@ -171,15 +175,15 @@ capability_manifest:
 		out := runGuest(t, rt, "granted@1", &gid, "commit", reqJSON(map[string]interface{}{"repo_id": "r", "message": "m", "paths": []string{"x"}}))
 		assert.Contains(t, errOf(out), "not permitted")
 	})
-	t.Run("validation stops a hostile remote the manifest happens to list", func(t *testing.T) {
-		out := runGuest(t, rt, "granted@1", &gid, "fetch", reqJSON(map[string]interface{}{"repo_id": "r", "remote": "--upload-pack=" + script}))
-		assert.Contains(t, errOf(out), "invalid argument")
+	t.Run("a granted fetch runs nothing, whatever the manifest lists", func(t *testing.T) {
+		for _, remote := range []string{"--upload-pack=" + script, "upstream", "origin"} {
+			out := runGuest(t, rt, "granted@1", &gid, "fetch", reqJSON(map[string]interface{}{"repo_id": "r", "remote": remote}))
+			assert.Equal(t, "git: "+gitNotRecorded, errOf(out), remote)
+		}
 		_, err := os.Stat(marker)
 		assert.True(t, os.IsNotExist(err), "a guest-chosen program ran")
-	})
-	t.Run("validation stops a listed remote that the repository does not configure", func(t *testing.T) {
-		out := runGuest(t, rt, "granted@1", &gid, "fetch", reqJSON(map[string]interface{}{"repo_id": "r", "remote": "upstream"}))
-		assert.Contains(t, errOf(out), "not configured")
+		_, err = os.Stat(filepath.Join(work, ".git", "FETCH_HEAD"))
+		assert.True(t, os.IsNotExist(err), "nothing was fetched")
 	})
 }
 
@@ -208,14 +212,19 @@ func guestWithStartSection(requestJSON string) []byte {
 	return m
 }
 
+// statusCounter is the authorizer in front of the registry that counts the calls it let through: whether a grant applies
+// is still decided and observable, though no call reaches git (gitNotRecorded).
 type statusCounter struct {
-	stubGitOps
-	n int
+	reg gitAuthorizer
+	n   int
 }
 
-func (c *statusCounter) Status(ctx context.Context, repoID string) ([]nexusgit.StatusEntry, error) {
-	c.n++
-	return nil, nil
+func (c *statusCounter) authorizeGit(id cabinet.InstanceIdentity, op string, req gitAuthRequest) error {
+	err := c.reg.authorizeGit(id, op, req)
+	if err == nil {
+		c.n++
+	}
+	return err
 }
 
 // F9: the start section runs inside InstantiateModule, before the host has a handle on the instance. It
@@ -223,7 +232,7 @@ func (c *statusCounter) Status(ctx context.Context, repoID string) ([]nexusgit.S
 // bound to that artifact, and can not use one bound to another, nor one left over from an earlier instance
 // of the same name. Real WasmManager, real start-section guest, no simulation of the identity.
 func TestGitFromAStartSection_RunsUnderTheNewInstancesOwnIdentity(t *testing.T) {
-	ctx := context.Background()
+	ctx := writeStep(context.Background())
 	manifest := "abi:\n  imports:\n    - module: git\n      functions: [status]\ncapability_manifest:\n  git:\n    - repo: infra\n      ops: [status]\n"
 	// Two different artifacts of the same module ID: the request JSON differs by a space.
 	wasmX := guestWithStartSection(`{"repo_id":"infra"}`)
@@ -240,9 +249,9 @@ func TestGitFromAStartSection_RunsUnderTheNewInstancesOwnIdentity(t *testing.T) 
 	artX := put(wasmX)
 
 	reg := newCICFlowRegistry(nil, &stubDoer{})
-	ops := &statusCounter{}
+	ops := &statusCounter{reg: reg}
 	mgr, err := cabinet.NewWasmManager(ctx, store, cabinet.WasmManagerConfig{
-		LRUCacheSize: 10, DefaultTimeoutSeconds: 1, HostSetupFn: makeGitHostSetupFn(ops, reg), InstanceBinding: reg.bindingFor})
+		LRUCacheSize: 10, DefaultTimeoutSeconds: 1, HostSetupFn: makeGitHostSetupFn(&stubGitOps{}, ops), InstanceBinding: reg.bindingFor})
 	require.NoError(t, err)
 	defer mgr.Close(ctx)
 
@@ -437,17 +446,17 @@ func TestLoadModule_NoArtifactNoGrant(t *testing.T) {
 // start section is served exactly when the instance's artifact is the one the current grant was published
 // for.
 func TestGitCapabilityLifecycle_LoadThenInstantiate(t *testing.T) {
-	ctx := context.Background()
+	ctx := writeStep(context.Background())
 	reg := newCICFlowRegistry(nil, &stubDoer{})
 	defer hooks(reg)()
-	ops := &statusCounter{}
+	ops := &statusCounter{reg: reg}
 
 	store := cabinet.NewMemModuleStore()
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), store, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1})
 	require.NoError(t, err)
 	mgr, err := cabinet.NewWasmManager(ctx, store, cabinet.WasmManagerConfig{
-		LRUCacheSize: 10, DefaultTimeoutSeconds: 1, HostSetupFn: makeGitHostSetupFn(ops, reg), InstanceBinding: reg.bindingFor})
+		LRUCacheSize: 10, DefaultTimeoutSeconds: 1, HostSetupFn: makeGitHostSetupFn(&stubGitOps{}, ops), InstanceBinding: reg.bindingFor})
 	require.NoError(t, err)
 	defer mgr.Close(ctx)
 
@@ -565,16 +574,16 @@ type lifecycleEnv struct {
 
 func newLifecycleEnv(t *testing.T) *lifecycleEnv {
 	t.Helper()
-	ctx := context.Background()
+	ctx := writeStep(context.Background())
 	reg := newCICFlowRegistry(nil, &stubDoer{})
 	t.Cleanup(hooks(reg))
-	ops := &statusCounter{}
+	ops := &statusCounter{reg: reg}
 	store := cabinet.NewMemModuleStore()
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), store, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1})
 	require.NoError(t, err)
 	mgr, err := cabinet.NewWasmManager(ctx, store, cabinet.WasmManagerConfig{
-		LRUCacheSize: 10, DefaultTimeoutSeconds: 2, HostSetupFn: makeGitHostSetupFn(ops, reg), InstanceBinding: reg.bindingFor})
+		LRUCacheSize: 10, DefaultTimeoutSeconds: 2, HostSetupFn: makeGitHostSetupFn(&stubGitOps{}, ops), InstanceBinding: reg.bindingFor})
 	require.NoError(t, err)
 	t.Cleanup(func() { mgr.Close(ctx) })
 	return &lifecycleEnv{t: t, ctx: ctx, reg: reg, svc: svc, mgr: mgr, ops: ops,
@@ -685,4 +694,9 @@ func TestGitGrant_CommitIsBoundToTheStagedArtifact(t *testing.T) {
 	noBinding := inst("m@1", "art-1")
 	noBinding.Binding = ""
 	assert.Error(t, reg.authorizeGit(noBinding, "status", gitAuthRequest{RepoID: "infra"}))
+}
+
+// writeStep is the context of an authorized write step: the widest effect a git call can need.
+func writeStep(ctx context.Context) context.Context {
+	return hostsign.WithStepAuthority(ctx, hostsign.StepAuthority{Operation: "git", Effect: hostsign.EffectExternalWrite})
 }

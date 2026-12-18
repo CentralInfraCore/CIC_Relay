@@ -49,3 +49,27 @@ func TestTheRecordOfARealEvaluationVerifies(t *testing.T) {
 	err = Verify(rec, f.in, ResultMaterial{Verdict: res2.Verdict, PinnedBinaryDigest: pinned})
 	assert.Equal(t, CodeVerdict, code(t, err).Code)
 }
+
+// With the same evaluator: a derived network request in which everything agrees is CONFORMANT, and the same request
+// without the coverage of a list, or with it not observed, is INCOMPLETE however many other fields agree.
+func TestAnAgreeingFieldDoesNotHideAnUnobservedList(t *testing.T) {
+	bin := os.Getenv("CIC_ENGINE_BIN")
+	if bin == "" {
+		t.Skip("SKIPPED: CIC_ENGINE_BIN is not set")
+	}
+	raw, err := os.ReadFile(bin)
+	require.NoError(t, err)
+	c, err := enginecli.New(enginecli.Config{Path: bin, PinnedSHA256: Digest(raw), ExpectedName: "cic-primitive-eval", Protocol: enginecli.ProtocolV2,
+		Profile: enginecli.ProfilePoC, Timeout: 20 * time.Second, MaxRequestBytes: 4 << 20, MaxResponseBytes: 4 << 20})
+	require.NoError(t, err)
+	_, m := networkBinding(t)
+	res, err := c.Evaluate(context.Background(), m.Request)
+	require.NoError(t, err)
+	assert.Contains(t, string(res.Verdict), `"object":"CONFORMANT"`)
+	const tags = `,{"coverage":"observed","path":"$.tags"}`
+	for name, replacement := range map[string]string{"left out": "", "unobserved": `,{"coverage":"unobserved","path":"$.tags"}`} {
+		res, err := c.Evaluate(context.Background(), editObservation(t, m.Request, tags, replacement))
+		require.NoError(t, err, name)
+		assert.Contains(t, string(res.Verdict), `"object":"INCOMPLETE"`, name)
+	}
+}

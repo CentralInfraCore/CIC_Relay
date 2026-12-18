@@ -41,47 +41,37 @@ func realGitRepo(t *testing.T) (nexusgit.GitOps, string) {
 	return nexusgit.NewExecGitOps(reg), work
 }
 
-// Every host function the "git" module exports, with a payload that smuggles an option or a transport
-// helper into a guest-controlled field. None may run a guest-chosen program, and each must answer with
-// an error. The export list is asserted too: a new git.* function fails this test until it is covered.
-func TestGitHostFunctions_GuestOptionsNeverRun(t *testing.T) {
-	ops, _ := realGitRepo(t)
-	dir := t.TempDir()
-	marker := filepath.Join(dir, "ran.marker")
-	script := filepath.Join(dir, "prog.sh")
-	require.NoError(t, os.WriteFile(script, []byte("#!/bin/sh\necho ran > '"+marker+"'\nexit 1\n"), 0o755))
-
-	rt := wazero.NewRuntime(context.Background())
-	defer rt.Close(context.Background())
-	require.NoError(t, registerGitHostFunctions(context.Background(), rt, ops, nil))
-
-	cases := map[string]struct {
-		fn  hostFn
-		req map[string]interface{}
-	}{
-		"clone":     {makeCloneFn(ops), map[string]interface{}{"repo_id": "r", "url": "--upload-pack=" + script, "branch": "main"}},
-		"clone-ext": {makeCloneFn(ops), map[string]interface{}{"repo_id": "r", "url": "ext::sh -c " + script, "branch": "main"}},
-		"fetch":     {makeFetchFn(ops), map[string]interface{}{"repo_id": "r", "remote": "--upload-pack=" + script}},
-		"checkout":  {makeCheckoutFn(ops), map[string]interface{}{"repo_id": "r", "ref": "--orphan=x"}},
-		"commit":    {makeCommitFn(ops), map[string]interface{}{"repo_id": "r", "message": "m", "paths": []string{":(top)a.txt"}}},
+// A granted module under a write step leaves a real repository as it was: no commit, no other branch checked out.
+func TestGitDisabled_ARealRepositoryIsLeftAsItWas(t *testing.T) {
+	ops, work := realGitRepo(t)
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", work}, args...)...).CombinedOutput()
+		require.NoError(t, err, string(out))
+		return string(out)
 	}
-	for name, c := range cases {
-		_ = os.Remove(marker)
-		mod := newMod(8192)
-		_, out := invoke(c.fn, mod, c.req)
-		assert.NotEmpty(t, out["error"], "%s: a hostile value must be refused (got %v)", name, out)
-		_, err := os.Stat(marker)
-		assert.True(t, os.IsNotExist(err), "%s: a guest-chosen program ran", name)
+	git("branch", "other")
+	require.NoError(t, os.WriteFile(filepath.Join(work, "a.txt"), []byte("changed"), 0o644))
+	state := func() string {
+		return git("rev-parse", "HEAD") + git("symbolic-ref", "HEAD") + git("rev-list", "--all", "--count") + git("status", "--porcelain")
 	}
+	before := state()
 
-	// Export list: every git.* function is either covered above or takes no free-form value (status).
-	// A new export fails here until someone decides which of the two it is.
-	// push is exported (so modules that import it still link) but is the disabled stub: see TestGitPush_IsWithdrawn.
-	covered := map[string]bool{"clone": true, "fetch": true, "checkout": true, "commit": true, "push": true, "status": true}
-	gitMod := rt.Module("git")
-	require.NotNil(t, gitMod, "the git host module must be instantiated")
-	for name := range gitMod.ExportedFunctionDefinitions() {
-		assert.True(t, covered[name], "git.%s is exported but not covered by a hostile-value case", name)
+	const manifest = "abi:\n  imports:\n    - module: git\n      functions: [commit, checkout, status]\ncapability_manifest:\n  git:\n    - repo: r\n      ops: [commit, checkout, status]\n      refs: [main, other]\n"
+	reg := newCICFlowRegistry(nil, &stubDoer{})
+	require.NoError(t, reg.publishVerified("granted@1", []byte(manifest), "art-1"))
+	ctx := context.Background()
+	rt := wazero.NewRuntime(ctx)
+	defer rt.Close(ctx)
+	require.NoError(t, registerGitHostFunctions(ctx, rt, ops, reg))
+	id := instUnder("granted@1", "art-1", manifest)
+
+	for op, request := range map[string]string{
+		"commit":   `{"repo_id":"r","message":"m","paths":["a.txt"]}`,
+		"checkout": `{"repo_id":"r","ref":"other"}`,
+		"status":   `{"repo_id":"r"}`,
+	} {
+		out := runGuest(t, rt, "granted@1", &id, op, request)
+		assert.Equal(t, "git: "+gitNotRecorded, out["error"], op)
 	}
-	assert.Len(t, gitMod.ExportedFunctionDefinitions(), len(covered))
+	assert.Equal(t, before, state())
 }

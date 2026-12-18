@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const recordedOrigin = "../../pkg/o1verify/testdata/origin1/"
+const recordedOrigin = "../../pkg/o1verify/testdata/origin2/"
 
 // verifyRecorded runs the command over the recorded run and returns its result.
 func verifyRecorded(t *testing.T, extra ...string) map[string]any {
@@ -34,7 +35,7 @@ func verifyRecorded(t *testing.T, extra ...string) map[string]any {
 	result := resultOf(doc)
 	assert.Equal(t, "ACCEPTED", result["acceptance"])
 	assert.Equal(t, "NOT_ACCEPTED", result["full_acceptance"])
-	assert.Equal(t, "10", result["verifier"].(map[string]any)["version"])
+	assert.Equal(t, "15", result["verifier"].(map[string]any)["version"])
 	return result
 }
 
@@ -145,4 +146,21 @@ func TestTheMaterialisationInputsAreTakenOnlyWholeAndTheTrustOnlyWithItsPin(t *t
 		assert.Equal(t, 2, code, "%v", args)
 		assert.Contains(t, errs, "o1verify:", "%v", args)
 	}
+}
+
+// the run recorded under the earlier verdict contract is kept unchanged and is not accepted by this verifier
+func TestARunOfTheEarlierVerdictContractIsNotAccepted(t *testing.T) {
+	const earlier = "../../pkg/o1verify/testdata/origin1/"
+	pin, err := os.ReadFile(earlier + "bundle.pin")
+	require.NoError(t, err)
+	args := []string{"--bundle-pin", string(pin), "--require-persistence", "--policy-digest", d("cc")}
+	for flag, file := range map[string]string{"--artifact": "artifact.json", "--interactions": "interactions.json", "--decisions": "decisions.json",
+		"--contexts": "contexts.json", "--persistence": "persistence.json", "--attestation-material": "attestation.json", "--bundle": "bundle.json",
+		"--evidence": "objects"} {
+		args = append(args, flag, filepath.Join(earlier, file))
+	}
+	code, doc, _ := exec(t, args...)
+	assert.NotEqual(t, 0, code)
+	assert.NotEqual(t, "ACCEPTED", resultOf(doc)["acceptance"])
+	assert.Contains(t, fmt.Sprint(doc), "verdict_schema_version 4")
 }

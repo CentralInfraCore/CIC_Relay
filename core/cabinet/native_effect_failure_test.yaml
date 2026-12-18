@@ -1,0 +1,43 @@
+---
+package: cabinet
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAFailedRunAfterANativeEffectIsIndeterminate
+  kind: func
+  description: A run that failed after a native component was called that acts outside
+    the process is indeterminate, whichever component it was; a run that failed before
+    the call, or that only computed, keeps its own error.
+  references:
+  - require.NoError
+  - require.ErrorAs
+  - assert.True
+  - assert.Equal
+  - require.Error
+  - assert.False
+  calls:
+  - Close
+  - ID
+  - IsEvidenceRequired
+  - NewCabinetService
+  - NewMemModuleStore
+  - NewMemSchemaStore
+  - NewMemWorkflowStore
+  - NewModuleDescriptor
+  - NewWorkflow
+  - Put
+  - PutWorkflow
+  - Setx
+  - WithNativeHTTP
+  - WithPrincipal
+  - assert.Equal
+  - assert.False
+  - assert.True
+  - require.Error
+  - require.ErrorAs
+  - require.NoError

@@ -7,6 +7,15 @@ used_in: []
 entrypoint: false
 related_nodes: []
 objects:
+- name: contextDigest
+  kind: func
+  description: 'contextDigest recomputes the digest of an execution-context record
+    in the form it claims: version 3 if it carries an execution identity, version
+    2 otherwise. The header is part of the digest, so a record cannot pass as the
+    other version. A version 3 record with any further member is unusable: nothing
+    outside the digest may travel with it.'
+  references: []
+  calls: []
 - name: oneLine
   kind: func
   description: oneLine keeps a value on a single line, as the producer's canonical
@@ -42,9 +51,11 @@ objects:
   kind: func
   description: checkDecisionContent compares one decision record with the step it
     belongs to.
-  references: []
+  references:
+  - principal.AuthenticatedRecord
   calls:
   - String
+  - principal.AuthenticatedRecord
 - name: checkContext
   kind: func
   description: checkContext cross-checks the decision against the execution-context
@@ -55,9 +66,19 @@ objects:
   kind: var
   description: authzFields is the fixed order of an authorization record's fields.
   references: []
+- name: hostBoundaries
+  kind: var
+  description: hostBoundaries are the boundaries an allowed decision may name; any
+    other is of a kind this verifier does not know.
+  references: []
 - name: ctxFields
   kind: var
   description: ctxFields is the fixed order of an execution-context record's fields.
+  references: []
+- name: ctxFieldsV3
+  kind: var
+  description: 'ctxFieldsV3 is the fixed order of a version 3 execution-context record:
+    version 2''s fields, then the execution identity.'
   references: []
 - name: none
   kind: const
@@ -70,4 +91,13 @@ objects:
 - name: ctxHeader
   kind: const
   description: ctxHeader heads the canonical text of an execution-context record.
+  references: []
+- name: ctxHeaderV3
+  kind: const
+  description: ctxHeaderV3 heads an execution-context record that also carries the
+    execution identity (WP4-EXEC-2).
+  references: []
+- name: executionIDField
+  kind: const
+  description: executionIDField is the member only a version 3 context record has.
   references: []

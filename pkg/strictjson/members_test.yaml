@@ -1,0 +1,24 @@
+---
+package: strictjson
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestMembersAreReadOnlyUnambiguously
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.NotContains
+  - assert.Error
+  calls:
+  - Members
+  - assert.Equal
+  - assert.Error
+  - assert.NotContains
+  - require.NoError

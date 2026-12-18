@@ -9,6 +9,12 @@ used_in: []
 entrypoint: false
 related_nodes: []
 objects:
+- name: keyDecl
+  kind: struct
+  description: keyDecl is a declared key of a collection; the Engine reads member
+    names case-exactly, so the tags are part of the wire contract.
+  implements: []
+  references: []
 - name: pairV2
   kind: struct
   description: ''
@@ -28,7 +34,15 @@ objects:
   - require.NoError
 - name: v2Request
   kind: func
-  description: ''
+  description: 'v2Request names the list observed, and each element path observed
+    or absent by whether the observed list holds the element: the evaluator refuses
+    a coverage that says the opposite of the observed value.'
+  references: []
+  calls: []
+- name: selectorOf
+  kind: func
+  description: 'selectorOf writes the identity selector of an element: the declared
+    keys in order, each value in its JSON writing.'
   references: []
   calls: []
 - name: rev
@@ -74,3 +88,17 @@ objects:
   calls:
   - Evaluate
   - assert.Equal
+- name: TestRealEngineV2TheSameRequestGivesTheSameVerdictBytes
+  kind: func
+  description: 'Evaluator contract cic-eval/engine-process@2 is deterministic: the
+    same evaluator bytes on the same request bytes give the same verdict bytes. Content
+    identity must not depend on the run.'
+  references:
+  - require.NoError
+  - assert.Equal
+  - require.Positive
+  calls:
+  - Evaluate
+  - assert.Equal
+  - require.NoError
+  - require.Positive

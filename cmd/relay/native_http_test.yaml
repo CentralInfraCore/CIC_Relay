@@ -1,0 +1,193 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: countingRecorder
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: TestNativeHTTP_RunsOnlyWithoutAnyUnmetCondition
+  kind: func
+  description: The native HTTP capability runs only with the operator's permission,
+    an authenticated caller, no evidence recording and nothing that restricts effects;
+    in every refused case the actuator is never reached and no earlier step has run.
+  references:
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - cabinet.WithNativeHTTP
+  - cabinet.CabinetOption
+  - cabinet.WithEffectPolicy
+  - cabinet.EffectLocal
+  - cabinet.EffectExternalRead
+  - cabinet.EffectExternalWrite
+  - cabinet.NewMemModuleStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - require.NoError
+  - cabinet.NativeFunctions
+  - cabinet.NativeHTTPComponent
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithEffectFreeNative
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.SetPayload
+  - assert.Equal
+  - require.Error
+  - assert.Contains
+  - assert.Zero
+  calls:
+  - Close
+  - Error
+  - ID
+  - Put
+  - PutWorkflow
+  - Setx
+  - assert.Contains
+  - assert.Equal
+  - assert.Zero
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
+  - cabinet.WithEffectPolicy
+  - cabinet.WithNativeHTTP
+  - cabinet.WithPrincipal
+  - require.Error
+  - require.NoError
+- name: TestNativeHTTP_IsRefusedWhereEvidenceIsRecordedOrRequired
+  kind: func
+  description: 'A relay that records or requires evidence does not run the native
+    capability, permitted or not: it records no interaction, so the evidence of the
+    execution could not show what it sent.'
+  references:
+  - cabinet.ProofArtifactV2
+  - cabinet.CabinetOption
+  - cabinet.WithTraceV2
+  - cabinet.WithRecorder
+  - cabinet.WithEvidenceRequired
+  - cabinet.NewMemModuleStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - require.NoError
+  - cabinet.NativeFunctions
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithNativeHTTP
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - cabinet.SetPayload
+  - require.Error
+  - assert.Contains
+  - cabinet.CodeNativeHTTPRefused
+  - assert.Zero
+  calls:
+  - Close
+  - Error
+  - ID
+  - Put
+  - PutWorkflow
+  - Setx
+  - assert.Contains
+  - assert.Zero
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewWorkflow
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithNativeHTTP
+  - cabinet.WithPrincipal
+  - cabinet.WithRecorder
+  - cabinet.WithTraceV2
+  - require.Error
+  - require.NoError
+- name: Record
+  kind: method
+  receiver: countingRecorder
+  description: ''
+  references: []
+  calls: []
+- name: TestNativeHTTP_IsRefusedBesideAProfileBoundComponent
+  kind: func
+  description: An effect-bound component beside the native capability restricts the
+    execution without any effect policy.
+  references:
+  - cabinet.NewMemModuleStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - require.NoError
+  - cabinet.NativeFunctions
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithNativeHTTP
+  - cabinet.WithProfileRequiredModules
+  - cabinet.WithEffectFreeNative
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - cabinet.SetPayload
+  - require.Error
+  - assert.Contains
+  - assert.Zero
+  calls:
+  - Close
+  - Error
+  - ID
+  - Put
+  - PutWorkflow
+  - Setx
+  - assert.Contains
+  - assert.Zero
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
+  - cabinet.WithNativeHTTP
+  - cabinet.WithPrincipal
+  - cabinet.WithProfileRequiredModules
+  - require.Error
+  - require.NoError
+- name: TestNativeHTTPPermissionFromTheEnvironment
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Len
+  - assert.Error
+  calls:
+  - assert.Error
+  - assert.Len
+  - require.NoError

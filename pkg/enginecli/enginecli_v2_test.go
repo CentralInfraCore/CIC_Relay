@@ -2,6 +2,7 @@ package enginecli
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -89,14 +90,14 @@ func TestNoDowngradeAndNoUpgrade(t *testing.T) {
 
 func TestAProtocol2AnswerMustEchoTheSchemesAndTheVerdictMustBeV2(t *testing.T) {
 	cases := map[string]string{
-		"legacy path scheme":           v2Body("2", "engine-path/0", "cic-elemid/1", "cic-poc-numeric/1", v2Verdict),
-		"legacy identity scheme":       v2Body("2", "cic-path/1", "engine-elemkey/0", "cic-poc-numeric/1", v2Verdict),
-		"another profile":              v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/2", v2Verdict),
-		"a version 1 verdict":          v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":1,"object":"CONFORMANT"}`),
-		"the superseded version 2":     v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":2,"path_scheme":"cic-path/1","object":"CONFORMANT"}`),
-		"a version above the contract": v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":5,"path_scheme":"cic-path/1","object":"CONFORMANT"}`),
-		"a verdict without scheme":     v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":4,"object":"CONFORMANT"}`),
-		"a verdict of another scheme":  v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":4,"path_scheme":"engine-path/0","object":"CONFORMANT"}`),
+		"legacy path scheme":          v2Body("2", "engine-path/0", "cic-elemid/1", "cic-poc-numeric/1", v2Verdict),
+		"legacy identity scheme":      v2Body("2", "cic-path/1", "engine-elemkey/0", "cic-poc-numeric/1", v2Verdict),
+		"another profile":             v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/2", v2Verdict),
+		"a version 1 verdict":         v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":1,"object":"CONFORMANT"}`),
+		"a superseded verdict":        v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":2,"path_scheme":"cic-path/1","object":"CONFORMANT"}`),
+		"a later verdict":             v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":5,"path_scheme":"cic-path/1","object":"CONFORMANT"}`),
+		"a verdict without scheme":    v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":4,"object":"CONFORMANT"}`),
+		"a verdict of another scheme": v2Body("2", "cic-path/1", "cic-elemid/1", "cic-poc-numeric/1", `{"verdict_schema_version":4,"path_scheme":"engine-path/0","object":"CONFORMANT"}`),
 	}
 	for name, body := range cases {
 		_, err := clientV2(t, body, nil).Evaluate(context.Background(), []byte(v2Req))
@@ -180,4 +181,16 @@ func TestEveryBindingOfAProtocol2AnswerIsChecked(t *testing.T) {
 	res, err := clientV2(t, with(nil, ""), nil).Evaluate(context.Background(), []byte(v2Req))
 	require.NoError(t, err)
 	assert.NotNil(t, res)
+}
+
+// a recorded answer is held to the same contract as a run: nothing of an earlier or later version is accepted
+func TestARecordedAnswerNeedsTheCurrentVerdictContract(t *testing.T) {
+	request := []byte(v2Req)
+	for version, readable := range map[int]bool{1: false, 2: false, 3: false, 4: true, 5: false} {
+		verdict := fmt.Sprintf(`{"verdict_schema_version":%d,"path_scheme":"cic-path/1","object":"CONFORMANT"}`, version)
+		response := fmt.Sprintf(`{"protocol":2,"engine":{"name":"cic-primitive-eval","version":"0.1.0","source":"x"},"request_digest":%q,"path_scheme":"cic-path/1","identity_scheme":"cic-elemid/1","profile":"cic-poc-numeric/1","verdict":%s,"verdict_digest":%q}`,
+			digest(request), verdict, digest([]byte(verdict)))
+		_, err := AcceptResponse(request, []byte(response))
+		assert.Equal(t, readable, err == nil, "version %d: %v", version, err)
+	}
 }

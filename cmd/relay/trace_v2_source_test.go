@@ -38,6 +38,13 @@ func rec(decision string) hostsign.Record {
 		Intent: hostsign.RecordIntent{Operation: "observe", ResourceID: "ocid1.vcn.oc1..a", BindingDigest: d64("55")}}
 }
 
+// refusedRec is a record of a request that never left: the only kind a step without an authorization decision may carry.
+func refusedRec() hostsign.Record {
+	r := rec("denied")
+	r.Status = nil
+	return r
+}
+
 func TestTraceSourceHostInteractionsAreScopedPerStep(t *testing.T) {
 	src := newTraceSource(newIdentityRegistry(), "prod", nil)
 	step := cabinet.ExecutionGraphStep{}
@@ -147,9 +154,9 @@ func TestProductionSourceEndToEndWithTheIndependentVerifier(t *testing.T) {
 	mod.NativeImpl = cabinet.NativeFunctions{"echo": func(ctx context.Context, in interface{}) (interface{}, error) {
 		l, ok := hostsign.LogFrom(ctx)
 		require.True(t, ok, "the module's host calls run under the step's scope")
-		_, _, err := l.Append(rec("allowed"))
+		_, _, err := l.Append(refusedRec())
 		require.NoError(t, err)
-		_, _, err = l.Append(rec("failed"))
+		_, _, err = l.Append(refusedRec())
 		require.NoError(t, err)
 		return in, nil
 	}}
@@ -159,7 +166,7 @@ func TestProductionSourceEndToEndWithTheIndependentVerifier(t *testing.T) {
 
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1},
-		cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) error { sealed = append(sealed, a); return nil }))
+		cabinet.WithEffectFreeNative(mod.ID()), cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) error { sealed = append(sealed, a); return nil }))
 	require.NoError(t, err)
 	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e", Steps: []string{"echo@1.0.echo(input) -> out"}}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)
@@ -243,7 +250,7 @@ func productionArtifact(t *testing.T) (*cabinet.ProofArtifactV2, map[string][]ma
 	require.NoError(t, err)
 	mod.NativeImpl = cabinet.NativeFunctions{"echo": func(ctx context.Context, in interface{}) (interface{}, error) {
 		l, _ := hostsign.LogFrom(ctx)
-		_, _, _ = l.Append(rec("allowed"))
+		_, _, _ = l.Append(refusedRec())
 		return in, nil
 	}}
 	mods.Put(mod)
@@ -251,7 +258,7 @@ func productionArtifact(t *testing.T) (*cabinet.ProofArtifactV2, map[string][]ma
 		&cabinet.ModuleProfileBinding{ProfileID: "cic:provider@0.1.0", ProfileDigest: d64("34")}))
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1},
-		cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) error { sealed = append(sealed, a); return nil }))
+		cabinet.WithEffectFreeNative(mod.ID()), cabinet.WithTraceV2(src, func(_ context.Context, a *cabinet.ProofArtifactV2) error { sealed = append(sealed, a); return nil }))
 	require.NoError(t, err)
 	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.int10", Steps: []string{"echo@1.0.echo(input) -> out"}}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)

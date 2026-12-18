@@ -53,13 +53,13 @@ echo "reference module: $REFERENCE_GOT"
 echo "verifier: sha256:$(sha256sum "$WORK/tools1/o1verify" | cut -d' ' -f1)"
 # the tests see the repository read-only; only the packages directory is writable
 OUT=$(DOCKER_GO_FLAGS="${DOCKER_GO_FLAGS:-} -v $WORK/engine1:/e:ro -e CIC_ENGINE_BIN=/e/cic-primitive-eval -v $WORK/module:/m:ro -e CIC_ORACLE_MODULE=/m -e CIC_WP4_EXPORT=/w" \
-      go_in "$WORK/out/packages" /src 'CGO_ENABLED=0 go test -count=1 -v -run "TestWP4E2E_RealEngine|TestComposedE2E_" ./cmd/relay/ && go test -count=1 -v -run "TestTheRecordOfARealEvaluationVerifies" ./pkg/boundrecord/' 2>&1) || { echo "$OUT"; exit 1; }
+      go_in "$WORK/out/packages" /src 'CGO_ENABLED=0 go test -count=1 -v -run "TestWP4E2E_RealEngine|TestComposedE2E_" ./cmd/relay/ && go test -count=1 -v -run "TestTheRecordOfARealEvaluationVerifies|TestAnAgreeingFieldDoesNotHideAnUnobservedList" ./pkg/boundrecord/' 2>&1) || { echo "$OUT"; exit 1; }
 echo "$OUT" | grep -E '^ *--- |^ok|^FAIL'
 if echo "$OUT" | grep -q -- '--- SKIP'; then echo "FAIL: an acceptance test was skipped" >&2; exit 1; fi
 for t in TestWP4E2E_RealEngineBindingModule TestWP4E2E_RealEngineUngrantedModule TestWP4E2E_RealEngineTwoExecutionsOfOneInput \
          TestWP4E2E_RealEngineSecondBinaryNeedsAPolicyEntry TestWP4E2E_RealEngineAnotherInputWithTheSameVerdict \
          TestWP4E2E_RealEngineObservationOrigin TestComposedE2E_RealEngineAndOracleModule \
-         TestTheRecordOfARealEvaluationVerifies; do
+         TestTheRecordOfARealEvaluationVerifies TestAnAgreeingFieldDoesNotHideAnUnobservedList; do
   echo "$OUT" | grep -q -- "--- PASS: $t " || { echo "FAIL: $t did not pass" >&2; exit 1; }
 done
 [ "$(cat "$WORK/out/packages/binding-module.sha256")" = "$MODULE_GOT" ] || { echo "FAIL: the tests ran another binding module" >&2; exit 1; }

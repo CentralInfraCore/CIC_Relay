@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,7 +33,7 @@ func newBoundaryEnv(t *testing.T) *boundaryEnv {
 	env := &boundaryEnv{runs: map[string]int{}, ids: map[string]string{}}
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), cabinet.NewMemModuleStore(), cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1},
-		cabinet.WithProtectedModules(protectedModuleIDs...))
+		cabinet.WithProtectedModules(protectedModuleIDs...), cabinet.WithEffectFreeNative("echo@1.0"))
 	require.NoError(t, err)
 
 	register := func(name, fn string) {
@@ -107,6 +108,18 @@ func TestBoundary_SetCannotRunProtectedOperationsAnonymously(t *testing.T) {
 			assert.Equal(t, 0, env.totalProtectedRuns())
 
 			w = env.post("/set", "Bearer "+testAPIToken, setBody(env.ids[wf]))
+			if wf == "clone" { // a valid token is not enough for the native git operation
+				assert.NotEqual(t, http.StatusOK, w.Code)
+				assert.Contains(t, w.Body.String(), cabinet.CodeNativeGitRefused)
+				assert.Equal(t, 0, env.totalProtectedRuns())
+				return
+			}
+			if wf == "build" { // nor for a program whose effect is not recorded
+				assert.NotEqual(t, http.StatusOK, w.Code)
+				assert.Contains(t, w.Body.String(), cabinet.CodeNativeEffectRefused)
+				assert.Equal(t, 0, env.totalProtectedRuns())
+				return
+			}
 			assert.Equal(t, http.StatusOK, w.Code, "a valid token authorizes it: %s", w.Body.String())
 			assert.Positive(t, env.totalProtectedRuns())
 		})
@@ -195,6 +208,7 @@ func TestProtectedModules_ClassifyEveryNativeModule(t *testing.T) {
 	m.On("PutSchema", mock.Anything).Return(nil)
 	m.On("GetModule", mock.Anything).Return(nil, cabinet.ErrNotFound)
 	require.NoError(t, registerNativeComponents(context.Background(), m, &PKIAssets{}, merkle.BuildContext{}, nil, &config{}))
+	require.NoError(t, registerHTTPCapability(context.Background(), m, probeActuator{}))
 	require.NotEmpty(t, registered)
 
 	protected := map[string]bool{}
@@ -215,3 +229,8 @@ func TestProtectedModules_ClassifyEveryNativeModule(t *testing.T) {
 		assert.True(t, regSet[id], "unprotected entry %s matches no registered native module (stale)", id)
 	}
 }
+
+// probeActuator makes the optional http capability register; it is never run.
+type probeActuator struct{}
+
+func (probeActuator) RunFlow([]byte) ([]byte, error) { return nil, errors.New("not run") }

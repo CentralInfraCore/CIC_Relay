@@ -148,7 +148,13 @@ func TestAnEvaluateStepIsRefusedBeforeExecutionWithoutEveryCondition(t *testing.
 			assert.Nil(t, granted)
 			assert.Equal(t, c.reason, reason)
 
-			requireGateError(t, f.run(t, c.ctx), RejectionPhasePolicy, CodeBindingModuleUnauthorized)
+			if c.reason == reasonNoPrincipal { // an unauthenticated caller does not reach the gate: the workflow is refused
+				assert.True(t, IsUnauthorized(f.run(t, c.ctx)))
+			} else if name == "no executed identity" || name == "no recording" { // such a run could not be recorded: refused before its first step
+				requireGateError(t, f.run(t, c.ctx), RejectionPhasePolicy, CodeEvidenceNotRecordable)
+			} else {
+				requireGateError(t, f.run(t, c.ctx), RejectionPhasePolicy, CodeBindingModuleUnauthorized)
+			}
 			f.host.AssertNotCalled(t, "Call", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}

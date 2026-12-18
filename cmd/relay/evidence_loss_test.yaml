@@ -1,0 +1,144 @@
+---
+package: main
+description: ''
+tags:
+- executor
+- interface
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: brokenRecorder
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: unsealableSource
+  kind: struct
+  description: unsealableSource gives every module an identity that no artifact can
+    be sealed with.
+  implements: []
+  references:
+  - cabinet.TraceV2Source
+- name: nativeEcho
+  kind: func
+  description: ''
+  references:
+  - cabinet.ModuleDescriptor
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - require.NoError
+  - cabinet.NativeFunctions
+  - cabinet.CoreEcho
+  calls:
+  - cabinet.NewModuleDescriptor
+  - require.NoError
+- name: Record
+  kind: method
+  receiver: brokenRecorder
+  description: ''
+  references: []
+  calls: []
+- name: ExecutedIdentity
+  kind: method
+  receiver: unsealableSource
+  description: ''
+  references:
+  - cabinet.ModuleDescriptor
+  - cabinet.ExecutedIdentityV2
+  calls:
+  - ExecutedIdentity
+- name: TestAnUnrecordableProviderWorkflowNeverSends
+  kind: func
+  description: A provider step whose execution could not be recorded is refused before
+    anything is signed or sent.
+  references:
+  - cabinet.ModuleDescriptor
+  - cabinet.CabinetOption
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - cabinet.ProfileGateError
+  - require.ErrorAs
+  - assert.Equal
+  - cabinet.CodeEvidenceNotRecordable
+  - assert.False
+  - cabinet.IsEvidenceRequired
+  - assert.Zero
+  - assert.Nil
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.Nil
+  - assert.Zero
+  - cabinet.IsEvidenceRequired
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - require.ErrorAs
+- name: TestLostEvidenceAfterASendIsNotSuccess
+  kind: func
+  description: After an authorized send, evidence that is not built or not stored
+    is never a success, with evidence required or not, and the relay does not repeat
+    the send. The error says whether the run completed or its outcome is unknown.
+  references:
+  - cabinet.CabinetOption
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - cabinet.TraceV2Source
+  - cabinet.EvidenceRequiredError
+  - require.ErrorAs
+  - assert.Equal
+  - cabinet.ProofErrEvidenceNotStored
+  - require.NoError
+  - assert.NotContains
+  calls:
+  - Bytes
+  - assert.Equal
+  - assert.NotContains
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - require.ErrorAs
+  - require.NoError
+- name: TestAFailedSendWithStoredEvidenceKeepsItsError
+  kind: func
+  description: The run's own failure stays its answer when its evidence was kept.
+  references:
+  - require.Error
+  - assert.False
+  - cabinet.IsEvidenceRequired
+  - assert.Equal
+  - require.NotNil
+  - assert.NotEqual
+  - cabinet.ExecutionSucceeded
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.NotEqual
+  - cabinet.IsEvidenceRequired
+  - require.Error
+  - require.NotNil
+- name: TestAFailedV1RecordDoesNotFalsifyTheV2Artifact
+  kind: func
+  description: A V1 record that fails after the steps completed does not turn a completed
+    step into a failed one in the V2 artifact.
+  references:
+  - cabinet.CabinetOption
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - cabinet.EvidenceRequiredError
+  - require.ErrorAs
+  - assert.False
+  - assert.Equal
+  - cabinet.ProofErrRecordFailed
+  - require.NotNil
+  - cabinet.ExecutionSucceeded
+  - assert.NotNil
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.NotNil
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - require.ErrorAs
+  - require.NotNil

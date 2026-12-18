@@ -1,5 +1,7 @@
 # Source Provenance in the Schema Pipeline
 
+> In this release `cic.pipeline.start` is refused (`NATIVE_GIT_NOT_RECORDED`), so the chain below does not run; see [relay-container.md](relay-container.md).
+
 This document describes how `cic.schemas.pipeline` records **which source revision**
 a build came from, and how that reaches the signed artifact and the ProofTrace.
 

@@ -16,7 +16,9 @@ objects:
   kind: struct
   description: profileGate is the outcome of a passed gate.
   implements: []
-  references: []
+  references:
+  - evalpolicy.Module
+  - evalpolicy.Policy
 - name: authzDecision
   kind: struct
   description: 'authzDecision is the recorded decision of a step: the outcome and
@@ -96,7 +98,8 @@ objects:
     legacy dispatch; (nil, err) the step is refused before execution; (gate, nil)
     the profile-driven dispatch under the gate''s limits. It records the authorization
     decision.'
-  references: []
+  references:
+  - evalpolicy.Policy
   calls:
   - Operation
 - name: gateLimits
@@ -120,6 +123,37 @@ objects:
     response schema (nil: conforms).'
   references: []
   calls: []
+- name: stepAuthority
+  kind: func
+  description: 'stepAuthority is what the host boundary may do for a step: nothing,
+    unless an authenticated principal runs an operation the gate allowed under the
+    operator''s effect policy.'
+  references:
+  - hostsign.StepAuthority
+  calls:
+  - AuthenticatedPrincipal
+- name: refuseUnauthenticatedProvider
+  kind: method
+  receiver: cabinetService
+  description: refuseUnauthenticatedProvider refuses, before any step runs, a workflow
+    with a profile-bound (provider) operation when no authenticated principal asks
+    for it.
+  references: []
+  calls:
+  - AuthenticatedPrincipal
+  - cabinetService.GetModule
+- name: withStepAuthority
+  kind: func
+  description: withStepAuthority puts the step's authority on ctx. An authority ctx
+    already carries is always replaced, so that none is inherited; a context without
+    one stays as it is when there is nothing to grant.
+  references:
+  - hostsign.StepAuthority
+  - hostsign.StepAuthorityFrom
+  - hostsign.WithStepAuthority
+  calls:
+  - hostsign.StepAuthorityFrom
+  - hostsign.WithStepAuthority
 - name: ErrSchemaUnavailable
   kind: var
   description: ErrSchemaUnavailable is returned by a PayloadValidator when it holds

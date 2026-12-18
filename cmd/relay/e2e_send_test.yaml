@@ -8,6 +8,15 @@ used_in: []
 entrypoint: true
 related_nodes: []
 objects:
+- name: sendSetup
+  kind: struct
+  description: 'sendSetup varies what is around the send: other steps of the workflow,
+    the service''s options and how recording fails.'
+  implements: []
+  references:
+  - cabinet.ModuleDescriptor
+  - cabinet.CabinetOption
+  - cabinet.TraceV2Source
 - name: sendGuestWasm
   kind: func
   description: sendGuestWasm is a guest with the cic ABI that, on Call, sends `request`
@@ -15,11 +24,33 @@ objects:
     and returns the fixed document `response` stored at 4096.
   references: []
   calls: []
+- name: callingGuestWasm
+  kind: func
+  description: callingGuestWasm is a guest whose Call hands the fixed request to one
+    host function and then answers with the fixed response, whatever the host said.
+  references: []
+  calls: []
 - name: runSendE2E
   kind: func
   description: runSendE2E runs one observe step whose guest sends through the real
     host boundary. realizationHost is the host the operator's realization context
     names (the request addresses sendHost).
+  references:
+  - require.NoError
+  - require.NotNil
+  calls:
+  - require.NoError
+  - require.NotNil
+- name: trySendE2E
+  kind: func
+  description: trySendE2E runs the observe step with a guest that asks for method
+    under the intent operation, with or without an authenticated caller, and returns
+    what the run answered.
+  references: []
+  calls: []
+- name: trySendE2EWith
+  kind: func
+  description: trySendE2EWith is trySendE2E under a setup.
   references:
   - require.NoError
   - cabinet.ParseProfile
@@ -30,18 +61,21 @@ objects:
   - cabinet.PinnedProfile
   - logrus.New
   - cabinet.NewMemModuleStore
-  - cabinet.NewCabinetService
-  - cabinet.NewMemSchemaStore
-  - cabinet.NewMemWorkflowStore
-  - cabinet.WasmManagerConfig
+  - cabinet.CabinetOption
   - cabinet.WithGenericDispatch
   - cabinet.WithEffectPolicy
   - cabinet.EffectLocal
   - cabinet.EffectExternalRead
   - cabinet.WithPayloadValidator
   - cabinet.WithRealizationContext
+  - cabinet.WithProtectedModules
+  - cabinet.TraceV2Source
   - cabinet.WithTraceV2
   - cabinet.ProofArtifactV2
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
   - cabinet.ModuleProfileBinding
   - cabinet.NewWorkflow
   - cabinet.WorkflowIdentity
@@ -51,7 +85,6 @@ objects:
   - cabinet.Principal
   - cabinet.PrincipalTypeService
   - cabinet.SetPayload
-  - require.NotNil
   calls:
   - Checksum
   - Close
@@ -73,11 +106,11 @@ objects:
   - cabinet.WithGenericDispatch
   - cabinet.WithPayloadValidator
   - cabinet.WithPrincipal
+  - cabinet.WithProtectedModules
   - cabinet.WithRealizationContext
   - cabinet.WithTraceV2
   - logrus.New
   - require.NoError
-  - require.NotNil
 - name: observeInput
   kind: func
   description: observeInput is the real observe-request sample as the step's input.
@@ -125,6 +158,13 @@ objects:
   - assert.Nil
   - assert.NoError
   - require.Len
+- name: reactorGuestWasm
+  kind: func
+  description: reactorGuestWasm is callingGuestWasm with an "_initialize" export.
+    hostModule.hostFn is imported; it is called by the initialization if inInit, else
+    never. Call answers with the fixed response.
+  references: []
+  calls: []
 - name: sendE2EModuleYAML
   kind: const
   description: ''

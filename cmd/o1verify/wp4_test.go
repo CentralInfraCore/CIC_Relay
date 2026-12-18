@@ -18,7 +18,7 @@ import (
 // The command over the recorded run of the real binding module: the evidence directory, the policy list of the pinned
 // bundle and the claims list decide.
 func TestAnEvaluatedRunVerifiesFromTheCommandLine(t *testing.T) {
-	fx := filepath.Join("..", "..", "pkg", "o1verify", "testdata", "wp4")
+	fx := filepath.Join("..", "..", "pkg", "o1verify", "testdata", "wp4-v4")
 	accepted, err := os.ReadFile(filepath.Join(fx, "accepted.txt"))
 	require.NoError(t, err)
 	dir := t.TempDir()

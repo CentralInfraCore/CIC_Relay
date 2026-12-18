@@ -40,7 +40,50 @@ objects:
     position in error messages.
   references: []
   calls: []
+- name: Unique
+  kind: func
+  description: Unique walks a document whose shape is not closed and refuses a key
+    that occurs twice in one object, at any depth, and anything after the first value.
+  references: []
+  calls:
+  - Token
+  - UseNumber
+- name: uniqueValue
+  kind: func
+  description: uniqueValue consumes one value at the given depth.
+  references: []
+  calls: []
+- name: Members
+  kind: func
+  description: 'Members returns the named members of an object, read by their exact
+    spelling; one the object does not have is absent from the result, for the caller
+    to judge. It refuses what a laxer reader could take differently from the same
+    bytes: a key twice at any depth, a key that differs from a named one only in letter
+    case, and a document that is not one object.'
+  references: []
+  calls:
+  - Unique
+- name: ErrDuplicate
+  kind: var
+  description: 'ErrDuplicate: an object holds one key twice, so readers may see different
+    documents in the same bytes.'
+  references: []
+- name: ErrSpelling
+  kind: var
+  description: 'ErrSpelling: a key differs from an expected one only in letter case,
+    which some readers take as the same key.'
+  references: []
+- name: ErrDepth
+  kind: var
+  description: 'ErrDepth: the document is nested deeper than MaxDepth, so it was not
+    walked to the end.'
+  references: []
 - name: maxKeyShown
   kind: const
   description: maxKeyShown bounds how much of an offending key an error message repeats.
+  references: []
+- name: MaxDepth
+  kind: const
+  description: MaxDepth bounds the nesting Unique walks; it is the bound of encoding/json
+    itself.
   references: []

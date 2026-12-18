@@ -1,0 +1,35 @@
+---
+package: principal
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestTheTwoFormsAgree
+  kind: func
+  description: What the host accepts as parts, the verifier accepts as the recorded
+    form, and nothing else.
+  references:
+  - assert.Equal
+  - assert.True
+  - assert.False
+  calls:
+  - Authenticated
+  - AuthenticatedRecord
+  - assert.Equal
+  - assert.False
+  - assert.True
+- name: TestTheSeparatorOfTheRecordedForm
+  kind: func
+  description: 'The id ends at the last separator: none, one at the start (no id)
+    and one inside the id.'
+  references:
+  - assert.False
+  - assert.True
+  calls:
+  - AuthenticatedRecord
+  - assert.False
+  - assert.True

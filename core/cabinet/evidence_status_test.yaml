@@ -1,0 +1,23 @@
+---
+package: cabinet
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAResponseStatesAnArtifactThatWasNotStored
+  kind: func
+  description: A successful run whose built artifact is not stored says so; a run
+    whose artifact is stored says nothing.
+  references:
+  - require.NoError
+  - assert.Nil
+  - assert.Equal
+  calls:
+  - WithTraceV2
+  - assert.Equal
+  - assert.Nil
+  - require.NoError

@@ -33,7 +33,7 @@ func composedSetx(t *testing.T, dir string) (*traceSource, *cabinet.ProofArtifac
 	var art *cabinet.ProofArtifactV2
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 1, DefaultTimeoutSeconds: 5},
-		cabinet.WithTraceV2(src, func(c context.Context, a *cabinet.ProofArtifactV2) error { art = a; return sink(c, a) }))
+		cabinet.WithEffectFreeNative(mod.ID()), cabinet.WithTraceV2(src, func(c context.Context, a *cabinet.ProofArtifactV2) error { art = a; return sink(c, a) }))
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"},

@@ -12,6 +12,8 @@ A #155 és a #197 után a relay eldönti, hogy egy modul milyen host műveleteke
 
 ## 2. Mi igaz ma
 
+> **A tábla a fenti alap-commitok állapota, nem a mai kódé.** Azóta a `cic-flow.sign` és `cic-flow.actuate` elutasító csonk (a hatásuk nem köthető a lépéshez; a `cic-flow.send` használható). Lásd még a [module-loading.md](../security/module-loading.md) V7 szabályát.
+
 | Réteg | Státusz | Hol |
 |---|---|---|
 | A `.pem` tanúsítványlánca (EKU CodeSigning, CRL, frissesség) | implemented | `cmd/relay/bootstrap.go` `loadModule`; `core/cabinet/pki_verify.go` |

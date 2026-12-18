@@ -1,0 +1,199 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: countingGit
+  kind: struct
+  description: countingGit counts the operations that reach the repository.
+  implements: []
+  references: []
+- name: runUnboundStep
+  kind: func
+  description: runUnboundStep runs one step without an ABI profile binding whose guest
+    calls cic-flow.<fn>, under callCtx, with the production host composition and a
+    module holding every grant the call could need.
+  references:
+  - require.NoError
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - cabinet.NewMemModuleStore
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithProtectedModules
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.SetPayload
+  calls:
+  - Checksum
+  - Close
+  - ID
+  - Put
+  - PutWorkflow
+  - Setx
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewWorkflow
+  - cabinet.WithProtectedModules
+  - require.NoError
+- name: TestExecutionPaths_AnUnboundStepCausesNoProviderEffect
+  kind: func
+  description: 'A step without a profile binding has no authority: whoever runs it,
+    and whatever authority the caller''s context claims, nothing is signed and nothing
+    is sent.'
+  references:
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - hostsign.WithStepAuthority
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalWrite
+  - hostsign.BoundarySignSend
+  - assert.Nil
+  calls:
+  - assert.Nil
+  - cabinet.WithPrincipal
+  - hostsign.WithStepAuthority
+- name: hit
+  kind: method
+  receiver: countingGit
+  description: ''
+  references: []
+  calls: []
+- name: Clone
+  kind: method
+  receiver: countingGit
+  description: ''
+  references: []
+  calls: []
+- name: Fetch
+  kind: method
+  receiver: countingGit
+  description: ''
+  references: []
+  calls: []
+- name: Checkout
+  kind: method
+  receiver: countingGit
+  description: ''
+  references: []
+  calls: []
+- name: Commit
+  kind: method
+  receiver: countingGit
+  description: ''
+  references: []
+  calls: []
+- name: Status
+  kind: method
+  receiver: countingGit
+  description: ''
+  references:
+  - nexusgit.StatusEntry
+  calls: []
+- name: Push
+  kind: method
+  receiver: countingGit
+  description: ''
+  references: []
+  calls: []
+- name: TestExecutionPaths_NoGitCallReachesTheRepository
+  kind: func
+  description: 'No git call of a guest reaches the repository, whatever the step may
+    do: a step without the effect is refused for that, and a step with it is refused
+    because the effect would not be recorded.'
+  references:
+  - hostsign.EffectLocal
+  - hostsign.EffectExternalRead
+  - hostsign.EffectExternalWrite
+  - hostsign.WithStepAuthority
+  - hostsign.StepAuthority
+  - wazero.NewRuntime
+  - require.NoError
+  - assert.Empty
+  - assert.Equal
+  calls:
+  - Close
+  - assert.Empty
+  - assert.Equal
+  - hostsign.WithStepAuthority
+  - require.NoError
+  - wazero.NewRuntime
+- name: TestExecutionPaths_AProtectedComponentNeedsAPrincipal
+  kind: func
+  description: Every protected component runs for an authenticated principal only,
+    whatever it is implemented with.
+  references:
+  - require.Contains
+  - require.True
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - require.NoError
+  - require.Equal
+  - cabinet.NativeFunctions
+  - cabinet.NewMemModuleStore
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithProtectedModules
+  - cabinet.WithNativeHTTP
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.SetPayload
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - assert.True
+  - cabinet.IsUnauthorized
+  - assert.Zero
+  - cabinet.PrincipalTypeService
+  - cabinet.NativeGitComponent
+  - cabinet.ProfileGateError
+  - require.ErrorAs
+  - assert.Equal
+  - cabinet.CodeNativeGitRefused
+  - cabinet.SigningComponent
+  - cabinet.NativeHTTPComponent
+  - cabinet.CodeNativeEffectRefused
+  calls:
+  - Close
+  - ID
+  - Put
+  - PutWorkflow
+  - Setx
+  - assert.Equal
+  - assert.True
+  - assert.Zero
+  - cabinet.IsUnauthorized
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewWorkflow
+  - cabinet.WithNativeHTTP
+  - cabinet.WithPrincipal
+  - cabinet.WithProtectedModules
+  - require.Contains
+  - require.Equal
+  - require.ErrorAs
+  - require.NoError
+  - require.True
+- name: actuateModuleYAML
+  kind: const
+  description: ''
+  references: []

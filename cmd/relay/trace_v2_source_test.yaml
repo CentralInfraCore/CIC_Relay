@@ -20,6 +20,13 @@ objects:
   - hostsign.Record
   - hostsign.RecordIntent
   calls: []
+- name: refusedRec
+  kind: func
+  description: 'refusedRec is a record of a request that never left: the only kind
+    a step without an authorization decision may carry.'
+  references:
+  - hostsign.Record
+  calls: []
 - name: TestTraceSourceHostInteractionsAreScopedPerStep
   kind: func
   description: ''
@@ -31,7 +38,7 @@ objects:
   - assert.Equal
   - cabinet.EmptyHostInteractionsDigestV2
   - assert.NotEqual
-  - hostsign.InteractionsDigest
+  - hostsign.ItemsDigest
   - assert.False
   calls:
   - Append
@@ -42,7 +49,7 @@ objects:
   - assert.False
   - assert.NotEqual
   - cabinet.EmptyHostInteractionsDigestV2
-  - hostsign.InteractionsDigest
+  - hostsign.ItemsDigest
   - hostsign.LogFrom
   - require.NoError
   - require.True
@@ -111,6 +118,7 @@ objects:
   - cabinet.NewMemSchemaStore
   - cabinet.NewMemWorkflowStore
   - cabinet.WasmManagerConfig
+  - cabinet.WithEffectFreeNative
   - cabinet.WithTraceV2
   - cabinet.NewWorkflow
   - cabinet.WorkflowIdentity
@@ -148,6 +156,7 @@ objects:
   - cabinet.NewMemWorkflowStore
   - cabinet.NewModuleDescriptor
   - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
   - cabinet.WithTraceV2
   - hostsign.LogFrom
   - o1verify.Verify
@@ -195,6 +204,7 @@ objects:
   - cabinet.NewMemSchemaStore
   - cabinet.NewMemWorkflowStore
   - cabinet.WasmManagerConfig
+  - cabinet.WithEffectFreeNative
   - cabinet.WithTraceV2
   - cabinet.NewWorkflow
   - cabinet.WorkflowIdentity
@@ -218,6 +228,7 @@ objects:
   - cabinet.NewMemWorkflowStore
   - cabinet.NewModuleDescriptor
   - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
   - cabinet.WithTraceV2
   - hostsign.LogFrom
   - require.Len

@@ -1,0 +1,288 @@
+---
+package: cabinet
+description: ''
+tags:
+- executor
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: evalFixture
+  kind: struct
+  description: ''
+  implements: []
+  references:
+  - evalpolicy.Module
+- name: envelopeSource
+  kind: struct
+  description: envelopeSource reports an executed identity with the given trust state
+    and envelope.
+  implements: []
+  references: []
+- name: okRecorder
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: fixedRunner
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: grantPolicy
+  kind: func
+  description: grantPolicy admits a policy that grants binding:evaluate to exactly
+    the given modules.
+  references:
+  - evalpolicy.Module
+  - evalpolicy.Policy
+  - evalpolicy.Kind
+  - evalpolicy.Version
+  - require.NoError
+  - evalpolicy.Admit
+  - evalpolicy.Digest
+  calls:
+  - evalpolicy.Admit
+  - evalpolicy.Digest
+  - require.NoError
+- name: newEvalFixture
+  kind: func
+  description: newEvalFixture is a profile-bound module whose "describe" operation
+    declares the evaluate host boundary.
+  references:
+  - evalpolicy.Module
+  calls:
+  - ID
+  - WithEffectPolicy
+  - WithTraceV2
+- name: run
+  kind: method
+  receiver: evalFixture
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - ID
+  - NewWorkflow
+  - Put
+  - Setx
+  - require.NoError
+- name: authenticatedCtx
+  kind: func
+  description: ''
+  references: []
+  calls:
+  - WithPrincipal
+- name: TestAGrantedEvaluateStepFailsUnlessItsEvaluationSucceeds
+  kind: func
+  description: ''
+  references:
+  - evalhost.Scope
+  - mock.Anything
+  - mock.Arguments
+  - require.True
+  - assert.Equal
+  - evalhost.CodeMissing
+  - require.NotNil
+  - assert.Same
+  - assert.NotEmpty
+  - require.Len
+  - mock.Arguments.Get
+  calls:
+  - EvaluationScopeFrom
+  - ExecutionIDFrom
+  - 'On'
+  - Once
+  - Return
+  - Run
+  - WithEvaluatorPolicy
+  - assert.Equal
+  - assert.NotEmpty
+  - assert.Same
+  - mock.Arguments.Get
+  - require.Len
+  - require.NotNil
+  - require.True
+- name: TestAnEvaluateStepIsRefusedBeforeExecutionWithoutEveryCondition
+  kind: func
+  description: ''
+  references:
+  - evalpolicy.Module
+  - require.NoError
+  - assert.Nil
+  - assert.Equal
+  - assert.True
+  - mock.Anything
+  calls:
+  - AssertNotCalled
+  - GetModule
+  - IsUnauthorized
+  - Operation
+  - WithEvaluatorPolicy
+  - assert.Equal
+  - assert.Nil
+  - assert.True
+  - require.NoError
+- name: ExecutedIdentity
+  kind: method
+  receiver: envelopeSource
+  description: ''
+  references: []
+  calls:
+  - ExecutedIdentity
+- name: TestAnOrdinaryStepIsNotGrantedAnEvaluation
+  kind: func
+  description: ''
+  references:
+  - mock.Anything
+  - mock.Arguments
+  - require.True
+  - assert.Nil
+  - assert.Empty
+  - require.NoError
+  - mock.Arguments.Get
+  calls:
+  - AssertExpectations
+  - EvaluationScopeFrom
+  - Failure
+  - 'On'
+  - Once
+  - Return
+  - Run
+  - WithEvaluatorPolicy
+  - assert.Empty
+  - assert.Nil
+  - mock.Arguments.Get
+  - require.NoError
+  - require.True
+- name: TestAnUnrecordedStepHasNoScope
+  kind: func
+  description: ''
+  references:
+  - assert.Nil
+  - assert.False
+  - assert.NoError
+  calls:
+  - EvaluationScopeFrom
+  - assert.False
+  - assert.Nil
+  - assert.NoError
+- name: TestTheEvaluateBoundaryHasALocalEffectOnly
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.ErrorContains
+  calls:
+  - assert.ErrorContains
+  - require.NoError
+- name: TestOnlyACompletedEvaluationKeepsItsOutput
+  kind: func
+  description: The output of a completed evaluate step is part of its evidence, in
+    the bytes the output digest is over; other steps and unrecorded runs add nothing.
+  references:
+  - evidencestore.NewBag
+  - evidencestore.WithBag
+  - evalpolicy.Policy
+  - require.NoError
+  - assert.False
+  - assert.Empty
+  - assert.True
+  - require.Len
+  - assert.Equal
+  - evidencestore.Digest
+  - assert.Error
+  - evidencestore.MaxObjectBytes
+  calls:
+  - Objects
+  - assert.Empty
+  - assert.Equal
+  - assert.Error
+  - assert.False
+  - assert.True
+  - evidencestore.Digest
+  - evidencestore.NewBag
+  - evidencestore.WithBag
+  - require.Len
+  - require.NoError
+- name: TestALostEvidenceFailsOnlyAnEvaluatedRunThatRequiresIt
+  kind: func
+  description: A sink that fails matters only where evidence is mandatory and the
+    run was evaluated; a failed run keeps its own error.
+  references:
+  - assert.AnError
+  - mock.Anything
+  - mock.Arguments
+  - require.True
+  - assert.Equal
+  - mock.Arguments.Get
+  calls:
+  - EvaluationScopeFrom
+  - 'On'
+  - Return
+  - Run
+  - WithEvaluatorPolicy
+  - WithEvidenceRequired
+  - WithRecorder
+  - WithTraceV2
+  - assert.Equal
+  - mock.Arguments.Get
+  - require.True
+- name: Record
+  kind: method
+  receiver: okRecorder
+  description: ''
+  references: []
+  calls: []
+- name: Evaluate
+  kind: method
+  receiver: fixedRunner
+  description: ''
+  references:
+  - enginecli.Result
+  calls: []
+- name: evaluateAccepted
+  kind: func
+  description: evaluateAccepted makes the one evaluation of a step with an evaluator
+    the policy of grantPolicy allows.
+  references:
+  - evalhost.Scope
+  - evalpolicy.Policy
+  - evalhost.Answer
+  - evalhost.New
+  - evalhost.Evaluator
+  - require.NoError
+  - boundrecord.InputBinding
+  - boundrecord.Digest
+  - hostsign.NewLog
+  - boundrecord.InputBinding.Bytes
+  calls:
+  - EncodeToString
+  - Evaluate
+  - boundrecord.Digest
+  - boundrecord.InputBinding.Bytes
+  - evalhost.New
+  - hostsign.NewLog
+  - require.NoError
+- name: answeringPolicy
+  kind: func
+  description: answeringPolicy grants the module and allows the evaluator evaluateAccepted
+    runs.
+  references:
+  - evalpolicy.Module
+  - evalpolicy.Policy
+  - evalpolicy.Kind
+  - evalpolicy.Version
+  - require.NoError
+  - evalpolicy.Admit
+  - evalpolicy.Digest
+  calls:
+  - evalpolicy.Admit
+  - evalpolicy.Digest
+  - require.NoError
+- name: evalEnvelope
+  kind: var
+  description: ''
+  references: []

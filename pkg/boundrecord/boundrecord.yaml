@@ -114,6 +114,19 @@ objects:
   - Decode
   - UseNumber
   - objreqmap.CanonicalJSON
+- name: Bytes
+  kind: method
+  receiver: InputBinding
+  description: Bytes is the canonical form of the input binding.
+  references: []
+  calls: []
+- name: ParseInput
+  kind: func
+  description: ParseInput reads an input binding from its canonical bytes; any other
+    bytes, an unknown member included, are refused.
+  references: []
+  calls:
+  - InputBinding.Bytes
 - name: Digest
   kind: method
   receiver: InputBinding
@@ -127,6 +140,13 @@ objects:
   references: []
   calls:
   - Digest
+- name: Bytes
+  kind: method
+  receiver: Record
+  description: 'Bytes is the canonical form of the record: what a record digest is
+    computed over.'
+  references: []
+  calls: []
 - name: Seal
   kind: func
   description: Seal fills the record's binding digest.
@@ -162,15 +182,13 @@ objects:
     is fixed: completeness, schema, object, receipt, evidence, map, observation, request;
     the first thing that does not hold decides the code.'
   references:
-  - objreqmap.MapID
-  - objreqmap.Map
   - observation.Accept
   - observation.Outcome
+  - objreqmap.MapID3
   calls:
   - Canonical
   - Coverage
   - Digest
-  - objreqmap.Map
   - observation.Accept
 - name: relayPath
   kind: func
@@ -195,6 +213,16 @@ objects:
   - observation.CodeResultInvalid
   calls:
   - Error
+- name: sameBytes
+  kind: func
+  description: sameBytes reports whether a raw JSON member has the given canonical
+    bytes.
+  references:
+  - objreqmap.CanonicalJSON
+  calls:
+  - Decode
+  - UseNumber
+  - objreqmap.CanonicalJSON
 - name: sameCanonical
   kind: func
   description: sameCanonical compares a raw JSON member to a decoded value in canonical
@@ -208,8 +236,10 @@ objects:
 - name: verdictFacts
   kind: func
   description: verdictFacts reads what the record repeats from the verdict.
-  references: []
-  calls: []
+  references:
+  - strictjson.Members
+  calls:
+  - strictjson.Members
 - name: VerifyResult
   kind: func
   description: VerifyResult recomputes the result binding against the input binding

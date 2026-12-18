@@ -182,6 +182,7 @@ func newHiEnv(t *testing.T) *hiEnv {
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 1},
 		cabinet.WithRecorder(recorder.NewWorkflowRecorder(e.gitRec)),
 		cabinet.WithEvidenceRequired(true),
+		cabinet.WithEffectFreeNative("echo@1.0"),
 		cabinet.WithProtectedModules(protectedModuleIDs...))
 	require.NoError(t, err)
 

@@ -4,13 +4,16 @@ description: 'Command o1verify is the standalone independent verifier of ProofTr
   V2 artifacts (O-1 INT-10). o1verify --artifact A.json [--interactions I.json] [--decisions
   D.json] [--contexts C.json] [--persistence P.json --attestation-material M.json]
   [--bundle B.json --bundle-pin sha256:… ] [--policy-digest sha256:… --require-persistence]
-  [--sign-key K.pem] [--pinned-implementation sha256:…,…] It reads the artifact as
-  generic JSON and shares no code with the cabinet that produced it. The trust inputs
-  are the operator''s: the trust bundle (admitted by its pinned digest) says which
-  keys may attest persistence and sign verifier results. Output is the VerificationResult
-  (and, with --sign-key, its signature). Exit 0: the evidence is VERIFIED; 1: NOT_VERIFIED;
-  2: a usage or input error. VERIFIED is not ACCEPTED: acceptance needs --policy-digest
-  and is reported separately.'
+  [--accept-step-text sha256:…,…] [--sign-key K.pem] [--pinned-implementation sha256:…,…]
+  It reads the artifact as generic JSON and shares no code with the cabinet that produced
+  it. The trust inputs are the operator''s: the trust bundle (admitted by its pinned
+  digest) says which keys may attest persistence and sign verifier results. Output
+  is the VerificationResult (and, with --sign-key, its signature). Exit 0: the evidence
+  is VERIFIED; 1: NOT_VERIFIED; 2: a usage or input error. VERIFIED is not ACCEPTED:
+  acceptance needs --policy-digest and is reported separately. ACCEPTED is not the
+  full acceptance: result.claims lists what was and what was not established, and
+  result.full_acceptance requires every mandatory claim. There is no option that changes
+  the list.'
 tags:
 - core
 - gateway
@@ -28,6 +31,19 @@ objects:
   - Decode
   - Token
   - UseNumber
+- name: primitiveRelease
+  kind: func
+  description: 'primitiveRelease reads the record and, from the directory, exactly
+    the files of the grammar pin the manifest names: the directory is not walked,
+    and no path comes from the record.'
+  references:
+  - o1verify.Materialization
+  - o1verify.PrimitiveRelease
+  - materialization.ParseManifest
+  - grammarrelease.Pins
+  calls:
+  - grammarrelease.Pins
+  - materialization.ParseManifest
 - name: run
   kind: func
   description: run executes the command; it returns the exit code.
@@ -35,7 +51,12 @@ objects:
   - attest.RuntimeImplementationDigest
   - o1verify.Options
   - o1verify.VerifierInfo
+  - registryrelease.AdmitPolicy
+  - materialization.Linked
+  - materialization.AdmitTrust
+  - o1verify.Materialization
   - o1verify.InteractionsDigest
+  - evidencestore.Open
   - trustbundle.Admitted
   - trustbundle.Admit
   - trustbundle.Policy
@@ -44,6 +65,7 @@ objects:
   - attest.RecorderVerifier
   - attest.Material
   - o1verify.Verify
+  - o1verify.ClaimOf
   - attest.SignResult
   - attest.VerifyResult
   - o1verify.VerdictVerified
@@ -52,6 +74,7 @@ objects:
   - DecodeString
   - Encode
   - EncodeToString
+  - IsDir
   - Parse
   - Public
   - SetIndent
@@ -60,11 +83,21 @@ objects:
   - attest.RuntimeImplementationDigest
   - attest.SignResult
   - attest.VerifyResult
+  - evidencestore.Open
+  - materialization.AdmitTrust
+  - materialization.Linked
+  - o1verify.ClaimOf
   - o1verify.InteractionsDigest
   - o1verify.Verify
+  - registryrelease.AdmitPolicy
   - trustbundle.Admit
 - name: main
   kind: func
   description: main runs the command against the process streams.
+  references: []
+  calls: []
+- name: list
+  kind: func
+  description: list splits a comma-separated flag; unset is no entry.
   references: []
   calls: []

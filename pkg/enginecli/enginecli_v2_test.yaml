@@ -85,14 +85,6 @@ objects:
   calls:
   - Evaluate
   - assert.Equal
-- name: v2Verdict
-  kind: const
-  description: ''
-  references: []
-- name: v2Req
-  kind: const
-  description: ''
-  references: []
 - name: v2Raw
   kind: func
   description: v2Raw is a protocol 2 engine whose answer members the test spells out,
@@ -103,13 +95,38 @@ objects:
   calls: []
 - name: TestEveryBindingOfAProtocol2AnswerIsChecked
   kind: func
-  description: Every binding of a protocol 2 answer is checked, one at a time (another
-    request, a verdict digest that does not cover the verdict, another engine, a mandatory
-    member removed), each refused without a verdict; the protocol 2 peer of TestEveryBindingOfTheAnswerIsChecked.
+  description: 'Every binding of a protocol 2 answer is checked, one at a time: an
+    answer bound to another request, a verdict digest that does not cover the verdict,
+    an answer with a mandatory member removed, and an answer of another engine. Each
+    is refused without a verdict (the protocol 1 client has the same checks in TestEveryBindingOfTheAnswerIsChecked;
+    this is the protocol 2 peer).'
   references:
   - require.Error
+  - assert.Nil
   - assert.Contains
+  - require.NoError
+  - assert.NotNil
   calls:
   - Evaluate
-  - clientV2
-  - v2Raw
+  - assert.Contains
+  - assert.Nil
+  - assert.NotNil
+  - require.Error
+  - require.NoError
+- name: TestARecordedAnswerNeedsTheCurrentVerdictContract
+  kind: func
+  description: 'a recorded answer is held to the same contract as a run: nothing of
+    an earlier or later version is accepted'
+  references:
+  - assert.Equal
+  calls:
+  - AcceptResponse
+  - assert.Equal
+- name: v2Verdict
+  kind: const
+  description: ''
+  references: []
+- name: v2Req
+  kind: const
+  description: ''
+  references: []

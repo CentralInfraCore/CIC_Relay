@@ -44,14 +44,21 @@ func IsTimeout(err error) bool { return errors.Is(err, ErrTimeout) }
 type EvidenceRequiredError struct {
 	WorkflowID string
 	ChainHash  string // the computed chain hash of the executed workflow
-	ErrorCode  string // ProofErrRecordFailed or ProofErrRecorderNotConfigured
+	ErrorCode  string // ProofErrRecordFailed, ProofErrRecorderNotConfigured or ProofErrEvidenceNotStored
+	// Indeterminate: the run failed after a step that may have had an external effect, so it is unknown what happened
+	// outside. False: every step completed.
+	Indeterminate bool
 }
 
 // Error starts with the text of ErrEvidenceRequired and names the workflow, the proof error
 // code and the chain hash.
 func (e *EvidenceRequiredError) Error() string {
-	return fmt.Sprintf("%s: workflow %q executed but its proof was not persisted (%s), chain_hash=%s",
-		ErrEvidenceRequired, e.WorkflowID, e.ErrorCode, e.ChainHash)
+	what := "executed"
+	if e.Indeterminate {
+		what = "failed after a step that may have had an external effect,"
+	}
+	return fmt.Sprintf("%s: workflow %q %s but its proof was not persisted (%s), chain_hash=%s",
+		ErrEvidenceRequired, e.WorkflowID, what, e.ErrorCode, e.ChainHash)
 }
 
 // Is makes errors.Is(err, ErrEvidenceRequired) hold for the structured error.

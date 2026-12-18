@@ -58,7 +58,11 @@ objects:
   kind: struct
   description: Options are the inputs of one verification besides the artifact itself.
   implements: []
-  references: []
+  references:
+  - registryrelease.Policy
+  - materialization.Trust
+  - grammarrelease.Pin
+  - materialization.Implementation
 - name: AttestationVerifier
   kind: interface
   description: 'AttestationVerifier is the verifier''s trust input: it checks, cryptographically
@@ -111,11 +115,22 @@ objects:
   references: []
   calls:
   - ChainInput
+- name: evaluationDigest
+  kind: func
+  description: 'evaluationDigest reads one archived evaluation record, {"CICEVALINTv1":
+    "<exact bytes>"}, at position want and returns the digest of its bytes. Anything
+    else under that member, or a record that names another position, is refused.'
+  references:
+  - evalrecord.Header
+  - evalrecord.Parse
+  calls:
+  - evalrecord.Parse
 - name: InteractionsDigest
   kind: func
   description: InteractionsDigest recomputes the CICHOSTINTv1 list digest from the
     records (sequence contiguous from 0).
-  references: []
+  references:
+  - evalrecord.Header
   calls: []
 - name: Verify
   kind: func
@@ -125,6 +140,8 @@ objects:
   references: []
   calls:
   - ChainHash
+  - CheckExecutionClaims
+  - ClaimOf
   - Int64
   - InteractionsDigest
 - name: orUnknown

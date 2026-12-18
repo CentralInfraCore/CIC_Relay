@@ -220,6 +220,11 @@ objects:
   - Put
   - cabinetService.Setx
   - require.NoError
+- name: discardTraceV2
+  kind: func
+  description: ''
+  references: []
+  calls: []
 - name: dispatchSvc
   kind: func
   description: ''
@@ -237,6 +242,7 @@ objects:
   - WithGenericDispatch
   - WithModuleProfileBindings
   - WithPayloadValidator
+  - WithTraceV2
 - name: profiledModule
   kind: func
   description: ''

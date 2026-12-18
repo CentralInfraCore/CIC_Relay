@@ -258,3 +258,14 @@ func TestFieldTextAndRecordDigestHandleOddInput(t *testing.T) {
 	assert.Equal(t, "a b", oneLine("a\nb"))
 	assert.Equal(t, "a b", oneLine("a\rb"))
 }
+
+// An allowed decision needs a principal in the recorded form the host writes, and that is more than "not unavailable": the
+// decision and the context agree on each of these, so only this requirement can refuse them.
+func TestAuthorizationNeedsARecordedPrincipalNotJustAValue(t *testing.T) {
+	for _, bad := range []string{"unavailable", "", "nobody", ":/x", "service:/bearer", "service:id/", "robot:id/bearer"} {
+		set := func(r map[string]any) { r["principal"] = bad }
+		res := run(t, variant{record: set, context: set}, false)
+		assert.Contains(t, joined(res), "AUTHORIZATION_WITHOUT_PRINCIPAL", "%q", bad)
+		assert.NotContains(t, joined(res), "AUTHORIZATION_PRINCIPAL_MISMATCH", "%q", bad)
+	}
+}

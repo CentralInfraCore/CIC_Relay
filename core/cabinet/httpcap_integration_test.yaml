@@ -35,6 +35,7 @@ objects:
   - NewModuleDescriptor
   - NewWorkflow
   - Put
+  - WithPrincipal
   - assert.Equal
   - assert.NotContains
   - assert.NotEmpty

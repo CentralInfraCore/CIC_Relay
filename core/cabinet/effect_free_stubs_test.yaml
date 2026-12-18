@@ -1,0 +1,17 @@
+---
+package: cabinet
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: init
+  kind: func
+  description: The native stubs of this package's tests compute inside the process.
+    A test that checks the refusal of an unclassified component uses an identifier
+    that is not listed here.
+  references: []
+  calls: []

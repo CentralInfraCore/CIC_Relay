@@ -1,0 +1,46 @@
+---
+package: o1verify
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: sentRecords
+  kind: func
+  description: sentRecords returns the send records of a list that may have left the
+    host, with their positions.
+  references:
+  - evalrecord.Header
+  calls: []
+- name: checkEffects
+  kind: func
+  description: checkEffects judges every sent interaction against the authorization
+    decision of its step.
+  references:
+  - principal.AuthenticatedRecord
+  calls:
+  - principal.AuthenticatedRecord
+- name: unrecordedEffects
+  kind: func
+  description: 'unrecordedEffects names every step that may have had an external effect
+    of which the artifact can hold no record. The verification of such an artifact
+    is incomplete: neither its effects nor its evidence are covered.'
+  references: []
+  calls: []
+- name: readMethods
+  kind: var
+  description: readMethods are the methods an external-read decision covers.
+  references: []
+- name: writeMethods
+  kind: var
+  description: writeMethods are the methods an external-write decision covers.
+  references: []
+- name: effectfulNative
+  kind: var
+  description: 'effectfulNative are the native components of the relay known to have
+    an effect outside the process. None of them records a host interaction. The list
+    is of identifiers: a component it does not name is not thereby shown to be free
+    of effects, so this is no general proof that an artifact covers every effect.'
+  references: []

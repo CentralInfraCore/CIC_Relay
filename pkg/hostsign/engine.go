@@ -284,7 +284,7 @@ func parse(raw []byte) (*wireRequest, []byte, error) {
 
 // Handle runs one sign+send call in the enforced order and returns the JSON the guest receives:
 //
-//	schema → forbidden headers → body size → profile → key_ref → target policy (SS-03) →
+//	schema → step authority → forbidden headers → body size → profile → key_ref → target policy (SS-03) →
 //	egress → profile canonicalisation → signature → controlled HTTP → interaction record → response
 //
 // Nothing is signed or sent before the policy steps have passed. Every well-formed request,
@@ -332,6 +332,10 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 		})
 	}
 
+	// 1a. the authority of the step the call belongs to: no request without one, none outside its operation and effect.
+	if code, detail := stepDenial(StepAuthorityFrom(ctx), w.Intent.Operation, method, rq.Body != nil, rq.Headers); code != "" {
+		return deny(code, detail)
+	}
 	// 1b. forbidden request headers: refused, nothing signed.
 	for k := range rq.Headers {
 		if contains(ForbiddenRequestHeaders, strings.ToLower(k)) {

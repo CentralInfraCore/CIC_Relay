@@ -29,7 +29,7 @@ func mapObject(m InputMaterial, observedKind string) (*objreqmap.Mapped, *objreq
 	}
 	if c.Contract == objreqmap.CorrespondenceContract2 {
 		mapped, err := objreqmap.Map3(m.SchemaYAML, m.ObjectProjection, c)
-		return mapped, c, objreqmap.MapID3, err
+		return mapped, c, objreqmap.MapID4, err
 	}
 	mapped, err := objreqmap.Map2(m.SchemaYAML, m.ObjectProjection, c)
 	return mapped, c, objreqmap.MapID2, err
@@ -52,7 +52,7 @@ func attribute(c *objreqmap.Correspondence, plan string) (relay, operation strin
 // for which the state itself has no value (a derived field), has no request in this version.
 func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspondence, acc *observation.Accepted) (observed, request []byte, err *Error) {
 	// a list that the plan names and the observed side does not carry would be compared nowhere, so a plan with one has
-	// a request only under MapID3, which derives it
+	// a request only under MapID4, which derives it
 	withLists := correspondence != nil && correspondence.Contract == objreqmap.CorrespondenceContract2
 	if lists := mapped.Lists(); len(lists) > 0 && !withLists {
 		return nil, nil, fail(CodeCoverage, "the plan names the list %s and a list has no coverage in this version", lists[0])
@@ -86,6 +86,7 @@ func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspo
 		}
 		side[p[len("$."):]] = value
 	}
+	var lists []objreqmap.Coverage
 	for _, p := range mapped.Lists() {
 		name := p[len("$."):]
 		f, _ := correspondence.Field(name)
@@ -107,13 +108,14 @@ func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspo
 			return nil, nil, fail(CodeObservation, "%s: %v", p, lerr)
 		}
 		side[name] = records
-		// the list itself has its own coverage entry since the evaluator contract 0.2.0 (EVAL-CLI.md, "the list itself is covered by the
-		// observation entry of the list path"; none means UNOBSERVED). It is "observed" exactly here: observedAttribute above refused
-		// an attribute that was not observed, so no list is ever claimed observed that the answer did not cover
-		list = append(list, objreqmap.Coverage{Path: p, Coverage: string(observation.Observed)})
+		// the list's own coverage is the coverage of the attribute it was derived from, never what a verdict would need
+		lists = append(lists, objreqmap.Coverage{Path: p, Coverage: string(cov["/"+f.Target])})
 		list = append(list, elements...)
 	}
 	// judged after the lists: an element only the observed side names is compared too
+	// the list's own entries come first: an observed list with no element on either side is judged by the evaluator (a verdict of
+	// its own), so a plan that names only such a list compares a path
+	list = append(list, lists...)
 	if len(list) == 0 {
 		return nil, nil, fail(CodeCoverage, "the plan compares no path")
 	}

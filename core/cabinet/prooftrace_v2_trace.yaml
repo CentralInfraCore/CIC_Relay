@@ -50,7 +50,9 @@ objects:
 - name: TraceV2Sink
   kind: type
   description: TraceV2Sink receives the sealed V2 artifact of every run, successful
-    or not.
+    or not. Its error says the artifact or its evidence was not persisted; it fails
+    the call where a step could have had an external effect, where the run composed
+    its inputs, and where evidence is mandatory and the run was evaluated (WP4-STORE-2).
   references: []
 - name: EmptyHostInteractionsDigestV2
   kind: func
@@ -102,6 +104,13 @@ objects:
   references: []
   calls:
   - ScopeStep
+- name: mayHaveEffect
+  kind: method
+  receiver: traceV2Recorder
+  description: mayHaveEffect notes that a step is about to be called with the authority
+    of an external effect; nil-safe.
+  references: []
+  calls: []
 - name: stepDecision
   kind: method
   receiver: traceV2Recorder

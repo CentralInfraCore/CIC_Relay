@@ -20,7 +20,7 @@ const tbProfile = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 func tbBundle(version string) string {
 	return `{"kind":"CICTrustBundle","bundle_version":` + version + `,"issued_at":"2026-11-28T10:00:00Z",` +
 		`"authorities":[{"key_id":"` + tbKey + `","roles":["module:sign"]}],` +
-		`"accepted_profiles":[{"id":"oci-1","digest":"` + tbProfile + `"}]}`
+		`"accepted_profiles":[{"id":"cic:oci@1.0.0","digest":"` + tbProfile + `"}]}`
 }
 
 type tbEnv struct{ bundle, state string }
@@ -60,7 +60,7 @@ func TestTrustBundleFeedsTheAuthorityBindingsAndTheProfilePins(t *testing.T) {
 	a, err := tbLoad()
 	require.NoError(t, err)
 	assert.Equal(t, map[string]bool{tbKey: true}, a.ModuleSignAuthorities)
-	assert.Equal(t, []trustbundle.Profile{{ID: "oci-1", Digest: tbProfile}}, a.AcceptedProfiles)
+	assert.Equal(t, []trustbundle.Profile{{ID: "cic:oci@1.0.0", Digest: tbProfile}}, a.AcceptedProfiles)
 	st, err := trustbundle.LoadState(e.state)
 	require.NoError(t, err)
 	assert.EqualValues(t, 5, st.HighWatermark, "the high-water mark is persisted after admission")

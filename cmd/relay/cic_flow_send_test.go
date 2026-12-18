@@ -100,7 +100,14 @@ func callSend(t *testing.T, deps cicFlowDeps, req any) (int32, map[string]any, s
 	mod := newMod(1 << 16)
 	reqLen := putJSON(mod, 0, req)
 	const outOff = 1 << 15
-	n := makeSendFn(deps)(context.Background(), mod, 0, reqLen, outOff, 1<<14)
+	op := ""
+	if r, ok := req.(map[string]any); ok {
+		if in, ok := r["intent"].(map[string]any); ok {
+			op, _ = in["operation"].(string)
+		}
+	}
+	ctx := hostsign.WithStepAuthority(context.Background(), hostsign.StepAuthority{Operation: op, Effect: hostsign.EffectExternalWrite, HostBoundary: hostsign.BoundarySignSend})
+	n := makeSendFn(deps)(ctx, mod, 0, reqLen, outOff, 1<<14)
 	require.Positive(t, n)
 	raw := string(mod.mem.buf[outOff : outOff+uint32(n)])
 	out := map[string]any{}

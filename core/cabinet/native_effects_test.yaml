@@ -1,0 +1,40 @@
+---
+package: cabinet
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestNativeEffects_OnlyAClassifiedComponentRuns
+  kind: func
+  description: A native component runs only when it is known to have no effect outside
+    the process, or is the signing component. An unclassified one is refused; one
+    that runs programs cannot be declared harmless. No step before it runs either.
+  references:
+  - require.NoError
+  - assert.Equal
+  - require.ErrorAs
+  - assert.Empty
+  calls:
+  - Close
+  - ID
+  - NewCabinetService
+  - NewMemModuleStore
+  - NewMemSchemaStore
+  - NewMemWorkflowStore
+  - NewModuleDescriptor
+  - NewWorkflow
+  - Put
+  - PutWorkflow
+  - Setx
+  - WithEffectFreeNative
+  - WithEffectPolicy
+  - WithEvidenceRequired
+  - WithPrincipal
+  - assert.Empty
+  - assert.Equal
+  - require.ErrorAs
+  - require.NoError

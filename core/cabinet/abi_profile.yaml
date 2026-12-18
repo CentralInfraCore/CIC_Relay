@@ -107,10 +107,6 @@ objects:
     and tested so WP-04 can call it unchanged.'
   references: []
   calls: []
-- name: profileIDPattern
-  kind: var
-  description: profileIDPattern is the profile_id wire pattern <namespace>:<name>@<semver>.
-  references: []
 - name: opNamePattern
   kind: var
   description: opNamePattern is the operation name wire pattern.

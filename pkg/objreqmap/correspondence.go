@@ -22,13 +22,15 @@ const MapID2 = "cic-object-request-map/2"
 // language: there are two operations and everything else is refused.
 const CorrespondenceContract = "cic-provider-correspondence/1"
 
-// CorrespondenceContract2 names the form that also maps lists (MapID3). It has the operations of version 1 and two for
+// CorrespondenceContract2 names the form that also maps lists (MapID4). It has the operations of version 1 and two for
 // lists; a first-element and a rest-records read one attribute together, and neither without the other.
 const CorrespondenceContract2 = "cic-provider-correspondence/2"
 
-// MapID3 names the mapping contract of an object with lists: the key fields of an element are compared themselves, and
-// the observed side of a list is derived from the provider attribute it is mapped to.
-const MapID3 = "cic-object-request-map/3"
+// MapID4 names the mapping contract of an object with lists: the key fields of an element are compared themselves, the
+// observed side of a list is derived from the provider attribute it is mapped to, and the request names the coverage of
+// the list itself, taken from that attribute's coverage. It replaces cic-object-request-map/3, whose requests said
+// nothing about a list as a whole.
+const MapID4 = "cic-object-request-map/4"
 
 // The operations of cic-provider-correspondence/2 for lists.
 const (
@@ -211,7 +213,7 @@ func plainName(s string) bool {
 // it, and cover every field the plan compares. Keyed lists have no mapping in this contract.
 func Map2(schemaYAML, projectionJSON []byte, c *Correspondence) (*Mapped, error) {
 	if c.Contract != CorrespondenceContract {
-		return nil, fail(CodeCorrespondenceInvalid, "%s maps under %s, not %s", c.Contract, MapID3, MapID2)
+		return nil, fail(CodeCorrespondenceInvalid, "%s maps under %s, not %s", c.Contract, MapID4, MapID2)
 	}
 	shapes, err := sourceShapes(schemaYAML, c)
 	if err != nil {

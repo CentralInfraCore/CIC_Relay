@@ -24,13 +24,21 @@ objects:
 - name: makeGitHostSetupFn
   kind: func
   description: makeGitHostSetupFn returns a WasmManagerConfig.HostSetupFn that registers
-    the typed git host module ("git") on the wazero runtime. WASM modules can import
-    these functions to perform git operations through the relay's capability boundary
-    — they never receive arbitrary exec access.
+    the typed git host module ("git") on the wazero runtime. A module that imports
+    its functions still links; no call reaches a repository (gitNotRecorded says why).
   references:
   - nexusgit.GitOps
   - wazero.Runtime
   calls: []
+- name: refusedInInitialize
+  kind: func
+  description: refusedInInitialize wraps a host function that needs no authorization
+    so that it, too, refuses a module that is initializing (WP4-LIFE-4).
+  references:
+  - api.Module
+  - cabinet.RefusedDuringInitialize
+  calls:
+  - cabinet.RefusedDuringInitialize
 - name: authorized
   kind: func
   description: 'authorized wraps a git host function so that it runs only if the *calling
@@ -43,12 +51,26 @@ objects:
     a disagreement is refused as well.'
   references:
   - api.Module
+  - cabinet.RefusedDuringInitialize
   - cabinet.InstanceIdentityFrom
+  - hostsign.StepAuthorityFrom
   - api.Module.Name
   calls:
   - Error
   - api.Module.Name
   - cabinet.InstanceIdentityFrom
+  - cabinet.RefusedDuringInitialize
+  - hostsign.StepAuthorityFrom
+- name: stepAllowsGit
+  kind: func
+  description: 'stepAllowsGit is the effect a git call needs of the step''s authority:
+    reading a remote or the operator''s repository needs an external effect, changing
+    the repository an external write. A call without an authorized step is refused.'
+  references:
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalRead
+  - hostsign.EffectExternalWrite
+  calls: []
 - name: registerGitHostFunctions
   kind: func
   description: 'registerGitHostFunctions instantiates the "git" host module on the
@@ -68,48 +90,14 @@ objects:
   - WithParameterNames
   - WithResultNames
   - wazero.Runtime.NewHostModuleBuilder
-- name: makeCloneFn
+- name: unrecordedGitFn
   kind: func
-  description: makeCloneFn creates a WASM host function that clones a git repository.
+  description: 'unrecordedGitFn is the end of every git host function but push: the
+    caller has been checked as before, and nothing is reached. ExecGitOps stays for
+    the relay''s own use of git.'
   references:
-  - nexusgit.GitOps
   - api.Module
-  - nexusgit.GitOps.Clone
-  calls:
-  - Error
-  - nexusgit.GitOps.Clone
-- name: makeFetchFn
-  kind: func
-  description: makeFetchFn creates a WASM host function that fetches updates from
-    a git remote.
-  references:
-  - nexusgit.GitOps
-  - api.Module
-  - nexusgit.GitOps.Fetch
-  calls:
-  - Error
-  - nexusgit.GitOps.Fetch
-- name: makeCheckoutFn
-  kind: func
-  description: makeCheckoutFn creates a WASM host function that checks out a git reference.
-  references:
-  - nexusgit.GitOps
-  - api.Module
-  - nexusgit.GitOps.Checkout
-  calls:
-  - Error
-  - nexusgit.GitOps.Checkout
-- name: makeCommitFn
-  kind: func
-  description: makeCommitFn creates a WASM host function that commits changes to a
-    git repository.
-  references:
-  - nexusgit.GitOps
-  - api.Module
-  - nexusgit.GitOps.Commit
-  calls:
-  - Error
-  - nexusgit.GitOps.Commit
+  calls: []
 - name: pushDisabledFn
   kind: func
   description: 'pushDisabledFn is the git.push host function: it exists so that a
@@ -119,17 +107,6 @@ objects:
   references:
   - api.Module
   calls: []
-- name: makeStatusFn
-  kind: func
-  description: makeStatusFn creates a WASM host function that queries the status of
-    a git repository.
-  references:
-  - nexusgit.GitOps
-  - api.Module
-  - nexusgit.GitOps.Status
-  calls:
-  - Error
-  - nexusgit.GitOps.Status
 - name: gitReadJSON
   kind: func
   description: gitReadJSON reads reqLen bytes from WASM memory at reqPtr and unmarshals
@@ -156,3 +133,11 @@ objects:
   references:
   - api.Module
   calls: []
+- name: gitNotRecorded
+  kind: const
+  description: gitNotRecorded is why no git operation runs for a guest. The call would
+    have an external effect of which neither the interaction list nor the artifact
+    holds a record, so a verifier would accept evidence that does not show it. Until
+    the effect and its evidence are bound, every operation is refused, with no operator
+    override.
+  references: []

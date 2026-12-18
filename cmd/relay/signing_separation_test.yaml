@@ -1,0 +1,67 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: transitKey
+  kind: struct
+  description: 'transitKey behaves as a Vault Transit ECDSA key without "prehashed":
+    it hashes what it is given, then signs or verifies. It keeps what it was asked
+    to sign.'
+  implements: []
+  references: []
+- name: Sign
+  kind: method
+  receiver: transitKey
+  description: ''
+  references: []
+  calls:
+  - EncodeToString
+- name: Verify
+  kind: method
+  receiver: transitKey
+  description: ''
+  references: []
+  calls:
+  - DecodeString
+- name: Decrypt
+  kind: method
+  receiver: transitKey
+  description: ''
+  references: []
+  calls: []
+- name: HealthCheck
+  kind: method
+  receiver: transitKey
+  description: ''
+  references: []
+  calls: []
+- name: TestSigningComponentSignatureIsNotARecordSignature
+  kind: func
+  description: The audit recorder and the signing component share a key. The recorder
+    signs the 32-byte digest of its manifest; the component can at best be made to
+    sign the text "sha256:<hex of that digest>". That signature does not verify as
+    a record.
+  references:
+  - require.NoError
+  - recorder.NewGitStateRecorder
+  - types.ExpectedState
+  - require.Len
+  - require.Error
+  - assert.Contains
+  calls:
+  - CombinedOutput
+  - Error
+  - RecordState
+  - VerifyChain
+  - assert.Contains
+  - recorder.NewGitStateRecorder
+  - require.Error
+  - require.Len
+  - require.NoError
+  - transitKey.Sign

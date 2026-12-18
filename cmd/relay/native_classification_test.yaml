@@ -1,0 +1,68 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: messageSigner
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: Sign
+  kind: method
+  receiver: messageSigner
+  description: ''
+  references: []
+  calls: []
+- name: TestNativeComponents_WhatTheRelayRegistersAndRuns
+  kind: func
+  description: 'The components the relay itself registers, asked to run on a service
+    with no test declaration: the programs are refused, the computations and the signing
+    component are not.'
+  references:
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithProtectedModules
+  - require.NoError
+  - merkle.BuildContext
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.SetPayload
+  - cabinet.ProfileGateError
+  - cabinet.CodeNativeEffectRefused
+  - cabinet.CodeNativeGitRefused
+  - assert.Equal
+  - assert.NotErrorIs
+  - cabinet.ErrNotFound
+  - require.Len
+  - assert.Len
+  calls:
+  - Close
+  - ID
+  - PutWorkflow
+  - Setx
+  - assert.Equal
+  - assert.Len
+  - assert.NotErrorIs
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewWorkflow
+  - cabinet.WithPrincipal
+  - cabinet.WithProtectedModules
+  - require.Len
+  - require.NoError
