@@ -113,14 +113,36 @@ func hasRole(roles map[string][]string, keyID, role string) bool {
 // of the role refusals say whether the issuance or the current bundle decided. On success it returns the identities the
 // consumption ledger needs; on any failure it returns nothing but the error.
 func Verify(approvalRaw, decisionRaw []byte, view View, now time.Time) (approvalid.Ref, error) {
-	ap, err := ParseApproval(approvalRaw)
+	return verifyKind(approvalRaw, func() (decisionObject, error) { return ParseDecision(decisionRaw) }, view, now)
+}
+
+// decisionObject is what the eight steps of Verify need from a Decision of any kind: its digest, the bundle version and window
+// it names, and the ledger target it reserves.
+type decisionObject interface {
+	Digest() (string, error)
+	TargetString() string
+	bundleVersion() uint64
+	window() (notBefore, notAfter time.Time)
+}
+
+// bundleVersion is the trust bundle version the Decision names.
+func (d *Decision) bundleVersion() uint64 { return d.BundleVersion }
+
+// window is the validity window of the Decision.
+func (d *Decision) window() (time.Time, time.Time) { return d.NotBefore, d.NotAfter }
+
+// verifyKind runs the steps of Verify for a Decision of any kind, parsed by parse after the Approval. The Approval does not name a kind: the
+// kind is inside the canonical bytes whose digest it signs, so an Approval for one kind of Decision never matches another.
+func verifyKind(approvalRaw []byte, parse func() (decisionObject, error), view View, now time.Time) (approvalid.Ref, error) {
+	ap, err := ParseApproval(approvalRaw) // step 1: the Approval first, then the Decision (APPROVAL_MALFORMED before DECISION_MALFORMED)
 	if err != nil {
 		return approvalid.Ref{}, err
 	}
-	dec, err := ParseDecision(decisionRaw)
+	dec, err := parse()
 	if err != nil {
 		return approvalid.Ref{}, err
 	}
+	decNB, decNA := dec.window()
 	p := ap.Payload
 	msg, err := p.SignedMessage()
 	if err != nil {
@@ -152,8 +174,8 @@ func Verify(approvalRaw, decisionRaw []byte, view View, now time.Time) (approval
 	if p.BundleVersion == view.BundleVersion && p.BundleDigest != view.BundleDigest {
 		return approvalid.Ref{}, fail(approvalid.CodeBundleMismatch, "the approval names a bundle other than the current one at version %d", view.BundleVersion)
 	}
-	if dec.BundleVersion != p.BundleVersion {
-		return approvalid.Ref{}, fail(approvalid.CodeBundleMismatch, "the decision names bundle version %d, the approval was issued under %d", dec.BundleVersion, p.BundleVersion)
+	if dec.bundleVersion() != p.BundleVersion {
+		return approvalid.Ref{}, fail(approvalid.CodeBundleMismatch, "the decision names bundle version %d, the approval was issued under %d", dec.bundleVersion(), p.BundleVersion)
 	}
 	if iss.Unavailable != "" {
 		return approvalid.Ref{}, fail(approvalid.CodeHistoricalBundleUnavailable, "the issuance bundle (version %d) is not available: %s", p.BundleVersion, iss.Unavailable)
@@ -186,14 +208,14 @@ func Verify(approvalRaw, decisionRaw []byte, view View, now time.Time) (approval
 	}
 
 	// 7. validity
-	if p.NotBefore.Before(dec.NotBefore) || p.NotAfter.After(dec.NotAfter) {
+	if p.NotBefore.Before(decNB) || p.NotAfter.After(decNA) {
 		return approvalid.Ref{}, fail(approvalid.CodeApprovalWindowOutsideDecision, "the approval window is not inside the decision window")
 	}
-	if now.Before(p.NotBefore) || now.Before(dec.NotBefore) {
-		return approvalid.Ref{}, fail(approvalid.CodeNotYetValid, "not valid before %s", fmtTime(laterOf(p.NotBefore, dec.NotBefore)))
+	if now.Before(p.NotBefore) || now.Before(decNB) {
+		return approvalid.Ref{}, fail(approvalid.CodeNotYetValid, "not valid before %s", fmtTime(laterOf(p.NotBefore, decNB)))
 	}
-	if now.After(p.NotAfter) || now.After(dec.NotAfter) {
-		return approvalid.Ref{}, fail(approvalid.CodeExpired, "not valid after %s", fmtTime(earlierOf(p.NotAfter, dec.NotAfter)))
+	if now.After(p.NotAfter) || now.After(decNA) {
+		return approvalid.Ref{}, fail(approvalid.CodeExpired, "not valid after %s", fmtTime(earlierOf(p.NotAfter, decNA)))
 	}
 
 	// 8. decision digest
