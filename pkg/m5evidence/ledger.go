@@ -169,23 +169,9 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 
 // stepLedger checks the ledger chain, the high-water mark and that the ledger records this execution as the result retained.
 func (r *run) stepLedger() *refusal {
-	entries, heads, rf := parseLedger(r.files["ledger.log"])
+	entries, rf := r.ledgerBase()
 	if rf != nil {
 		return rf
-	}
-	r.ledgerDigs = heads
-	r.ledgerSeq = uint64(len(entries))
-	hw, err := decodeObject(r.files["ledger.highwater"])
-	if err != nil {
-		return numberRefusal("ledger.highwater", err, ReasonEvidenceMalformed)
-	}
-	hs, ok := ledgerInt(hw, "seq")
-	hd, _ := hw["head_digest"].(string)
-	if !ok || len(hw) != 2 || hs < 1 {
-		return refuse(ReasonEvidenceMalformed, "ledger.highwater must be {seq, head_digest} with seq >= 1")
-	}
-	if uint64(hs) > r.ledgerSeq || heads[hs-1] != hd {
-		return refuse(ReasonLedgerHeadRegressed, "the ledger does not contain the recorded high-water mark %d (a rollback or a fork)", hs)
 	}
 	var res, fin *ledgerEntry
 	for i := range entries {
@@ -202,6 +188,9 @@ func (r *run) stepLedger() *refusal {
 	if res == nil || fin == nil || fin.state != "COMPLETED" {
 		return refuse(ReasonChainGap, "the ledger has no reserved and completed entry for this Approval")
 	}
+	if res.creates != r.creates {
+		return refuse(ReasonChainGap, "the ledger reserved this Approval as another kind of write (create or update) than the package")
+	}
 	if res.decision != r.apRef.DecisionDigest || res.target != r.apRef.Target {
 		return refuse(ReasonChainGap, "the ledger entry names another Decision or target than the verified Approval")
 	}
@@ -210,4 +199,27 @@ func (r *run) stepLedger() *refusal {
 	}
 	r.completed = fin.seq
 	return nil
+}
+
+// ledgerBase parses the retained ledger and checks it against the high-water mark; it keeps the chain digests.
+func (r *run) ledgerBase() ([]ledgerEntry, *refusal) {
+	entries, heads, rf := parseLedger(r.files["ledger.log"])
+	if rf != nil {
+		return nil, rf
+	}
+	r.ledgerDigs = heads
+	r.ledgerSeq = uint64(len(entries))
+	hw, err := decodeObject(r.files["ledger.highwater"])
+	if err != nil {
+		return nil, numberRefusal("ledger.highwater", err, ReasonEvidenceMalformed)
+	}
+	hs, ok := ledgerInt(hw, "seq")
+	hd, _ := hw["head_digest"].(string)
+	if !ok || len(hw) != 2 || hs < 1 {
+		return nil, refuse(ReasonEvidenceMalformed, "ledger.highwater must be {seq, head_digest} with seq >= 1")
+	}
+	if uint64(hs) > r.ledgerSeq || heads[hs-1] != hd {
+		return nil, refuse(ReasonLedgerHeadRegressed, "the ledger does not contain the recorded high-water mark %d (a rollback or a fork)", hs)
+	}
+	return entries, nil
 }

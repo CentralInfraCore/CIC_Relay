@@ -51,3 +51,26 @@ const (
 	// ReasonSelfCheckFailed is a disagreement between two independent computations of one digest inside the verifier.
 	ReasonSelfCheckFailed = "VERIFIER_SELF_CHECK_FAILED"
 )
+
+// The reasons of the create and resolution packages. The names are those of the host's own refusals (pkg/controlledwrite) where
+// the host refuses the same thing before sending, so a package and a refusal speak of one rule in one word.
+const (
+	// ReasonScopeNotAllowed is a CreateDecision whose scope is not one of the scopes the operator pinned.
+	ReasonScopeNotAllowed = "SCOPE_NOT_ALLOWED"
+	// ReasonScopeMismatch is a desired state that does not add the scope member with the Decision's scope.
+	ReasonScopeMismatch = "SCOPE_MISMATCH"
+	// ReasonLogicalTargetMismatch is a desired state that does not add the name member with the Decision's logical target.
+	ReasonLogicalTargetMismatch = "LOGICAL_TARGET_MISMATCH"
+	// ReasonCreateTargetMismatch is a CreateDecision or a record that is not the operation, binding, method or path the operator pinned.
+	ReasonCreateTargetMismatch = "TARGET_MISMATCH"
+	// ReasonAbsenceMismatch is retained absence evidence that is not the evidence the CreateDecision names, or is not about its target.
+	ReasonAbsenceMismatch = "ABSENCE_EVIDENCE_MISMATCH"
+	// ReasonResolutionTargetMismatch is a resolution of a target the operator did not pin.
+	ReasonResolutionTargetMismatch = "RESOLUTION_TARGET_MISMATCH"
+	// ReasonEvidenceMismatch is retained resolution evidence that is not the evidence the ResolutionDecision names.
+	ReasonEvidenceMismatch = "RESOLUTION_EVIDENCE_MISMATCH"
+	// ReasonEvidenceNotJudged is a resolution package verified without a judge: what the evidence shows is then not established.
+	ReasonEvidenceNotJudged = "RESOLUTION_EVIDENCE_NOT_JUDGED"
+	// ReasonEvidenceRejected is resolution evidence that the judge finds does not show the outcome of the Decision.
+	ReasonEvidenceRejected = "RESOLUTION_EVIDENCE_REJECTED"
+)

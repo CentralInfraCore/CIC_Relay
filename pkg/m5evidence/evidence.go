@@ -69,6 +69,13 @@ type Policy struct {
 	RecordSignedAt bool
 	// SupportedDerivations are the derivation ids the verifier can reproduce; empty means the one this build knows.
 	SupportedDerivations []string
+	// Create is the create the operator pinned; a create package is refused without it. Nothing in it is read from a package.
+	Create *CreatePins
+	// UpdateOperation is the update operation the operator pinned; a resolution of a write on a target of it is accepted.
+	UpdateOperation string
+	// Judge decides whether the evidence of a resolution shows the outcome its Decision states. It is code, not a file: a
+	// resolution package is refused without one (RESOLUTION_EVIDENCE_NOT_JUDGED), because the verifier cannot read a provider.
+	Judge EvidenceJudge
 }
 
 // ParsePolicy reads a policy file (a strict JSON object) into a Policy.
@@ -90,6 +97,14 @@ func ParsePolicy(raw []byte) (Policy, error) {
 			p.RecordSignedAt, _ = v.(bool)
 		case "supported_derivations":
 			p.SupportedDerivations = stringList(v)
+		case "update_operation":
+			p.UpdateOperation, _ = v.(string)
+		case "create_target":
+			ct, err := parseCreatePins(v)
+			if err != nil {
+				return Policy{}, err
+			}
+			p.Create = ct
 		default:
 			return Policy{}, fmt.Errorf("policy: unknown member %q", k)
 		}
@@ -162,18 +177,43 @@ type run struct {
 	ledgerSeq  uint64
 	ledgerDigs []string
 	completed  uint64
+
+	// format, required and proof are what the package kind fixes: its manifest format, its retained files and its proof steps.
+	format   string
+	required []string
+	proof    []proofStep
+	// wantContract is the member contract digest the Decision names; creates marks a create package.
+	wantContract string
+	creates      bool
+	// cdec is the CreateDecision of a create package, rdec the ResolutionDecision of a resolution package.
+	cdec *approval.CreateDecision
+	rdec *approval.ResolutionDecision
 }
+
+// proofStep is one step of a proof chain: its name and the file it covers.
+type proofStep struct{ step, file string }
 
 // VerifyDir verifies the package in the directory dir under pol, reading nothing but that directory.
 func VerifyDir(dir string, pol Policy) Result { return Verify(os.DirFS(dir), pol) }
 
 // Verify verifies the package in fsys under pol. It never panics on package content and never reads outside fsys.
 func Verify(fsys fs.FS, pol Policy) Result {
-	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}}
-	steps := []struct {
-		name string
-		fn   func() *refusal
-	}{
+	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: FormatID, required: required, proof: proofSteps}
+	return r.execute(updateSteps(r))
+}
+
+// stepList is the ordered checks of one package kind.
+type stepList []checkStep
+
+// checkStep is one named check.
+type checkStep struct {
+	name string
+	fn   func() *refusal
+}
+
+// updateSteps is the check order of an update package.
+func updateSteps(r *run) stepList {
+	return stepList{
 		{"manifest", r.stepManifest},
 		{"retention", r.stepRetention},
 		{"secrets", r.stepSecrets},
@@ -190,6 +230,10 @@ func Verify(fsys fs.FS, pol Policy) Result {
 		{"post-state", r.stepPostState},
 		{"proof-chain", r.stepProof},
 	}
+}
+
+// run executes the checks in order and answers the first refusal, or ACCEPTED.
+func (r *run) execute(steps stepList) Result {
 	for _, s := range steps {
 		if rf := s.fn(); rf != nil {
 			return Result{Code: rf.code, Detail: rf.detail, Checks: append([]string{}, r.checks...)}
@@ -231,8 +275,8 @@ func (r *run) stepManifest() *refusal {
 	if err != nil {
 		return numberRefusal("manifest.json", err, ReasonEvidenceMalformed)
 	}
-	if f, _ := m["format"].(string); f != FormatID {
-		return refuse(ReasonFormatUnsupported, "manifest format %v is not %s", m["format"], FormatID)
+	if f, _ := m["format"].(string); f != r.format {
+		return refuse(ReasonFormatUnsupported, "manifest format %v is not %s", m["format"], r.format)
 	}
 	for k := range m {
 		if k != "format" && k != "references" {
@@ -251,7 +295,7 @@ func (r *run) stepManifest() *refusal {
 
 // stepRetention requires every needed file to be retained; a reference or an absence is not evidence.
 func (r *run) stepRetention() *refusal {
-	for _, name := range required {
+	for _, name := range r.required {
 		if _, ok := r.read(name); ok {
 			if r.refs[name] {
 				return refuse(ReasonEvidenceNotRetained, "%s is listed as a reference although bytes are present; the manifest is ambiguous", name)
@@ -378,7 +422,19 @@ func (r *run) stepApproval() *refusal {
 	if !ok {
 		return refuse(ReasonEvidenceMalformed, "record.json: authorized_at is not an RFC 3339 UTC time with whole seconds")
 	}
-	ref, err := approval.Verify(r.files["approval.json"], r.files["decision.json"], view, at)
+	return r.verifyApproval(view, at)
+}
+
+// verifyApproval runs the normative Approval order of the package's kind over the retained Decision and Approval.
+func (r *run) verifyApproval(view approval.View, at time.Time) *refusal {
+	verify, parse := approval.Verify, func(raw []byte) error { d, err := approval.ParseDecision(raw); r.decision = d; return err }
+	switch {
+	case r.cdec != nil || r.creates:
+		verify, parse = approval.VerifyCreate, func(raw []byte) error { d, err := approval.ParseCreateDecision(raw); r.cdec = d; return err }
+	case r.rdec != nil:
+		verify, parse = approval.VerifyResolution, func(raw []byte) error { d, err := approval.ParseResolutionDecision(raw); r.rdec = d; return err }
+	}
+	ref, err := verify(r.files["approval.json"], r.files["decision.json"], view, at)
 	if err != nil {
 		code := approval.CodeOf(err)
 		if code == "" {
@@ -387,11 +443,9 @@ func (r *run) stepApproval() *refusal {
 		return refuse(code, "%v", err)
 	}
 	r.apRef = ref
-	dec, err := approval.ParseDecision(r.files["decision.json"])
-	if err != nil {
+	if err := parse(r.files["decision.json"]); err != nil {
 		return refuse(approvalid.CodeDecisionMalformed, "%v", err)
 	}
-	r.decision = dec
 	return nil
 }
 
@@ -523,6 +577,7 @@ func (r *run) stepGates() *refusal {
 	if !contains(supported, d.DerivationID) {
 		return refuse(approvalid.CodeDerivationUnsupported, "derivation_id %q is not one this verifier reproduces", d.DerivationID)
 	}
+	r.wantContract = d.MemberContractDigest
 	if rf := r.stepContract(); rf != nil {
 		return rf
 	}
@@ -605,7 +660,7 @@ func (r *run) stepContract() *refusal {
 		}
 		return refuse(mapRealization(err), "contract.json: %v", err)
 	}
-	if err := adm.MatchesDecision(r.decision.MemberContractDigest); err != nil {
+	if err := adm.MatchesDecision(r.wantContract); err != nil {
 		return refuse(ReasonContractDigestMismatch, "%v", err)
 	}
 	r.adm = adm
@@ -687,6 +742,11 @@ func (r *run) stepRecordClaims() *refusal {
 			return refuse(ReasonSignedAtMissing, "the policy requires signed_at and the record has none in the closed RFC 3339 UTC form")
 		}
 	}
+	return r.checkRevokesDigest()
+}
+
+// checkRevokesDigest compares the record's revokes_digest with the revocation list of the retained current bundle.
+func (r *run) checkRevokesDigest() *refusal {
 	cur, _ := r.recordVersion()
 	raw, _ := r.read(bundleName(cur))
 	adm, err := trustbundle.AdmitHistorical(raw, cur, r.pol.PinnedCurrentBundleDigest)
@@ -709,6 +769,11 @@ func (r *run) stepDerive() *refusal {
 	if err != nil {
 		return refuse(mapRealization(err), "derivation: %v", err)
 	}
+	return r.checkSent(exp)
+}
+
+// checkSent compares the retained sent body and the record's body claims with the derived request.
+func (r *run) checkSent(exp *realizationrel.ExpectedRequest) *refusal {
 	ownCanon, err := canonicalBytes(exp.Value)
 	if err != nil {
 		return refuse(ReasonSelfCheckFailed, "the derived body does not encode: %v", err)
@@ -792,7 +857,7 @@ func (r *run) stepPostState() *refusal {
 }
 
 // proofSteps is the fixed order and the file of each step of the proof chain.
-var proofSteps = []struct{ step, file string }{
+var proofSteps = []proofStep{
 	{"observe1", "observe1.json"}, {"decision", "decision.json"}, {"approval", "approval.json"},
 	{"record", "record.json"}, {"execute", "execute_result.json"}, {"observe2", "observe2.json"},
 }
@@ -812,11 +877,11 @@ func (r *run) stepProof() *refusal {
 	if k, _ := m["kind"].(string); k != "CICM5ProofV0" || len(m) != 3 {
 		return refuse(ReasonEvidenceMalformed, "proof.json: must be a CICM5ProofV0 with kind, steps and head")
 	}
-	if len(steps) != len(proofSteps) {
-		return refuse(ReasonChainGap, "the proof lists %d steps, the chain has %d", len(steps), len(proofSteps))
+	if len(steps) != len(r.proof) {
+		return refuse(ReasonChainGap, "the proof lists %d steps, the chain has %d", len(steps), len(r.proof))
 	}
 	link := "CICM5PROOFv0"
-	for i, ps := range proofSteps {
+	for i, ps := range r.proof {
 		sm, _ := steps[i].(map[string]any)
 		if name, _ := sm["step"].(string); name != ps.step || len(sm) != 2 {
 			return refuse(ReasonChainGap, "proof step %d is %v, expected %q", i, sm["step"], ps.step)
