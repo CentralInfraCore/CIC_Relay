@@ -103,21 +103,27 @@ type PrepRequest struct {
 	Body    []byte
 }
 
-// Target returns the request target: the path plus the canonically encoded query (keys sorted).
-func (r PrepRequest) Target() string {
-	if len(r.Query) == 0 {
-		return r.Path
-	}
-	keys := make([]string, 0, len(r.Query))
-	for k := range r.Query {
+// CanonicalQuery is the canonical encoding of a query: keys sorted, key and value escaped with url.QueryEscape, joined with
+// "&"; empty for no query. It is the one form the request target, the signature and the record's query digest all use.
+func CanonicalQuery(q map[string]string) string {
+	keys := make([]string, 0, len(q))
+	for k := range q {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
-		parts = append(parts, url.QueryEscape(k)+"="+url.QueryEscape(r.Query[k]))
+		parts = append(parts, url.QueryEscape(k)+"="+url.QueryEscape(q[k]))
 	}
-	return r.Path + "?" + strings.Join(parts, "&")
+	return strings.Join(parts, "&")
+}
+
+// Target returns the request target: the path plus the canonically encoded query (keys sorted).
+func (r PrepRequest) Target() string {
+	if len(r.Query) == 0 {
+		return r.Path
+	}
+	return r.Path + "?" + CanonicalQuery(r.Query)
 }
 
 // Prepared is what a profile produces for one request.

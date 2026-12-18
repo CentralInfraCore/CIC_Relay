@@ -37,6 +37,10 @@ const (
 	ReasonEvidenceNotRetained = "EVIDENCE_NOT_RETAINED"
 	// ReasonEvidenceAltered: the bytes found under a digest are not the digest's.
 	ReasonEvidenceAltered = "EVIDENCE_ALTERED"
+	// ReasonQueryMismatch: the pinned policy records the query (record form 2) and the record has no query digest, a malformed one,
+	// or one that is not the query the operation allows for the requested object; or the record has one under a policy that does
+	// not record it.
+	ReasonQueryMismatch = "QUERY_MISMATCH"
 	// ReasonTargetMismatch: the recorded request or the answer is not about the requested object under the pinned documents.
 	ReasonTargetMismatch = "TARGET_MISMATCH"
 	// ReasonScopeMismatch: the requested scope, the context's and the answer's are not one.
@@ -208,12 +212,38 @@ func requested(policyBytes []byte, c realization.Context, record map[string]any,
 	if c.ScopeID != o.scope {
 		return ReasonScopeMismatch
 	}
+	if reason := RecordQueryReason(p, op, o.resourceID, record); reason != "" {
+		return reason
+	}
 	// a pinned policy that records the signing time requires it in the record, in the form the host writes
 	if p.RecordSignedAt {
 		at, ok := record["signed_at"].(string)
 		if !ok || !validSignedAt(at) {
 			return ReasonSignedAtMissing
 		}
+	}
+	return ""
+}
+
+// RecordQueryReason checks the record's form-2 query digest against the pinned policy and the operation's allowed queries for
+// the requested object, and returns the refusal reason or "". Under a policy with record_query the record must carry a
+// well-formed query_sha256 that is the digest of one of the queries the operation allows (a bound key takes the object, a pinned
+// key one of its pinned values); an operation whose queries cannot be enumerated (free values, too many) is not checkable and is
+// refused. Under a policy without it the record must not carry one: a record that has the member is of the other form.
+func RecordQueryReason(p hostsign.Policy, op hostsign.OperationPolicy, resourceID string, record map[string]any) string {
+	got, has := record["query_sha256"].(string)
+	if _, present := record["query_sha256"]; present && !has {
+		return ReasonQueryMismatch
+	}
+	if !p.RecordQuery {
+		if has {
+			return ReasonQueryMismatch
+		}
+		return ""
+	}
+	allowed, ok := op.QueryDigests(resourceID)
+	if !has || !ok || !slices.Contains(allowed, got) { // a malformed digest is not in the list of well-formed ones
+		return ReasonQueryMismatch
 	}
 	return ""
 }

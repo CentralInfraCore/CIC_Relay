@@ -80,8 +80,11 @@ type Policy struct {
 	ObservationOnly bool `json:"observation_only"`
 	// RecordSignedAt makes the host write the time of a signed request into its record. Omitted when false, so the
 	// digest of a policy without it is unchanged.
-	RecordSignedAt bool   `json:"record_signed_at,omitempty"`
-	Limits         Limits `json:"limits"`
+	RecordSignedAt bool `json:"record_signed_at,omitempty"`
+	// RecordQuery makes the host write the digest of the request's canonical query into every record (record form 2). Omitted
+	// when false, so the digest of a policy without it, and the bytes of the records it produces, are unchanged.
+	RecordQuery bool   `json:"record_query,omitempty"`
+	Limits      Limits `json:"limits"`
 }
 
 var (
@@ -281,4 +284,53 @@ func (p Policy) ValidateTarget(in TargetIntent, method, host, path string, query
 		}
 	}
 	return ""
+}
+
+// maxQueryCandidates bounds the queries an operation can be checked against: a larger set is not enumerated.
+const maxQueryCandidates = 256
+
+// QueryDigests returns the digest of every canonical query the operation allows for resourceID, in the form a record of form 2
+// carries it, and true only when the allowed queries are a finite set that can be listed. A key bound to the resource takes the
+// resource id, a pinned key takes each of its pinned values (the product of the pinned lists); an operation with no query keys
+// allows exactly the empty query. An operation whose query values are free (a query key that is neither bound nor pinned) or
+// whose set exceeds maxQueryCandidates cannot be checked, and returns false: a verifier then refuses to call the query bound.
+func (op OperationPolicy) QueryDigests(resourceID string) ([]string, bool) {
+	if len(op.QueryKeys) == 0 {
+		return []string{sha([]byte(""))}, true
+	}
+	if !op.Collection {
+		return nil, false
+	}
+	combos := []map[string]string{{}}
+	for _, k := range op.QueryKeys {
+		var values []string
+		switch {
+		case op.QueryBind[k] == "resource_id":
+			values = []string{resourceID}
+		case len(op.QueryPin[k]) > 0:
+			values = op.QueryPin[k]
+		default:
+			return nil, false
+		}
+		next := make([]map[string]string, 0, len(combos)*len(values))
+		for _, c := range combos {
+			for _, v := range values {
+				n := make(map[string]string, len(c)+1)
+				for ck, cv := range c {
+					n[ck] = cv
+				}
+				n[k] = v
+				next = append(next, n)
+			}
+		}
+		if len(next) > maxQueryCandidates {
+			return nil, false
+		}
+		combos = next
+	}
+	out := make([]string, 0, len(combos))
+	for _, c := range combos {
+		out = append(out, sha([]byte(CanonicalQuery(c))))
+	}
+	return out, true
 }

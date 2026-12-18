@@ -40,6 +40,11 @@ type Record struct {
 	// header names. It is not evidence that the request was sent or received. Written only under a policy with record_signed_at; absent, the record's bytes are what they were before the
 	// member existed. It is the relay's own clock, not an independent time.
 	SignedAt *string `json:"signed_at,omitempty"`
+	// QuerySHA256 is the digest of the canonical query of the request that was signed (CanonicalQuery, "" for none), the
+	// query counterpart of PathSHA256. It is the record form 2: written exactly when the pinned policy has record_query, and
+	// then always, so a record without it under such a policy, or with it under another, is not a record of that policy. The
+	// values themselves never enter the record: a verifier recomputes the digest from the request the approval allowed.
+	QuerySHA256 *string `json:"query_sha256,omitempty"`
 }
 
 // ErrSeqGapOrOrder is returned by InteractionsDigest for a list that is not contiguous from 0.
@@ -86,6 +91,9 @@ func RecordBytes(r Record) ([]byte, error) {
 	}
 	if r.SignedAt != nil {
 		pairs = append(pairs, [2]string{"signed_at", *r.SignedAt})
+	}
+	if r.QuerySHA256 != nil {
+		pairs = append(pairs, [2]string{"query_sha256", *r.QuerySHA256})
 	}
 	var b strings.Builder
 	for _, kv := range pairs {

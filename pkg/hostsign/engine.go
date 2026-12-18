@@ -330,6 +330,10 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 		d := sha(body)
 		rec.RequestBodySHA256 = &d
 	}
+	if e.cfg.Policy.RecordQuery {
+		qd := sha([]byte(CanonicalQuery(rq.Query)))
+		rec.QuerySHA256 = &qd
+	}
 	deny := func(code, detail string) []byte {
 		rec.Decision = "denied"
 		rec.Code = &code

@@ -408,6 +408,17 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 			}
 			b.WriteString("signed_at=" + sv + "\n")
 		}
+		// record form 2: written only under a policy that records the query; a record without the member digests as before
+		if v, ok := walk(r, "query_sha256"); ok {
+			sv, err := scalar(v, ok)
+			if err != nil {
+				return "", fmt.Errorf("record %d: query_sha256: %v", want, err)
+			}
+			if !digestRE.MatchString(sv) {
+				return "", fmt.Errorf("record %d: query_sha256 is not sha256:<64 lowercase hex>", want)
+			}
+			b.WriteString("query_sha256=" + sv + "\n")
+		}
 		lines = append(lines, fmt.Sprintf("%d:%s", want, sha([]byte(b.String()))))
 	}
 	return sha([]byte(strings.Join(lines, "\n") + "\n")), nil
