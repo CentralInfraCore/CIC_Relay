@@ -49,7 +49,10 @@ type checked struct {
 
 // check applies rules R1-R4 and F1 to the SCS and the observation: every path is covered, every change is mutable and
 // not stale, every preserve value is as observed, and no path is both changed and preserved.
-func (a *Admitted) check(observed map[string]any, scs *SCS) (*checked, error) {
+//
+// create is true when the object does not exist yet: a create-only path may then be set as well as a mutable one. For an
+// update a create-only path is not changeable.
+func (a *Admitted) check(observed map[string]any, scs *SCS, create bool) (*checked, error) {
 	if len(scs.Changes) == 0 {
 		return nil, refuse(CodeDeriveNoChanges, "the SCS has no change")
 	}
@@ -61,7 +64,10 @@ func (a *Admitted) check(observed map[string]any, scs *SCS) (*checked, error) {
 			return nil, refuse(CodeDerivePathUncovered, "change path %q is covered by no member", p)
 		}
 		class, _ := m.classify(m.toProvider(p))
-		if class != ClassMutable {
+		if class == ClassCreateOnly && !create {
+			return nil, refuse(CodeDeriveCreateOnly, "change path %q is create-only: it is set when the object is created, not changed by an update", p)
+		}
+		if class != ClassMutable && !(create && class == ClassCreateOnly) {
 			return nil, refuse(CodeDeriveNotMutable, "change path %q is not mutable (class %q)", p, class)
 		}
 		cur, has := observed[p]
@@ -96,6 +102,11 @@ func (a *Admitted) check(observed map[string]any, scs *SCS) (*checked, error) {
 // A member without a change is part of the body only if the contract says "carry" (and then only with what it carries);
 // every carried value in the body must be in the SCS preserve set (DERIVE_CARRIED_NOT_PRESERVED).
 func Derive(a *Admitted, observedIn map[string]any, scsIn *SCS) (*ExpectedRequest, error) {
+	return deriveFor(a, observedIn, scsIn, false)
+}
+
+// deriveFor is Derive for an update (create false) or for a create (create true, observed empty).
+func deriveFor(a *Admitted, observedIn map[string]any, scsIn *SCS, create bool) (*ExpectedRequest, error) {
 	observed, err := normalizeObserved(observedIn)
 	if err != nil {
 		return nil, err
@@ -104,7 +115,7 @@ func Derive(a *Admitted, observedIn map[string]any, scsIn *SCS) (*ExpectedReques
 	if err != nil {
 		return nil, err
 	}
-	groups, err := a.check(observed, scs)
+	groups, err := a.check(observed, scs, create)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +171,9 @@ func deriveMember(m *Member, changes map[string]Change, observed map[string]any,
 			class, ok := m.classify(pp)
 			if !ok {
 				return nil, false, nil, refuse(CodeDeriveUnclassified, "observed path %q (provider %q) is in no class", p, pp)
+			}
+			if class == ClassCreateOnly {
+				return nil, false, nil, refuse(CodeDeriveCreateOnlyInReplace, "observed path %q is create-only and a whole-map update would have to send it again or drop it", p)
 			}
 			if class == ClassReserved {
 				return nil, false, nil, refuse(CodeDeriveReservedInBody, "observed path %q is reserved and a whole-map body would drop it", p)
@@ -455,7 +469,7 @@ func (a *Admitted) projection(observed map[string]any, preserve map[string]any) 
 		}
 		if _, ok := preserve[p]; ok {
 			out[p] = v
-		} else if class, _ := m.classify(m.toProvider(p)); class == ClassMutable || class == ClassCarried {
+		} else if class, _ := m.classify(m.toProvider(p)); class == ClassMutable || class == ClassCarried || class == ClassCreateOnly {
 			out[p] = v
 		}
 	}
@@ -477,7 +491,7 @@ func PostStateMatches(a *Admitted, observe1In, observe2In map[string]any, scsIn 
 	if err != nil {
 		return err
 	}
-	if _, err := a.check(obs1, scs); err != nil {
+	if _, err := a.check(obs1, scs, false); err != nil {
 		return err
 	}
 	want := a.projection(obs1, scs.Preserve)
@@ -532,8 +546,8 @@ const DeriveCreateID = "cic-derive-create-v1"
 // DeriveCreate computes the request body of a create from the SCS alone. Nothing exists yet, so the observation is empty and
 // the update rules do the rest: every change must be an add (an SCS that names a "from" is stale against an empty
 // observation), every changed path must be mutable, and a preserve entry has nothing to be equal to, so none is accepted.
-// A path whose class is create-only is not expressible until the member contract has such a class; it is refused here as
-// not mutable, never sent.
+// A path of a KindContractV3 member that is create-only may be set here; under a KindContract member it is not expressible
+// and is refused as not mutable, never sent.
 func DeriveCreate(a *Admitted, scsIn *SCS) (*ExpectedRequest, error) {
-	return Derive(a, map[string]any{}, scsIn)
+	return deriveFor(a, map[string]any{}, scsIn, true)
 }

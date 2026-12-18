@@ -13,6 +13,11 @@ import (
 // KindContract is the wire kind of the member contract.
 const KindContract = "CICMemberContractV2"
 
+// KindContractV3 is the wire kind of a member contract whose members also declare create_only paths: values that can be
+// set only when the object is created. It is a separate kind, not a new optional key of KindContract: the digest of every
+// existing contract, its shape and its meaning stay exactly as they were, and a relay that does not know V3 refuses it.
+const KindContractV3 = "CICMemberContractV3"
+
 // KindContractV1 is the superseded wire kind (members had no "unchanged"); it is refused with CONTRACT_KIND_SUPERSEDED.
 const KindContractV1 = "CICMemberContractV1"
 
@@ -50,6 +55,9 @@ const (
 	ClassMutable = "mutable"
 	// ClassCarried is the class of paths that are sent unchanged and must therefore be in the SCS preserve set.
 	ClassCarried = "carried"
+	// ClassCreateOnly is the class of paths a create may set and an update may not change (KindContractV3 only). An update
+	// never sends one: a merge-keys or scalar member leaves it out, and a whole-map member that observed one is refused.
+	ClassCreateOnly = "create_only"
 	// ClassReserved is the class of provider-owned paths: a candidate body may not set them and a whole-map body may not drop them.
 	ClassReserved = "reserved"
 )
@@ -77,6 +85,8 @@ type Member struct {
 	Semantics  string
 	Unchanged  string
 	Mutable    []string
+	// CreateOnly is empty for a KindContract (V2) member.
+	CreateOnly []string
 	Carried    []string
 	Reserved   []string
 	Volatile   []string
@@ -84,6 +94,8 @@ type Member struct {
 
 // Contract is the parsed member contract.
 type Contract struct {
+	// Kind is KindContract or KindContractV3; it decides the shape, the canonical form and whether CreateOnly is declared.
+	Kind                      string
 	ID                        string
 	Version                   string
 	SerializerID              string
@@ -98,6 +110,23 @@ var memberShape = &strictjson.Shape{
 		"body_member": nil, "covers": nil, "semantics": nil, "unchanged": nil, "mutable": nil, "carried": nil, "reserved": nil, "volatile": nil,
 	},
 	Required: []string{"body_member", "covers", "semantics", "unchanged", "mutable", "carried", "reserved", "volatile"},
+}
+
+// memberShapeV3 is memberShape plus the create_only list, required in a V3 contract (an empty list is an explicit statement).
+var memberShapeV3 = &strictjson.Shape{
+	Keys: map[string]*strictjson.Shape{
+		"body_member": nil, "covers": nil, "semantics": nil, "unchanged": nil, "mutable": nil, "create_only": nil, "carried": nil, "reserved": nil, "volatile": nil,
+	},
+	Required: []string{"body_member", "covers", "semantics", "unchanged", "mutable", "create_only", "carried", "reserved", "volatile"},
+}
+
+// contractShapeV3 is contractShape with V3 members.
+var contractShapeV3 = &strictjson.Shape{
+	Keys: map[string]*strictjson.Shape{
+		"kind": nil, "contract_id": nil, "version": nil, "serializer_id": nil, "measured": nil,
+		"measurement_evidence_digest": nil, "members": {Elem: memberShapeV3},
+	},
+	Required: []string{"kind", "contract_id", "version", "serializer_id", "measured", "members"},
 }
 
 // contractShape is the strict JSON shape of a member contract: unknown or missing keys are refused.
@@ -116,6 +145,7 @@ type memberWire struct {
 	Semantics  *string   `json:"semantics"`
 	Unchanged  *string   `json:"unchanged"`
 	Mutable    *[]string `json:"mutable"`
+	CreateOnly *[]string `json:"create_only"`
 	Carried    *[]string `json:"carried"`
 	Reserved   *[]string `json:"reserved"`
 	Volatile   *[]string `json:"volatile"`
@@ -160,7 +190,11 @@ func parseContract(raw []byte) (*Contract, error) {
 	if json.Unmarshal(raw, &peek) == nil && peek.Kind != nil && *peek.Kind == KindContractV1 {
 		return nil, refuse(CodeContractSuperseded, "%s is superseded by %s (members now declare unchanged: carry|omit)", KindContractV1, KindContract)
 	}
-	if err := strictjson.Scan(raw, contractShape); err != nil {
+	shape := contractShape
+	if peek.Kind != nil && *peek.Kind == KindContractV3 {
+		shape = contractShapeV3
+	}
+	if err := strictjson.Scan(raw, shape); err != nil {
 		return nil, malformedContract("%v", err)
 	}
 	var w contractWire
@@ -170,13 +204,13 @@ func parseContract(raw []byte) (*Contract, error) {
 	if w.Kind == nil || w.ID == nil || w.Version == nil || w.Serial == nil || w.Measured == nil || w.Members == nil {
 		return nil, malformedContract("a member is null")
 	}
-	if *w.Kind != KindContract {
-		return nil, malformedContract("kind must be %s", KindContract)
+	if *w.Kind != KindContract && *w.Kind != KindContractV3 {
+		return nil, malformedContract("kind must be %s or %s", KindContract, KindContractV3)
 	}
 	if !idRE.MatchString(*w.ID) || !versionRE.MatchString(*w.Version) {
 		return nil, malformedContract("contract_id or version is outside the allowed form")
 	}
-	c := &Contract{ID: *w.ID, Version: *w.Version, SerializerID: *w.Serial, Measured: *w.Measured}
+	c := &Contract{Kind: *w.Kind, ID: *w.ID, Version: *w.Version, SerializerID: *w.Serial, Measured: *w.Measured}
 	if !idRE.MatchString(c.SerializerID) {
 		return nil, malformedContract("serializer_id is outside the allowed form")
 	}
@@ -200,6 +234,9 @@ func parseContract(raw []byte) (*Contract, error) {
 	seen := map[string]bool{}
 	for i, mw := range *w.Members {
 		if mw.BodyMember == nil || mw.Covers == nil || mw.Semantics == nil || mw.Unchanged == nil || mw.Mutable == nil || mw.Carried == nil || mw.Reserved == nil || mw.Volatile == nil {
+			return nil, malformedContract("member %d: a member is null", i)
+		}
+		if c.Kind == KindContractV3 && mw.CreateOnly == nil {
 			return nil, malformedContract("member %d: a member is null", i)
 		}
 		m, err := buildMember(mw)
@@ -256,6 +293,11 @@ func buildMember(mw memberWire) (*Member, error) {
 	if m.Mutable, err = sortedUnique(m.BodyMember+".mutable", *mw.Mutable, provider); err != nil {
 		return nil, err
 	}
+	if mw.CreateOnly != nil {
+		if m.CreateOnly, err = sortedUnique(m.BodyMember+".create_only", *mw.CreateOnly, provider); err != nil {
+			return nil, err
+		}
+	}
 	if m.Carried, err = sortedUnique(m.BodyMember+".carried", *mw.Carried, provider); err != nil {
 		return nil, err
 	}
@@ -286,9 +328,16 @@ func (c *Contract) Canonical() ([]byte, error) {
 			"body_member": m.BodyMember, "covers": strs(m.Covers), "semantics": m.Semantics, "unchanged": m.Unchanged,
 			"mutable": strs(m.Mutable), "carried": strs(m.Carried), "reserved": strs(m.Reserved), "volatile": strs(m.Volatile),
 		}
+		if c.Kind == KindContractV3 {
+			members[i].(map[string]any)["create_only"] = strs(m.CreateOnly)
+		}
+	}
+	kind := c.Kind
+	if kind == "" {
+		kind = KindContract
 	}
 	doc := map[string]any{
-		"kind": KindContract, "contract_id": c.ID, "version": c.Version, "serializer_id": c.SerializerID,
+		"kind": kind, "contract_id": c.ID, "version": c.Version, "serializer_id": c.SerializerID,
 		"measured": c.Measured, "members": members,
 	}
 	if c.MeasurementEvidenceDigest != "" {
@@ -380,7 +429,7 @@ func (m *Member) classify(provider string) (string, bool) {
 	for _, set := range []struct {
 		name string
 		pats []string
-	}{{ClassMutable, m.Mutable}, {ClassCarried, m.Carried}, {ClassReserved, m.Reserved}} {
+	}{{ClassMutable, m.Mutable}, {ClassCreateOnly, m.CreateOnly}, {ClassCarried, m.Carried}, {ClassReserved, m.Reserved}} {
 		for _, p := range set.pats {
 			if matches(p, provider) && specificity(p) > best {
 				best, class = specificity(p), set.name
@@ -441,7 +490,7 @@ func Admit(contractBytes []byte, pinned []string) (*Admitted, error) {
 		classes := []struct {
 			name string
 			pats []string
-		}{{ClassMutable, m.Mutable}, {ClassCarried, m.Carried}, {ClassReserved, m.Reserved}}
+		}{{ClassMutable, m.Mutable}, {ClassCreateOnly, m.CreateOnly}, {ClassCarried, m.Carried}, {ClassReserved, m.Reserved}}
 		for x := 0; x < len(classes); x++ {
 			for y := x + 1; y < len(classes); y++ {
 				for _, p := range classes[x].pats {

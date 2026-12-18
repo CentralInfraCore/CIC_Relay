@@ -150,7 +150,7 @@ func TestAdmissionRefusalsWithPositiveControl(t *testing.T) {
 	cases := []tc{
 		{name: "unknown top-level key", code: CodeContractMalformed, bad: func(d map[string]any) { d["extra"] = 1 }},
 		{name: "unknown member key", code: CodeContractMalformed, bad: func(d map[string]any) { mem(d, "size")["note"] = "x" }},
-		{name: "wrong kind", code: CodeContractMalformed, bad: func(d map[string]any) { d["kind"] = "CICMemberContractV3" }},
+		{name: "wrong kind", code: CodeContractMalformed, bad: func(d map[string]any) { d["kind"] = "CICMemberContractV9" }},
 		{name: "wrong type: members is an object", code: CodeContractMalformed, bad: func(d map[string]any) { d["members"] = map[string]any{} }},
 		{name: "wrong type: covers is a string", code: CodeContractMalformed, bad: func(d map[string]any) { mem(d, "size")["covers"] = "capacity" }},
 		{name: "null list", code: CodeContractMalformed, bad: func(d map[string]any) { mem(d, "size")["reserved"] = nil }},

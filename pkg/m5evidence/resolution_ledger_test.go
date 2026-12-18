@@ -1,9 +1,11 @@
 package m5evidence
 
 import (
+	"github.com/stretchr/testify/require"
 	"testing"
 
 	"centralrelay/pkg/approvalid"
+	"centralrelay/pkg/realizationrel"
 )
 
 // the target of the baseline execution
@@ -81,4 +83,30 @@ func TestLedgerResolution(t *testing.T) {
 			need(t, build(t, s).check(), c.want)
 		})
 	}
+}
+
+// TestAContractOfTheCreateOnlyKindIsVerifiedLikeAnyOther: the offline verifier admits a KindContractV3 contract through the same
+// pinned admission and runs the whole derivation on it; the V2 baseline is unchanged.
+func TestAContractOfTheCreateOnlyKindIsVerifiedLikeAnyOther(t *testing.T) {
+	s := newSpec()
+	c := baseContract()
+	c["kind"] = realizationrel.KindContractV3
+	for _, m := range c["members"].([]any) {
+		m.(map[string]any)["create_only"] = []any{}
+	}
+	s.contract = c
+	accept(t, build(t, s).check())
+	// an UPDATE that changes a path the contract classes create-only is refused by the verifier too
+	s2 := newSpec()
+	c2 := baseContract()
+	c2["kind"] = realizationrel.KindContractV3
+	for _, m := range c2["members"].([]any) {
+		m.(map[string]any)["create_only"] = []any{}
+	}
+	mem := c2["members"].([]any)[0].(map[string]any)
+	mem["mutable"], mem["create_only"] = []any{}, []any{"freeformTags.env"}
+	s2.contract = c2
+	r := build(t, s2).check()
+	need(t, r, "PRR_DERIVATION_MISMATCH")
+	require.Contains(t, r.Detail, "DERIVE_CREATE_ONLY", "the derivation refuses it for the create-only class, not for another reason")
 }

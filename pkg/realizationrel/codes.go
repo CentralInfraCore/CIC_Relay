@@ -55,6 +55,12 @@ const (
 	CodeDeriveNoop Code = "DERIVE_NOOP_CHANGE"
 	// CodeDerivePathUncovered refuses a change or preserve path that no contract member covers.
 	CodeDerivePathUncovered Code = "DERIVE_PATH_UNCOVERED"
+	// CodeDeriveCreateOnly refuses a change to a create-only path of an object that already exists: such a value is set when the
+	// object is created and never changed by a write to it.
+	CodeDeriveCreateOnly Code = "DERIVE_CREATE_ONLY"
+	// CodeDeriveCreateOnlyInReplace refuses to derive an update of a whole-map member that observed a create-only value: a
+	// replacement would have to send it again or drop it, and neither is a statement the contract makes.
+	CodeDeriveCreateOnlyInReplace Code = "DERIVE_CREATE_ONLY_IN_REPLACE"
 	// CodeDeriveNotMutable refuses a change to a path that is not in the mutable class.
 	CodeDeriveNotMutable Code = "DERIVE_NOT_MUTABLE"
 	// CodeDeriveStale refuses a change whose approved from differs from the observed value.
@@ -102,7 +108,7 @@ var AllCodes = []Code{
 	CodeContractMalformed, CodeContractNotPinned, CodeContractDigestMismatch, CodeContractUnmeasured, CodeContractNoEvidence,
 	CodeContractSerializer, CodeContractCoversOverlap, CodeContractClassOverlap, CodeContractSuperseded, CodeContractOmitUnsafe,
 	CodeNumberProfile, CodeDeriveCarriedNotPres, CodeSCSMalformed, CodeObservedMalformed,
-	CodeDeriveNoChanges, CodeDeriveNoop, CodeDerivePathUncovered, CodeDeriveNotMutable, CodeDeriveStale,
+	CodeDeriveNoChanges, CodeDeriveNoop, CodeDerivePathUncovered, CodeDeriveNotMutable, CodeDeriveCreateOnly, CodeDeriveCreateOnlyInReplace, CodeDeriveStale,
 	CodeDerivePreserveMismatch, CodeDerivePreserveConflict, CodeDeriveReservedInBody, CodeDeriveUnclassified,
 	CodeDeriveUnrepresentable, CodeCompareMalformed, CodeCompareUnknownMember, CodeCompareReservedPath, CodeCompareExtraKey,
 	CodeCompareMissingKey, CodeCompareValueDiffers, CodeCompareWrongSemantics, CodeCompareDigestMismatch,

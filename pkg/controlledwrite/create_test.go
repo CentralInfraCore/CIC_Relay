@@ -311,3 +311,28 @@ func TestUncertainUpdateNowBlocks(t *testing.T) {
 	assert.Equal(t, approvalid.CodeTargetUncertain, controlledwrite.CodeOf(err))
 	assert.Equal(t, 1, len(e.p.Calls), "nothing was sent a second time")
 }
+
+// TestCreateWithACreateOnlyContract: under a KindContractV3 contract the scope and the logical name are create-only values: the
+// create sets them, through the same sequence as any create, and the body that reaches the sender carries them.
+func TestCreateWithACreateOnlyContract(t *testing.T) {
+	cw := newCreateWorld(t)
+	doc := synthetic.ContractDoc()
+	doc["kind"] = realizationrel.KindContractV3
+	for _, m := range doc["members"].([]any) {
+		mm := m.(map[string]any)
+		mm["create_only"] = []any{}
+		if mm["body_member"] == "options" {
+			mm["create_only"] = []any{"options.scope", "options.name"}
+		}
+	}
+	a, _, _ := synthetic.PinnedContract(t, doc)
+	cw.a = a
+	cw.rebuildCreate(cw.judge)
+	out := cw.mustCreate(cw.createInput("scope-a", "vcn-1", "v3", nil))
+	require.True(t, out.Succeeded(), "%+v", out)
+	require.Len(t, cw.sent, 1)
+	assert.Contains(t, string(cw.sent[0].Body), `"scope":"scope-a"`)
+	assert.Contains(t, string(cw.sent[0].Body), `"name":"vcn-1"`)
+	// a create-only contract does not make the target any less occupied afterwards
+	cw.refusedCreate(cw.createInput("scope-a", "vcn-1", "v3b", nil), approvalid.CodeTargetOccupied)
+}
