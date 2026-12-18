@@ -524,3 +524,16 @@ func (m *Member) isVolatile(logical string) bool {
 	}
 	return false
 }
+
+// DeriveCreateID names the derivation of the body of a create. A CreateDecision carries it as derivation_id, so it cannot be
+// mistaken for the update derivation, whose rules differ: there is no observation to start from.
+const DeriveCreateID = "cic-derive-create-v1"
+
+// DeriveCreate computes the request body of a create from the SCS alone. Nothing exists yet, so the observation is empty and
+// the update rules do the rest: every change must be an add (an SCS that names a "from" is stale against an empty
+// observation), every changed path must be mutable, and a preserve entry has nothing to be equal to, so none is accepted.
+// A path whose class is create-only is not expressible until the member contract has such a class; it is refused here as
+// not mutable, never sent.
+func DeriveCreate(a *Admitted, scsIn *SCS) (*ExpectedRequest, error) {
+	return Derive(a, map[string]any{}, scsIn)
+}

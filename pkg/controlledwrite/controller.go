@@ -84,6 +84,11 @@ type Config struct {
 	Sender Sender
 	// Now is the host clock; nil means time.Now.
 	Now func() time.Time
+	// CreateTarget is the pinned create target; nil means the controller performs no create. The Ledger must then implement
+	// CreateLedger for ExecuteCreate and Resolve to work.
+	CreateTarget *CreateTarget
+	// Judge decides whether resolution evidence shows the outcome a ResolutionDecision states; nil refuses every resolution.
+	Judge EvidenceJudge
 }
 
 // Controller runs the fixed sequence of the controlled write. It is safe for concurrent use.
@@ -102,6 +107,18 @@ func New(cfg Config) (*Controller, error) {
 	case cfg.Target.Operation == "" || cfg.Target.Method == "" || !approvalid.ValidDigest(cfg.Target.BindingDigest) ||
 		!strings.HasPrefix(cfg.Target.PathTemplate, "/") || strings.Count(cfg.Target.PathTemplate, ResourcePlaceholder) != 1:
 		return nil, fmt.Errorf("controlled write: the target needs an operation, a method, a binding digest and a path template with exactly one %s", ResourcePlaceholder)
+	}
+	if ct := cfg.CreateTarget; ct != nil {
+		if ct.Operation == "" || ct.Method == "" || !approvalid.ValidDigest(ct.BindingDigest) || !strings.HasPrefix(ct.Path, "/") ||
+			strings.Contains(ct.Path, ResourcePlaceholder) || len(ct.Scopes) == 0 || ct.ScopePath == "" || ct.NamePath == "" || ct.ScopePath == ct.NamePath {
+			return nil, fmt.Errorf("controlled write: the create target needs an operation, a method, a binding digest, a path without %s, at least one scope, and distinct scope and name paths", ResourcePlaceholder)
+		}
+		if ct.Operation == cfg.Target.Operation {
+			return nil, fmt.Errorf("controlled write: the create operation must differ from the update operation")
+		}
+		if _, ok := cfg.Ledger.(CreateLedger); !ok {
+			return nil, fmt.Errorf("controlled write: a create target needs a ledger that can reserve a create and resolve")
+		}
 	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now

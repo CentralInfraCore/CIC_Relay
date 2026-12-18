@@ -49,6 +49,7 @@ type CreateDecision struct {
 	BundleVersion uint64
 }
 
+// createShape is the strict JSON shape of a CreateDecision: unknown or missing keys are refused before any value is read.
 var createShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{"kind": nil, "scope_id": nil, "logical_target": nil, "operation": nil, "binding_digest": nil,
 		"absence_digest": nil, "scs_digest": nil, "member_contract_digest": nil, "derivation_id": nil, "not_before": nil, "not_after": nil, "bundle_version": nil},
@@ -56,11 +57,13 @@ var createShape = &strictjson.Shape{
 		"member_contract_digest", "derivation_id", "not_before", "not_after", "bundle_version"},
 }
 
+// createWire is the pointer-typed decode target of a CreateDecision, so an absent key differs from a zero value.
 type createWire struct {
 	Kind, Scope, Logical, Op, Binding, Absence, SCS, Member, Deriv, NB, NA *string
 	Version                                                                *uint64
 }
 
+// UnmarshalJSON decodes the members by their wire names.
 func (w *createWire) UnmarshalJSON(b []byte) error {
 	var m struct {
 		Kind    *string `json:"kind"`
@@ -150,8 +153,10 @@ func (d *CreateDecision) TargetString() string {
 	return d.Operation + "|create@" + d.ScopeID + "/" + d.LogicalTarget
 }
 
+// bundleVersion is the trust bundle version the Decision names.
 func (d *CreateDecision) bundleVersion() uint64 { return d.BundleVersion }
 
+// window is the validity window of the Decision.
 func (d *CreateDecision) window() (time.Time, time.Time) { return d.NotBefore, d.NotAfter }
 
 // VerifyCreate is Verify for a CreateDecision: the same eight steps, the same refusals.
@@ -181,6 +186,7 @@ type ResolutionDecision struct {
 // targetRE is the closed form of a ledger target as it appears in a ResolutionDecision.
 var targetRE = regexp.MustCompile(`^[A-Za-z0-9._:/@+=~|-]{3,512}$`)
 
+// resolutionShape is the strict JSON shape of a ResolutionDecision: unknown or missing keys are refused before any value is read.
 var resolutionShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{"kind": nil, "uncertain_approval_digest": nil, "uncertain_decision_digest": nil, "target": nil,
 		"outcome": nil, "evidence_digest": nil, "not_before": nil, "not_after": nil, "bundle_version": nil},
@@ -262,8 +268,10 @@ func (d *ResolutionDecision) Digest() (string, error) {
 // TargetString is "resolve|<uncertain approval digest>": a resolution is identified by the write it closes.
 func (d *ResolutionDecision) TargetString() string { return "resolve|" + d.UncertainApprovalDigest }
 
+// bundleVersion is the trust bundle version the Decision names.
 func (d *ResolutionDecision) bundleVersion() uint64 { return d.BundleVersion }
 
+// window is the validity window of the Decision.
 func (d *ResolutionDecision) window() (time.Time, time.Time) { return d.NotBefore, d.NotAfter }
 
 // VerifyResolution is Verify for a ResolutionDecision: the same eight steps, the same refusals.
