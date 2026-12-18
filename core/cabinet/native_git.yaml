@@ -1,0 +1,30 @@
+---
+package: cabinet
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: refuseNativeGit
+  kind: method
+  receiver: cabinetService
+  description: 'refuseNativeGit refuses, before any step runs, a workflow with the
+    native git operation. Neither a principal nor an operator setting permits it:
+    its effect cannot be shown in the evidence of the execution.'
+  references: []
+  calls:
+  - ID
+  - cabinetService.GetModule
+- name: NativeGitComponent
+  kind: const
+  description: NativeGitComponent is the native component that clones a repository
+    named by the caller. It records no host interaction, so no workflow that contains
+    it runs.
+  references: []
+- name: CodeNativeGitRefused
+  kind: const
+  description: CodeNativeGitRefused is the refusal of a workflow that contains the
+    native git operation.
+  references: []

@@ -57,9 +57,10 @@ func TestSetx_HTTPRequestCapability(t *testing.T) {
 		workflows:   wfStore,
 		wasmManager: func() wasmManager { return new(MockWasmManager) }(),
 		clock:       func() string { return fixedTime },
+		nativeHTTP:  true,
 	}
 
-	resp, err := svc.Setx(ctx, &SetPayload{
+	resp, err := svc.Setx(WithPrincipal(ctx, Principal{ID: "operator-1", Method: "bearer", Type: PrincipalTypeService}), &SetPayload{
 		WorkflowID: wf.ID(),
 		Payload: map[string]any{
 			"subject": "relay.worker", "scope": []string{"db.read"},

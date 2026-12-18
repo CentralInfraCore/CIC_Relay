@@ -19,7 +19,7 @@ var (
 	now  = time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
 	good = `{"kind":"CICTrustBundle","bundle_version":5,"issued_at":"2026-11-28T10:00:00Z",` +
 		`"authorities":[{"key_id":"` + k1 + `","roles":["module:sign"]},{"key_id":"` + k2 + `","roles":[]}],` +
-		`"accepted_profiles":[{"id":"oci-1","digest":"` + pd + `"}]}`
+		`"accepted_profiles":[{"id":"cic:oci@1.0.0","digest":"` + pd + `"}]}`
 )
 
 func pol(raw string) Policy { return Policy{PinnedDigest: Digest([]byte(raw)), MinVersion: 5} }
@@ -38,7 +38,7 @@ func TestAdmitsThePinnedBundleAndReadsItsContent(t *testing.T) {
 	assert.EqualValues(t, 5, a.Version)
 	assert.Equal(t, map[string]bool{k1: true, k2: false}, a.ModuleSign, "a key listed without the role holds no authority")
 	assert.Equal(t, map[string]bool{k1: false, k2: false}, a.ProfileSign, "module:sign is not profile:sign")
-	assert.Equal(t, []Profile{{ID: "oci-1", Digest: pd}}, a.Profiles)
+	assert.Equal(t, []Profile{{ID: "cic:oci@1.0.0", Digest: pd}}, a.Profiles)
 	assert.True(t, a.IssuedAt.Equal(time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)))
 }
 
@@ -118,7 +118,7 @@ func TestInvalidWire(t *testing.T) {
 		"duplicate key":        strings.Replace(good, `"bundle_version":5,`, `"bundle_version":5,"bundle_version":9,`, 1),
 		"unknown key":          strings.Replace(good, `"kind":`, `"extra":1,"kind":`, 1),
 		"case-variant key":     strings.Replace(good, `"kind"`, `"Kind"`, 1),
-		"missing key":          strings.Replace(good, `"accepted_profiles":[{"id":"oci-1","digest":"`+pd+`"}]`, `"x":1`, 1),
+		"missing key":          strings.Replace(good, `"accepted_profiles":[{"id":"cic:oci@1.0.0","digest":"`+pd+`"}]`, `"x":1`, 1),
 		"trailing data":        good + ` {}`,
 		"wrong kind":           strings.Replace(good, `CICTrustBundle`, `CICTrustBundle2`, 1),
 		"negative version":     strings.Replace(good, `"bundle_version":5`, `"bundle_version":-5`, 1),
@@ -128,9 +128,9 @@ func TestInvalidWire(t *testing.T) {
 		"bad key_id":           strings.Replace(good, k1, "sha256:ABC", 1),
 		"duplicate key_id":     strings.Replace(good, k2, k1, 1),
 		"unknown role":         strings.Replace(good, `"module:sign"]}`, `"module:sign","root"]}`, 1),
-		"bad profile id":       strings.Replace(good, `"oci-1"`, `"OCI 1"`, 1),
+		"bad profile id":       strings.Replace(good, `"cic:oci@1.0.0"`, `"OCI 1"`, 1),
 		"bad profile digest":   strings.Replace(good, pd, "sha256:zz", 1),
-		"duplicate profile id": strings.Replace(good, `"accepted_profiles":[{"id":"oci-1","digest":"`+pd+`"}]`, `"accepted_profiles":[{"id":"oci-1","digest":"`+pd+`"},{"id":"oci-1","digest":"`+pd+`"}]`, 1),
+		"duplicate profile id": strings.Replace(good, `"accepted_profiles":[{"id":"cic:oci@1.0.0","digest":"`+pd+`"}]`, `"accepted_profiles":[{"id":"cic:oci@1.0.0","digest":"`+pd+`"},{"id":"cic:oci@1.0.0","digest":"`+pd+`"}]`, 1),
 	}
 	for name, raw := range cases {
 		t.Run(name, func(t *testing.T) {

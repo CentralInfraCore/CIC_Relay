@@ -12,6 +12,8 @@ After #155 and #197 the relay decides which host operations a module may perform
 
 ## 2. What is true today
 
+> **The table is the state of the base commits above, not of today's code.** Since then `cic-flow.sign` and `cic-flow.actuate` are refusing stubs (their effect can not be bound to the step; `cic-flow.send` is the usable call). See also rule V7 (a capability is bound to the module identity and its envelope digest) in section 7 of the Hungarian [module-loading.md](../../hu/security/module-loading.md); the English document does not have that section yet.
+
 | Layer | Status | Where |
 |---|---|---|
 | Certificate chain of the `.pem` (EKU CodeSigning, CRL, freshness) | implemented | `cmd/relay/bootstrap.go` `loadModule`; `core/cabinet/pki_verify.go` |

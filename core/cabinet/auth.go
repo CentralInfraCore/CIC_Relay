@@ -3,6 +3,8 @@ package cabinet
 import (
 	"context"
 	"errors"
+
+	"centralrelay/pkg/principal"
 )
 
 // ErrUnauthorized: the call reached a protected operation without an authenticated
@@ -27,24 +29,18 @@ type Principal struct {
 // natural person behind it); a shared bearer token is a restricted service identity, not an individual.
 const (
 	// PrincipalTypeHuman is an interactive person.
-	PrincipalTypeHuman = "human"
+	PrincipalTypeHuman = principal.TypeHuman
 	// PrincipalTypeService is a dedicated, authenticated service identity (automated infrastructure management).
-	PrincipalTypeService = "service"
+	PrincipalTypeService = principal.TypeService
 	// PrincipalTypeAgent is a delegated agent acting for someone else.
-	PrincipalTypeAgent = "agent"
+	PrincipalTypeAgent = principal.TypeAgent
 	// PrincipalTypeSharedBearer is the shared CIC_API_TOKEN identity: a restricted service identity that does not
 	// distinguish callers.
-	PrincipalTypeSharedBearer = "shared-bearer-token"
+	PrincipalTypeSharedBearer = principal.TypeSharedBearer
 )
 
 // ValidPrincipalType reports whether t is one of the known principal types.
-func ValidPrincipalType(t string) bool {
-	switch t {
-	case PrincipalTypeHuman, PrincipalTypeService, PrincipalTypeAgent, PrincipalTypeSharedBearer:
-		return true
-	}
-	return false
-}
+func ValidPrincipalType(t string) bool { return principal.ValidType(t) }
 
 // principalKey is the unexported context key under which WithPrincipal stores the Principal.
 type principalKey struct{}
@@ -58,4 +54,14 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 func PrincipalFrom(ctx context.Context) (Principal, bool) {
 	p, ok := ctx.Value(principalKey{}).(Principal)
 	return p, ok
+}
+
+// AuthenticatedPrincipal returns the principal the authentication layer established: one with an identity, a method and, if
+// it names a type, a known one. Anything less is no authenticated caller.
+func AuthenticatedPrincipal(ctx context.Context) (Principal, bool) {
+	p, ok := PrincipalFrom(ctx)
+	if !ok || !principal.Authenticated(p.Type, p.ID, p.Method) {
+		return Principal{}, false
+	}
+	return p, true
 }

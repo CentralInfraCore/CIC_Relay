@@ -22,6 +22,13 @@ objects:
     optional audit recording.
   implements:
   - Cabinet
+  references:
+  - evalpolicy.Policy
+- name: runEffects
+  kind: struct
+  description: runEffects is what a run is known to have attempted outside the process
+    by a native component.
+  implements: []
   references: []
 - name: cicWasmHost
   kind: interface
@@ -189,8 +196,26 @@ objects:
   - logrus.WithFields
   - logrus.Fields
   calls:
+  - Error
+  - IsEvidenceRequired
+  - logrus.WithFields
+- name: setxRecorded
+  kind: method
+  receiver: cabinetService
+  description: setxRecorded is Setx with the V2 recording around the execution.
+  references:
+  - logrus.WithFields
+  - logrus.Fields
+  calls:
+  - IsEvidenceRequired
   - Warn
   - logrus.WithFields
+- name: withoutEvidenceV2
+  kind: func
+  description: withoutEvidenceV2 states on the response of a run that its V2 artifact
+    is missing; a failed run has no response.
+  references: []
+  calls: []
 - name: setxRun
   kind: method
   receiver: cabinetService
@@ -198,6 +223,7 @@ objects:
     is told how far each step got.
   references: []
   calls:
+  - AuthenticatedPrincipal
   - Call
   - Close
   - ComputeChainHashV1
@@ -217,7 +243,6 @@ objects:
   - NumOut
   - Out
   - ParseExecutionGraph
-  - PrincipalFrom
   - Process
   - Set
   - Type

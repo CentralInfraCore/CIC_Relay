@@ -55,7 +55,7 @@ Az opt-in által engedett aláíratlan modul:
 
 ## 5. Mi a host felület
 
-Aláírva vagy sem, a betöltött modul csak azokat a host modulokat importálhatja, amelyeket a relay regisztrál: `git`, `cic-flow` és WASI. Egy teszt (`TestHostSurface_MatchesThePolicyTable`) a produkciós huzalozásból felsorolja őket, és minden függvényt egy átnézett táblához hasonlít. Elbukik, ha olyan függvény jelenik meg, amelyet a tábla nem osztályoz; ha egy osztályozott eltűnik; és ha egy host modul olyan módon regisztrálódik, amelyet a felsorolás nem lát. Egy új host függvényhez ezért tudatos, átnézett módosítás kell a táblában.
+Aláírva vagy sem, a betöltött modul csak azokat a host modulokat importálhatja, amelyeket a relay regisztrál: `git`, `cic-flow`, `cic-eval` és WASI. Egy teszt (`TestHostSurface_MatchesThePolicyTable`) a produkciós huzalozásból felsorolja őket, és minden függvényt egy átnézett táblához hasonlít. Elbukik, ha olyan függvény jelenik meg, amelyet a tábla nem osztályoz; ha egy osztályozott eltűnik; és ha egy host modul olyan módon regisztrálódik, amelyet a felsorolás nem lát. Egy új host függvényhez ezért tudatos, átnézett módosítás kell a táblában.
 
 ## 6. Viselkedésváltozások
 

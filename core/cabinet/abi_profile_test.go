@@ -356,12 +356,14 @@ func TestBindingDoesNotChangeModuleIdentity(t *testing.T) {
 
 func runStep(t *testing.T, svc *cabinetService, mod *ModuleDescriptor, step string) (*SetResponse, error) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := authenticatedCtx()
 	wf, err := NewWorkflow(ctx, WorkflowIdentity{Version: "1.0"}, WorkflowConfig{Name: "wf." + step, Steps: []string{mod.ID() + "." + step + "(input)"}}, WorkflowSigning{})
 	require.NoError(t, err)
 	svc.workflows.Put(wf)
 	return svc.Setx(ctx, &SetPayload{WorkflowID: wf.ID(), Payload: map[string]any{"input": map[string]any{"k": "v"}}})
 }
+
+func discardTraceV2(context.Context, *ProofArtifactV2) error { return nil }
 
 func dispatchSvc(enabled bool, mod *ModuleDescriptor, host *MockCicWasmHost, bindings ...*ModuleProfileBinding) *cabinetService {
 	modStore := NewMemModuleStore()
@@ -373,6 +375,9 @@ func dispatchSvc(enabled bool, mod *ModuleDescriptor, host *MockCicWasmHost, bin
 	WithGenericDispatch(enabled)(svc)
 	WithModuleProfileBindings(bindings...)(svc)
 	WithPayloadValidator(anyPayload{})(svc) // these tests are about dispatch, not about the schema bodies
+	if enabled {                            // a provider step runs only where it can be recorded
+		WithTraceV2(fakeSource{}, discardTraceV2)(svc)
+	}
 	return svc
 }
 

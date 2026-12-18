@@ -118,6 +118,17 @@ objects:
   description: ''
   references: []
   calls: []
+- name: executeStep
+  kind: func
+  description: executeStep is the context of the authorized execute step the requests
+    of these tests belong to.
+  references:
+  - hostsign.WithStepAuthority
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalWrite
+  - hostsign.BoundarySignSend
+  calls:
+  - hostsign.WithStepAuthority
 - name: sigRe
   kind: var
   description: ''

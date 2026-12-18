@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"centralrelay/pkg/principal"
 )
 
 // This file checks the CONTENT of an authorization decision (O-1 G-2), not only its digest. A digest proves the bytes are
@@ -178,7 +180,7 @@ func checkDecisionContent(pos int, st map[string]any, v map[string]string, workf
 				fail("AUTHORIZATION_UNBOUND_FIELD: step %d: an allowed decision must carry %s", pos, f)
 			}
 		}
-		if v["principal"] == "unavailable" {
+		if !principal.AuthenticatedRecord(v["principal"]) {
 			fail("AUTHORIZATION_WITHOUT_PRINCIPAL: step %d: an allowed decision needs an authenticated principal", pos)
 		}
 	}

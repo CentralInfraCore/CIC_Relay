@@ -1,0 +1,110 @@
+{
+ "artifact": {
+  "kind": "ProofArtifact",
+  "version": "2.0",
+  "chain_version": "CICCHAINv2",
+  "workflow": {
+   "id": "wf.e2e.send@1.0",
+   "source_digest": "git:abc"
+  },
+  "steps": [
+   {
+    "index": 0,
+    "name": "e2e.send@1.0.observe(input)",
+    "requested": {
+     "module_id": "e2e.send@1.0",
+     "operation": "observe"
+    },
+    "outcome": {
+     "execution": "SUCCEEDED",
+     "authorization": "ALLOWED"
+    },
+    "executed": {
+     "artifact_digest": "sha256:abababababababababababababababababababababababababababababababab",
+     "executed_digest": "sha256:def5e6f35aa4b0053eba4ac85bcc2617d48b51f48cd41bcae070fb08d46217d6",
+     "manifest_digest": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+     "envelope_digest": "sha256:1212121212121212121212121212121212121212121212121212121212121212",
+     "profile": {
+      "id": "cic:provider@0.1.0",
+      "digest": "sha256:2f52e0b47e89c221a98588ecc5e79e526b44d5741a9fbb23b32a8e94066efc4b"
+     },
+     "dispatched": "observe",
+     "trust_state": "authenticated"
+    },
+    "input_digest": "sha256:e5cdb45014f78f78c09964e30cb3838b974ed504a8f4e93d3d198ec6689bc89a",
+    "output_digest": "sha256:a030636630070fee678b17ebcb7ee2f2390b232c074112db129a2ca617044ebc",
+    "references": {
+     "execution_context": {
+      "digest": "sha256:d4d27af9cc900df09971b6552a88090e4a12e2e7b00b446d744ecd0397a00255"
+     },
+     "authorization_decision": {
+      "digest": "sha256:de742913fc54b143fae93c238f43b4e114ff3fae15d3d059c9dc65c2824a74cd"
+     },
+     "host_interactions": {
+      "digest": "sha256:89776dd047ec5cc7321344df8a69dc2bd214e33d4b71a68ff5bdea7c70154288",
+      "count": 1
+     }
+    }
+   }
+  ],
+  "outcome": {
+   "execution": "SUCCEEDED",
+   "authorization": "ALLOWED"
+  },
+  "chain_hash": "sha256:d6ccdfbdf4f3a1f7461e4e4f857195eb1093397ab5ed7e722a527dbed3c56232"
+ },
+ "authorization_decisions": {
+  "sha256:de742913fc54b143fae93c238f43b4e114ff3fae15d3d059c9dc65c2824a74cd": {
+   "decision": "ALLOWED",
+   "effect": "external-read",
+   "effect_resolved": "static",
+   "envelope_digest": "sha256:1212121212121212121212121212121212121212121212121212121212121212",
+   "host_boundary": "sign+send",
+   "input_digest": "sha256:e5cdb45014f78f78c09964e30cb3838b974ed504a8f4e93d3d198ec6689bc89a",
+   "module_id": "e2e.send@1.0",
+   "operation": "observe",
+   "policy_digest": "sha256:5a33651bea4b8e20943749099d5825a60b41d5d5a41c375815733621cf3bce66",
+   "principal": "service:observer-1/bearer",
+   "profile_digest": "sha256:2f52e0b47e89c221a98588ecc5e79e526b44d5741a9fbb23b32a8e94066efc4b",
+   "profile_id": "cic:provider@0.1.0",
+   "realization_context_digest": "sha256:8b2c73001cbf924ec090577d395bc9709a05c98ebc662abc57e910c18baf6068",
+   "reason": "effect_allowed",
+   "step_index": 0,
+   "workflow_id": "wf.e2e.send@1.0"
+  }
+ },
+ "execution_contexts": {
+  "sha256:d4d27af9cc900df09971b6552a88090e4a12e2e7b00b446d744ecd0397a00255": {
+   "execution_id": "cae47e62-6098-4c82-971f-1b532751668e",
+   "principal": "service:observer-1/bearer",
+   "realization_context_digest": "sha256:8b2c73001cbf924ec090577d395bc9709a05c98ebc662abc57e910c18baf6068",
+   "trust_mode": "prod",
+   "workflow_id": "wf.e2e.send@1.0"
+  }
+ },
+ "host_interactions": {
+  "sha256:89776dd047ec5cc7321344df8a69dc2bd214e33d4b71a68ff5bdea7c70154288": [
+   {
+    "code": null,
+    "decision": "allowed",
+    "host": "iaas.eu-frankfurt-1.oraclecloud.com",
+    "intent": {
+     "binding_digest": "sha256:abababababababababababababababababababababababababababababababab",
+     "operation": "destroy",
+     "resource_id": "ocid1.vcn.oc1.eu-frankfurt-1.aaaa"
+    },
+    "interaction_id": "i-0001",
+    "method": "DELETE",
+    "path_sha256": "sha256:dd4c0bb714eba1e4c62204f92b11a8a47e9fe5eb601477b4f2ee712ba5eb750d",
+    "policy_digest": "sha256:c1b3a11b15dda897e2a0aa5a5e94a3a135902f9194aca2e7452ded61d81af192",
+    "profile_digest": "sha256:b01ce85282f846c29a23709468554299919d873fa9d751cf0a42b7f540757d73",
+    "request_body_sha256": null,
+    "response_body_sha256": "sha256:5e2b92cc57ce618dfbb54844a31775e4b95c6fb552ee6bf5a068133c12d2ad90",
+    "seq": 0,
+    "signing_profile_digest": "sha256:522253b6c4a7dcbe2f78c2bd2e0828ffc5dae8dd770cf765b2d0379ee09b943d",
+    "status": 200
+   }
+  ],
+  "sha256:be85535fe25547d3c3ef5a95e21837965b138b6a0b9dbdaaed4b4cc34f515556": []
+ }
+}

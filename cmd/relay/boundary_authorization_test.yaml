@@ -16,6 +16,12 @@ objects:
     an attacker would try.
   implements: []
   references: []
+- name: probeActuator
+  kind: struct
+  description: probeActuator makes the optional http capability register; it is never
+    run.
+  implements: []
+  references: []
 - name: newBoundaryEnv
   kind: func
   description: ''
@@ -26,6 +32,7 @@ objects:
   - cabinet.NewMemWorkflowStore
   - cabinet.WasmManagerConfig
   - cabinet.WithProtectedModules
+  - cabinet.WithEffectFreeNative
   - require.NoError
   - cabinet.NewModuleDescriptor
   - cabinet.BaseBlock
@@ -46,6 +53,7 @@ objects:
   - cabinet.NewMemWorkflowStore
   - cabinet.NewModuleDescriptor
   - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
   - cabinet.WithProtectedModules
   - logrus.New
   - require.NoError
@@ -75,10 +83,16 @@ objects:
     operation by naming a workflow.'
   references:
   - assert.Equal
+  - assert.NotEqual
+  - assert.Contains
+  - cabinet.CodeNativeGitRefused
+  - cabinet.CodeNativeEffectRefused
   - assert.Positive
   calls:
   - String
+  - assert.Contains
   - assert.Equal
+  - assert.NotEqual
   - assert.Positive
 - name: TestBoundary_SetStillServesUnprotectedWorkflowsAnonymously
   kind: func
@@ -145,3 +159,9 @@ objects:
   - mockCabinetService.On
   - require.NoError
   - require.NotEmpty
+- name: RunFlow
+  kind: method
+  receiver: probeActuator
+  description: ''
+  references: []
+  calls: []

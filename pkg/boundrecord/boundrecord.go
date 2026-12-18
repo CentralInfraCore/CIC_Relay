@@ -27,6 +27,7 @@ import (
 	"centralrelay/pkg/objreqmap"
 	"centralrelay/pkg/observation"
 	"centralrelay/pkg/realization"
+	"centralrelay/pkg/strictjson"
 )
 
 // Version names the record format; a change of any rule is a new identifier.
@@ -443,7 +444,7 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 	}
 	cov := acc.Coverage()
 	for _, e := range req.Observation {
-		if id == objreqmap.MapID3 && strings.Contains(e.Path, "[") {
+		if id == objreqmap.MapID4 && strings.Contains(e.Path, "[") {
 			continue // the elements of a list are held to the derived request below, byte for byte
 		}
 		relay, _, ok := attribute(correspondence, e.Path)
@@ -518,15 +519,20 @@ func sameCanonical(raw json.RawMessage, v any) bool {
 
 // verdictFacts reads what the record repeats from the verdict.
 func verdictFacts(verdict []byte) (object, plan, obs string, err error) {
-	var v struct {
-		Object string `json:"object"`
-		Plan   string `json:"conformance_plan_digest"`
-		Obs    string `json:"observation_digest"`
-	}
-	if err := json.Unmarshal(verdict, &v); err != nil {
+	m, err := strictjson.Members(verdict, "object", "conformance_plan_digest", "observation_digest")
+	if err != nil {
 		return "", "", "", err
 	}
-	return v.Object, v.Plan, v.Obs, nil
+	for name, into := range map[string]*string{"object": &object, "conformance_plan_digest": &plan, "observation_digest": &obs} {
+		raw, ok := m[name]
+		if !ok {
+			continue // the record is then incomplete or disagrees; both are judged by the caller
+		}
+		if err := json.Unmarshal(raw, into); err != nil {
+			return "", "", "", err
+		}
+	}
+	return object, plan, obs, nil
 }
 
 // VerifyResult recomputes the result binding against the input binding it answers and the material.

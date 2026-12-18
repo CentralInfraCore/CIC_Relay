@@ -1,0 +1,78 @@
+---
+package: o1verify
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: effectProblems
+  kind: func
+  description: effectProblems judges one step with the given decision fields and interaction
+    records.
+  references:
+  - require.True
+  calls:
+  - require.True
+- name: sentRec
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestCheckEffects
+  kind: func
+  description: ''
+  references:
+  - assert.Empty
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.Empty
+- name: TestVerifyRefusesADeleteSealedUnderAnObserveStep
+  kind: func
+  description: 'The artifact the relay produced before the host was bound to the step:
+    an observe step of an authenticated caller whose guest deleted. Every digest in
+    it is right, and the verifier of that version accepted it.'
+  references:
+  - require.NoError
+  - require.Len
+  - assert.Contains
+  - assert.NotEqual
+  calls:
+  - Decode
+  - UseNumber
+  - Verify
+  - assert.Contains
+  - assert.NotEqual
+  - require.Len
+  - require.NoError
+- name: TestEveryKnownEffectfulNativeStepIsNotCovered
+  kind: func
+  description: Every native component known to have an effect leaves the verification
+    incomplete; a refused step had none, and a component the list does not name is
+    not flagged (the list is not a proof of coverage).
+  references:
+  - require.Len
+  - assert.Contains
+  - assert.Empty
+  calls:
+  - assert.Contains
+  - assert.Empty
+  - require.Len
+- name: TestANativeHTTPStepIsNeverCovered
+  kind: func
+  description: A step of the native HTTP capability leaves the verification incomplete,
+    whatever else the artifact says; a refused one sent nothing.
+  references:
+  - require.Len
+  - assert.Contains
+  - assert.Empty
+  - assert.NotEqual
+  calls:
+  - Verify
+  - assert.Contains
+  - assert.Empty
+  - assert.NotEqual
+  - require.Len

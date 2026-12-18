@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // Shape describes one JSON value. A nil *Shape is a leaf: any single JSON value, typed later by the struct decode.
@@ -120,6 +121,8 @@ const MaxDepth = 10000
 var (
 	// ErrDuplicate: an object holds one key twice, so readers may see different documents in the same bytes.
 	ErrDuplicate = errors.New("duplicate key")
+	// ErrSpelling: a key differs from an expected one only in letter case, which some readers take as the same key.
+	ErrSpelling = errors.New("ambiguous key")
 	// ErrDepth: the document is nested deeper than MaxDepth, so it was not walked to the end.
 	ErrDepth = errors.New("nested too deeply")
 )
@@ -170,4 +173,29 @@ func uniqueValue(dec *json.Decoder, depth int) error {
 	}
 	_, err = dec.Token()
 	return err
+}
+
+// Members returns the named members of an object, read by their exact spelling; one the object does not have is absent from
+// the result, for the caller to judge. It refuses what a laxer reader could take differently from the same bytes: a key
+// twice at any depth, a key that differs from a named one only in letter case, and a document that is not one object.
+func Members(raw []byte, names ...string) (map[string]json.RawMessage, error) {
+	if err := Unique(raw); err != nil {
+		return nil, err
+	}
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return nil, err
+	}
+	out := make(map[string]json.RawMessage, len(names))
+	for _, name := range names {
+		for key := range all {
+			if key != name && strings.EqualFold(key, name) {
+				return nil, fmt.Errorf("%w %q: spelled like %q", ErrSpelling, clip(key), name)
+			}
+		}
+		if v, ok := all[name]; ok {
+			out[name] = v
+		}
+	}
+	return out, nil
 }

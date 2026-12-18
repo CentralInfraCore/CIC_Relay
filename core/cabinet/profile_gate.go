@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"centralrelay/pkg/evalpolicy"
+	"centralrelay/pkg/hostsign"
 )
 
 // INT-06/07: the runtime consumption of an admitted ABI-profile binding, before a step is dispatched.
@@ -108,6 +109,7 @@ type profileGate struct {
 	module      evalpolicy.Module  // the bound module release
 	grant       *evalpolicy.Policy // set only for an evaluate operation that was granted
 	initialize  bool               // the profile asks for the reactor initialization before the operation
+	effect      string             // the resolved effect the operator's policy allowed; empty without an effect policy
 }
 
 // authzDecision is the recorded decision of a step: the outcome and the full record the digest is taken over.
@@ -209,7 +211,7 @@ func (c *cabinetService) profileGateFor(ctx context.Context, m *ModuleDescriptor
 		return nil, err
 	}
 	rec.stepDecision(c.decisionRecord(ctx, m, b, op, effect, via, allowed, AuthorizationAllowed, reason, ex))
-	g.grant = grant
+	g.grant, g.effect = grant, effect
 	return g, nil
 }
 
@@ -259,4 +261,44 @@ func (g *profileGate) validateResponse(data, errorJSON string) error {
 		return nil // the guest reported an error: there is no response document to validate
 	}
 	return validatePayload(g.validator, g.op.ResponseSchema, []byte(data), CodeResponseSchemaInvalid)
+}
+
+// stepAuthority is what the host boundary may do for a step: nothing, unless an authenticated principal runs an operation the
+// gate allowed under the operator's effect policy.
+func stepAuthority(ctx context.Context, g *profileGate) hostsign.StepAuthority {
+	if _, ok := AuthenticatedPrincipal(ctx); !ok || g == nil || g.effect == "" {
+		return hostsign.StepAuthority{}
+	}
+	return hostsign.StepAuthority{Operation: g.op.Name, Effect: g.effect, HostBoundary: g.op.HostBoundary}
+}
+
+// refuseUnauthenticatedProvider refuses, before any step runs, a workflow with a profile-bound (provider) operation when no
+// authenticated principal asks for it.
+func (c *cabinetService) refuseUnauthenticatedProvider(ctx context.Context, workflowID string, steps []ExecutionGraphStep) error {
+	if _, ok := AuthenticatedPrincipal(ctx); ok {
+		return nil
+	}
+	for _, st := range steps {
+		m, err := c.GetModule(st.ComponentID)
+		if err != nil || m.NativeImpl != nil || m.WasmCode == nil {
+			continue // an unresolved component fails at its step; it can have no host effect before that
+		}
+		b, err := c.profileBindingFor(m)
+		if err != nil {
+			return err
+		}
+		if b != nil {
+			return fmt.Errorf("%w: workflow %q contains the provider operation %q.%s", ErrUnauthorized, workflowID, st.ComponentID, st.FunctionName)
+		}
+	}
+	return nil
+}
+
+// withStepAuthority puts the step's authority on ctx. An authority ctx already carries is always replaced, so that none is
+// inherited; a context without one stays as it is when there is nothing to grant.
+func withStepAuthority(ctx context.Context, a hostsign.StepAuthority) context.Context {
+	if a == (hostsign.StepAuthority{}) && hostsign.StepAuthorityFrom(ctx) == a {
+		return ctx
+	}
+	return hostsign.WithStepAuthority(ctx, a)
 }

@@ -1,0 +1,63 @@
+---
+package: cabinet
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: actsOutside
+  kind: func
+  description: 'actsOutside says whether a native component that may run has an effect
+    outside the process: the signing component and the native HTTP capability, whatever
+    its method.'
+  references: []
+  calls: []
+- name: WithEffectFreeNative
+  kind: func
+  description: WithEffectFreeNative is the assertion of the code that registers its
+    own native components that they have no effect outside the process. It cannot
+    permit a component that is refused by name.
+  references: []
+  calls: []
+- name: nativeMayRun
+  kind: method
+  receiver: cabinetService
+  description: nativeMayRun says whether the native component may run at all. The
+    native git and HTTP capabilities have refusals of their own and are not decided
+    here.
+  references: []
+  calls: []
+- name: refuseUnrecordedNative
+  kind: method
+  receiver: cabinetService
+  description: 'refuseUnrecordedNative refuses, before any step runs, a workflow with
+    a native component that is not known to be free of effects: a component nobody
+    classified is refused.'
+  references: []
+  calls:
+  - ID
+  - cabinetService.GetModule
+- name: effectFreeNative
+  kind: var
+  description: effectFreeNative are the built-in native components that compute their
+    answer inside the process.
+  references: []
+- name: unrecordedNative
+  kind: var
+  description: unrecordedNative run programs on the host or in a container. Nothing
+    binds or records what they do, and no option permits them.
+  references: []
+- name: CodeNativeEffectRefused
+  kind: const
+  description: CodeNativeEffectRefused is the refusal of a workflow with a native
+    component whose effect is not recorded as evidence.
+  references: []
+- name: SigningComponent
+  kind: const
+  description: 'SigningComponent is the one native component with an effect outside
+    the process that runs without a recorded host interaction: it asks the relay''s
+    signing key for a signature over "sha256:<hex>" of the raw_artifact it is given.
+    It is a protected component; the exception is for this identifier alone.'
+  references: []

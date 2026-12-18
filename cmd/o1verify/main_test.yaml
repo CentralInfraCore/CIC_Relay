@@ -82,6 +82,7 @@ objects:
   - cabinet.NewMemSchemaStore
   - cabinet.NewMemWorkflowStore
   - cabinet.WasmManagerConfig
+  - cabinet.WithEffectFreeNative
   - cabinet.WithTraceV2
   - cabinet.NewWorkflow
   - cabinet.WorkflowIdentity
@@ -100,6 +101,7 @@ objects:
   - cabinet.NewMemWorkflowStore
   - cabinet.NewModuleDescriptor
   - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
   - cabinet.WithTraceV2
   - require.Len
   - require.NoError

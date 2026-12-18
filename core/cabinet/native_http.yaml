@@ -1,0 +1,41 @@
+---
+package: cabinet
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: WithNativeHTTP
+  kind: func
+  description: 'WithNativeHTTP is the operator''s explicit permission of the native
+    HTTP capability. It is necessary and not sufficient: it overrides neither the
+    caller''s authentication nor an effect restriction.'
+  references: []
+  calls: []
+- name: refuseNativeHTTP
+  kind: method
+  receiver: cabinetService
+  description: 'refuseNativeHTTP refuses, before any step runs, a workflow with the
+    native HTTP capability unless the operator permitted it, an authenticated principal
+    asks, no evidence is recorded or required, and nothing restricts the effects of
+    the execution: the capability records no interaction and cannot be held to a restriction.'
+  references: []
+  calls:
+  - AuthenticatedPrincipal
+  - ID
+  - RLock
+  - RUnlock
+  - cabinetService.GetModule
+- name: NativeHTTPComponent
+  kind: const
+  description: NativeHTTPComponent is the native HTTP capability. It binds no step
+    effect and records no host interaction, so it is refused unless every condition
+    of refuseNativeHTTP holds.
+  references: []
+- name: CodeNativeHTTPRefused
+  kind: const
+  description: CodeNativeHTTPRefused is the refusal of a workflow that contains the
+    native HTTP capability.
+  references: []

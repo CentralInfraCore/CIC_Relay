@@ -63,7 +63,7 @@ type Mapped struct {
 	LeafPaths []string
 	// PlanPaths are every path the plan compares; an observation must name all of them or the object is INCOMPLETE.
 	PlanPaths []string
-	// shapes are the schema's fields, kept for the observed side of the lists (MapID3 only).
+	// shapes are the schema's fields, kept for the observed side of the lists (MapID4 only).
 	shapes map[string]shape
 	// CorrespondenceDigest is the provider correspondence the observed side is read through (MapID2); "" under MapID.
 	CorrespondenceDigest string
@@ -213,7 +213,7 @@ func Map(schemaYAML, projectionJSON []byte) (*Mapped, error) {
 }
 
 // mapShapes is Map; keyLeaves also compares the key fields of a list element, so that the presence of an element is
-// itself compared (MapID3). A repeated element identity is then refused.
+// itself compared (MapID4). A repeated element identity is then refused.
 func mapShapes(schemaYAML, projectionJSON []byte, keyLeaves bool) (*Mapped, error) {
 	shapes, err := schemaShape(schemaYAML)
 	if err != nil {

@@ -10,7 +10,7 @@ ProviderCorrespondence aláírt release-ként, a `cic-schema-registry` #134 dön
 |---|---|
 | szerződés, leképezés, kötés, jegyzék `/2`, `provider_correspondence` claim (`o1verify` 9) | kód és teszt; a `wp4-acceptance` kapuban valódi Engine-nel és Oracle-modullal, **szintetikus** séma- és megfeleltetés-release-szel, aláíróval és bundle-lel mérve |
 | valódi, aláírt megfeleltetés-release a registryben | **nincs:** éles aláírás tulajdonosi HOLD; ezért a képesség scaffold |
-| listák (`cic-provider-correspondence/2`, `cic-object-request-map/3`) | kód és teszt; a publikált, szolgáltatófüggetlen `general/NetworkSpace` séma bájtjain, **szintetikus** megfeleltetéssel és szolgáltatói válaszokkal, a pinelt Engine-nel mérve (lásd lent) |
+| listák (`cic-provider-correspondence/2`, `cic-object-request-map/4`) | kód és teszt; a 2026-12-05-i baseline még a `/3` map-pel készült; a publikált, szolgáltatófüggetlen `general/NetworkSpace` séma bájtjain, **szintetikus** megfeleltetéssel és szolgáltatói válaszokkal, a pinelt Engine-nel mérve (lásd lent) |
 | a `general/NetworkSpace` és a `NetworkSpaceOracleCloud` séma teljes lánca (release-admisszió, Forms materializáció, jegyzék, `wp4-acceptance`) | **mérve**, külön-külön, **szintetikusan** újraaláírt séma- és grammar-rekorddal ([`teljes_acceptance_meres.md`](teljes_acceptance_meres.md)) |
 | a registry mai `network-space.correspondence.yaml` fájlja | más alakú dokumentációs konvenció, ez a szerződés nem olvassa |
 
@@ -65,7 +65,7 @@ vagyis olyan listát, amelynek nincs összehasonlított elem-mezője, az Engine 
 - Megfeleltetést csak `cic-materialization-manifest/2` nevezhet meg; a `/2` `correspondence_digest` tagja lehet `null`
   is. Az aláíró bundle bejegyzésének a `/2` jóváhagyására külön fel kell hatalmaznia.
 
-## `cic-provider-correspondence/2` és `cic-object-request-map/3` (listák)
+## `cic-provider-correspondence/2` és `cic-object-request-map/4` (listák)
 
 Döntés: L-D1–L-D4 (`cic-factory` `docs/poc-origin/network-schema-lists-2026-12-05.md` 5. szakasz). Az `/1` szerződés és a
 `/1`, `/2` map jelentése és bájtjai változatlanok.
@@ -83,13 +83,14 @@ Szabályok:
   az ismétlődés a teljes forráslistára vonatkozik, és a terv vagy mindkettőt nevezi meg, vagy egyiket sem.
 - Lista és `require_empty` attribútum csak **megfigyelt** coverage mellett használható; a meg nem figyelt lista nem
   azonos a megfigyelt üres listával, és nincs belőle kérés (`BOUND_OBSERVATION_COVERAGE`).
-- A kérés a lista **saját útvonalához** is `observed` lefedettségi bejegyzést ad, pontosan akkor, ha a szolgáltatói attribútumot
-  a válasz megfigyeltnek fedi (az Engine szerződése, 0.2.0: a lista saját bejegyzése nélkül a lista verdiktje `UNOBSERVED`, az
-  objektumé `INCOMPLETE`). A kötési rekord ellenőrzése a kérést újra levezeti és bájtra összeveti, ezért a kimaradt vagy más
-  lefedettséget állító lista-bejegyzés elutasított.
+- A kérés a lista **saját** coverage-ét is megnevezi, és ezt abból az attribútum-coverage-ből veszi, amelyből a lista
+  levezethető. A verifier a kérés bejegyzését a válaszból újraszámolt coverage-dzsel veti össze, a teljes kérést bájtra a
+  levezetettel. Egyező skalármező nem pótolja a lista hiányzó bejegyzését.
+- A `/3` map kérése nem nevezte meg a listát; a `/4` verifier a `/3` rekordot nem fogadja el. A korábbi rekordok a saját,
+  pinelt verifierükkel ellenőrizhetők.
 - A **megfigyelt üres lista értékelhető állapot**: ha a terv csak listát nevez meg, és sem az intentben, sem a megfigyelt
-  oldalon nincs elem, van kérés, és az Engine verdiktje `CONFORMANT` (az intent tartalmazza a listát) vagy `DRIFT`. A meg nem
-  figyelt lista továbbra sem ad kérést.
+  oldalon nincs elem, van kérés (a lista saját bejegyzése `observed`), és az Engine verdiktje `CONFORMANT` (az intent
+  tartalmazza a listát) vagy `DRIFT`. A meg nem figyelt lista továbbra sem ad kérést.
 - A nem üres `require_empty` attribútum: nincs kérés (`BOUND_OBSERVATION_MISMATCH`, benne
   `OBJREQ_ATTRIBUTE_NOT_EMPTY`).
 - A `NetworkSpaceOracleCloud` leírása szerint a `tags` mező `freeformTags` és `definedTags` együtt: a PoC-ban a `freeformTags` olvasott, a

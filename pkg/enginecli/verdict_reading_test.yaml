@@ -1,0 +1,21 @@
+---
+package: enginecli
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAnAmbiguousVerdictIsRefused
+  kind: func
+  description: A stored answer whose verdict could be read two ways is refused, whatever
+    its last or first key says.
+  references:
+  - assert.NoError
+  - assert.Error
+  calls:
+  - AcceptResponse
+  - assert.Error
+  - assert.NoError

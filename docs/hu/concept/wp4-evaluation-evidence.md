@@ -191,7 +191,13 @@ Sikertelen végrehajtás artifactjának ellenőrzése ugyanezeket a szabályokat
 
 A `pkg/o1verify` az artifact, a lépésrekordok és a jogosítási, kontextus- rekordok mellé a bizonyítéktárat (`Options.Evidence`; parancssorban `--evidence <objects könyvtár>`), a pinelt bundle `accepted_evaluator_policies` listáját (`--bundle`, `--bundle-pin`) és a korábban elfogadott végrehajtási azonosítókat (`--claims`) kapja. Az elfogadott artifact azonosítóját a parancs `execution_claim` néven adja ki; a listát a hívó vezeti, a verifier nem ír bele. Tár nélkül kiértékelt lépést tartalmazó artifact nem igazolható. A tárolt válaszra a verifier a futtatás nélküli `enginecli.AcceptResponse` szabályait alkalmazza. A lefedő szabályok bájtjait a modul a többi objektummal együtt adja át; azt, hogy ezek a modulkiadás szabályai, a modul jogosítása hordozza, a verifier ezt külön nem bizonyítja. Az `ALLOWED` jogosítási döntés ismeretlen `host_boundary` értéke `EVIDENCE_KIND_UNKNOWN`.
 
-A nem Engine-nel futó vektorok egy rögzített valódi futáson (`pkg/o1verify/testdata/wp4`) mennek; a valódi kiértékelős vektorokat (10. szakasz 1., 2., 5.) a `scripts/engine_vertical_slice.sh` futtatja.
+A nem Engine-nel futó vektorok egy rögzített valódi futáson (`pkg/o1verify/testdata/wp4-v4`; a korábbi szerződés futása a `wp4/` alatt változatlanul megmarad) mennek; a valódi kiértékelős vektorokat (10. szakasz 1., 2., 5.) a `scripts/engine_vertical_slice.sh` futtatja.
+
+### Verdikt-szerződés verziója
+
+Élő kiértékelésre és tárolt válasz ellenőrzésére (`AcceptResponse`) egyaránt csak `verdict_schema_version: 4` fogadható el
+(Engine `0.3.0`); más verzió zárt hiba (`ENGINE_PROTOCOL_MISMATCH`). A verifier verziója `15`. Automatikus visszamenőleges
+elfogadás és migráció nincs: a korábbi szerződés szerinti evidenciát a korabeli verifier ellenőrzi, a rekordok nem íródnak át.
 
 ## 9. Verdikt mint bemenet
 

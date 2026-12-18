@@ -1,0 +1,48 @@
+---
+package: principal
+description: Package principal is the one contract of who counts as an authenticated
+  principal, for the host that authorizes a step and for the verifier that judges
+  the recorded decision.
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ValidType
+  kind: func
+  description: ValidType reports whether t is one of the known principal types.
+  references: []
+  calls: []
+- name: Authenticated
+  kind: func
+  description: 'Authenticated reports whether the parts name an authenticated principal:
+    an id, a method without the separator of the recorded form, and a known type or
+    none.'
+  references: []
+  calls:
+  - ValidType
+- name: AuthenticatedRecord
+  kind: func
+  description: AuthenticatedRecord judges the recorded form "type:id/method" by the
+    same rule. Anything else, "unavailable" and the empty string included, names nobody.
+  references: []
+  calls:
+  - Authenticated
+- name: TypeHuman
+  kind: const
+  description: TypeHuman is an interactive person.
+  references: []
+- name: TypeService
+  kind: const
+  description: TypeService is a dedicated, authenticated service identity.
+  references: []
+- name: TypeAgent
+  kind: const
+  description: TypeAgent is a delegated agent acting for someone else.
+  references: []
+- name: TypeSharedBearer
+  kind: const
+  description: TypeSharedBearer is the shared API token identity, which does not distinguish
+    callers.
+  references: []

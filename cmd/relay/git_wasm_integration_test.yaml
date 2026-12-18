@@ -10,7 +10,9 @@ related_nodes: []
 objects:
 - name: statusCounter
   kind: struct
-  description: ''
+  description: 'statusCounter is the authorizer in front of the registry that counts
+    the calls it let through: whether a grant applies is still decided and observable,
+    though no call reaches git (gitNotRecorded).'
   implements: []
   references: []
 - name: lifecycleEnv
@@ -62,6 +64,14 @@ objects:
   references:
   - wazero.Runtime
   - cabinet.InstanceIdentity
+  calls: []
+- name: runGuestIn
+  kind: func
+  description: runGuestIn is runGuest under the given context, which is what carries
+    the step's authority.
+  references:
+  - wazero.Runtime
+  - cabinet.InstanceIdentity
   - cabinet.WithInstanceIdentity
   - require.NoError
   - wazero.NewModuleConfig
@@ -91,13 +101,15 @@ objects:
   references:
   - require.NoError
   - wazero.NewRuntime
-  - assert.Empty
+  - assert.Equal
+  - assert.NotContains
   - assert.Contains
   - assert.True
   calls:
   - Close
   - assert.Contains
-  - assert.Empty
+  - assert.Equal
+  - assert.NotContains
   - assert.True
   - require.NoError
   - wazero.NewRuntime
@@ -108,12 +120,12 @@ objects:
     any exported function does.'
   references: []
   calls: []
-- name: Status
+- name: authorizeGit
   kind: method
   receiver: statusCounter
   description: ''
   references:
-  - nexusgit.StatusEntry
+  - cabinet.InstanceIdentity
   calls: []
 - name: TestGitFromAStartSection_RunsUnderTheNewInstancesOwnIdentity
   kind: func
@@ -316,6 +328,16 @@ objects:
   - assert.Error
   - assert.NoError
   - require.NoError
+- name: writeStep
+  kind: func
+  description: 'writeStep is the context of an authorized write step: the widest effect
+    a git call can need.'
+  references:
+  - hostsign.WithStepAuthority
+  - hostsign.StepAuthority
+  - hostsign.EffectExternalWrite
+  calls:
+  - hostsign.WithStepAuthority
 - name: manifestStatusOnly
   kind: const
   description: ''

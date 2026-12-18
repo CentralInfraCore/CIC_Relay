@@ -23,6 +23,9 @@ import (
 // The rules of WP4-VER against a recorded run of the real binding module and evaluator (testdata/wp4): the run verifies as
 // recorded, and each row of 8.1 and case of 8.2 is refused when it alone is broken.
 
+// wp4Fixture is the recorded run of the current verdict contract; wp4/ is the one of the earlier contract.
+const wp4Fixture = "wp4-v4"
+
 type memEvidence map[string][]byte
 
 func (m memEvidence) Get(d string) ([]byte, error) {
@@ -48,7 +51,7 @@ type wp4Run struct {
 
 func wp4File(t *testing.T, name string, into any) []byte {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("testdata", "wp4", name))
+	raw, err := os.ReadFile(filepath.Join("testdata", wp4Fixture, name))
 	require.NoError(t, err)
 	if into != nil {
 		dec := json.NewDecoder(bytes.NewReader(raw))
@@ -68,7 +71,7 @@ func recorded(t *testing.T) *wp4Run {
 	wp4File(t, "interactions.json", &r.opt.HostInteractions)
 	wp4File(t, "decisions.json", &r.opt.AuthorizationDecisions)
 	wp4File(t, "contexts.json", &r.opt.ExecutionContexts)
-	entries, err := os.ReadDir(filepath.Join("testdata", "wp4", "objects"))
+	entries, err := os.ReadDir(filepath.Join("testdata", wp4Fixture, "objects"))
 	require.NoError(t, err)
 	for _, e := range entries {
 		r.mem.put(wp4File(t, filepath.Join("objects", e.Name()), nil))

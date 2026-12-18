@@ -16,6 +16,14 @@ objects:
     and the record was persisted are three separate facts; this is the third.
   implements: []
   references: []
+- name: EvidenceV2Status
+  kind: struct
+  description: EvidenceV2Status says that a successful run has no stored ProofTrace
+    V2 artifact. It is present when recording is on and the artifact is missing, and
+    for a run with the signing component also when recording is off; otherwise it
+    is absent.
+  implements: []
+  references: []
 - name: SetResponse
   kind: struct
   description: SetResponse is the response to a Set call.
@@ -48,4 +56,17 @@ objects:
 - name: ProofErrRecordFailed
   kind: const
   description: 'ProofErrRecordFailed: the recorder was called and failed.'
+  references: []
+- name: EvidenceV2NotEnabled
+  kind: const
+  description: 'EvidenceV2NotEnabled: ProofTrace V2 recording is off.'
+  references: []
+- name: EvidenceV2NotBuilt
+  kind: const
+  description: 'EvidenceV2NotBuilt: no artifact of the run could be built (for example
+    it has a native step).'
+  references: []
+- name: EvidenceV2NotStored
+  kind: const
+  description: 'EvidenceV2NotStored: the artifact was built and storing it failed.'
   references: []

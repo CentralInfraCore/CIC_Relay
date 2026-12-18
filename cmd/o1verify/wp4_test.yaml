@@ -1,0 +1,30 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TestAnEvaluatedRunVerifiesFromTheCommandLine
+  kind: func
+  description: 'The command over the recorded run of the real binding module: the
+    evidence directory, the policy list of the pinned bundle and the claims list decide.'
+  references:
+  - require.NoError
+  - trustbundle.Digest
+  - require.Equal
+  - require.NotEmpty
+  - assert.Equal
+  - assert.Contains
+  - assert.True
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - assert.True
+  - require.Equal
+  - require.NoError
+  - require.NotEmpty
+  - trustbundle.Digest

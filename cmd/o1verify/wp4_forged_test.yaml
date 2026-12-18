@@ -1,0 +1,141 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: forgery
+  kind: struct
+  description: forgery is the recorded run opened up for rewriting by who holds the
+    recorder key.
+  implements: []
+  references:
+  - cabinet.ProofArtifactV2
+  - evalrecord.Record
+  - cabinet.AuthorizationRecordV2
+- name: openRecorded
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - evalrecord.Parse
+  - evalrecord.Header
+  - cabinet.AuthorizationRecordV2
+  calls:
+  - Name
+  - evalrecord.Parse
+  - require.NoError
+- name: put
+  kind: method
+  receiver: forgery
+  description: ''
+  references: []
+  calls: []
+- name: contextText
+  kind: method
+  receiver: forgery
+  description: ''
+  references: []
+  calls: []
+- name: bound
+  kind: method
+  receiver: forgery
+  description: bound opens the step's output and bound record; sealed writes them
+    back, every digest recomputed.
+  references:
+  - boundrecord.Record
+  - require.NoError
+  calls:
+  - require.NoError
+- name: sealed
+  kind: method
+  receiver: forgery
+  description: ''
+  references:
+  - boundrecord.Record
+  - boundrecord.Seal
+  - require.NoError
+  - boundrecord.Record.Bytes
+  calls:
+  - Bytes
+  - boundrecord.Record.Bytes
+  - boundrecord.Seal
+  - require.NoError
+- name: verify
+  kind: method
+  receiver: forgery
+  description: verify rebuilds the chain over what the forgery now says, signs it
+    and runs the command.
+  references:
+  - o1verify.Result
+  - require.NoError
+  - evalrecord.Bytes
+  - evalrecord.Header
+  - o1verify.InteractionsDigest
+  - cabinet.HostInteractionsRefV2
+  - cabinet.DigestRefV2
+  - cabinet.SealArtifactV2
+  - attest.RecorderSignedBytes
+  - attest.AlgEd25519
+  - o1verify.Persistence
+  - o1verify.Attestation
+  - trustbundle.Digest
+  - require.NotEqual
+  calls:
+  - Canonical
+  - Digest
+  - EncodeToString
+  - attest.RecorderSignedBytes
+  - cabinet.SealArtifactV2
+  - evalrecord.Bytes
+  - o1verify.InteractionsDigest
+  - require.NoError
+  - require.NotEqual
+  - trustbundle.Digest
+- name: TestARebuiltAndSignedUnchangedRunIsAccepted
+  kind: func
+  description: ''
+  references:
+  - require.Empty
+  - assert.Equal
+  - o1verify.AcceptanceAccepted
+  calls:
+  - assert.Equal
+  - require.Empty
+- name: TestAValidSignatureDoesNotMakeAWrongStatementAcceptable
+  kind: func
+  description: ''
+  references:
+  - require.NotEqual
+  - evalrecord.Failed
+  - assert.Equal
+  - o1verify.EvidencePersisted
+  - o1verify.VerdictNotVerified
+  - assert.NotEqual
+  - o1verify.AcceptanceAccepted
+  - require.NotEmpty
+  - assert.True
+  calls:
+  - Digest
+  - assert.Equal
+  - assert.NotEqual
+  - assert.True
+  - require.NotEmpty
+  - require.NotEqual
+- name: TestKnownLimitAConsistentlyForgedAnswerIsAccepted
+  kind: func
+  description: 'KNOWN LIMIT (contract 11): the verifier does not run the evaluator
+    again. Who holds the recorder key and rewrites the evaluator''s answer and everything
+    that rests on it, consistently, is believed. If a re-execution check is added,
+    this test has to turn into a refusal.'
+  references:
+  - require.NotEqual
+  - assert.Equal
+  - o1verify.AcceptanceAccepted
+  calls:
+  - assert.Equal
+  - require.NotEqual

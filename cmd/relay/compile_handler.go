@@ -23,6 +23,10 @@ type CompileRequest struct {
 type CompileResponse struct {
 	Artifact   interface{}         `json:"artifact"`
 	ProofTrace *cabinet.ProofTrace `json:"proof_trace"`
+	// Proof says whether the ProofTrace of the run was persisted, as on /set.
+	Proof *cabinet.ProofStatus `json:"proof"`
+	// EvidenceV2 is set when the run has no stored ProofTrace V2 artifact.
+	EvidenceV2 *cabinet.EvidenceV2Status `json:"evidence_v2,omitempty"`
 }
 
 // compileHandler handles POST /v1/schema/compile requests by executing the cic.schema.compile workflow.
@@ -82,18 +86,7 @@ func (s *relayServer) compileHandler(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.api.Setx(r.Context(), sp)
 	if err != nil {
-		if cabinet.IsUnauthorized(err) {
-			logEntry.WithField("outcome", "unauthorized").WithError(err).Warn("Protected operation without an authenticated principal")
-			unauthorized(w, "Authentication is required for the protected operation of this workflow")
-			return
-		}
-		if cabinet.IsTimeout(err) {
-			logEntry.WithField("outcome", "timeout").WithError(err).Warn("Compile workflow timed out")
-			writeError(w, http.StatusGatewayTimeout, "timeout", "Workflow timed out: "+err.Error())
-			return
-		}
-		logEntry.WithField("outcome", "internal_error").WithError(err).Error("Compile workflow failed")
-		writeError(w, http.StatusInternalServerError, "internal_error", "Compile failed: "+err.Error())
+		writeExecutionError(w, logEntry, "Compile", err)
 		return
 	}
 
@@ -103,5 +96,7 @@ func (s *relayServer) compileHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(CompileResponse{
 		Artifact:   resp.Results["signed_artifact"],
 		ProofTrace: resp.Trace,
+		Proof:      resp.Proof,
+		EvidenceV2: resp.EvidenceV2,
 	})
 }

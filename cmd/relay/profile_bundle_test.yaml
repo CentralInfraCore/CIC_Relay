@@ -1,0 +1,27 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TestProfileAdmissionFromTheTrustBundle
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.True
+  - require.ErrorContains
+  - assert.False
+  - assert.Equal
+  - trustbundle.Profile
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.True
+  - require.ErrorContains
+  - require.NoError
+  - trustbundle.Profile

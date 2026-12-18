@@ -82,10 +82,11 @@ objects:
   - Set
 - name: writeEvidenceRequired
   kind: func
-  description: writeEvidenceRequired answers 503 for a workflow that ran but whose
-    proof was not persisted while evidence is required. Besides the usual error/code
-    it states structurally that the execution completed, so a client does not retry
-    it blindly, and returns the chain hash of the executed workflow.
+  description: 'writeEvidenceRequired answers 503 for a workflow whose proof was not
+    persisted although it had to be. It states structurally whether the execution
+    completed or its outcome is indeterminate, and in both cases that a retry is not
+    safe: the external operation may already have happened. It returns the chain hash
+    where one exists.'
   references:
   - cabinet.ProofStatus
   - cabinet.EvidenceRequiredError
@@ -151,10 +152,6 @@ objects:
   - logrus.Fields
   - cabinet.SetPayload
   - cabinet.NewAPI
-  - cabinet.IsTimeout
-  - cabinet.IsUnauthorized
-  - cabinet.IsEvidenceRequired
-  - cabinet.IsInvalid
   - obs.LogRecord
   - obs.ExecutionContext
   calls:
@@ -170,10 +167,6 @@ objects:
   - WithError
   - WithField
   - WithFields
-  - cabinet.IsEvidenceRequired
-  - cabinet.IsInvalid
-  - cabinet.IsTimeout
-  - cabinet.IsUnauthorized
   - cabinet.NewAPI
   - uuid.New
 - name: validateConfig
@@ -331,6 +324,7 @@ objects:
   calls:
   - Close
   - Debug
+  - Digest
   - Fatal
   - Info
   - Register
@@ -366,11 +360,12 @@ objects:
 - name: productionHostSetup
   kind: func
   description: 'productionHostSetup is the one place that decides which host modules
-    a guest can import besides WASI: "git" and "cic-flow". main uses it, and the host-function
-    enumeration test runs the very same function, so a host module added here is seen
-    by that test and must be classified there.'
+    a guest can import besides WASI: "git", "cic-flow" and "cic-eval". main uses it,
+    and the host-function enumeration test runs the very same function, so a host
+    module added here is seen by that test and must be classified there.'
   references:
   - git.GitOps
+  - evalhost.Host
   - wazero.Runtime
   calls: []
 - name: BuildID

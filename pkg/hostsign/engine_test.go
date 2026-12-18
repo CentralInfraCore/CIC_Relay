@@ -149,7 +149,7 @@ func (r *rig) do(t *testing.T, req map[string]any) (Response, []byte) {
 	t.Helper()
 	raw, err := json.Marshal(req)
 	require.NoError(t, err)
-	out := r.e.Handle(context.Background(), raw)
+	out := r.e.Handle(stepFor(context.Background(), raw), raw)
 	var resp Response
 	require.NoError(t, json.Unmarshal(out, &resp), string(out))
 	return resp, out
@@ -538,7 +538,7 @@ func TestInvalidRequests(t *testing.T) {
 			req := baseReq()
 			mut(req)
 			raw, _ := json.Marshal(req)
-			out := r.e.Handle(context.Background(), raw)
+			out := r.e.Handle(stepFor(context.Background(), raw), raw)
 			var inv InvalidResponse
 			require.NoError(t, json.Unmarshal(out, &inv))
 			assert.Equal(t, CodeRequestInvalid, inv.Code, string(out))

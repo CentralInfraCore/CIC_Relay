@@ -43,7 +43,7 @@ type forgery struct {
 
 func openRecorded(t *testing.T) *forgery {
 	t.Helper()
-	fx := filepath.Join("..", "..", "pkg", "o1verify", "testdata", "wp4")
+	fx := filepath.Join("..", "..", "pkg", "o1verify", "testdata", "wp4-v4")
 	read := func(name string, into any) []byte {
 		b, err := os.ReadFile(filepath.Join(fx, name))
 		require.NoError(t, err)

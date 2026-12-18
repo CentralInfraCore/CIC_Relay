@@ -147,6 +147,8 @@ objects:
   - WithGenericDispatch
   - WithModuleProfileBindings
   - WithPayloadValidator
+  - WithPrincipal
+  - WithTraceV2
   - assert.GreaterOrEqual
   - assert.Less
   - assert.True

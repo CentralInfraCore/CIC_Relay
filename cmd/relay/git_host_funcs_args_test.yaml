@@ -24,26 +24,17 @@ objects:
   - nexusgit.NewExecGitOps
   - nexusgit.NewRepoRegistry
   - require.NoError
-- name: TestGitHostFunctions_GuestOptionsNeverRun
+- name: TestGitDisabled_ARealRepositoryIsLeftAsItWas
   kind: func
-  description: 'Every host function the "git" module exports, with a payload that
-    smuggles an option or a transport helper into a guest-controlled field. None may
-    run a guest-chosen program, and each must answer with an error. The export list
-    is asserted too: a new git.* function fails this test until it is covered.'
+  description: 'A granted module under a write step leaves a real repository as it
+    was: no commit, no other branch checked out.'
   references:
   - require.NoError
   - wazero.NewRuntime
-  - assert.NotEmpty
-  - assert.True
-  - require.NotNil
-  - assert.Len
+  - assert.Equal
   calls:
   - Close
-  - ExportedFunctionDefinitions
-  - Module
-  - assert.Len
-  - assert.NotEmpty
-  - assert.True
+  - CombinedOutput
+  - assert.Equal
   - require.NoError
-  - require.NotNil
   - wazero.NewRuntime

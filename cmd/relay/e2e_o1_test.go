@@ -82,6 +82,8 @@ type e2eRun struct {
 	primitivePolicy []byte
 	// authored is the signed materialisation inputs with the operator's trust, where the run has them
 	authored *e2eMaterial
+	svc      cabinet.Cabinet // the service and workflow of the run, for a test that calls it again
+	wfID     string
 }
 
 const realizationDoc = `{"kind":"CICRealizationContext","version":1,"context_id":"oci-fra-obs","provider":"oci","region":"eu-frankfurt-1",` +
@@ -142,6 +144,10 @@ func runE2E(t *testing.T, withPrincipal, withRealization bool, wrap func(*traceS
 		callCtx = cabinet.WithPrincipal(ctx, cabinet.Principal{ID: "observer-1", Method: "bearer", Type: cabinet.PrincipalTypeService})
 	}
 	_, err = svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: map[string]any{"k": "v"}})
+	if !withPrincipal {
+		require.True(t, cabinet.IsUnauthorized(err), "an unauthenticated provider run is refused: %v", err)
+		return run
+	}
 	require.NoError(t, err)
 	require.NotNil(t, run.art)
 	run.chain = run.art.ChainHash
@@ -375,11 +381,8 @@ func TestO1E2E_PositiveAndEveryIdentityNegative(t *testing.T) {
 		})
 	}
 
-	t.Run("principal: an allowed decision without an authenticated principal", func(t *testing.T) {
-		run := runE2E(t, false, true, nil)
-		res := run.load(t).verify()
-		assert.Contains(t, problems(res), "AUTHORIZATION_WITHOUT_PRINCIPAL")
-		assert.NotEqual(t, o1verify.AcceptanceAccepted, res.Acceptance)
+	t.Run("principal: a provider run without an authenticated principal does not happen", func(t *testing.T) {
+		runE2E(t, false, true, nil)
 	})
 	t.Run("realization context: an allowed decision without one", func(t *testing.T) {
 		run := runE2E(t, true, false, nil)

@@ -36,6 +36,10 @@ type RepoCIRequest struct {
 type RepoCIResponse struct {
 	Artifact   interface{}         `json:"artifact"`
 	ProofTrace *cabinet.ProofTrace `json:"proof_trace"`
+	// Proof says whether the ProofTrace of the run was persisted, as on /set.
+	Proof *cabinet.ProofStatus `json:"proof"`
+	// EvidenceV2 is set when the run has no stored ProofTrace V2 artifact.
+	EvidenceV2 *cabinet.EvidenceV2Status `json:"evidence_v2,omitempty"`
 }
 
 // repoCIHandler handles POST /v1/repo/ci by executing the cic.repo.ci workflow.
@@ -122,18 +126,7 @@ func (s *relayServer) repoCIHandler(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.api.Setx(r.Context(), sp)
 	if err != nil {
-		if cabinet.IsUnauthorized(err) {
-			logEntry.WithField("outcome", "unauthorized").WithError(err).Warn("Protected operation without an authenticated principal")
-			unauthorized(w, "Authentication is required for the protected operation of this workflow")
-			return
-		}
-		if cabinet.IsTimeout(err) {
-			logEntry.WithField("outcome", "timeout").WithError(err).Warn("Repo CI workflow timed out")
-			writeError(w, http.StatusGatewayTimeout, "timeout", "Workflow timed out: "+err.Error())
-			return
-		}
-		logEntry.WithField("outcome", "internal_error").WithError(err).Error("Repo CI workflow failed")
-		writeError(w, http.StatusInternalServerError, "internal_error", "Repo CI failed: "+err.Error())
+		writeExecutionError(w, logEntry, "Repo CI", err)
 		return
 	}
 
@@ -143,5 +136,7 @@ func (s *relayServer) repoCIHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(RepoCIResponse{
 		Artifact:   resp.Results["signed_artifact"],
 		ProofTrace: resp.Trace,
+		Proof:      resp.Proof,
+		EvidenceV2: resp.EvidenceV2,
 	})
 }

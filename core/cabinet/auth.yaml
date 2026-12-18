@@ -29,8 +29,10 @@ objects:
   kind: func
   description: ValidPrincipalType reports whether t is one of the known principal
     types.
-  references: []
-  calls: []
+  references:
+  - principal.ValidType
+  calls:
+  - principal.ValidType
 - name: WithPrincipal
   kind: func
   description: WithPrincipal returns a context that carries p as the authenticated
@@ -43,6 +45,16 @@ objects:
     is one.
   references: []
   calls: []
+- name: AuthenticatedPrincipal
+  kind: func
+  description: 'AuthenticatedPrincipal returns the principal the authentication layer
+    established: one with an identity, a method and, if it names a type, a known one.
+    Anything less is no authenticated caller.'
+  references:
+  - principal.Authenticated
+  calls:
+  - PrincipalFrom
+  - principal.Authenticated
 - name: ErrUnauthorized
   kind: var
   description: 'ErrUnauthorized: the call reached a protected operation without an

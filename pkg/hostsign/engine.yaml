@@ -57,6 +57,20 @@ objects:
     v1 request.
   implements: []
   references: []
+- name: Collector
+  kind: interface
+  description: Collector keeps one object of a step's evidence under its content address;
+    it refuses what exceeds its limits.
+  references: []
+  methods:
+  - Add
+- name: Permits
+  kind: method
+  receiver: Realization
+  description: Permits reports whether a request to the host and path lies inside
+    the context.
+  references: []
+  calls: []
 - name: realizationDenial
   kind: method
   receiver: Realization
@@ -116,15 +130,16 @@ objects:
   kind: method
   receiver: Engine
   description: 'Handle runs one sign+send call in the enforced order and returns the
-    JSON the guest receives: schema → forbidden headers → body size → profile → key_ref
-    → target policy (SS-03) → egress → profile canonicalisation → signature → controlled
-    HTTP → interaction record → response Nothing is signed or sent before the policy
-    steps have passed. Every well-formed request, refused or not, gets exactly one
-    interaction record.'
+    JSON the guest receives: schema → step authority → forbidden headers → body size
+    → profile → key_ref → target policy (SS-03) → egress → profile canonicalisation
+    → signature → controlled HTTP → interaction record → response Nothing is signed
+    or sent before the policy steps have passed. Every well-formed request, refused
+    or not, gets exactly one interaction record.'
   references: []
   calls:
   - Authorize
   - Close
+  - Collector.Add
   - Digest
   - Do
   - Egress
@@ -139,8 +154,21 @@ objects:
   - Prepare
   - Set
   - Sign
+  - StepAuthorityFrom
   - UTC
   - ValidateTarget
+- name: retention
+  kind: method
+  receiver: Engine
+  description: 'retention is the step''s evidence collection with the policy and the
+    realization context already in it: the two documents a verifier needs beside a
+    retained response. Without a collection or without the context''s bytes there
+    is no retention.'
+  references: []
+  calls:
+  - Add
+  - Bytes
+  - Evidence
 - name: finish
   kind: method
   receiver: Engine

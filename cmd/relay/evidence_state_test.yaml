@@ -1,0 +1,104 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TestAProviderStepNeedsRecordingOnByDefault
+  kind: func
+  description: With generic dispatch on and ProofTrace V2 recording off no provider
+    step runs, with evidence not required either.
+  references:
+  - cabinet.ProfileGateError
+  - require.ErrorAs
+  - assert.Equal
+  - cabinet.CodeEvidenceNotRecordable
+  - assert.Zero
+  - assert.Nil
+  calls:
+  - assert.Equal
+  - assert.Nil
+  - assert.Zero
+  - require.ErrorAs
+- name: TestASigningRunStatesItsMissingV2Evidence
+  kind: func
+  description: A run of the signing component succeeds without a V2 artifact; its
+    response says so, machine-readably.
+  references:
+  - cabinet.ProofArtifactV2
+  - cabinet.TraceV2Sink
+  - cabinet.SigningComponent
+  - cabinet.EvidenceV2NotBuilt
+  - cabinet.EvidenceV2NotEnabled
+  - require.NoError
+  - assert.NotContains
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - assert.NotContains
+  - require.NoError
+- name: runNative
+  kind: func
+  description: runNative runs one of the relay's registered native components as an
+    authenticated operator.
+  references:
+  - cabinet.TraceV2Sink
+  - cabinet.SetResponse
+  - cabinet.CabinetOption
+  - cabinet.WithProtectedModules
+  - cabinet.WithTraceV2
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - require.NoError
+  - merkle.BuildContext
+  - cabinet.SigningComponent
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  - cabinet.SetPayload
+  calls:
+  - Close
+  - ID
+  - PutWorkflow
+  - Setx
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewWorkflow
+  - cabinet.WithPrincipal
+  - cabinet.WithProtectedModules
+  - cabinet.WithTraceV2
+  - require.NoError
+- name: TestEvidenceRequiredRefusesAProviderWorkflowWithoutGenericDispatch
+  kind: func
+  description: Evidence required with recording off refuses a provider workflow even
+    where generic dispatch is off, as accepted before.
+  references:
+  - cabinet.CabinetOption
+  - cabinet.WithGenericDispatch
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - cabinet.ProfileGateError
+  - require.ErrorAs
+  - assert.Equal
+  - cabinet.CodeEvidenceNotRecordable
+  - assert.Zero
+  calls:
+  - assert.Equal
+  - assert.Zero
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithGenericDispatch
+  - cabinet.WithRecorder
+  - require.ErrorAs

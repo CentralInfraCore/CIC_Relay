@@ -1,0 +1,181 @@
+---
+package: main
+description: ''
+tags:
+- interface
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: executionRoute
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: executionRoutes
+  kind: func
+  description: executionRoutes are the routes that run a workflow, each with a request
+    that reaches the execution.
+  references: []
+  calls: []
+- name: call
+  kind: func
+  description: ''
+  references:
+  - cabinet.Cabinet
+  - logrus.New
+  - require.NoError
+  - cabinet.WithPrincipal
+  - cabinet.Principal
+  - cabinet.PrincipalTypeService
+  calls:
+  - Bytes
+  - SetOutput
+  - String
+  - WithContext
+  - cabinet.WithPrincipal
+  - logrus.New
+  - require.NoError
+- name: TestEveryExecutionRouteAnswersAStateAlike
+  kind: func
+  description: One execution state has one answer, whichever route ran the workflow.
+  references:
+  - cabinet.EvidenceRequiredError
+  - cabinet.ProofErrRecordFailed
+  - cabinet.ProofErrEvidenceNotStored
+  - cabinet.ErrInvalid
+  - cabinet.ErrUnauthorized
+  - cabinet.ErrTimeout
+  - mock.Anything
+  - cabinet.Workflow
+  - assert.Equal
+  - assert.NotContains
+  calls:
+  - Return
+  - assert.Equal
+  - assert.NotContains
+  - mockCabinetService.On
+- name: registeredService
+  kind: func
+  description: ''
+  references:
+  - cabinet.CabinetOption
+  - cabinet.Cabinet
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithProtectedModules
+  - require.NoError
+  - merkle.BuildContext
+  calls:
+  - Close
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WithProtectedModules
+  - require.NoError
+- name: TestCompileWithALostRecordSaysItRan
+  kind: func
+  description: 'The compile route with its real workflow: the signature was made and
+    the record failed, which is not a refusal.'
+  references:
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - assert.Equal
+  - assert.Len
+  calls:
+  - assert.Equal
+  - assert.Len
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+- name: TestTheGitRoutesStayRefused
+  kind: func
+  description: The git-based routes stay refused before their first step; the unified
+    answer does not enable them.
+  references:
+  - assert.Equal
+  - assert.Contains
+  - cabinet.CodeNativeGitRefused
+  - assert.Empty
+  calls:
+  - assert.Contains
+  - assert.Empty
+  - assert.Equal
+- name: TestAGateRefusalNamesItsCodeInTheErrorText
+  kind: func
+  description: A refusal by a gate keeps the code field invalid_request; its own code
+    is in the error text.
+  references:
+  - assert.Equal
+  - assert.Contains
+  - cabinet.CodeEvidenceNotRecordable
+  calls:
+  - assert.Contains
+  - assert.Equal
+- name: TestAFailureAfterSigningIsIndeterminate
+  kind: func
+  description: 'A run that fails after the signing component was called is not a plain
+    failure: no evidence of it is kept.'
+  references:
+  - cabinet.CabinetOption
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - cabinet.WithTraceV2
+  - cabinet.ProofArtifactV2
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - require.NoError
+  - assert.Equal
+  - assert.Empty
+  - assert.Len
+  - assert.Zero
+  calls:
+  - ID
+  - PutWorkflow
+  - assert.Empty
+  - assert.Equal
+  - assert.Len
+  - assert.Zero
+  - cabinet.NewWorkflow
+  - cabinet.WithEvidenceRequired
+  - cabinet.WithRecorder
+  - cabinet.WithTraceV2
+  - require.NoError
+- name: TestEveryExecutionRouteReportsTheEvidenceOfACompletedRun
+  kind: func
+  description: 'A completed run says the same about its evidence on every route: a
+    lost record is visible wherever the run was started.'
+  references:
+  - cabinet.ProofStatus
+  - cabinet.ProofErrRecorderNotConfigured
+  - cabinet.ProofErrRecordFailed
+  - mock.Anything
+  - cabinet.Workflow
+  - cabinet.SetResponse
+  - assert.Equal
+  calls:
+  - Return
+  - assert.Equal
+  - mockCabinetService.On
+- name: TestCompileSaysTheRecordIsMissing
+  kind: func
+  description: 'The compile route with its real workflow and no required evidence:
+    it succeeds and says the record is missing.'
+  references:
+  - cabinet.CabinetOption
+  - cabinet.ProofErrRecorderNotConfigured
+  - cabinet.ProofErrRecordFailed
+  - cabinet.WithRecorder
+  - assert.Equal
+  - assert.Len
+  calls:
+  - assert.Equal
+  - assert.Len
+  - cabinet.WithRecorder

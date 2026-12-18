@@ -2,17 +2,21 @@
 
 The relay offers WASM modules a typed `git` host module. A module never receives a shell or a path: it names a **registered repository** by ID and asks for one of a small set of operations. This document is the contract between the operator, the module author and the relay.
 
+> **No git operation currently runs for a module.** The call would have an external effect of which neither the interaction list nor the artifact holds a record, so a verifier would accept evidence that does not show it. Until the effect and its evidence are bound, every call is refused (`GIT_NOT_RECORDED`), with no operator override. The same holds for the native `cic.pipeline.start` component (`NATIVE_GIT_NOT_RECORDED`). **Breaking change:** a module that calls git is answered with an error. The relay's own use of git (evidence recording, IaC source, sync) is unchanged. The capability contract below is still enforced at load and on every call; an authorized call ends in the refusal too.
+
 ## 1. What a module can call
 
 A module loads only if it carries a certificate whose chain verifies; a module without one is refused unless a `dev` operator opts in explicitly, and even then it gets no capability. The load does not yet check a cryptographic signature over the module and its manifest (open: #162), so "the signed manifest" below means the manifest shipped with a verified certificate, not an authenticated one. See [module-loading.md](module-loading.md).
 
+Besides the manifest a call needs **the authority of the running step**. A step has authority only if its component is bound to an ABI profile, an authenticated principal started it, and the operator's effect policy (`CIC_ABI_ALLOWED_EFFECTS`) allows its effect. `status`, `fetch` and `clone` need an `external-read` or `external-write` effect, `checkout` and `commit` need `external-write`. Without an effect policy, a principal or a profile binding every git call is refused, whatever the manifest grants.
+
 | Function | Allowed | Notes |
 |---|---|---|
-| `git.status` | yes | working-tree status of a registered repository |
-| `git.fetch` | yes | from a configured remote of that repository |
-| `git.checkout` | yes | an existing branch, tag or commit; a remote-only branch name is not turned into a tracking branch |
-| `git.commit` | yes | exactly the paths named in the request; changes staged earlier by someone else are not included |
-| `git.clone` | yes | only from an exact source listed in the manifest, into the registered location |
+| `git.status` | **no** (`GIT_NOT_RECORDED`) | working-tree status of a registered repository |
+| `git.fetch` | **no** (`GIT_NOT_RECORDED`) | from a configured remote of that repository |
+| `git.checkout` | **no** (`GIT_NOT_RECORDED`) | an existing branch, tag or commit; a remote-only branch name is not turned into a tracking branch |
+| `git.commit` | **no** (`GIT_NOT_RECORDED`) | exactly the paths named in the request; changes staged earlier by someone else are not included |
+| `git.clone` | **no** (`GIT_NOT_RECORDED`) | only from an exact source listed in the manifest, into the registered location |
 | `git.push` | **no** | withdrawn, see section 5 |
 
 ## 2. The capability manifest
@@ -87,3 +91,4 @@ Bringing push back is a separate decision and work package.
 - `checkout <name>` no longer creates a local tracking branch from a remote-only name.
 - Repositories with configuration outside the allowlist in section 3 are refused until cleaned.
 - Global git configuration is no longer read.
+- A git call needs the authority of the running step besides the manifest grant (section 1); a workflow that called git without an effect policy or a token is now refused.

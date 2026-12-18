@@ -31,6 +31,7 @@ import (
 	"syscall"
 	"time"
 
+	"centralrelay/pkg/abiprofile"
 	"centralrelay/pkg/strictjson"
 )
 
@@ -99,8 +100,6 @@ func CodeOf(err error) string {
 var (
 	// digestRE is the closed form of a digest: sha256: and 64 lowercase hex.
 	digestRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	// idRE is the closed form of a profile id.
-	idRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
 )
 
 // bundleShape is the exact wire shape of the bundle.
@@ -245,7 +244,7 @@ func Admit(raw []byte, pol Policy, st State, now time.Time) (*Admitted, error) {
 	}
 	seen := map[string]bool{}
 	for i, p := range w.Profiles {
-		if !idRE.MatchString(p.ID) || !digestRE.MatchString(p.Digest) {
+		if !abiprofile.ValidID(p.ID) || !digestRE.MatchString(p.Digest) {
 			return nil, fail(CodeInvalid, "accepted_profiles[%d]: id or digest is malformed", i)
 		}
 		if seen[p.ID] {

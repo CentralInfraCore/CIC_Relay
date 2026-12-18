@@ -191,9 +191,12 @@ objects:
   - require.True
   - assert.Equal
   - assert.NotEqual
+  - assert.True
   calls:
+  - AssertNumberOfCalls
   - Digest
   - ID
+  - IsUnauthorized
   - NewWorkflow
   - 'On'
   - PolicyDigestOf
@@ -206,6 +209,7 @@ objects:
   - WithTraceV2
   - assert.Equal
   - assert.NotEqual
+  - assert.True
   - require.Len
   - require.NoError
   - require.True

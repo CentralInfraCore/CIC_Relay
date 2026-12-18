@@ -1,0 +1,37 @@
+---
+package: cabinet
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestNativeGit_RefusedBeforeAnyStep
+  kind: func
+  description: The native git operation runs for nobody, and no step before it runs
+    either; a workflow without it is not touched.
+  references:
+  - require.NoError
+  - require.ErrorAs
+  - assert.Equal
+  - assert.Empty
+  calls:
+  - Close
+  - ID
+  - NewCabinetService
+  - NewMemModuleStore
+  - NewMemSchemaStore
+  - NewMemWorkflowStore
+  - NewModuleDescriptor
+  - NewWorkflow
+  - Put
+  - PutWorkflow
+  - Setx
+  - WithNativeHTTP
+  - WithPrincipal
+  - assert.Empty
+  - assert.Equal
+  - require.ErrorAs
+  - require.NoError

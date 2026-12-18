@@ -137,6 +137,12 @@ type cabinetService struct {
 	// dispatch on they run only through an admitted binding, never through the legacy dispatch.
 	profileRequired map[string]bool
 
+	// effectFree are the native components the registering code declared free of effects (WithEffectFreeNative).
+	effectFree map[string]bool
+
+	// nativeHTTP is the operator's permission of the native HTTP capability (WithNativeHTTP); false refuses it.
+	nativeHTTP bool
+
 	// traceV2, when set, records a ProofTrace V2 artifact for every run (WithTraceV2); nil = off, V1 only.
 	traceV2 *traceV2Config
 }
@@ -280,31 +286,70 @@ func NewCabinetService(ctx context.Context, schemas SchemaStore, modules ModuleS
 // Setx executes a workflow based on the function-oriented model, resolving components, validating input schemas,
 // dispatching to native or WASM implementations, and recording ProofTrace steps with input/output hashing.
 func (c *cabinetService) Setx(ctx context.Context, in *SetPayload) (*SetResponse, error) {
-	if c.traceV2 == nil {
-		return c.setxRun(ctx, in, nil) // no evidence is recorded, so there is no execution to identify
-	}
-	ctx = newExecution(ctx) // one identity per recorded execution, before the first authorization
-	// V2 trace recording is on: the run's result and error are returned exactly as without it; the V2 artifact is an
-	// additional evidence stream for the sink, for a failed run too (trace-on-failure).
-	rec := &traceV2Recorder{}
-	resp, err := c.setxRun(ctx, in, rec)
-	if art, aerr := rec.build(ctx, c.traceV2, in.WorkflowID, in.SourceDigest, err); aerr != nil {
-		logrus.WithFields(logrus.Fields{"workflow_id": in.WorkflowID, "error": aerr}).Warn("ProofTrace V2 not recorded")
-		if err == nil && rec.run != nil { // IC-7: a composed run without its evidence is not a successful run
-			return nil, &EvidenceRequiredError{WorkflowID: in.WorkflowID, ErrorCode: ProofErrEvidenceNotStored}
-		}
-	} else {
-		rec.run.handOver(c.traceV2.source, art.ChainHash)
-		if serr := c.traceV2.sink(ctx, art); serr != nil && err == nil && (rec.run != nil || rec.evaluated && c.evidenceRequired) {
-			// the run happened and its evidence did not survive: say both (WP4-FAIL-4)
-			return nil, &EvidenceRequiredError{WorkflowID: in.WorkflowID, ChainHash: art.ChainHash, ErrorCode: ProofErrEvidenceNotStored}
-		}
+	fx := &runEffects{}
+	resp, err := c.setxRecorded(ctx, in, fx)
+	// No evidence is stored of a failed run that called a native component which acts outside the process: V1 records only
+	// completed runs and a native step has no V2 artifact. Whether it took effect is not known here, and the answer must not
+	// read as a plain failure, whichever component it was.
+	if err != nil && fx.native && !IsEvidenceRequired(err) {
+		logrus.WithFields(logrus.Fields{"workflow_id": in.WorkflowID, "error": err}).Error("Run failed after a native component with an outside effect was called")
+		return nil, &EvidenceRequiredError{WorkflowID: in.WorkflowID, ErrorCode: ProofErrEvidenceNotStored, Indeterminate: true}
 	}
 	return resp, err
 }
 
+// runEffects is what a run is known to have attempted outside the process by a native component.
+type runEffects struct{ native bool }
+
+// setxRecorded is Setx with the V2 recording around the execution.
+func (c *cabinetService) setxRecorded(ctx context.Context, in *SetPayload, fx *runEffects) (*SetResponse, error) {
+	if c.traceV2 == nil {
+		return c.setxRun(ctx, in, nil, fx) // no evidence is recorded, so there is no execution to identify
+	}
+	ctx = newExecution(ctx) // one identity per recorded execution, before the first authorization
+	// V2 trace recording is on: the V2 artifact is an additional evidence stream for the sink, for a failed run too
+	// (trace-on-failure). The run's result and error are returned as without it, except where the evidence was lost.
+	rec := &traceV2Recorder{}
+	resp, err := c.setxRun(ctx, in, rec, fx)
+	// A run whose steps all completed and whose V1 record failed afterwards did not fail a step: V2 records it as it ran.
+	runErr := err
+	if IsEvidenceRequired(err) {
+		runErr = nil
+	}
+	lost := func(chain string) *EvidenceRequiredError {
+		return &EvidenceRequiredError{WorkflowID: in.WorkflowID, ChainHash: chain, ErrorCode: ProofErrEvidenceNotStored, Indeterminate: runErr != nil}
+	}
+	art, aerr := rec.build(ctx, c.traceV2, in.WorkflowID, in.SourceDigest, runErr)
+	if aerr != nil {
+		logrus.WithFields(logrus.Fields{"workflow_id": in.WorkflowID, "error": aerr}).Warn("ProofTrace V2 not recorded")
+		// a run that may have had an external effect, or that composed its inputs (IC-7), is not a success without evidence
+		if rec.external || err == nil && rec.run != nil {
+			return nil, lost("")
+		}
+		return withoutEvidenceV2(resp, EvidenceV2NotBuilt), err
+	}
+	rec.run.handOver(c.traceV2.source, art.ChainHash)
+	if serr := c.traceV2.sink(ctx, art); serr != nil {
+		logrus.WithFields(logrus.Fields{"workflow_id": in.WorkflowID, "error": serr}).Warn("ProofTrace V2 not stored")
+		// the run happened and its evidence did not survive: say both (WP4-FAIL-4)
+		if rec.external || err == nil && (rec.run != nil || rec.evaluated && c.evidenceRequired) {
+			return nil, lost(art.ChainHash)
+		}
+		return withoutEvidenceV2(resp, EvidenceV2NotStored), err
+	}
+	return resp, err
+}
+
+// withoutEvidenceV2 states on the response of a run that its V2 artifact is missing; a failed run has no response.
+func withoutEvidenceV2(resp *SetResponse, code string) *SetResponse {
+	if resp != nil {
+		resp.EvidenceV2 = &EvidenceV2Status{Code: code}
+	}
+	return resp
+}
+
 // setxRun is the execution itself; rec (nil when V2 recording is off) is told how far each step got.
-func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *traceV2Recorder) (*SetResponse, error) {
+func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *traceV2Recorder, fx *runEffects) (*SetResponse, error) {
 	// 1. Resolve the workflow itself.
 	workflow, err := c.GetWorkflow(in.WorkflowID)
 	if err != nil {
@@ -321,13 +366,29 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 	// 2b. The authorization decision, at the execution boundary: before any step runs, so a
 	// refused call has no side effects. The set of protected components is the operator's.
 	if len(c.protected) > 0 {
-		if _, ok := PrincipalFrom(ctx); !ok {
+		if _, ok := AuthenticatedPrincipal(ctx); !ok {
 			for _, st := range graph.Steps {
 				if c.protected[string(st.ComponentID)] {
 					return nil, fmt.Errorf("%w: workflow %q contains the protected operation %q", ErrUnauthorized, workflow.ID(), st.ComponentID)
 				}
 			}
 		}
+	}
+
+	if err := c.refuseUnauthenticatedProvider(ctx, workflow.ID(), graph.Steps); err != nil {
+		return nil, err
+	}
+	if err := c.refuseNativeHTTP(ctx, workflow.ID(), graph.Steps); err != nil {
+		return nil, err
+	}
+	if err := c.refuseNativeGit(workflow.ID(), graph.Steps); err != nil {
+		return nil, err
+	}
+	if err := c.refuseUnrecordedNative(workflow.ID(), graph.Steps); err != nil {
+		return nil, err
+	}
+	if err := c.refuseUnrecordableProvider(workflow.ID(), graph.Steps); err != nil {
+		return nil, err
 	}
 
 	// 3. Initialize executionContext and run each step.
@@ -408,6 +469,7 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 			}
 
 			args := []reflect.Value{reflect.ValueOf(ctx), reflect.ValueOf(inputData)}
+			fx.native = fx.native || actsOutside(moduleDesc.ID()) || actsOutside(string(step.ComponentID)) // from here it may have acted
 			results := funcValue.Call(args)
 
 			if len(results) > 0 {
@@ -439,7 +501,9 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 
 			var dataResult, errorResult string
 			scope := evaluationScope(ctx, normalizedFn, gate, gateEnvelope{workflowID: in.WorkflowID, stepIndex: stepIndex, inputDigest: "sha256:" + inputHash})
-			stepCtx := withEvaluationScope(ctx, scope)
+			authority := stepAuthority(ctx, gate)
+			rec.mayHaveEffect(authority.Effect) // from here the call may reach the external system
+			stepCtx := withStepAuthority(withEvaluationScope(ctx, scope), authority)
 			if gate != nil {
 				// --- PROFILE-DRIVEN GENERIC DISPATCH (WP-03, off unless WithGenericDispatch(true)) ---
 				// Exact operation identity (D-7); the gate already checked the manifest op-set, the effect and the request
@@ -550,12 +614,20 @@ func (c *cabinetService) setxRun(ctx context.Context, in *SetPayload, rec *trace
 		return nil, &EvidenceRequiredError{WorkflowID: workflow.ID(), ChainHash: trace.ChainHash, ErrorCode: proof.ErrorCode}
 	}
 
-	return &SetResponse{
+	resp := &SetResponse{
 		Results:  execCtx.variables,
 		Warnings: nil,
 		Trace:    trace,
 		Proof:    proof,
-	}, nil
+	}
+	if rec == nil {
+		for _, st := range graph.Steps {
+			if string(st.ComponentID) == SigningComponent {
+				resp.EvidenceV2 = &EvidenceV2Status{Code: EvidenceV2NotEnabled}
+			}
+		}
+	}
+	return resp, nil
 }
 
 // recordProof persists the trace through the configured recorder and reports the outcome.

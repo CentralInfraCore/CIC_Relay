@@ -1,5 +1,7 @@
 # Forrás-provenance a séma-pipeline-ban
 
+> Ebben a kiadásban a `cic.pipeline.start` elutasított (`NATIVE_GIT_NOT_RECORDED`), ezért az alábbi lánc nem fut le; lásd [relay-container.md](relay-container.md).
+
 Ez a dokumentum azt írja le, hogyan rögzíti a `cic.schemas.pipeline`, hogy egy build
 **melyik forrás-revízióból** készült, és ez hogyan jut el az aláírt artifactig és a
 ProofTrace-ig.

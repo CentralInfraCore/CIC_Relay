@@ -1,0 +1,33 @@
+---
+package: main
+description: ''
+tags:
+- interface
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: writeExecutionError
+  kind: func
+  description: 'writeExecutionError answers a failed workflow execution. Every route
+    that runs a workflow uses it, so that one execution state has one answer: refused
+    before execution (400, 401), evidence lost after execution (503 evidence_required,
+    which says completed or indeterminate), timeout (504), anything else (500). It
+    returns the trace status of the request.'
+  references:
+  - logrus.Entry
+  - cabinet.IsEvidenceRequired
+  - cabinet.IsTimeout
+  - cabinet.IsUnauthorized
+  - cabinet.IsInvalid
+  - logrus.Entry.WithField
+  calls:
+  - Error
+  - Warn
+  - WithError
+  - cabinet.IsEvidenceRequired
+  - cabinet.IsInvalid
+  - cabinet.IsTimeout
+  - cabinet.IsUnauthorized
+  - logrus.Entry.WithField

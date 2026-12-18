@@ -1,0 +1,77 @@
+---
+package: hostsign
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: StepAuthority
+  kind: struct
+  description: 'StepAuthority is what the relay authorized for one step: the operation,
+    its resolved effect and its host boundary. The zero value authorizes nothing.'
+  implements: []
+  references: []
+- name: stepAuthorityKey
+  kind: struct
+  description: stepAuthorityKey is the context key of the step's authority.
+  implements: []
+  references: []
+- name: WithStepAuthority
+  kind: func
+  description: WithStepAuthority returns a context carrying the step's authority,
+    replacing any it already carried.
+  references: []
+  calls: []
+- name: StepAuthorityFrom
+  kind: func
+  description: StepAuthorityFrom returns the step's authority; the zero value when
+    there is none.
+  references: []
+  calls: []
+- name: stepDenial
+  kind: func
+  description: stepDenial returns the denial of a send the step's authority does not
+    cover, or "". A read is a GET or HEAD without a body; no request may carry a header
+    that changes the meaning of its method.
+  references: []
+  calls: []
+- name: methodOverrideHeaders
+  kind: var
+  description: methodOverrideHeaders let a request mean another method than the one
+    it is sent with.
+  references: []
+- name: EffectLocal
+  kind: const
+  description: EffectLocal changes nothing outside the module and reads nothing outside
+    it.
+  references: []
+- name: EffectExternalRead
+  kind: const
+  description: EffectExternalRead reads an external system.
+  references: []
+- name: EffectExternalWrite
+  kind: const
+  description: EffectExternalWrite changes an external system.
+  references: []
+- name: BoundarySignSend
+  kind: const
+  description: BoundarySignSend is the host boundary of an operation that may use
+    cic-flow.send.
+  references: []
+- name: CodeStepNotAuthorized
+  kind: const
+  description: 'CodeStepNotAuthorized: the call has no authority of an authorized
+    step, or the step''s boundary does not send.'
+  references: []
+- name: CodeStepOperation
+  kind: const
+  description: 'CodeStepOperation: the request names another operation than the authorized
+    step.'
+  references: []
+- name: CodeStepEffect
+  kind: const
+  description: 'CodeStepEffect: the request is not within the effect of the authorized
+    step.'
+  references: []

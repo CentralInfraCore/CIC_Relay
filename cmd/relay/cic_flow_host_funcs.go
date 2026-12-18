@@ -80,13 +80,13 @@ func registerCICFlowHostFunctions(ctx context.Context, r wazero.Runtime, reg *ci
 	b := r.NewHostModuleBuilder("cic-flow")
 
 	b.NewFunctionBuilder().
-		WithFunc(perModule(reg, makeSignFn)).
+		WithFunc(unbound("sign", perModule(reg, makeSignFn))).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("sign")
 
 	b.NewFunctionBuilder().
-		WithFunc(perModule(reg, makeActuateFn)).
+		WithFunc(unbound("actuate", perModule(reg, makeActuateFn))).
 		WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 		WithResultNames("n").
 		Export("actuate")
@@ -119,6 +119,18 @@ func perModule(reg *cicFlowRegistry, make func(cicFlowDeps) func(context.Context
 			return gitWriteError(mod, outPtr, outLen, "cic-flow: module has no verified capability")
 		}
 		return make(deps)(ctx, mod, reqPtr, reqLen, outPtr, outLen)
+	}
+}
+
+// unbound refuses a host call whose effect can not be bound to a step's authority: sign returns a signature the guest may
+// use for any request, and actuate sends the guest's request without an interaction record a verifier could judge. Both
+// stay exported, so that admission and the module imports are unchanged, and neither reaches its implementation.
+func unbound(name string, _ func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32) func(context.Context, api.Module, uint32, uint32, uint32, uint32) int32 {
+	return func(ctx context.Context, mod api.Module, _, _, outPtr, outLen uint32) int32 {
+		if cabinet.RefusedDuringInitialize(ctx) {
+			return gitWriteError(mod, outPtr, outLen, "cic-flow: no host operation during initialization")
+		}
+		return gitWriteError(mod, outPtr, outLen, "cic-flow."+name+": refused, its effect cannot be bound to the step; use cic-flow.send")
 	}
 }
 

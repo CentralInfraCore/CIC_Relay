@@ -36,7 +36,7 @@ func gateSvc(t *testing.T, policy []string) (*cabinetService, *MockCicWasmHost, 
 
 func runWith(t *testing.T, svc *cabinetService, op string, input map[string]any) (*SetResponse, error) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := authenticatedCtx()
 	wf, err := NewWorkflow(ctx, WorkflowIdentity{Version: "1.0"}, WorkflowConfig{Name: "wf.gate." + op, Steps: []string{gateModuleID + "." + op + "(input)"}}, WorkflowSigning{})
 	require.NoError(t, err)
 	svc.workflows.Put(wf)
@@ -273,13 +273,17 @@ func TestTheGateProducesABoundRecordForEveryDecision(t *testing.T) {
 	assert.Equal(t, 0, rec.StepIndex)
 	assert.Equal(t, st.InputDigest, rec.InputDigest, "bound to the concrete input of this very execution")
 
-	// no principal in the context: the record says so, it does not invent one
-	_, err = svc.Setx(context.Background(), &SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: map[string]any{"k": "v"}})
+	// another principal is another decision; none at all does not run (the call count of the host stays two)
+	other := WithPrincipal(context.Background(), Principal{ID: "svc-2", Method: "bearer", Type: PrincipalTypeService})
+	_, err = svc.Setx(other, &SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: map[string]any{"k": "v"}})
 	require.NoError(t, err)
 	require.Len(t, arts, 2)
 	second := arch.got[arts[1].Steps[0].References.AuthorizationDecision.Digest]
-	assert.Equal(t, "unavailable", second.Principal)
-	assert.NotEqual(t, rec.Digest(), second.Digest(), "another principal (here none) is another decision")
+	assert.Equal(t, "service:svc-2/bearer", second.Principal)
+	assert.NotEqual(t, rec.Digest(), second.Digest(), "another principal is another decision")
+	_, err = svc.Setx(context.Background(), &SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: map[string]any{"k": "v"}})
+	assert.True(t, IsUnauthorized(err), "got %v", err)
+	host.AssertNumberOfCalls(t, "Call", 2)
 }
 
 func TestProfileGateErrorRendersItsCode(t *testing.T) {

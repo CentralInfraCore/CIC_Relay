@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -50,39 +49,16 @@ type pairV2 struct {
 	} `json:"protocol2_expect"`
 }
 
-// held reports whether the observed list has the element field path names: the element whose key declaration spells the identity in
-// the path, with a value for the field. Since the evaluator contract 0.3.0 an entry has to agree with the observed value, so a path
-// the observed side does not hold is covered "absent", not "observed".
-func (p pairV2) held(path string, observed []interface{}) bool {
-	for _, e := range observed {
-		m, ok := e.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		var id []string
-		for _, k := range p.Keys {
-			v, isString := m[k.Name].(string)
-			if !isString {
-				id = nil
-				break
-			}
-			id = append(id, k.Name+"="+strconv.Quote(v))
-		}
-		if id != nil && path == "$.tags[{"+strings.Join(id, ",")+"}].value" {
-			_, has := m["value"]
-			return has
-		}
-	}
-	return false
-}
-
+// v2Request names the list observed, and each element path observed or absent by whether the observed list holds the element:
+// the evaluator refuses a coverage that says the opposite of the observed value.
 func v2Request(p pairV2, intent, observed []interface{}) []byte {
-	// the list has an entry of its own (contract 0.2.0: none means UNOBSERVED); the elements follow what the observed side holds
 	obs := []map[string]string{{"path": "$.tags", "coverage": "observed"}}
 	for _, path := range p.Paths {
-		coverage := "observed"
-		if !p.held(path, observed) {
-			coverage = "absent"
+		coverage := "absent"
+		for _, element := range observed {
+			if strings.HasPrefix(path, "$.tags"+selectorOf(p.Keys, element)) {
+				coverage = "observed"
+			}
 		}
 		obs = append(obs, map[string]string{"path": path, "coverage": coverage})
 	}
@@ -93,6 +69,17 @@ func v2Request(p pairV2, intent, observed []interface{}) []byte {
 			"path": "$.tags", "keys": p.Keys, "elements": []interface{}{map[string]string{"path": "$.value", "compare": "exact"}}}}},
 	})
 	return b
+}
+
+// selectorOf writes the identity selector of an element: the declared keys in order, each value in its JSON writing.
+func selectorOf(keys []keyDecl, element interface{}) string {
+	m, _ := element.(map[string]interface{})
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		v, _ := json.Marshal(m[k.Name])
+		parts[i] = k.Name + "=" + string(v)
+	}
+	return "[{" + strings.Join(parts, ",") + "}]"
 }
 
 func rev(l []interface{}) []interface{} {

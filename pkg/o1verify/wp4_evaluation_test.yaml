@@ -1,0 +1,200 @@
+---
+package: o1verify
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: wp4Run
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: memEvidence
+  kind: type
+  description: ''
+  references: []
+- name: Get
+  kind: method
+  receiver: memEvidence
+  description: ''
+  references:
+  - evidencestore.Error
+  - evidencestore.CodeMissing
+  calls: []
+- name: put
+  kind: method
+  receiver: memEvidence
+  description: ''
+  references: []
+  calls: []
+- name: wp4File
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Decode
+  - UseNumber
+  - require.NoError
+- name: recorded
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Name
+  - require.NoError
+- name: step
+  kind: method
+  receiver: wp4Run
+  description: ''
+  references: []
+  calls: []
+- name: at
+  kind: method
+  receiver: wp4Run
+  description: ''
+  references: []
+  calls: []
+- name: set
+  kind: method
+  receiver: wp4Run
+  description: ''
+  references: []
+  calls: []
+- name: list
+  kind: method
+  receiver: wp4Run
+  description: ''
+  references: []
+  calls: []
+- name: record
+  kind: method
+  receiver: wp4Run
+  description: ''
+  references:
+  - evalrecord.Record
+  - evalrecord.Parse
+  - evalrecord.Header
+  - require.NoError
+  calls:
+  - evalrecord.Parse
+  - require.NoError
+- name: records
+  kind: method
+  receiver: wp4Run
+  description: ''
+  references:
+  - evalrecord.Record
+  - evalrecord.Bytes
+  - require.NoError
+  - evalrecord.Header
+  calls:
+  - evalrecord.Bytes
+  - require.NoError
+- name: alter
+  kind: method
+  receiver: wp4Run
+  description: ''
+  references:
+  - evalrecord.Record
+  calls: []
+- name: judge
+  kind: method
+  receiver: wp4Run
+  description: 'judge runs the evaluation rules alone: a test that rewrites a record
+    does not have to rebuild the chain around it.'
+  references: []
+  calls: []
+- name: output
+  kind: method
+  receiver: wp4Run
+  description: output replaces the step's output and the record behind it; the evaluation
+    record keeps naming what it named.
+  references:
+  - boundrecord.Record
+  - require.NoError
+  calls:
+  - require.NoError
+- name: ptr
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestTheRecordedRunVerifies
+  kind: func
+  description: ''
+  references:
+  - require.Empty
+  - assert.Equal
+  - assert.Empty
+  - require.True
+  - assert.Contains
+  - evidencestore.CodeMissing
+  calls:
+  - ClaimOf
+  - Verify
+  - assert.Contains
+  - assert.Empty
+  - assert.Equal
+  - require.Empty
+  - require.True
+- name: TestEveryStoredObjectIsNeededAndChecked
+  kind: func
+  description: Missing evidence is a failure, and so is altered evidence, whichever
+    object it is.
+  references:
+  - require.Greater
+  - evalrecord.Header
+  - assert.Contains
+  - evidencestore.CodeMissing
+  - evidencestore.CodeMismatch
+  calls:
+  - assert.Contains
+  - require.Greater
+- name: TestEveryRowOfTheEvaluationBindingIsRefusedOnItsOwn
+  kind: func
+  description: ''
+  references:
+  - evalrecord.Record
+  - evalrecord.Header
+  - require.NoError
+  - require.NotEqual
+  - evalrecord.Failed
+  - boundrecord.Record
+  - evidencestore.CodeMissing
+  - assert.Contains
+  - boundrecord.Record.Bytes
+  calls:
+  - assert.Contains
+  - boundrecord.Record.Bytes
+  - require.NoError
+  - require.NotEqual
+- name: TestAFailedEvaluationOfAFailedStepHolds
+  kind: func
+  description: A step that did not succeed and gave no output is a verified failed
+    execution, whatever its evaluation said.
+  references:
+  - evalrecord.Record
+  - evalrecord.Denied
+  - assert.Empty
+  calls:
+  - assert.Empty
+- name: TestAnUnknownHostBoundaryIsRefused
+  kind: func
+  description: ''
+  references:
+  - require.True
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.True
+- name: wp4Fixture
+  kind: const
+  description: wp4Fixture is the recorded run of the current verdict contract; wp4/
+    is the one of the earlier contract.
+  references: []

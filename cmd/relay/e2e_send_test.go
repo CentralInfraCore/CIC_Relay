@@ -63,6 +63,33 @@ const sendE2EModuleYAML = sendModuleYAML
 // realization context names (the request addresses sendHost).
 func runSendE2E(t *testing.T, realizationHost string) (*e2eRun, *stubDoer, *stubSigner) {
 	t.Helper()
+	run, doer, sg, err := trySendE2E(t, realizationHost, "GET", "observe", true)
+	require.NoError(t, err)
+	require.NotNil(t, run.art)
+	run.chain = run.art.ChainHash
+	return run, doer, sg
+}
+
+// trySendE2E runs the observe step with a guest that asks for method under the intent operation, with or without an
+// authenticated caller, and returns what the run answered.
+func trySendE2E(t *testing.T, realizationHost, method, intent string, authenticated bool) (*e2eRun, *stubDoer, *stubSigner, error) {
+	t.Helper()
+	return trySendE2EWith(t, realizationHost, method, intent, authenticated, sendSetup{})
+}
+
+// sendSetup varies what is around the send: other steps of the workflow, the service's options and how recording fails.
+type sendSetup struct {
+	after    []*cabinet.ModuleDescriptor // native steps with function "echo" after the provider step
+	options  []cabinet.CabinetOption
+	noV2     bool
+	sinkErr  error
+	source   func(cabinet.TraceV2Source) cabinet.TraceV2Source
+	response string // the guest's answer instead of the real observation
+}
+
+// trySendE2EWith is trySendE2E under a setup.
+func trySendE2EWith(t *testing.T, realizationHost, method, intent string, authenticated bool, setup sendSetup) (*e2eRun, *stubDoer, *stubSigner, error) {
+	t.Helper()
 	ctx := context.Background()
 	// the REAL provider payload schemas, admitted through the real operator-configuration path: each body's sha256 must be the
 	// digest the profile pins, and the guest's answer is the module's real observe answer
@@ -86,7 +113,7 @@ func runSendE2E(t *testing.T, realizationHost string) (*e2eRun, *stubDoer, *stub
 		admitRealization(t, realizationHost, "/20160918")
 	}
 
-	reqDoc, err := json.Marshal(sendReq("GET", "observe"))
+	reqDoc, err := json.Marshal(sendReq(method, intent))
 	require.NoError(t, err)
 	raw := profileJSON(t, func(p map[string]any) {
 		ops := p["operations"].([]any)
@@ -98,7 +125,11 @@ func runSendE2E(t *testing.T, realizationHost string) (*e2eRun, *stubDoer, *stub
 	})
 	profile, err := cabinet.ParseProfile(raw)
 	require.NoError(t, err)
-	mod, err := cabinet.NewModuleDescriptor(ctx, cabinet.BaseBlock{Name: "e2e.send", Version: "1.0"}, "wasm", nil, nil, sendGuestWasm(string(reqDoc), `{"data":`+strings.TrimSpace(string(readProviderFile(t, "sample-observation.json")))+`,"error":null}`))
+	answer := setup.response
+	if answer == "" {
+		answer = `{"data":` + strings.TrimSpace(string(readProviderFile(t, "sample-observation.json"))) + `,"error":null}`
+	}
+	mod, err := cabinet.NewModuleDescriptor(ctx, cabinet.BaseBlock{Name: "e2e.send", Version: "1.0"}, "wasm", nil, nil, sendGuestWasm(string(reqDoc), answer))
 	require.NoError(t, err)
 	envDigest := d64("12")
 	require.NoError(t, reg.stageVerified(mod.ID(), []byte(sendE2EModuleYAML), mod.Checksum(), envDigest))
@@ -114,26 +145,49 @@ func runSendE2E(t *testing.T, realizationHost string) (*e2eRun, *stubDoer, *stub
 	sink := src.traceSink(run.dir, rk, logrus.New())
 	mods := cabinet.NewMemModuleStore()
 	mods.Put(mod)
+	steps := []string{mod.ID() + ".observe(input)"}
+	for _, m := range setup.after {
+		mods.Put(m)
+		steps = append(steps, m.ID()+".echo(input)")
+	}
+	options := []cabinet.CabinetOption{
+		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal, cabinet.EffectExternalRead), cabinet.WithPayloadValidator(operatorValidator{}),
+		cabinet.WithRealizationContext(realizationDigest), cabinet.WithProtectedModules(protectedModuleIDs...)}
+	var source cabinet.TraceV2Source = src
+	if setup.source != nil {
+		source = setup.source(src)
+	}
+	if !setup.noV2 {
+		options = append(options, cabinet.WithTraceV2(source, func(c context.Context, a *cabinet.ProofArtifactV2) error {
+			run.art = a
+			if setup.sinkErr != nil {
+				return setup.sinkErr
+			}
+			return sink(c, a)
+		}))
+	}
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
 		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 5, HostSetupFn: makeCICFlowHostSetupFn(reg), InstanceBinding: reg.bindingFor},
-		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(cabinet.EffectLocal, cabinet.EffectExternalRead), cabinet.WithPayloadValidator(operatorValidator{}),
-		cabinet.WithRealizationContext(realizationDigest),
-		cabinet.WithTraceV2(src, func(c context.Context, a *cabinet.ProofArtifactV2) error { run.art = a; return sink(c, a) }))
+		append(options, setup.options...)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.(interface {
 		SetModuleProfile(string, *cabinet.ModuleProfileBinding)
 	}).SetModuleProfile(mod.ID(), binding)
 
-	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e.send", Steps: []string{mod.ID() + ".observe(input)"}}, cabinet.WorkflowSigning{})
+	wf, err := cabinet.NewWorkflow(ctx, cabinet.WorkflowIdentity{Version: "1.0"}, cabinet.WorkflowConfig{Name: "wf.e2e.send", Steps: steps}, cabinet.WorkflowSigning{})
 	require.NoError(t, err)
 	require.NoError(t, svc.PutWorkflow(wf))
+	run.svc, run.wfID = svc, wf.ID()
 	callCtx := cabinet.WithPrincipal(ctx, cabinet.Principal{ID: "observer-1", Method: "bearer", Type: cabinet.PrincipalTypeService})
+	if !authenticated {
+		callCtx = ctx
+	}
 	_, err = svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: observeInput(t)})
-	require.NoError(t, err)
-	require.NotNil(t, run.art)
-	run.chain = run.art.ChainHash
-	return run, doer, sg
+	if run.art != nil {
+		run.chain = run.art.ChainHash
+	}
+	return run, doer, sg, err
 }
 
 // observeInput is the real observe-request sample as the step's input.

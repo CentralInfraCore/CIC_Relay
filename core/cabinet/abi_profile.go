@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+
+	"centralrelay/pkg/abiprofile"
 )
 
 // This file implements the ABI-profile artifact (D-2/D-3) as specified by
@@ -95,8 +97,6 @@ func (p *AbiProfile) OperationNames() []string {
 }
 
 var (
-	// profileIDPattern is the profile_id wire pattern <namespace>:<name>@<semver>.
-	profileIDPattern = regexp.MustCompile(`^[a-z][a-z0-9]*:[a-z][a-z0-9-]*@[0-9]+\.[0-9]+\.[0-9]+$`)
 	// opNamePattern is the operation name wire pattern.
 	opNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	// hostCapPattern is the required_host_capabilities entry pattern <name>@<n>.
@@ -130,7 +130,7 @@ func ParseProfile(raw []byte) (*AbiProfile, error) {
 	if p.ProfileVersion != 1 {
 		return nil, fmt.Errorf("%w: abi profile: profile_version must be 1, got %d", ErrInvalid, p.ProfileVersion)
 	}
-	if !profileIDPattern.MatchString(p.ProfileID) {
+	if !abiprofile.ValidID(p.ProfileID) {
 		return nil, fmt.Errorf("%w: abi profile: profile_id %q does not match <namespace>:<name>@<semver>", ErrInvalid, p.ProfileID)
 	}
 	if p.Lifecycle != nil && p.Lifecycle.Initialize != LifecycleWASIReactor {

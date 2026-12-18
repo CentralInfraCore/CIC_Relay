@@ -174,6 +174,7 @@ var protectedModuleIDs = []string{
 	"cic.pipeline.release@1.0",
 	"cic.repo.build@1.0",
 	"ci.build@1.0", // make <target>
+	"http@1.0",     // sends an authenticated request to an external system
 }
 
 // apiRoute is one route of the relay API and how it is protected.

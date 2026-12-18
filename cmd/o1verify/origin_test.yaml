@@ -1,0 +1,93 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: verifyRecorded
+  kind: func
+  description: verifyRecorded runs the command over the recorded run and returns its
+    result.
+  references:
+  - require.NoError
+  - require.Equal
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.Equal
+  - require.NoError
+- name: claimNamed
+  kind: func
+  description: claimNamed is the claim of a result.
+  references: []
+  calls: []
+- name: observationClaim
+  kind: func
+  description: observationClaim is what the command says of the observation binding.
+  references: []
+  calls: []
+- name: TestTheOperatorPinsBindTheRecordedObservation
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.NoError
+- name: releasePolicy
+  kind: func
+  description: releasePolicy writes the policy of the reference vectors and returns
+    its path and digest.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestTheReleasePolicyIsTakenOnlyWithItsPin
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.NotEmpty
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - assert.NotEmpty
+- name: materialFiles
+  kind: func
+  description: materialFiles writes the reference materialisation inputs and returns
+    the flags that supply them.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestTheMaterialisationInputsAreTakenOnlyWholeAndTheTrustOnlyWithItsPin
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.Equal
+- name: TestARunOfTheEarlierVerdictContractIsNotAccepted
+  kind: func
+  description: the run recorded under the earlier verdict contract is kept unchanged
+    and is not accepted by this verifier
+  references:
+  - require.NoError
+  - assert.NotEqual
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.NotEqual
+  - require.NoError
+- name: recordedOrigin
+  kind: const
+  description: ''
+  references: []

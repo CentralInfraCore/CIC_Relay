@@ -19,7 +19,8 @@ objects:
     empty egress set denies every `actuate`. Real deps are bound per-module from the
     signed capability manifest once R3 lands.'
   implements: []
-  references: []
+  references:
+  - hostsign.Engine
 - name: signer
   kind: interface
   description: 'signer is the subset of core/nexus/crypto.CryptoService that cic-flow.sign
@@ -71,11 +72,25 @@ objects:
     capability for exactly that instance is denied — fail-closed.'
   references:
   - api.Module
+  - cabinet.RefusedDuringInitialize
   - cabinet.InstanceIdentityFrom
   - api.Module.Name
   calls:
   - api.Module.Name
   - cabinet.InstanceIdentityFrom
+  - cabinet.RefusedDuringInitialize
+- name: unbound
+  kind: func
+  description: 'unbound refuses a host call whose effect can not be bound to a step''s
+    authority: sign returns a signature the guest may use for any request, and actuate
+    sends the guest''s request without an interaction record a verifier could judge.
+    Both stay exported, so that admission and the module imports are unchanged, and
+    neither reaches its implementation.'
+  references:
+  - api.Module
+  - cabinet.RefusedDuringInitialize
+  calls:
+  - cabinet.RefusedDuringInitialize
 - name: makeSignFn
   kind: func
   description: makeSignFn signs the caller-built canonical string (base64 in `data_base64`)

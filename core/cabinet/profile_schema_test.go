@@ -148,7 +148,7 @@ func TestTheProfileTimeoutInterruptsARunningGuest(t *testing.T) {
 	store := NewMemModuleStore()
 	store.Put(mod)
 	svc, err := NewCabinetService(ctx, NewMemSchemaStore(), store, NewMemWorkflowStore(), WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 30},
-		WithGenericDispatch(true), WithModuleProfileBindings(b), WithPayloadValidator(anyPayload{}))
+		WithGenericDispatch(true), WithModuleProfileBindings(b), WithPayloadValidator(anyPayload{}), WithTraceV2(fakeSource{}, discardTraceV2))
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 
@@ -157,7 +157,7 @@ func TestTheProfileTimeoutInterruptsARunningGuest(t *testing.T) {
 	require.NoError(t, svc.PutWorkflow(wf))
 
 	start := time.Now()
-	_, err = svc.Setx(ctx, &SetPayload{WorkflowID: wf.ID(), Payload: map[string]any{"k": "v"}})
+	_, err = svc.Setx(WithPrincipal(ctx, Principal{ID: "svc-1", Method: "bearer"}), &SetPayload{WorkflowID: wf.ID(), Payload: map[string]any{"k": "v"}})
 	elapsed := time.Since(start)
 	require.Error(t, err, "a guest that never returns in time is an error")
 	assert.Less(t, elapsed, 5*time.Second, "interrupted by the 200 ms profile timeout, not by the 30 s default (took %v)", elapsed)

@@ -17,7 +17,7 @@ const CodeNotEmpty = "OBJREQ_ATTRIBUTE_NOT_EMPTY"
 // field the plan names. A plan that compares a first element also has to name the list of the rest.
 func Map3(schemaYAML, projectionJSON []byte, c *Correspondence) (*Mapped, error) {
 	if c.Contract != CorrespondenceContract2 {
-		return nil, fail(CodeCorrespondenceInvalid, "%s maps under %s, not %s", c.Contract, MapID2, MapID3)
+		return nil, fail(CodeCorrespondenceInvalid, "%s maps under %s, not %s", c.Contract, MapID2, MapID4)
 	}
 	shapes, err := sourceShapes(schemaYAML, c)
 	if err != nil {
@@ -86,13 +86,13 @@ func fits(s shape, operation string) bool {
 	}
 }
 
-// ObserveList is the observed side of a list of a MapID3 object, from the value of the provider attribute it is mapped
+// ObserveList is the observed side of a list of a MapID4 object, from the value of the provider attribute it is mapped
 // to: the records, and the coverage of every field of every element either side names. An element the attribute does not
 // hold is absent, which only an observed attribute can say: the caller gives a value only of an observed one.
 func (m *Mapped) ObserveList(name string, f FieldMapping, value json.RawMessage) ([]byte, []Coverage, error) {
 	s, ok := m.shapes[name]
 	if !ok || !s.list {
-		return nil, nil, fail(CodeInput, "%s is not a list of a %s object", name, MapID3)
+		return nil, nil, fail(CodeInput, "%s is not a list of a %s object", name, MapID4)
 	}
 	var records []any
 	var err error

@@ -90,7 +90,7 @@ func TestScopedLogReceivesTheRecords(t *testing.T) {
 	raw, err := json.Marshal(baseReq())
 	require.NoError(t, err)
 
-	r.e.Handle(context.Background(), raw) // the engine's own log: seq 0
+	r.e.Handle(stepFor(context.Background(), raw), raw) // the engine's own log: seq 0
 	require.Len(t, r.e.Log().Records(), 1)
 
 	scoped := NewLog()
@@ -101,11 +101,11 @@ func TestScopedLogReceivesTheRecords(t *testing.T) {
 	_, ok = LogFrom(context.Background())
 	assert.False(t, ok)
 
-	r.e.Handle(ctx, raw)
+	r.e.Handle(stepFor(ctx, raw), raw)
 	denied := baseReq()
 	sub(denied, "request")["host"] = "evil.example.com"
 	rawDenied, _ := json.Marshal(denied)
-	r.e.Handle(ctx, rawDenied)
+	r.e.Handle(stepFor(ctx, rawDenied), rawDenied)
 
 	recs := scoped.Records()
 	require.Len(t, recs, 2, "the allowed and the denied call, both recorded")
@@ -124,7 +124,7 @@ func TestANilScopedLogFallsBackToTheEngineLog(t *testing.T) {
 	ctx := WithLog(context.Background(), nilLog)
 	_, ok := LogFrom(ctx)
 	assert.False(t, ok)
-	r.e.Handle(ctx, raw)
+	r.e.Handle(stepFor(ctx, raw), raw)
 	assert.Len(t, r.e.Log().Records(), 1)
 }
 

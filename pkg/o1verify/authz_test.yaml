@@ -168,3 +168,14 @@ objects:
   - assert.Equal
   - assert.False
   - assert.True
+- name: TestAuthorizationNeedsARecordedPrincipalNotJustAValue
+  kind: func
+  description: 'An allowed decision needs a principal in the recorded form the host
+    writes, and that is more than "not unavailable": the decision and the context
+    agree on each of these, so only this requirement can refuse them.'
+  references:
+  - assert.Contains
+  - assert.NotContains
+  calls:
+  - assert.Contains
+  - assert.NotContains

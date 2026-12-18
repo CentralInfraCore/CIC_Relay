@@ -1,11 +1,79 @@
 ---
 package: main
-description: Tests that the objects a composed workflow run keeps are stored with the run and that a run whose objects
-  cannot be stored fails.
+description: Tests that the objects a composed workflow run keeps are stored with
+  the run and that a run whose objects cannot be stored fails.
 tags:
 - test
 category: []
 used_in: []
-entrypoint: false
+entrypoint: true
 related_nodes: []
-objects: []
+objects:
+- name: composedSetx
+  kind: func
+  description: composedSetx runs a workflow with a composed input through the real
+    trace source and sink.
+  references:
+  - cabinet.ProofArtifactV2
+  - cabinet.NewModuleDescriptor
+  - cabinet.BaseBlock
+  - require.NoError
+  - cabinet.NativeFunctions
+  - cabinet.NewMemModuleStore
+  - cabinet.ExecutedIdentityV2
+  - cabinet.ProfileRefV2
+  - cabinet.TrustStateAuthenticated
+  - logrus.New
+  - cabinet.NewCabinetService
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.WasmManagerConfig
+  - cabinet.WithEffectFreeNative
+  - cabinet.WithTraceV2
+  - cabinet.NewWorkflow
+  - cabinet.WorkflowIdentity
+  - cabinet.WorkflowConfig
+  - cabinet.WorkflowSigning
+  - cabinet.SetPayload
+  calls:
+  - Checksum
+  - Close
+  - ID
+  - Put
+  - PutWorkflow
+  - Setx
+  - cabinet.NewCabinetService
+  - cabinet.NewMemModuleStore
+  - cabinet.NewMemSchemaStore
+  - cabinet.NewMemWorkflowStore
+  - cabinet.NewModuleDescriptor
+  - cabinet.NewWorkflow
+  - cabinet.WithEffectFreeNative
+  - cabinet.WithTraceV2
+  - logrus.New
+  - require.NoError
+- name: TestTheObjectsOfAComposedRunArePersisted
+  kind: func
+  description: 'IC-7: what a composed run keeps is stored with the run, although no
+    step touched the host or was evaluated.'
+  references:
+  - require.NoError
+  - require.NotNil
+  - evidencestore.Open
+  - assert.Equal
+  - evidencestore.Digest
+  - assert.Empty
+  - cabinet.EvidenceRequiredError
+  - assert.True
+  - assert.ErrorContains
+  calls:
+  - Get
+  - KeepRunObjects
+  - assert.Empty
+  - assert.Equal
+  - assert.ErrorContains
+  - assert.True
+  - evidencestore.Digest
+  - evidencestore.Open
+  - require.NoError
+  - require.NotNil

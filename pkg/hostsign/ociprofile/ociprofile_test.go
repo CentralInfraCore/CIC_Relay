@@ -111,7 +111,7 @@ func TestEndToEndVerifiesAsOCI(t *testing.T) {
 		"intent": map[string]any{"operation": "execute", "resource_id": res, "binding_digest": bind},
 	}
 	raw, _ := json.Marshal(req)
-	out := e.Handle(context.Background(), raw)
+	out := e.Handle(executeStep(), raw)
 	var resp hostsign.Response
 	require.NoError(t, json.Unmarshal(out, &resp), string(out))
 	require.Equal(t, "completed", resp.Outcome, string(out))
@@ -126,7 +126,7 @@ func TestEndToEndVerifiesAsOCI(t *testing.T) {
 	other, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
 	e2 := newEngine(t, other, handler)
-	out = e2.Handle(context.Background(), raw)
+	out = e2.Handle(executeStep(), raw)
 	require.NoError(t, json.Unmarshal(out, &resp), string(out))
 	assert.Equal(t, 401, resp.HTTP.Status, "a signature by another key must not verify")
 }
@@ -156,3 +156,8 @@ func newEngine(t *testing.T, signKey *rsa.PrivateKey, h func(*http.Request) (*ht
 type doerFunc func(*http.Request) (*http.Response, error)
 
 func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+// executeStep is the context of the authorized execute step the requests of these tests belong to.
+func executeStep() context.Context {
+	return hostsign.WithStepAuthority(context.Background(), hostsign.StepAuthority{Operation: "execute", Effect: hostsign.EffectExternalWrite, HostBoundary: hostsign.BoundarySignSend})
+}

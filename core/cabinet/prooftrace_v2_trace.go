@@ -16,8 +16,8 @@ import (
 // identity it never had.
 //
 // It is OFF by default (WithTraceV2). When it is off, Setx behaves exactly as before and V1 is untouched; when it is on,
-// the V1 response, the V1 trace and the V1 error semantics are unchanged too: V2 is an additional evidence stream
-// delivered to the sink, never a change of what Setx returns.
+// V2 is an additional evidence stream delivered to the sink. It changes what Setx returns in one case only: the evidence
+// was lost and the run is not allowed to be reported without it (see Setx).
 
 // TraceV2Source supplies what the cabinet cannot know by itself: the authenticated identity of an executed module (the
 // envelope digest of the admission, the ABI profile, the trust state), the authorization decision record, the context
@@ -45,7 +45,8 @@ type StepScoper interface {
 }
 
 // TraceV2Sink receives the sealed V2 artifact of every run, successful or not. Its error says the artifact or its evidence
-// was not persisted; it fails the call only where evidence is mandatory and the run was evaluated (WP4-STORE-2).
+// was not persisted; it fails the call where a step could have had an external effect, where the run composed its inputs, and
+// where evidence is mandatory and the run was evaluated (WP4-STORE-2).
 type TraceV2Sink func(ctx context.Context, artifact *ProofArtifactV2) error
 
 // EmptyHostInteractionsDigestV2 is the CICHOSTINTv1 digest of an empty list.
@@ -86,6 +87,7 @@ type stepRecord struct {
 // traceV2Recorder collects the step records of one run.
 type traceV2Recorder struct {
 	evaluated bool // a step of the run completed an evaluate operation: its evidence is the run's evidence
+	external  bool // a step of the run was called with the authority of an external effect
 	graph     []ExecutionGraphStep
 	steps     []*stepRecord
 	run       *composedRun // set for a run of a workflow that composes inputs: its evidence is part of the run
@@ -131,6 +133,13 @@ func (r *traceV2Recorder) scopeStep(base context.Context, cfg *traceV2Config, st
 	ctx := sc.ScopeStep(base, step)
 	r.cur().ctx = ctx
 	return ctx
+}
+
+// mayHaveEffect notes that a step is about to be called with the authority of an external effect; nil-safe.
+func (r *traceV2Recorder) mayHaveEffect(effect string) {
+	if r != nil && (effect == EffectExternalRead || effect == EffectExternalWrite) {
+		r.external = true
+	}
 }
 
 // stepDecision records the authorization decision of the profile gate for the current step; nil-safe.

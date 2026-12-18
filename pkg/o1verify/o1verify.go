@@ -466,6 +466,10 @@ func Verify(doc []byte, opt Options) Result {
 		}
 	}
 	checkDecisions(art, steps, opt, &res, fail)
+	if !opt.LegacyDigestOnlyAuthorization {
+		checkEffects(steps, opt, fail)
+	}
+	res.UnresolvedReferences = append(res.UnresolvedReferences, unrecordedEffects(steps)...)
 	checkExecutionIdentity(steps, opt, &res, fail)
 	checkEvaluations(art, steps, opt, &res, fail)
 	res.composition = checkComposition(steps, opt, fail)

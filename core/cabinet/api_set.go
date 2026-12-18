@@ -23,12 +23,31 @@ type ProofStatus struct {
 	ErrorCode string `json:"error_code,omitempty"` // set when Persisted is false
 }
 
+// Codes of EvidenceV2Status: why a successful run has no stored ProofTrace V2 artifact.
+const (
+	// EvidenceV2NotEnabled: ProofTrace V2 recording is off.
+	EvidenceV2NotEnabled = "V2_NOT_ENABLED"
+	// EvidenceV2NotBuilt: no artifact of the run could be built (for example it has a native step).
+	EvidenceV2NotBuilt = "V2_NOT_BUILT"
+	// EvidenceV2NotStored: the artifact was built and storing it failed.
+	EvidenceV2NotStored = "V2_NOT_STORED"
+)
+
+// EvidenceV2Status says that a successful run has no stored ProofTrace V2 artifact. It is present when recording is on and
+// the artifact is missing, and for a run with the signing component also when recording is off; otherwise it is absent.
+type EvidenceV2Status struct {
+	Stored bool   `json:"stored"`
+	Code   string `json:"code"`
+}
+
 // SetResponse is the response to a Set call.
 type SetResponse struct {
 	Results  map[string]any
 	Warnings []string
 	Trace    *ProofTrace
 	Proof    *ProofStatus `json:"proof"`
+	// EvidenceV2 is set when the run has no stored ProofTrace V2 artifact (see EvidenceV2Status).
+	EvidenceV2 *EvidenceV2Status `json:"evidence_v2,omitempty"`
 }
 
 // ValidateSet performs minimal structural validation of SetPayload and checks if referenced

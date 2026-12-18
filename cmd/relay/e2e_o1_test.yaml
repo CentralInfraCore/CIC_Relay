@@ -20,6 +20,8 @@ objects:
   implements: []
   references:
   - cabinet.ProofArtifactV2
+  - o1verify.PrimitiveRelease
+  - cabinet.Cabinet
 - name: inputs
   kind: struct
   description: inputs are everything the verifier is given; a negative run changes
@@ -28,6 +30,8 @@ objects:
   references:
   - o1verify.Persistence
   - attest.Material
+  - o1verify.Evidence
+  - o1verify.PrimitiveRelease
 - name: lyingSource
   kind: struct
   description: lyingSource is a production source that says one thing differently
@@ -87,6 +91,8 @@ objects:
   - cabinet.Principal
   - cabinet.PrincipalTypeService
   - cabinet.SetPayload
+  - require.True
+  - cabinet.IsUnauthorized
   - require.NotNil
   calls:
   - Checksum
@@ -96,6 +102,7 @@ objects:
   - PutWorkflow
   - SetModuleProfile
   - Setx
+  - cabinet.IsUnauthorized
   - cabinet.NewCabinetService
   - cabinet.NewMemModuleStore
   - cabinet.NewMemSchemaStore
@@ -116,6 +123,7 @@ objects:
   - realization.Digest
   - require.NoError
   - require.NotNil
+  - require.True
 - name: readJSONFile
   kind: func
   description: ''
@@ -131,10 +139,12 @@ objects:
   description: ''
   references:
   - require.NoError
+  - evidencestore.Open
   - o1verify.Persistence
   - o1verify.InteractionsDigest
   calls:
   - DecodeString
+  - evidencestore.Open
   - o1verify.InteractionsDigest
   - require.NoError
 - name: verify
@@ -143,13 +153,24 @@ objects:
   description: ''
   references:
   - o1verify.Result
-  - o1verify.Verify
+  - registryrelease.Policy
+  - registryrelease.AdmitPolicy
   - o1verify.Options
   - o1verify.VerifierInfo
   - attest.RecorderVerifier
   - attest.Material
-  calls:
+  - materialization.AdmitTrust
   - o1verify.Verify
+  calls:
+  - materialization.AdmitTrust
+  - o1verify.Verify
+  - registryrelease.AdmitPolicy
+- name: isDir
+  kind: func
+  description: ''
+  references: []
+  calls:
+  - IsDir
 - name: problems
   kind: func
   description: ''
@@ -210,8 +231,10 @@ objects:
   description: ''
   references:
   - cabinet.PrincipalFrom
+  - cabinet.ExecutionIDFrom
   - cabinet.PrincipalString
   calls:
+  - cabinet.ExecutionIDFrom
   - cabinet.PrincipalFrom
   - cabinet.PrincipalString
 - name: TestDumpO1Fixtures
@@ -223,6 +246,32 @@ objects:
   - require.NoError
   calls:
   - require.NoError
+- name: TestO1E2E_TwoIdenticalExecutionsShareContentAndNotIdentity
+  kind: func
+  description: 'Two executions of the same workflow on the same input: the content
+    digests are the same, the execution identity, and with it the context digest and
+    the chain, differ (WP4-EXEC-4). Both verify, and as a set they claim two executions.'
+  references:
+  - assert.Equal
+  - require.NotNil
+  - assert.NotEqual
+  - o1verify.ExecutionClaim
+  - require.Empty
+  - o1verify.ClaimOf
+  - require.True
+  - assert.NoError
+  - o1verify.CheckExecutionClaims
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - assert.NoError
+  - assert.NotEqual
+  - o1verify.CheckExecutionClaims
+  - o1verify.ClaimOf
+  - require.Empty
+  - require.NotNil
+  - require.True
 - name: realizationDoc
   kind: const
   description: ''
