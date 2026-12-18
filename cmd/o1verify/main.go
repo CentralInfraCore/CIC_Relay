@@ -101,6 +101,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	evidence := fs.String("evidence", "", "the content-addressed evidence directory of evaluated steps (the trace directory's objects/)")
 	claims := fs.String("claims", "", "execution identities verified before (JSON list of {execution_id, chain_hash}); a reuse fails")
 	signKey := fs.String("sign-key", "", "a PKCS#8 PEM ed25519 key to sign the result with (it must hold verifier:attest in the bundle)")
+	requireEffective := fs.Bool("require-effective-config", false, "make the effective-configuration claim mandatory (NO_CHECK is then a failure of the full acceptance)")
 	effectiveProfiles := fs.String("accept-effective-config-profile", "", "comma-separated effective-configuration profile digests the operator pinned")
 	sendPolicies := fs.String("accept-send-policy", "", "comma-separated send policy digests the operator pinned (observation binding)")
 	realizations := fs.String("accept-realization-context", "", "comma-separated realization context digests the operator pinned (observation binding)")
@@ -138,6 +139,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
 	opt.AcceptedStepTexts = list(*stepTexts)
 	opt.AcceptedEffectiveConfigProfiles = list(*effectiveProfiles)
+	opt.RequireEffectiveConfig = *requireEffective
 	opt.Now = now // the time of this process, never one the artifact states
 	if *releasePolicy != "" || *releasePin != "" {
 		raw, err := os.ReadFile(*releasePolicy) // #nosec G304 -- operator-supplied trust-domain path

@@ -106,7 +106,7 @@ func TestTheDerivationRulesOnTheResponsesOwnBytes(t *testing.T) {
 		m, ok := members([]byte(doc))
 		require.True(t, ok)
 		out := map[string]string{}
-		for k, v := range p.expected(m) {
+		for k, v := range p.expected(m, nil) {
 			out[k] = string(v)
 		}
 		return out
@@ -134,7 +134,7 @@ func TestTheEffectiveClaim(t *testing.T) {
 		return Claim{}
 	}
 	bound := func(e effectiveOutcome) []Claim {
-		return claims(VerdictVerified, []int{1}, observationOrigin{basis: []string{"b"}, effective: e}, inputComposition{}, schemaAdmission{}, materialOutcome{})
+		return claims(VerdictVerified, []int{1}, observationOrigin{basis: []string{"b"}, effective: e}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false)
 	}
 	open := find(bound(effectiveOutcome{}))
 	assert.Equal(t, ClaimNotEstablished, open.Status)
@@ -147,7 +147,29 @@ func TestTheEffectiveClaim(t *testing.T) {
 	assert.Equal(t, ClaimNotEstablished, bad.Status)
 	assert.Equal(t, ReasonEffectiveConfigMismatch, bad.Reason)
 	// an observation that is not bound has no effective configuration to judge
-	unbound := find(claims(VerdictVerified, []int{1}, observationOrigin{reason: ReasonStateMismatch, effective: effectiveOutcome{checked: true}}, inputComposition{}, schemaAdmission{}, materialOutcome{}))
+	unbound := find(claims(VerdictVerified, []int{1}, observationOrigin{reason: ReasonStateMismatch, effective: effectiveOutcome{checked: true}}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false))
 	assert.Equal(t, ClaimNotEstablished, unbound.Status)
 	assert.Equal(t, ReasonNoCheck, unbound.Reason)
+	// required: not checked, mismatched and not-bound are mandatory claims that are open; an established one is mandatory too
+	req := func(o observationOrigin) Claim {
+		for _, c := range claims(VerdictVerified, []int{1}, o, inputComposition{}, schemaAdmission{}, materialOutcome{}, true) {
+			if c.ID == ClaimEffectiveConfig {
+				return c
+			}
+		}
+		t.Fatal("no effective configuration claim")
+		return Claim{}
+	}
+	for name, o := range map[string]observationOrigin{
+		"no profile pinned":                 {basis: []string{"b"}},
+		"a value the profile does not give": {basis: []string{"b"}, effective: effectiveOutcome{checked: true, reason: ReasonEffectiveConfigMismatch}},
+		"an observation not bound":          {reason: ReasonStateMismatch, effective: effectiveOutcome{checked: true}},
+	} {
+		c := req(o)
+		assert.True(t, c.Mandatory, name)
+		assert.Equal(t, ClaimNotEstablished, c.Status, name)
+	}
+	est := req(observationOrigin{basis: []string{"b"}, effective: effectiveOutcome{checked: true, basis: []string{"p"}}})
+	assert.True(t, est.Mandatory)
+	assert.Equal(t, ClaimEstablished, est.Status)
 }

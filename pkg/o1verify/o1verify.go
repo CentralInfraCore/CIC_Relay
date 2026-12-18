@@ -171,6 +171,9 @@ type Options struct {
 	// AcceptedEffectiveConfigProfiles are the digests of the effective-configuration profiles the operator pinned; none: the
 	// effective configuration is not checked (and its claim says so).
 	AcceptedEffectiveConfigProfiles []string
+	// RequireEffectiveConfig makes the effective-configuration claim mandatory: with no pinned profile (NO_CHECK), or with a value
+	// the profile does not give, the full acceptance fails. The full v0 acceptance sets it; without it the claim stays advisory.
+	RequireEffectiveConfig bool
 	// AcceptedStepTexts are the sha256:<hex> digests of the step texts the operator accepts as a data flow (IC-9); none: no
 	// input composition is established.
 	AcceptedStepTexts []string
@@ -411,17 +414,21 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 			}
 			b.WriteString("signed_at=" + sv + "\n")
 		}
-		// record form 2: record_version and query_sha256 together, written only under a policy that says so; a record with neither
-		// digests as before
+		// record forms 2 and 3: record_version with the members of its form, written only under a policy that says so; a record with
+		// none of them digests as before
 		rv, hasVersion := walk(r, "record_version")
 		qv, hasQuery := walk(r, "query_sha256")
+		hv, hasHeaders := walk(r, "response_headers_sha256")
 		if hasVersion != hasQuery {
 			return "", fmt.Errorf("record %d: record_version and query_sha256 are one form: both or neither", want)
 		}
 		if hasVersion {
 			vs, err := scalar(rv, true)
-			if err != nil || vs != "2" {
+			if err != nil || (vs != "2" && vs != "3") {
 				return "", fmt.Errorf("record %d: record_version is not a record form this verifier reads", want)
+			}
+			if hasHeaders != (vs == "3") {
+				return "", fmt.Errorf("record %d: response_headers_sha256 belongs to record_version 3 and only to it", want)
 			}
 			qs, err := scalar(qv, true)
 			if err != nil {
@@ -431,6 +438,15 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 				return "", fmt.Errorf("record %d: query_sha256 is not sha256:<64 lowercase hex>", want)
 			}
 			b.WriteString("record_version=" + vs + "\nquery_sha256=" + qs + "\n")
+			if hasHeaders {
+				hs, err := scalar(hv, true)
+				if err != nil || !digestRE.MatchString(hs) {
+					return "", fmt.Errorf("record %d: response_headers_sha256 is not sha256:<64 lowercase hex>", want)
+				}
+				b.WriteString("response_headers_sha256=" + hs + "\n")
+			}
+		} else if hasHeaders {
+			return "", fmt.Errorf("record %d: response_headers_sha256 without a record_version", want)
 		}
 		lines = append(lines, fmt.Sprintf("%d:%s", want, sha([]byte(b.String()))))
 	}
@@ -635,7 +651,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }

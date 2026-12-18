@@ -100,7 +100,7 @@ type Claim struct {
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome, requireEffective bool) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -130,14 +130,16 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 			observation = open(ClaimObservationResponse, true, origin.reason)
 		}
 	}
-	effective := open(ClaimEffectiveConfig, false, ReasonNoCheck)
+	// The effective configuration is optional unless the operator requires it (the full acceptance does): then a claim that
+	// was not checked (no profile pinned) or not established is a mandatory claim that is open, never a pass.
+	effective := open(ClaimEffectiveConfig, requireEffective, ReasonNoCheck)
 	if observation.Status == ClaimEstablished && origin.effective.checked {
 		effective = fromEvaluation(ClaimEffectiveConfig)
-		effective.Mandatory = false
+		effective.Mandatory = requireEffective
 		if origin.effective.reason == "" {
 			effective.Basis = origin.effective.basis
 		} else {
-			effective = open(ClaimEffectiveConfig, false, origin.effective.reason)
+			effective = open(ClaimEffectiveConfig, requireEffective, origin.effective.reason)
 		}
 	}
 	admission := fromEvaluation(ClaimSchemaAdmission)

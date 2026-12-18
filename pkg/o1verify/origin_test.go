@@ -54,6 +54,8 @@ type originCase struct {
 	pinContext  bool
 	scope       string
 	resource    string
+	// more are further records of the read step's interactions, after the first
+	more []map[string]any
 	// profiles are effective-configuration profile documents the operator pinned and the evidence retains
 	profiles [][]byte
 	// after changes the evidence once it is complete
@@ -98,7 +100,7 @@ func (c *originCase) run() observationOrigin {
 		c.after(c, ev)
 	}
 	c.sendStep["references"] = map[string]any{"execution_context": map[string]any{"digest": "send"}, "host_interactions": map[string]any{"digest": "list"}}
-	opt := Options{Evidence: ev, HostInteractions: map[string][]map[string]any{"list": {c.record}},
+	opt := Options{Evidence: ev, HostInteractions: map[string][]map[string]any{"list": append([]map[string]any{c.record}, c.more...)},
 		ExecutionContexts: map[string]map[string]any{"send": {"realization_context_digest": contextDigest}, "eval": {"realization_context_digest": c.evalContext}}}
 	for _, raw := range c.profiles {
 		opt.AcceptedEffectiveConfigProfiles = append(opt.AcceptedEffectiveConfigProfiles, sha(raw))
@@ -254,7 +256,7 @@ func TestEveryBrokenLinkLeavesTheObservationUnbound(t *testing.T) {
 			op := c.policy.Operations["observe"]
 			op.QueryKeys = []string{"lifecycleState"}
 			c.policy.Operations["observe"] = op
-		}, ReasonTargetMismatch},
+		}, ReasonQueryMismatch},
 	}
 	for name, tc := range cases {
 		c := goodOrigin()

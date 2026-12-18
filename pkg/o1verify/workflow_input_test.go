@@ -49,7 +49,7 @@ func TestTheWorkflowInputClaimNeedsApprovalCompositionAndTheRetainedBytes(t *tes
 	require.Empty(t, good.reason)
 	a := material.approved
 	assert.Equal(t, []string{a.TrustDigest, a.ManifestDigest, a.Signer, "workflow_input=" + sha(input), "step_text=x"}, good.basis)
-	row := claims(VerdictVerified, []int{2}, observationOrigin{}, composed, schemaAdmission{}, material)[9]
+	row := claims(VerdictVerified, []int{2}, observationOrigin{}, composed, schemaAdmission{}, material, false)[9]
 	assert.Equal(t, Claim{ID: ClaimWorkflowInput, Status: ClaimEstablished, Mandatory: true, Basis: good.basis, Steps: []int{2}}, row)
 
 	reason := func(m materialOutcome, c inputComposition, evaluated []int, want string) {

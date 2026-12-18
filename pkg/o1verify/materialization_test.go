@@ -90,7 +90,7 @@ func TestAMaterialisationClaimNeedsAVerifiedEvaluatedStep(t *testing.T) {
 	opt, step, _, _ := materialRun(t)
 	good := judgeMaterialization(opt, []materialStep{step})
 	list := func(verdict string, evaluated []int) []Claim {
-		return claims(verdict, evaluated, observationOrigin{}, inputComposition{}, schemaAdmission{}, good)
+		return claims(verdict, evaluated, observationOrigin{}, inputComposition{}, schemaAdmission{}, good, false)
 	}
 	for _, i := range []int{3, 4, 6} {
 		c := list(VerdictVerified, []int{0})[i]

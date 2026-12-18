@@ -164,3 +164,15 @@ func TestARunOfTheEarlierVerdictContractIsNotAccepted(t *testing.T) {
 	assert.NotEqual(t, "ACCEPTED", resultOf(doc)["acceptance"])
 	assert.Contains(t, fmt.Sprint(doc), "verdict_schema_version 4")
 }
+
+func TestTheEffectiveConfigClaimIsMandatoryOnlyWhenRequired(t *testing.T) {
+	effective := func(extra ...string) map[string]any {
+		return claimNamed(t, verifyRecorded(t, extra...), "observation_effective_config")
+	}
+	plain := effective()
+	assert.Equal(t, "NO_CHECK_IMPLEMENTED", plain["reason"])
+	assert.Equal(t, false, plain["mandatory"], "advisory unless the operator requires it")
+	required := effective("--require-effective-config")
+	assert.Equal(t, "NO_CHECK_IMPLEMENTED", required["reason"])
+	assert.Equal(t, true, required["mandatory"], "required: NO_CHECK is then a mandatory claim that is open")
+}
