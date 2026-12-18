@@ -64,7 +64,7 @@ var profileShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{
 		"kind": nil, "resource_kind": nil, "doc": nil, "operations": nil, "projection": nil,
 		"derivations": {Elem: &strictjson.Shape{
-			Keys: map[string]*strictjson.Shape{"field": nil, "from": nil, "rule": nil, "read": nil, "where": {Free: true}, "pick": nil, "pattern": nil,
+			Keys: map[string]*strictjson.Shape{"field": nil, "from": nil, "rule": nil, "read": nil, "where": {Free: true}, "require": {Free: true}, "pick": nil, "pattern": nil,
 				"single_page_header": nil, "doc": nil},
 			Required: []string{"field", "rule"},
 		}},
@@ -81,8 +81,11 @@ type derivation struct {
 	// The members of select-unique: the send-policy operation of the list read, the equalities an element must satisfy (a string
 	// "$resource_id" or "$scope" stands for the requested object and the context's scope), the member of the one element to take,
 	// the form that member must have, and the response header that announces a further page.
-	Read             string                     `json:"read"`
-	Where            map[string]json.RawMessage `json:"where"`
+	Read  string                     `json:"read"`
+	Where map[string]json.RawMessage `json:"where"`
+	// Require are equalities the one matching element must also satisfy; when it does not, nothing is derived (the element that
+	// is unique among the live ones, say, must also be the primary one).
+	Require          map[string]json.RawMessage `json:"require"`
 	Pick             string                     `json:"pick"`
 	Pattern          string                     `json:"pattern"`
 	SinglePageHeader string                     `json:"single_page_header"`
@@ -125,11 +128,11 @@ func parseProfile(raw []byte) (*effectiveProfile, bool) {
 	for _, d := range p.Derivations {
 		switch d.Rule {
 		case RuleRename, RuleBoolFromNonEmpty, RuleBoolInvert:
-			if d.From == "" || d.Read != "" || len(d.Where) != 0 || d.Pick != "" || d.Pattern != "" || d.SinglePageHeader != "" {
+			if d.From == "" || d.Read != "" || len(d.Where) != 0 || len(d.Require) != 0 || d.Pick != "" || d.Pattern != "" || d.SinglePageHeader != "" {
 				return nil, false
 			}
 		case RuleSelectUnique:
-			if d.From != "" || d.Read == "" || len(d.Where) == 0 || d.Pick == "" || d.SinglePageHeader == "" || !validWhere(d.Where) {
+			if d.From != "" || d.Read == "" || len(d.Where) == 0 || d.Pick == "" || d.SinglePageHeader == "" || !validWhere(d.Where) || !validWhere(d.Require) {
 				return nil, false
 			}
 			if d.Pattern != "" {
@@ -339,16 +342,7 @@ func relatedValue(steps []any, opt Options, o observed, d derivation) (value jso
 	if json.Unmarshal(raw, &list) != nil {
 		return nil, false, ReasonTargetMismatch
 	}
-	want := make(map[string]json.RawMessage, len(d.Where))
-	for k, v := range d.Where {
-		switch strings.Trim(string(v), `"`) {
-		case "$resource_id":
-			v = quoted(o.resourceID)
-		case "$scope":
-			v = quoted(o.scope)
-		}
-		want[k] = v
-	}
+	want, need := bindConditions(d.Where, o), bindConditions(d.Require, o)
 	var hit map[string]json.RawMessage
 	for _, el := range list {
 		match := true
@@ -365,8 +359,16 @@ func relatedValue(steps []any, opt Options, o observed, d derivation) (value jso
 			hit = el
 		}
 	}
+	if hit == nil {
+		return nil, false, ""
+	}
+	for k, w := range need {
+		if v, ok := hit[k]; !ok || !sameJSON(v, w) {
+			return nil, false, ""
+		}
+	}
 	v, ok := hit[d.Pick]
-	if hit == nil || !ok {
+	if !ok {
 		return nil, false, ""
 	}
 	if d.Pattern != "" {
@@ -382,4 +384,19 @@ func relatedValue(steps []any, opt Options, o observed, d derivation) (value jso
 func quoted(s string) json.RawMessage {
 	b, _ := json.Marshal(s)
 	return b
+}
+
+// bindConditions replaces the placeholders of a condition list by the requested object and the context's scope.
+func bindConditions(in map[string]json.RawMessage, o observed) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(in))
+	for k, v := range in {
+		switch strings.Trim(string(v), `"`) {
+		case "$resource_id":
+			v = quoted(o.resourceID)
+		case "$scope":
+			v = quoted(o.scope)
+		}
+		out[k] = v
+	}
+	return out
 }

@@ -18,7 +18,7 @@ const (
 )
 
 const relProfile = `{"kind":"CICEffectiveConfigProfileV1","resource_kind":"synthetic:instance","operations":["observe"],"projection":["displayName","mtu"],"derivations":[` +
-	`{"field":"subnetId","rule":"select-unique","read":"observe-attachments","where":{"instanceId":"$resource_id","lifecycleState":"ATTACHED","nicIndex":0},` +
+	`{"field":"subnetId","rule":"select-unique","read":"observe-attachments","where":{"instanceId":"$resource_id","lifecycleState":"ATTACHED"},"require":{"nicIndex":0},` +
 	`"pick":"subnetId","pattern":"^ocid1\\.subnet\\.","single_page_header":"opc-next-page"}]}`
 
 func relList(instance, state string, nic int, subnet string) string {
@@ -94,6 +94,9 @@ func TestARelatedValueIsOnlyAsGoodAsTheProofOfTheWholeList(t *testing.T) {
 			c := relCase(t, `[`+relList(originRes, "ATTACHED", 0, "ocid1.subnet.oc1..one")+`,`+relList(originRes, "ATTACHED", 0, "ocid1.subnet.oc1..two")+`]`, onePage(), true)
 			c.result = strings.Replace(c.result, relSubnet, "ocid1.subnet.oc1..two", 1)
 			return c
+		}, ReasonEffectiveConfigMismatch},
+		"the one live attachment is not the primary one": {func() *originCase {
+			return relCase(t, `[`+relList(originRes, "ATTACHED", 1, relSubnet)+`]`, onePage(), true)
 		}, ReasonEffectiveConfigMismatch},
 		"a matching element whose subnet is not one": {func() *originCase {
 			return relCase(t, `[`+relList(originRes, "ATTACHED", 0, "not-an-ocid")+`]`, onePage(), true)
@@ -265,4 +268,32 @@ func TestInteractionsDigestOfFormThree(t *testing.T) {
 		_, err := mk(c[0], c[1], c[2])
 		assert.Error(t, err, name)
 	}
+}
+
+func TestTheSelectUniqueRuleIsParsedStrictly(t *testing.T) {
+	const head = `{"kind":"CICEffectiveConfigProfileV1","operations":["observe"],"projection":["a"],"derivations":[`
+	rule := func(extra string) string {
+		return head + `{"field":"f","rule":"select-unique","read":"r","where":{"k":"v"},"pick":"p","single_page_header":"h"` + extra + `}]}`
+	}
+	_, ok := parseProfile([]byte(rule("")))
+	require.True(t, ok, "positive control")
+	for name, extra := range map[string]string{
+		"a pattern that is no pattern": `,"pattern":"("`,
+		"a require that is an object":  `,"require":{"k":{"a":1}}`,
+		"a require that is null":       `,"require":{"k":null}`,
+		"a require with an empty key":  `,"require":{"":"v"}`,
+		"a from":                       `,"from":"x"`,
+	} {
+		_, ok := parseProfile([]byte(rule(extra)))
+		assert.False(t, ok, name)
+	}
+	_, ok = parseProfile([]byte(strings.Replace(rule(""), `"where":{"k":"v"},`, ``, 1)))
+	assert.False(t, ok, "no where")
+	_, ok = parseProfile([]byte(strings.Replace(rule(""), `"single_page_header":"h"`, `"single_page_header":""`, 1)))
+	assert.False(t, ok, "no paging header")
+	// a state rule may not carry the members of a related read
+	_, ok = parseProfile([]byte(head + `{"field":"f","from":"a","rule":"rename","require":{"k":"v"}}]}`))
+	assert.False(t, ok, "a state rule with a require")
+	_, ok = parseProfile([]byte(head + `{"field":"f","from":"a","rule":"rename"}]}`))
+	assert.True(t, ok, "a state rule alone")
 }
