@@ -35,3 +35,32 @@ func TestRunRefusesAnEmptyPackage(t *testing.T) {
 	require.False(t, res.Accepted)
 	require.Equal(t, m5evidence.ReasonEvidenceNotRetained, res.Code)
 }
+
+// TestRunReadsThePackageOfTheKindItIsAsked pins that --kind selects the verifier: a manifest of the create format is a create
+// package only for --kind create, and an unknown kind is an input error.
+func TestRunReadsThePackageOfTheKindItIsAsked(t *testing.T) {
+	pol := filepath.Join(t.TempDir(), "policy.json")
+	require.NoError(t, os.WriteFile(pol, []byte(`{"pinned_current_bundle_digest":"sha256:`+string(bytes.Repeat([]byte("a"), 64))+`"}`), 0o600))
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"format":"`+m5evidence.CreateFormatID+`"}`), 0o600))
+	code := func(args ...string) (int, string) {
+		var out, errb bytes.Buffer
+		rc := run(append([]string{"--package", dir, "--policy", pol}, args...), &out, &errb)
+		var res m5evidence.Result
+		if out.Len() > 0 {
+			require.NoError(t, json.Unmarshal(out.Bytes(), &res))
+		}
+		return rc, res.Code
+	}
+	rc, c := code()
+	require.Equal(t, 1, rc)
+	require.Equal(t, m5evidence.ReasonFormatUnsupported, c, "the default kind is the update package")
+	rc, c = code("--kind", "create")
+	require.Equal(t, 1, rc)
+	require.Equal(t, m5evidence.ReasonEvidenceNotRetained, c, "the manifest passed, the files are missing")
+	rc, c = code("--kind", "resolution")
+	require.Equal(t, 1, rc)
+	require.Equal(t, m5evidence.ReasonFormatUnsupported, c)
+	rc, _ = code("--kind", "other")
+	require.Equal(t, 2, rc)
+}
