@@ -46,7 +46,7 @@ func TestTheMappingClaimNeedsTheNamedCorrespondenceAndItsRelease(t *testing.T) {
 	assert.Equal(t, opt.ReleasePolicy.Digest, got.mapped.basis[4])
 	assert.Len(t, got.derived.basis, 3, "the mapping basis does not leak into the other claims")
 
-	row := claims(VerdictVerified, []int{0}, observationOrigin{}, inputComposition{}, schemaAdmission{}, got, false)[10]
+	row := claims(VerdictVerified, []int{0}, observationOrigin{}, inputComposition{}, schemaAdmission{}, got, false, writeOutcome{}, false)[10]
 	assert.Equal(t, Claim{ID: ClaimCorrespondence, Status: ClaimEstablished, Mandatory: true, Basis: got.mapped.basis, Steps: []int{0}}, row)
 
 	reason := func(o Options, s materialStep, want string) {

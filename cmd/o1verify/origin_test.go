@@ -35,7 +35,7 @@ func verifyRecorded(t *testing.T, extra ...string) map[string]any {
 	result := resultOf(doc)
 	assert.Equal(t, "ACCEPTED", result["acceptance"])
 	assert.Equal(t, "NOT_ACCEPTED", result["full_acceptance"])
-	assert.Equal(t, "15", result["verifier"].(map[string]any)["version"])
+	assert.Equal(t, "16", result["verifier"].(map[string]any)["version"])
 	return result
 }
 
@@ -175,4 +175,31 @@ func TestTheEffectiveConfigClaimIsMandatoryOnlyWhenRequired(t *testing.T) {
 	required := effective("--require-effective-config")
 	assert.Equal(t, "NO_CHECK_IMPLEMENTED", required["reason"])
 	assert.Equal(t, true, required["mandatory"], "required: NO_CHECK is then a mandatory claim that is open")
+}
+
+func TestTheWriteEvidenceClaimFollowsTheSuppliedPackages(t *testing.T) {
+	claim := func(extra ...string) map[string]any {
+		return claimNamed(t, verifyRecorded(t, extra...), "write_evidence_chain")
+	}
+	none := claim()
+	assert.Equal(t, "NO_WRITE_EVIDENCE", none["reason"])
+	assert.Equal(t, false, none["mandatory"])
+	required := claim("--require-write-evidence")
+	assert.Equal(t, true, required["mandatory"])
+	// a package that is not one: refused, and named
+	pol := filepath.Join(t.TempDir(), "policy.json")
+	require.NoError(t, os.WriteFile(pol, []byte(`{"pinned_current_bundle_digest":"sha256:`+strings.Repeat("a", 64)+`"}`), 0o600))
+	refused := claim("--write-package", "create:"+t.TempDir()+":"+pol, "--require-write-evidence")
+	assert.Equal(t, "NOT_ESTABLISHED", refused["status"])
+	assert.Equal(t, "WRITE_EVIDENCE_REFUSED", refused["reason"])
+	assert.Equal(t, true, refused["mandatory"])
+	assert.Equal(t, []any{"kind=create", "refusal=EVIDENCE_NOT_RETAINED"}, refused["basis"])
+	unknown := claim("--write-package", "delete:"+t.TempDir()+":"+pol)
+	assert.Equal(t, "WRITE_KIND_UNKNOWN", unknown["reason"])
+}
+
+func TestAMalformedWritePackageSpecIsAnInputError(t *testing.T) {
+	code, _, errs := exec(t, "--write-package", "create-only")
+	assert.NotEqual(t, 0, code)
+	assert.Contains(t, errs, "kind:directory:policyfile")
 }

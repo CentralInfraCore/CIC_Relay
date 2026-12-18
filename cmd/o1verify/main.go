@@ -31,6 +31,7 @@ import (
 
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/grammarrelease"
+	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
@@ -84,6 +85,24 @@ func primitiveRelease(record, dir string, m *o1verify.Materialization) (*o1verif
 	return &o1verify.PrimitiveRelease{Record: raw, Files: files}, nil
 }
 
+// writePackage reads one --write-package value, "kind:directory:policyfile": the package, and the operator's policy it is
+// verified under. A resolution package needs a judge of its evidence, which is code: the command has none, so one is refused.
+func writePackage(spec string) (o1verify.WritePackage, error) {
+	parts := strings.SplitN(spec, ":", 3)
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return o1verify.WritePackage{}, fmt.Errorf("--write-package %q is not kind:directory:policyfile", spec)
+	}
+	raw, err := os.ReadFile(parts[2]) // #nosec G304 -- operator-supplied policy path
+	if err != nil {
+		return o1verify.WritePackage{}, err
+	}
+	pol, err := m5evidence.ParsePolicy(raw)
+	if err != nil {
+		return o1verify.WritePackage{}, err
+	}
+	return o1verify.WritePackage{Kind: parts[0], FS: os.DirFS(parts[1]), Policy: pol}, nil
+}
+
 // run executes the command; it returns the exit code.
 func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	fs := flag.NewFlagSet("o1verify", flag.ContinueOnError)
@@ -102,6 +121,16 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	claims := fs.String("claims", "", "execution identities verified before (JSON list of {execution_id, chain_hash}); a reuse fails")
 	signKey := fs.String("sign-key", "", "a PKCS#8 PEM ed25519 key to sign the result with (it must hold verifier:attest in the bundle)")
 	requireEffective := fs.Bool("require-effective-config", false, "make the effective-configuration claim mandatory (NO_CHECK is then a failure of the full acceptance)")
+	var writePkgs []o1verify.WritePackage
+	fs.Func("write-package", "a write evidence package as kind:directory:policyfile (kind update, create or resolution); repeatable", func(v string) error {
+		p, err := writePackage(v)
+		if err != nil {
+			return err
+		}
+		writePkgs = append(writePkgs, p)
+		return nil
+	})
+	requireWrite := fs.Bool("require-write-evidence", false, "make the write evidence claim mandatory (no package, a refused one or forking ledgers fail the full acceptance)")
 	effectiveProfiles := fs.String("accept-effective-config-profile", "", "comma-separated effective-configuration profile digests the operator pinned")
 	sendPolicies := fs.String("accept-send-policy", "", "comma-separated send policy digests the operator pinned (observation binding)")
 	realizations := fs.String("accept-realization-context", "", "comma-separated realization context digests the operator pinned (observation binding)")
@@ -134,12 +163,13 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "15", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "16", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
 
 	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
 	opt.AcceptedStepTexts = list(*stepTexts)
 	opt.AcceptedEffectiveConfigProfiles = list(*effectiveProfiles)
 	opt.RequireEffectiveConfig = *requireEffective
+	opt.WriteEvidence, opt.RequireWriteEvidence = writePkgs, *requireWrite
 	opt.Now = now // the time of this process, never one the artifact states
 	if *releasePolicy != "" || *releasePin != "" {
 		raw, err := os.ReadFile(*releasePolicy) // #nosec G304 -- operator-supplied trust-domain path

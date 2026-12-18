@@ -100,7 +100,7 @@ type Claim struct {
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome, requireEffective bool) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome, requireEffective bool, write writeOutcome, requireWrite bool) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -141,6 +141,15 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		} else {
 			effective = open(ClaimEffectiveConfig, requireEffective, origin.effective.reason)
 		}
+	}
+	writeClaim := Claim{ID: ClaimWriteEvidence, Status: ClaimNotEstablished, Mandatory: requireWrite, Reason: write.reason, Basis: write.basis}
+	switch {
+	case !verified:
+		writeClaim.Reason, writeClaim.Basis = ReasonEvidenceNotVerified, nil
+	case write.supplied && write.reason == "":
+		writeClaim.Status, writeClaim.Reason = ClaimEstablished, ""
+	case write.reason == "":
+		writeClaim.Reason = ReasonNoWriteEvidence
 	}
 	admission := fromEvaluation(ClaimSchemaAdmission)
 	if admission.Status == ClaimEstablished && schemas.reason != "" {
@@ -192,6 +201,7 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		open(ClaimObservationTime, false, ReasonNoCheck),
 		open(ClaimProviderAttestation, false, ReasonNeverClaimed),
 		open(ClaimIndependentTime, false, ReasonOwnerDecision),
+		writeClaim,
 	}
 }
 

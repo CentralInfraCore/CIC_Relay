@@ -174,6 +174,11 @@ type Options struct {
 	// RequireEffectiveConfig makes the effective-configuration claim mandatory: with no pinned profile (NO_CHECK), or with a value
 	// the profile does not give, the full acceptance fails. The full v0 acceptance sets it; without it the claim stays advisory.
 	RequireEffectiveConfig bool
+	// WriteEvidence are the write evidence packages of the run (update, create, resolution) and the policies they are verified under.
+	WriteEvidence []WritePackage
+	// RequireWriteEvidence makes the write evidence claim mandatory: with no package, a refused one or ledgers that fork, the full
+	// acceptance fails. A package is not bound to a step of the artifact by this claim.
+	RequireWriteEvidence bool
 	// AcceptedStepTexts are the sha256:<hex> digests of the step texts the operator accepts as a data flow (IC-9); none: no
 	// input composition is established.
 	AcceptedStepTexts []string
@@ -651,7 +656,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), opt.RequireWriteEvidence)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }
