@@ -1,0 +1,359 @@
+package controlledwrite
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"centralrelay/pkg/approval"
+	"centralrelay/pkg/approvalid"
+	"centralrelay/pkg/approvalledger"
+	"centralrelay/pkg/realizationrel"
+)
+
+// ResourcePlaceholder is the part of a Target path template that the Decision's resource_id replaces.
+const ResourcePlaceholder = "{resource_id}"
+
+// Outcome states of an executed write.
+const (
+	// StateCompleted marks a write whose provider answer was received and recorded in the ledger.
+	StateCompleted = approvalledger.StateCompleted
+	// StateUncertain marks a write that may or may not have taken effect; its Approval is consumed for good.
+	StateUncertain = approvalledger.StateUncertain
+)
+
+// Target is the operator-pinned description of the one write the controller may perform. Nothing in it comes from a Decision
+// or a module.
+type Target struct {
+	// Operation is the operation name a Decision's target must carry.
+	Operation string
+	// Method is the HTTP method of the write.
+	Method string
+	// PathTemplate is the request path with ResourcePlaceholder where the Decision's resource_id goes.
+	PathTemplate string
+	// BindingDigest is the binding digest a Decision's target must carry.
+	BindingDigest string
+}
+
+// Ledger is the consumption ledger the controller reserves in; *approvalledger.Ledger is the production implementation.
+type Ledger interface {
+	// Reserve durably reserves ref; it returns nil only when the reservation is on stable storage.
+	Reserve(ctx context.Context, ref approvalid.Ref) error
+	// Complete records the provider's answer for a reserved ref.
+	Complete(ref approvalid.Ref, status int, etag, opcRequestID string) error
+	// MarkUncertain records that the outcome of a reserved ref is unknown.
+	MarkUncertain(ref approvalid.Ref, reason string) error
+	// Head returns the sequence number and head digest of the ledger.
+	Head() (uint64, string)
+}
+
+// SendRequest is the exact request the host hands to the Sender: the bytes in Body are the host's own serialization.
+type SendRequest struct {
+	Method  string
+	Path    string
+	Headers map[string]string
+	Body    []byte
+}
+
+// SendResult is the provider's answer to a sent request.
+type SendResult struct {
+	Status       int
+	ETag         string
+	OpcRequestID string
+}
+
+// Sender signs and sends one request. A nil error means an answer was received and Status is it; any error means the outcome
+// is unknown, whether or not anything left the host. It is called only after the reservation is durable.
+type Sender interface {
+	Send(ctx context.Context, req SendRequest) (SendResult, error)
+}
+
+// Config is everything one Controller needs; none of it is supplied by a module or a caller of Execute.
+type Config struct {
+	// Contract is the admitted, pinned member contract (AdmitContract).
+	Contract *realizationrel.Admitted
+	// Ledger is the consumption ledger.
+	Ledger Ledger
+	// View supplies the verification view of the admitted trust bundle at the time of the call.
+	View func() (approval.View, error)
+	// Target is the pinned write target.
+	Target Target
+	// Sender performs the write; nil means the runtime has no provider and every Execute is refused before it reserves.
+	Sender Sender
+	// Now is the host clock; nil means time.Now.
+	Now func() time.Time
+}
+
+// Controller runs the fixed sequence of the controlled write. It is safe for concurrent use.
+type Controller struct{ cfg Config }
+
+// New validates a Config and returns a Controller. A missing contract, ledger, view or an unusable target is an error: the
+// controller never starts half-configured.
+func New(cfg Config) (*Controller, error) {
+	switch {
+	case cfg.Contract == nil:
+		return nil, fmt.Errorf("controlled write: no admitted member contract")
+	case cfg.Ledger == nil:
+		return nil, fmt.Errorf("controlled write: no consumption ledger")
+	case cfg.View == nil:
+		return nil, fmt.Errorf("controlled write: no verification view")
+	case cfg.Target.Operation == "" || cfg.Target.Method == "" || !approvalid.ValidDigest(cfg.Target.BindingDigest) ||
+		!strings.HasPrefix(cfg.Target.PathTemplate, "/") || strings.Count(cfg.Target.PathTemplate, ResourcePlaceholder) != 1:
+		return nil, fmt.Errorf("controlled write: the target needs an operation, a method, a binding digest and a path template with exactly one %s", ResourcePlaceholder)
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	return &Controller{cfg: cfg}, nil
+}
+
+// ModuleRequest is what a module proposes for the write. It is only compared with the host's own derivation, never sent.
+type ModuleRequest struct {
+	Method  string
+	Path    string
+	Headers map[string]string
+	Body    []byte
+}
+
+// Input is one execution request: the Decision and the Approval as presented, the SCS and the observe#1 projection the
+// Decision refers to, and the module's proposed request.
+type Input struct {
+	DecisionRaw []byte
+	ApprovalRaw []byte
+	SCSRaw      []byte
+	ObservedRaw []byte
+	Module      ModuleRequest
+}
+
+// Record is the proof record of one execution: every digest an offline verifier recomputes from the retained bytes.
+type Record struct {
+	DecisionDigest       string `json:"decision_digest"`
+	ApprovalDigest       string `json:"approval_digest"`
+	ObserveDigest        string `json:"observe_digest"`
+	SCSDigest            string `json:"scs_digest"`
+	MemberContractDigest string `json:"member_contract_digest"`
+	DerivationID         string `json:"derivation_id"`
+	// Measured is the contract's measured marker; a synthetic contract is recorded as synthetic.
+	Measured string `json:"measured"`
+	// ExpectedPRRDigest is the canonical_prr_digest the host derived; ActualPRRDigest the one computed from the module's body.
+	ExpectedPRRDigest string `json:"expected_prr_digest"`
+	ActualPRRDigest   string `json:"actual_prr_digest"`
+	// RequestBodySHA256 is the digest of the exact bytes sent; SerializerID the serializer that produced them.
+	RequestBodySHA256 string `json:"request_body_sha256"`
+	SerializerID      string `json:"serializer_id"`
+	Method            string `json:"method"`
+	Path              string `json:"path"`
+	IfMatch           string `json:"if_match"`
+	BundleVersion     uint64 `json:"bundle_version"`
+	BundleDigest      string `json:"bundle_digest"`
+	// Status, ETag and OpcRequestID are the provider's answer; zero for an uncertain outcome.
+	Status       int    `json:"status"`
+	ETag         string `json:"etag"`
+	OpcRequestID string `json:"opc_request_id"`
+	// LedgerSeq and LedgerHead are the ledger position after the outcome was recorded.
+	LedgerSeq  uint64 `json:"ledger_seq"`
+	LedgerHead string `json:"ledger_head"`
+}
+
+// Outcome is the result of an execution that reached the provider.
+type Outcome struct {
+	// State is StateCompleted or StateUncertain, as recorded in the ledger.
+	State string
+	// Conflict is true when the provider answered 412 (the resource changed since the observation); nothing is retried.
+	Conflict bool
+	// Reason says why the outcome is uncertain; empty for a completed one.
+	Reason string
+	Record Record
+}
+
+// Succeeded reports whether the provider confirmed the write: a completed outcome with a 2xx status.
+func (o *Outcome) Succeeded() bool {
+	return o != nil && o.State == StateCompleted && o.Record.Status >= 200 && o.Record.Status < 300
+}
+
+// allowedHeaders are the only request headers a module may propose; the host sets the others itself.
+var allowedHeaders = map[string]bool{"if-match": true, "content-type": true}
+
+// Execute runs the sequence for one request. Before anything is reserved, signed or sent it checks, in this order: the
+// Approval through approval.Verify (its eight steps); the contract digest the Decision names; the derivation id; the SCS
+// digest; the observe#1 digest; the pinned target; the derivation of the expected body; the module's envelope (method, path,
+// headers, If-Match) and body against it; the emitted bytes against the carried-subset-of-preserve rule and the pinned
+// serializer. Only then is the Approval reserved in the ledger, and only after that does the Sender run. A refusal is
+// returned as a *Denial and leaves the ledger untouched. A sender error, a 3xx, 5xx or 429 answer, an answer outside 100..599
+// or a panic of the sender is recorded as UNCERTAIN and never retried; any other answer is recorded as COMPLETED with its status.
+func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
+	view, err := c.cfg.View()
+	if err != nil {
+		return nil, denyf(StageAuthorization, approvalid.CodeHistoricalBundleUnavailable, "no verification view: %v", err)
+	}
+	// 1. Authorization: the eight normative steps, the first failing one decides.
+	ref, err := approval.Verify(in.ApprovalRaw, in.DecisionRaw, view, c.cfg.Now())
+	if err != nil {
+		return nil, fromApproval(StageAuthorization, err)
+	}
+	dec, err := approval.ParseDecision(in.DecisionRaw)
+	if err != nil {
+		return nil, fromApproval(StageAuthorization, err)
+	}
+	// 2. Binding: the Decision's digests against what the host recomputes from the bytes it holds.
+	if err := c.cfg.Contract.MatchesDecision(dec.MemberContractDigest); err != nil {
+		return nil, fromRealization(StageBinding, err)
+	}
+	if dec.DerivationID != realizationrel.DerivationID {
+		return nil, denyf(StageBinding, approvalid.CodeDerivationUnsupported, "derivation_id %q is not the derivation this relay reproduces (%s)", dec.DerivationID, realizationrel.DerivationID)
+	}
+	scs, err := realizationrel.ParseSCS(in.SCSRaw)
+	if err != nil {
+		return nil, fromRealization(StageBinding, err)
+	}
+	scsDigest, err := scs.Digest()
+	if err != nil {
+		return nil, fromRealization(StageBinding, err)
+	}
+	if scsDigest != dec.SCSDigest {
+		return nil, denyf(StageBinding, approvalid.CodeSCSDigestMismatch, "the Decision names scs_digest %s, the SCS presented is %s", dec.SCSDigest, scsDigest)
+	}
+	observed, err := realizationrel.ParseObserved(in.ObservedRaw)
+	if err != nil {
+		return nil, fromRealization(StageBinding, err)
+	}
+	observeDigest, err := realizationrel.ObservedDigest(observed)
+	if err != nil {
+		return nil, fromRealization(StageBinding, err)
+	}
+	if observeDigest != dec.ObserveDigest {
+		return nil, denyf(StageBinding, approvalid.CodeObserveDigestUnbound, "the Decision names observe_digest %s, the observe#1 projection presented is %s", dec.ObserveDigest, observeDigest)
+	}
+	if dec.Target.Operation != c.cfg.Target.Operation || dec.Target.BindingDigest != c.cfg.Target.BindingDigest {
+		return nil, denyf(StageBinding, CodeTargetMismatch, "the Decision's operation or binding digest is not the pinned write target")
+	}
+	// 3. Derivation: the host derives the expected body; a module is only compared with it.
+	expected, err := realizationrel.Derive(c.cfg.Contract, observed, scs)
+	if err != nil {
+		return nil, fromRealization(StageDerivation, err)
+	}
+	// 4. Enforcement: the module's envelope, then its body; the bytes to send are the host's own.
+	path := strings.Replace(c.cfg.Target.PathTemplate, ResourcePlaceholder, dec.Target.ResourceID, 1)
+	if err := c.checkEnvelope(in.Module, path, dec.ETag); err != nil {
+		return nil, err
+	}
+	sendable, err := realizationrel.Compare(c.cfg.Contract, expected, in.Module.Body)
+	if err != nil {
+		return nil, fromRealization(StageEnforcement, err)
+	}
+	actual, err := realizationrel.CandidatePRRDigest(in.Module.Body)
+	if err != nil {
+		return nil, fromRealization(StageEnforcement, err)
+	}
+	if err := realizationrel.CheckEmittedCarried(c.cfg.Contract, sendable.Bytes, scs); err != nil {
+		return nil, fromRealization(StageEnforcement, err)
+	}
+	if err := realizationrel.VerifySent(c.cfg.Contract, expected.CanonicalPRRDigest, sendable.Bytes, sendable.Digests); err != nil {
+		return nil, fromRealization(StageEnforcement, err)
+	}
+	if c.cfg.Sender == nil {
+		return nil, denyf(StageReservation, CodeSenderUnavailable, "the runtime has no provider sender; nothing is reserved")
+	}
+	// 5. Reservation: durable before anything is signed or sent.
+	if err := c.cfg.Ledger.Reserve(ctx, ref); err != nil {
+		return nil, fromLedger(StageReservation, err)
+	}
+	rec := Record{
+		DecisionDigest: ref.DecisionDigest, ApprovalDigest: ref.ApprovalDigest, ObserveDigest: observeDigest, SCSDigest: scsDigest,
+		MemberContractDigest: dec.MemberContractDigest, DerivationID: dec.DerivationID, Measured: c.cfg.Contract.Measured(),
+		ExpectedPRRDigest: expected.CanonicalPRRDigest, ActualPRRDigest: actual,
+		RequestBodySHA256: sendable.Digests.RequestBodySHA256, SerializerID: sendable.Digests.SerializerID,
+		Method: c.cfg.Target.Method, Path: path, IfMatch: dec.ETag, BundleVersion: view.BundleVersion, BundleDigest: view.BundleDigest,
+	}
+	// 6. Execute: the Sender gets the host's bytes and the host's headers, never the module's.
+	res, sendErr := c.send(ctx, SendRequest{
+		Method: c.cfg.Target.Method, Path: path, Body: sendable.Bytes,
+		Headers: map[string]string{"if-match": dec.ETag, "content-type": "application/json"},
+	})
+	// 7. Proof record: every answer that is not a definite provider answer is uncertain, for good.
+	if reason := uncertainReason(res, sendErr); reason != "" {
+		if err := c.cfg.Ledger.MarkUncertain(ref, reason); err != nil {
+			return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, fromLedger(StageRecord, err)
+		}
+		rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
+		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, nil
+	}
+	rec.Status, rec.ETag, rec.OpcRequestID = res.Status, res.ETag, res.OpcRequestID
+	if err := c.cfg.Ledger.Complete(ref, res.Status, res.ETag, res.OpcRequestID); err != nil {
+		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, fromLedger(StageRecord, err)
+	}
+	rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
+	return &Outcome{State: StateCompleted, Conflict: res.Status == http.StatusPreconditionFailed, Record: rec}, nil
+}
+
+// checkEnvelope compares the module's method, path and headers with the pinned target and the Decision's etag.
+func (c *Controller) checkEnvelope(m ModuleRequest, path, etag string) error {
+	if m.Method != c.cfg.Target.Method {
+		return denyf(StageEnforcement, CodeMethodMismatch, "the module proposes method %q, the pinned write is %q", m.Method, c.cfg.Target.Method)
+	}
+	if m.Path != path {
+		return denyf(StageEnforcement, CodePathMismatch, "the module proposes path %q, the pinned target resolves to %q", m.Path, path)
+	}
+	var ifMatch string
+	seen := false
+	for k, v := range m.Headers {
+		lk := strings.ToLower(k)
+		if !allowedHeaders[lk] {
+			return denyf(StageEnforcement, CodeHeaderForbidden, "header %q is set by the host or is not allowed", lk)
+		}
+		if lk == "if-match" {
+			if seen {
+				return denyf(StageEnforcement, CodeHeaderForbidden, "if-match is given twice")
+			}
+			seen, ifMatch = true, v
+		}
+		if lk == "content-type" && v != "application/json" {
+			return denyf(StageEnforcement, CodeHeaderForbidden, "content-type must be application/json")
+		}
+	}
+	if !seen {
+		return denyf(StageEnforcement, CodeIfMatchMissing, "the module's request has no If-Match")
+	}
+	if ifMatch != etag {
+		return denyf(StageEnforcement, CodeIfMatchMismatch, "the module's If-Match is not the etag the Decision was made on")
+	}
+	return nil
+}
+
+// send calls the Sender and turns a panic into an error: a sender that crashed leaves the outcome unknown.
+func (c *Controller) send(ctx context.Context, req SendRequest) (res SendResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			res, err = SendResult{}, fmt.Errorf("the sender panicked: %v", r)
+		}
+	}()
+	return c.cfg.Sender.Send(ctx, req)
+}
+
+// uncertainReason returns why an answer leaves the outcome unknown, or "" when it is a definite provider answer. A transport
+// error, a status outside 100..599, any 1xx or 3xx, a 408, a 429 and any 5xx are unknown; a 2xx and the other 4xx are definite.
+func uncertainReason(res SendResult, err error) string {
+	switch {
+	case err != nil:
+		return "the sender reported an error: " + clipReason(err.Error())
+	case res.Status < 200 || res.Status > 599:
+		return fmt.Sprintf("the status %d is not a final provider answer", res.Status)
+	case res.Status >= 300 && res.Status < 400:
+		return fmt.Sprintf("the provider answered %d (redirect): nothing was confirmed", res.Status)
+	case res.Status == http.StatusRequestTimeout || res.Status == http.StatusTooManyRequests:
+		return fmt.Sprintf("the provider answered %d: the write may have been applied", res.Status)
+	case res.Status >= 500:
+		return fmt.Sprintf("the provider answered %d: the write may have been applied", res.Status)
+	}
+	return ""
+}
+
+// clipReason bounds a free-text reason to what the ledger accepts.
+func clipReason(s string) string {
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return strings.ToValidUTF8(s, "")
+}

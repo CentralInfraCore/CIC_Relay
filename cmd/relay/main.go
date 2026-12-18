@@ -817,6 +817,11 @@ func main() {
 	if err := loadTrustBundle(pkiAssets, logger, time.Now()); err != nil {
 		logger.WithError(err).Fatal("FATAL: trust bundle admission failed")
 	}
+	// M5 WP5: the controlled write, when configured, verifies Approvals against the bundle admitted just above.
+	if err := loadControlledWrite(logger, time.Now); err != nil {
+		logger.WithError(err).Fatal("FATAL: controlled write configuration failed")
+	}
+	defer closeControlledWrite()
 	// WP4: the evaluator policy, accepted only if the pinned trust bundle lists it. Before any module is loaded.
 	if p, err := installEvaluatorPolicy(cabinetSvc, pkiAssets.EvaluatorPolicies); err != nil {
 		logger.WithError(err).Fatal("FATAL: evaluator policy admission failed")

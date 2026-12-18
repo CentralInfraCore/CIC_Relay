@@ -197,6 +197,7 @@ func apiRoutes(s *relayServer) []apiRoute {
 		{"/v1/schema/compile", s.compileHandler, accessAuthenticated, ""},
 		{"/v1/schemas/pipeline", s.pipelineHandler, accessAuthenticated, ""},
 		{"/v1/repo/ci", s.repoCIHandler, accessAuthenticated, ""},
+		{"/v1/controlled-write/execute", s.controlledWriteHandler, accessAuthenticated, ""},
 		{"/v1/proof/verify", s.proofVerifyHandler, accessPublic, "read-only verification of a supplied artifact"},
 		{"/healthz", s.healthzHandler, accessPublic, "liveness probe"},
 		{"/readyz", s.readyzHandler, accessPublic, "readiness probe"},
