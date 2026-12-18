@@ -340,9 +340,13 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 		d := sha(body)
 		rec.RequestBodySHA256 = &d
 	}
-	if e.cfg.Policy.RecordVersion == RecordFormQuery {
+	if v := e.cfg.Policy.RecordVersion; v == RecordFormQuery || v == RecordFormHeaders {
 		qd := sha([]byte(CanonicalQuery(rq.Query)))
-		rec.RecordVersion, rec.QuerySHA256 = RecordFormQuery, &qd
+		rec.RecordVersion, rec.QuerySHA256 = v, &qd
+		if v == RecordFormHeaders { // until a response is observed, nothing can be said of its headers
+			hd := headersDigest(ResponseHeadersDocument(e.cfg.Policy.RecordResponseHeaders, nil, false, nil))
+			rec.ResponseHeadersSHA256 = &hd
+		}
 	}
 	deny := func(code, detail string) []byte {
 		rec.Decision = "denied"
@@ -489,6 +493,16 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	}
 	// 6+7. record, then the response: only allowlisted headers, never a signature or Authorization.
 	rd := sha(rb)
+	if e.cfg.Policy.RecordVersion == RecordFormHeaders { // the response was read to its end: its headers are observed
+		doc := ResponseHeadersDocument(e.cfg.Policy.RecordResponseHeaders, resp.Header, true, &rd)
+		hd := headersDigest(doc)
+		if bag != nil {
+			if _, err := bag.Add(doc); err != nil {
+				return fail(CodeEvidenceNotKept, "the response headers could not be kept as evidence", &status)
+			}
+		}
+		rec.ResponseHeadersSHA256 = &hd // only once the headers are kept: a failure keeps the "nothing observed" digest
+	}
 	rec.Decision, rec.Status, rec.ResponseBodySHA256 = "allowed", &status, &rd
 	hdrs := map[string]string{}
 	for k := range resp.Header {

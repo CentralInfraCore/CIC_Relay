@@ -86,13 +86,20 @@ type Policy struct {
 	// RecordVersion is the record form the host writes under this policy: absent (0) is the form every existing record has; 2 adds
 	// record_version and the digest of the request's canonical query to every record. No other value is a policy. Omitted when 0,
 	// so the digest of a policy without it, and the bytes of the records it produces, are unchanged.
-	RecordVersion int    `json:"record_version,omitempty"`
-	Limits        Limits `json:"limits"`
+	RecordVersion int `json:"record_version,omitempty"`
+	// RecordResponseHeaders names the response headers whose presence or value carries meaning for a verifier (a paging
+	// marker, say). Under record_version 3 the host writes, for every record, the digest of a headers document that says for each
+	// name whether it was present (with its values), absent (the response was observed and does not have it) or unobservable
+	// (no response was observed). It is the operator's list, never a guest's, and only with record_version 3.
+	RecordResponseHeaders []string `json:"record_response_headers,omitempty"`
+	Limits                Limits   `json:"limits"`
 }
 
 var (
 	// sha256Re is a package-level table or pattern of the cic-flow.send host capability.
 	sha256Re = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	// pathTrickRe is a package-level table or pattern of the cic-flow.send host capability.
+	headerNameRe = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 	// pathTrickRe is a package-level table or pattern of the cic-flow.send host capability.
 	pathTrickRe = regexp.MustCompile(`(?i)(^|/)\.\.?(/|$)|//|%2[ef]|%5c|\\`)
 	// validMethods is a package-level table or pattern of the cic-flow.send host capability.
@@ -104,8 +111,18 @@ const resourcePlaceholder = "{resource_id}"
 
 // Validate rejects a policy that cannot be enforced unambiguously (fail-closed at configuration).
 func (p Policy) Validate() error {
-	if p.RecordVersion != 0 && p.RecordVersion != RecordFormQuery {
+	if p.RecordVersion != 0 && p.RecordVersion != RecordFormQuery && p.RecordVersion != RecordFormHeaders {
 		return fmt.Errorf("policy: record_version %d is not a record form", p.RecordVersion)
+	}
+	if (p.RecordVersion == RecordFormHeaders) != (len(p.RecordResponseHeaders) != 0) {
+		return errors.New("policy: record_response_headers belong to record_version 3, and record_version 3 needs at least one")
+	}
+	seenHeader := map[string]bool{}
+	for _, h := range p.RecordResponseHeaders {
+		if !headerNameRe.MatchString(h) || contains(ForbiddenResponseHeaders, h) || seenHeader[h] {
+			return fmt.Errorf("policy: record_response_headers: %q is not a distinct, lowercase, recordable header name", h)
+		}
+		seenHeader[h] = true
 	}
 	if len(p.Hosts) == 0 {
 		return errors.New("policy: no hosts")
@@ -127,8 +144,8 @@ func (p Policy) Validate() error {
 				return fmt.Errorf("policy: operation %q: unknown method %q", name, m)
 			}
 		}
-		if op.RetainResponse && (len(op.QueryKeys) != 0 || len(op.Methods) != 1 || op.Methods[0] != "GET") {
-			return fmt.Errorf("policy: operation %q: retain_response needs the method GET alone and no query keys", name)
+		if op.RetainResponse && ((len(op.QueryKeys) != 0 && !op.Collection) || len(op.Methods) != 1 || op.Methods[0] != "GET") {
+			return fmt.Errorf("policy: operation %q: retain_response needs the method GET alone and, outside a collection operation, no query keys", name)
 		}
 		if !op.Collection && (len(op.QueryBind) != 0 || len(op.QueryPin) != 0) {
 			return fmt.Errorf("policy: operation %q: query_bind and query_pin belong to a collection operation", name)
@@ -137,9 +154,6 @@ func (p Policy) Validate() error {
 			if strings.Contains(op.PathTemplate, resourcePlaceholder) || !strings.HasPrefix(op.PathTemplate, "/") ||
 				strings.ContainsAny(op.PathTemplate, "?#{}") || pathTrickRe.MatchString(op.PathTemplate) {
 				return fmt.Errorf("policy: operation %q: a collection path_template must start with / and hold no placeholder", name)
-			}
-			if op.RetainResponse {
-				return fmt.Errorf("policy: operation %q: a collection operation keeps no raw response", name)
 			}
 			for _, k := range op.QueryKeys {
 				_, bound := op.QueryBind[k]

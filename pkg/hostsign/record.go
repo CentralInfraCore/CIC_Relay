@@ -48,10 +48,18 @@ type Record struct {
 	// counterpart of PathSHA256. It is part of form 2 and only of it. The values themselves never enter the record: a verifier
 	// recomputes the digest from the request the execution made.
 	QuerySHA256 *string `json:"query_sha256,omitempty"`
+	// ResponseHeadersSHA256 is the digest of the response-headers document (ResponseHeadersDocument) of this interaction: for each
+	// header the pinned policy names, present, absent or unobservable, bound to the body digest of the same response. Form 3 only.
+	ResponseHeadersSHA256 *string `json:"response_headers_sha256,omitempty"`
 }
 
-// RecordFormQuery is record_version 2: the form that carries record_version and the digest of the request's query.
-const RecordFormQuery = 2
+// The record forms. Form 1 is the absence of record_version.
+const (
+	// RecordFormQuery is record_version 2: record_version and the digest of the request's query.
+	RecordFormQuery = 2
+	// RecordFormHeaders is record_version 3: form 2 and the digest of the response-headers document.
+	RecordFormHeaders = 3
+)
 
 // ErrSeqGapOrOrder is returned by InteractionsDigest for a list that is not contiguous from 0.
 var ErrSeqGapOrOrder = errors.New("SEQ_GAP_OR_ORDER")
@@ -99,9 +107,12 @@ func RecordBytes(r Record) ([]byte, error) {
 		pairs = append(pairs, [2]string{"signed_at", *r.SignedAt})
 	}
 	switch {
-	case r.RecordVersion == RecordFormQuery && r.QuerySHA256 != nil:
+	case r.RecordVersion == RecordFormQuery && r.QuerySHA256 != nil && r.ResponseHeadersSHA256 == nil:
 		pairs = append(pairs, [2]string{"record_version", strconv.Itoa(r.RecordVersion)}, [2]string{"query_sha256", *r.QuerySHA256})
-	case r.RecordVersion != 0 || r.QuerySHA256 != nil:
+	case r.RecordVersion == RecordFormHeaders && r.QuerySHA256 != nil && r.ResponseHeadersSHA256 != nil:
+		pairs = append(pairs, [2]string{"record_version", strconv.Itoa(r.RecordVersion)}, [2]string{"query_sha256", *r.QuerySHA256},
+			[2]string{"response_headers_sha256", *r.ResponseHeadersSHA256})
+	case r.RecordVersion != 0 || r.QuerySHA256 != nil || r.ResponseHeadersSHA256 != nil:
 		return nil, ErrBadValue // a form is its version and its member together, or neither
 	}
 	var b strings.Builder

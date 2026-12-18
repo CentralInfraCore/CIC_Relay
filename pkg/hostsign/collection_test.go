@@ -40,7 +40,7 @@ func TestCollectionPolicyValidates(t *testing.T) {
 		"a bind that is not resource_id":              func(o *OperationPolicy) { o.QueryBind["instanceId"] = "other" },
 		"a bind of an unlisted key":                   func(o *OperationPolicy) { o.QueryBind["extra"] = "resource_id" },
 		"a pin of an unlisted key":                    func(o *OperationPolicy) { o.QueryPin["extra"] = []string{"v"} },
-		"a retained raw response":                     func(o *OperationPolicy) { o.RetainResponse = true },
+		"a retained raw response of a POST":           func(o *OperationPolicy) { o.RetainResponse = true; o.Methods = []string{"POST"} },
 	}
 	for name, mut := range bad {
 		t.Run(name, func(t *testing.T) {
@@ -54,6 +54,18 @@ func TestCollectionPolicyValidates(t *testing.T) {
 			assert.Error(t, p.Validate())
 		})
 	}
+	t.Run("a collection read may keep its raw response", func(t *testing.T) {
+		p := collectionPolicy()
+		op := p.Operations["observe-attachments"]
+		op.RetainResponse = true
+		p.Operations["observe-attachments"] = op
+		assert.NoError(t, p.Validate())
+	})
+	t.Run("a plain operation with query keys may not", func(t *testing.T) {
+		p := refPolicy()
+		p.Operations["observe"] = OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", QueryKeys: []string{"a"}, RetainResponse: true}
+		assert.Error(t, p.Validate())
+	})
 	t.Run("query_bind on a plain operation", func(t *testing.T) {
 		p := refPolicy()
 		p.Operations["observe"] = OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", QueryBind: map[string]string{"a": "resource_id"}}
