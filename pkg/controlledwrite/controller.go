@@ -55,6 +55,20 @@ type SendRequest struct {
 	Path    string
 	Headers map[string]string
 	Body    []byte
+	// Intent names what the host's send policy checks the request against: the pinned operation, the object (or logical
+	// target) it is about and that object's binding digest. It is the controller's, taken from the verified Decision and the
+	// operator's pin, never from a module.
+	Intent SendIntent
+}
+
+// SendIntent is the intent of one send as the host's send policy sees it.
+type SendIntent struct {
+	// Operation is the pinned operation name (the key of the operation in the send policy).
+	Operation string
+	// ResourceID is the object the write is about, or for a create the logical target.
+	ResourceID string
+	// BindingDigest is the pinned binding digest of that resource.
+	BindingDigest string
 }
 
 // SendResult is the provider's answer to a sent request.
@@ -288,6 +302,7 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 	res, sendErr := c.send(ctx, SendRequest{
 		Method: c.cfg.Target.Method, Path: path, Body: sendable.Bytes,
 		Headers: map[string]string{"if-match": dec.ETag, "content-type": "application/json"},
+		Intent:  SendIntent{Operation: c.cfg.Target.Operation, ResourceID: dec.Target.ResourceID, BindingDigest: c.cfg.Target.BindingDigest},
 	})
 	// 7. Proof record: every answer that is not a definite provider answer is uncertain, for good.
 	if reason := uncertainReason(res, sendErr); reason != "" {

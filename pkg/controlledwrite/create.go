@@ -188,6 +188,7 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 	}
 	res, sendErr := c.send(ctx, SendRequest{
 		Method: ct.Method, Path: ct.Path, Body: sendable.Bytes, Headers: map[string]string{"content-type": "application/json"},
+		Intent: SendIntent{Operation: ct.Operation, ResourceID: dec.LogicalTarget, BindingDigest: ct.BindingDigest},
 	})
 	if reason := uncertainReason(res, sendErr); reason != "" {
 		if err := cl.MarkUncertain(ref, reason); err != nil {

@@ -100,7 +100,7 @@ func (p *Provider) Observe() map[string]any {
 func (p *Provider) Send(_ context.Context, req controlledwrite.SendRequest) (controlledwrite.SendResult, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	cp := controlledwrite.SendRequest{Method: req.Method, Path: req.Path, Body: append([]byte(nil), req.Body...), Headers: map[string]string{}}
+	cp := controlledwrite.SendRequest{Method: req.Method, Path: req.Path, Body: append([]byte(nil), req.Body...), Headers: map[string]string{}, Intent: req.Intent}
 	for k, v := range req.Headers {
 		cp.Headers[k] = v
 	}

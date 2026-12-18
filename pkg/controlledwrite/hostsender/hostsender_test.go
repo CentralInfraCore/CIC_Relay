@@ -1,0 +1,247 @@
+package hostsender_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"centralrelay/pkg/approval"
+	"centralrelay/pkg/approvalid"
+	"centralrelay/pkg/approvalledger"
+	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/controlledwrite/hostsender"
+	"centralrelay/pkg/controlledwrite/synthetic"
+	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/hostsign/ociprofile"
+)
+
+const (
+	host    = "iaas.eu-frankfurt-1.oraclecloud.com"
+	digest  = "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+	keyRef  = "oci/default"
+	profile = "http-signature:oci:draft-cavage@1"
+)
+
+type fakeSigner struct{ calls int }
+
+func (s *fakeSigner) Sign(context.Context, []byte) (string, error) { s.calls++; return "c2ln", nil }
+
+// fakeDoer answers every request with status and records what it was asked.
+type fakeDoer struct {
+	mu     sync.Mutex
+	status int
+	err    error
+	seen   []*http.Request
+	bodies []string
+}
+
+func (d *fakeDoer) Do(r *http.Request) (*http.Response, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b, _ := io.ReadAll(r.Body)
+	d.seen = append(d.seen, r)
+	d.bodies = append(d.bodies, string(b))
+	if d.err != nil {
+		return nil, d.err
+	}
+	return &http.Response{StatusCode: d.status, Header: http.Header{"Etag": {"etag-9"}, "Opc-Request-Id": {"opc-9"}}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+}
+
+type rig struct {
+	s  *hostsender.Sender
+	sg *fakeSigner
+	d  *fakeDoer
+	e  *hostsign.Engine
+}
+
+func policy() hostsign.Policy {
+	return hostsign.Policy{
+		Hosts: []string{host},
+		Operations: map[string]hostsign.OperationPolicy{
+			"update-synthetic": {Methods: []string{"PUT"}, PathTemplate: synthetic.PathTemplate},
+			"create-synthetic": {Methods: []string{"POST"}, PathTemplate: "/synthetic/things", Collection: true},
+		},
+		Bindings:                map[string]string{synthetic.ResourceID: digest, "vcn-main": digest},
+		ResponseHeaderAllowlist: []string{"etag", "opc-request-id"},
+		Limits:                  hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 4096},
+	}
+}
+
+func newRig(t *testing.T, status int) *rig {
+	t.Helper()
+	r := &rig{sg: &fakeSigner{}, d: &fakeDoer{status: status}}
+	e, err := hostsign.NewEngine(hostsign.Config{
+		Policy: policy(), Profiles: []hostsign.Profile{ociprofile.New()},
+		Keys: func(ref string) (hostsign.Key, bool) {
+			return hostsign.Key{Signer: r.sg, KeyID: "ten/usr/fp"}, ref == keyRef
+		},
+		Egress:        func(m, h string, p int, path string) bool { return h == host && p == 443 },
+		Doer:          r.d,
+		Now:           func() time.Time { return time.Date(2026, 12, 12, 10, 30, 0, 0, time.UTC) },
+		ProfileDigest: digest, Realization: &hostsign.Realization{Host: host, BasePath: "/synthetic"},
+		Log: hostsign.NewLog(),
+	})
+	require.NoError(t, err)
+	r.e = e
+	r.s = &hostsender.Sender{Engine: e, Host: host, SigningProfile: profile, KeyRef: keyRef}
+	return r
+}
+
+func updateReq() controlledwrite.SendRequest {
+	return controlledwrite.SendRequest{Method: "PUT", Path: strings.Replace(synthetic.PathTemplate, controlledwrite.ResourcePlaceholder, synthetic.ResourceID, 1),
+		Headers: map[string]string{"if-match": "etag-1", "content-type": "application/json"}, Body: []byte(`{"labels":{}}`),
+		Intent: controlledwrite.SendIntent{Operation: "update-synthetic", ResourceID: synthetic.ResourceID, BindingDigest: digest}}
+}
+
+func TestUpdateAndCreateGoThroughTheEngine(t *testing.T) {
+	r := newRig(t, 200)
+	res, err := r.s.Send(context.Background(), updateReq())
+	require.NoError(t, err)
+	assert.Equal(t, controlledwrite.SendResult{Status: 200, ETag: "etag-9", OpcRequestID: "opc-9"}, res)
+	require.Len(t, r.d.seen, 1)
+	got := r.d.seen[0]
+	assert.Equal(t, "PUT", got.Method)
+	assert.Equal(t, "etag-1", got.Header.Get("If-Match"))
+	assert.NotEmpty(t, got.Header.Get("Authorization"), "the host signed it")
+	assert.Equal(t, `{"labels":{}}`, r.d.bodies[0])
+	assert.Equal(t, 1, r.sg.calls)
+	require.Len(t, r.e.Log().Records(), 1, "one interaction record, written by the engine")
+	assert.Equal(t, "allowed", r.e.Log().Records()[0].Decision)
+
+	c := controlledwrite.SendRequest{Method: "POST", Path: "/synthetic/things", Headers: map[string]string{"content-type": "application/json"}, Body: []byte(`{"a":1}`),
+		Intent: controlledwrite.SendIntent{Operation: "create-synthetic", ResourceID: "vcn-main", BindingDigest: digest}}
+	res, err = r.s.Send(context.Background(), c)
+	require.NoError(t, err)
+	assert.Equal(t, 200, res.Status)
+	assert.Equal(t, "POST", r.d.seen[1].Method)
+}
+
+// TestTheEnginesRefusalsAreNotBypassed: every check of the engine still applies, and a refusal reaches the controller as an error.
+func TestTheEnginesRefusalsAreNotBypassed(t *testing.T) {
+	cases := map[string]struct {
+		mut  func(*controlledwrite.SendRequest)
+		code string
+	}{
+		"a resource with no binding":                       {func(q *controlledwrite.SendRequest) { q.Intent.ResourceID = "ocid1.other" }, hostsign.CodePolicyTarget},
+		"a wrong binding digest":                           {func(q *controlledwrite.SendRequest) { q.Intent.BindingDigest = "sha256:" + strings.Repeat("0", 64) }, hostsign.CodePolicyBinding},
+		"the create operation named for an update request": {func(q *controlledwrite.SendRequest) { q.Intent.Operation = "create-synthetic" }, hostsign.CodePolicyMethod},
+		"a method the operation lacks":                     {func(q *controlledwrite.SendRequest) { q.Method = "DELETE" }, hostsign.CodePolicyMethod},
+		"an unknown operation":                             {func(q *controlledwrite.SendRequest) { q.Intent.Operation = "drop" }, hostsign.CodePolicyTarget},
+		"a path outside the realization":                   {func(q *controlledwrite.SendRequest) { q.Path = "/other/things/" + synthetic.ResourceID }, hostsign.CodeRealizationMismatch},
+		"a host-owned header":                              {func(q *controlledwrite.SendRequest) { q.Headers["authorization"] = "x" }, hostsign.CodeHeaderForbidden},
+		"a method-override header":                         {func(q *controlledwrite.SendRequest) { q.Headers["x-http-method-override"] = "DELETE" }, hostsign.CodeStepEffect},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, 200)
+			q := updateReq()
+			c.mut(&q)
+			_, err := r.s.Send(context.Background(), q)
+			var se *hostsender.Error
+			require.ErrorAs(t, err, &se)
+			assert.Equal(t, "denied", se.Outcome)
+			assert.Equal(t, c.code, se.Code)
+			assert.Zero(t, r.sg.calls, "nothing was signed")
+			assert.Empty(t, r.d.seen, "nothing was sent")
+			require.Len(t, r.e.Log().Records(), 1, "the refusal is recorded: it is the evidence that nothing left the host")
+			assert.Equal(t, "denied", r.e.Log().Records()[0].Decision)
+		})
+	}
+	t.Run("positive control", func(t *testing.T) {
+		_, err := newRig(t, 200).s.Send(context.Background(), updateReq())
+		require.NoError(t, err)
+	})
+	t.Run("a transport failure is an error, not an answer", func(t *testing.T) {
+		r := newRig(t, 200)
+		r.d.err = errors.New("reset")
+		_, err := r.s.Send(context.Background(), updateReq())
+		var se *hostsender.Error
+		require.ErrorAs(t, err, &se)
+		assert.Equal(t, "failed", se.Outcome)
+	})
+	t.Run("a request the engine does not accept as well formed is an error", func(t *testing.T) {
+		r := newRig(t, 200)
+		r.s.KeyRef = "NOT A KEY REF"
+		_, err := r.s.Send(context.Background(), updateReq())
+		var se *hostsender.Error
+		require.ErrorAs(t, err, &se)
+		assert.Equal(t, "invalid", se.Outcome)
+		assert.Equal(t, hostsign.CodeRequestInvalid, se.Code)
+		assert.Empty(t, r.d.seen)
+		assert.Contains(t, se.Error(), "invalid")
+	})
+	t.Run("no engine", func(t *testing.T) {
+		_, err := (&hostsender.Sender{}).Send(context.Background(), updateReq())
+		assert.Error(t, err)
+	})
+}
+
+// TestControllerThroughTheEngine: the controller's whole sequence with the engine as its Sender, on the synthetic update scenario.
+func TestControllerThroughTheEngine(t *testing.T) {
+	w := synthetic.NewWorld(t)
+	w.MustAdmit(w.BundleJSON(5, nil, -1))
+	p := synthetic.NewProvider()
+	a, _, _ := synthetic.PinnedContract(t, synthetic.ContractDoc())
+	sc := synthetic.NewScenario(w, p, a)
+	sc.Target.BindingDigest = digest
+	sc.Decision["target"] = map[string]any{"operation": sc.Target.Operation, "resource_id": synthetic.ResourceID, "binding_digest": digest}
+	sc.SignDecision()
+	led, err := approvalledger.Open(t.TempDir())
+	require.NoError(t, err)
+	defer led.Close()
+	r := newRig(t, 200)
+	pol := policy()
+	pol.Operations[sc.Target.Operation] = pol.Operations["update-synthetic"]
+	e, err := hostsign.NewEngine(hostsign.Config{Policy: pol, Profiles: []hostsign.Profile{ociprofile.New()},
+		Keys:   func(ref string) (hostsign.Key, bool) { return hostsign.Key{Signer: r.sg, KeyID: "k"}, ref == keyRef },
+		Egress: func(string, string, int, string) bool { return true }, Doer: r.d, ProfileDigest: digest,
+		Realization: &hostsign.Realization{Host: host, BasePath: "/synthetic"}, Log: hostsign.NewLog()})
+	require.NoError(t, err)
+	c, err := controlledwrite.New(controlledwrite.Config{Contract: a, Ledger: led, Target: sc.Target, View: w.View, Now: func() time.Time { return w.Now },
+		Sender: &hostsender.Sender{Engine: e, Host: host, SigningProfile: profile, KeyRef: keyRef}})
+	require.NoError(t, err)
+	out, err := c.Execute(context.Background(), sc.Input)
+	require.NoError(t, err)
+	require.True(t, out.Succeeded(), "%+v", out)
+	assert.Equal(t, 1, len(r.d.seen))
+	assert.Equal(t, "etag-9", out.Record.ETag)
+	st, _ := led.State(out.Record.ApprovalDigest)
+	assert.Equal(t, approvalledger.StateCompleted, st)
+	require.Len(t, e.Log().Records(), 1)
+
+	// a policy that does not list the object: the engine refuses, the controller records UNCERTAIN, never retries
+	sc2 := synthetic.NewScenario(w, p, a)
+	sc2.ApprovalNonce = "nonce-second-0123456789"
+	sc2.Target.BindingDigest = digest
+	sc2.Decision["target"] = map[string]any{"operation": sc2.Target.Operation, "resource_id": synthetic.ResourceID, "binding_digest": digest}
+	sc2.SignDecision()
+	pol2 := pol
+	pol2.Bindings = map[string]string{"ocid-unrelated": digest}
+	e2, err := hostsign.NewEngine(hostsign.Config{Policy: pol2, Profiles: []hostsign.Profile{ociprofile.New()},
+		Keys:   func(ref string) (hostsign.Key, bool) { return hostsign.Key{Signer: r.sg, KeyID: "k"}, true },
+		Egress: func(string, string, int, string) bool { return true }, Doer: r.d, ProfileDigest: digest,
+		Realization: &hostsign.Realization{Host: host, BasePath: "/synthetic"}, Log: hostsign.NewLog()})
+	require.NoError(t, err)
+	led2, err := approvalledger.Open(t.TempDir())
+	require.NoError(t, err)
+	defer led2.Close()
+	c2, err := controlledwrite.New(controlledwrite.Config{Contract: a, Ledger: led2, Target: sc2.Target, View: w.View, Now: func() time.Time { return w.Now },
+		Sender: &hostsender.Sender{Engine: e2, Host: host, SigningProfile: profile, KeyRef: keyRef}})
+	require.NoError(t, err)
+	seenBefore := len(r.d.seen)
+	out2, err := c2.Execute(context.Background(), sc2.Input)
+	require.NoError(t, err)
+	assert.Equal(t, controlledwrite.StateUncertain, out2.State)
+	assert.Equal(t, seenBefore, len(r.d.seen), "the refused request never left the host")
+	assert.Equal(t, "denied", e2.Log().Records()[0].Decision)
+	_ = approval.KindDecision
+	_ = approvalid.CodeTargetBusy
+}

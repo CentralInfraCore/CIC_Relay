@@ -36,6 +36,7 @@ func TestHappyPathEndToEnd(t *testing.T) {
 	require.Len(t, e.p.Calls, 1)
 	sent := e.p.Calls[0]
 	assert.Equal(t, "PUT", sent.Method)
+	assert.Equal(t, controlledwrite.SendIntent{Operation: "update-synthetic", ResourceID: "thing-1", BindingDigest: e.sc.Target.BindingDigest}, sent.Intent)
 	assert.Equal(t, "/synthetic/things/thing-1", sent.Path)
 	assert.Equal(t, map[string]string{"if-match": "etag-1", "content-type": "application/json"}, sent.Headers, "the host's headers, not the module's")
 	want := `{"labels":{"env":"prod","extra":"x","stamp":"t1","team":"net"}}`
