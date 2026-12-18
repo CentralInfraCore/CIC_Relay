@@ -86,7 +86,7 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		if _, has := m["creates"]; has && !e.creates {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: creates is present but not true", n)
 		}
-		if st != "RESOLVED" && (e.outcome != "" || e.evidence != "" || e.resolution != "" || e.resolver != "") {
+		if st != "RESOLVED" && (e.outcome != "" || e.resolution != "" || e.resolver != "") || st != "RESOLVED" && st != "REFUSED" && e.evidence != "" {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: resolution members on a state that is not RESOLVED", n)
 		}
 		if st != "RESERVED" && e.creates {
@@ -129,6 +129,15 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			} else if creates[e.approval] && e.status >= 200 && e.status < 300 {
 				occupied[e.target] = e.approval
 			}
+		case "REFUSED":
+			if state[e.approval] != "RESERVED" {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a refusal for an approval that is not reserved", n)
+			}
+			if e.reason == "" || !approvalid.ValidDigest(e.evidence) || e.status != 0 || e.etag != "" || e.opc != "" {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a refusal needs exactly a code and the digest of the interaction record", n)
+			}
+			state[e.approval] = st
+			delete(busy, e.target)
 		case "RESOLVED":
 			if state[e.approval] != "UNCERTAIN" || blocked[e.target] != e.approval {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a resolution for an approval that is not UNCERTAIN", n)

@@ -7,9 +7,11 @@
 // controller has passed Authorization, Binding, Derivation, Enforcement and Reservation before it calls the Sender, and that is
 // the authorization a step authority stands for. A module cannot reach this function and cannot set the authority itself.
 //
-// An answer other than a completed one is an error, so the controller records the write as UNCERTAIN, whatever the reason: a
-// denied request did not leave the host, but the ledger has already consumed the Approval and the controller never retries.
-// The engine's denied interaction record is the evidence a resolution of that write rests on.
+// An answer other than a completed one is an error. When the engine itself says that every step that decided the answer ran
+// before the request was handed to the transport (HandleWithPhase) and the host wrote an interaction record, the error also
+// proves that nothing was sent (NotSent), and the controller records a refusal: the target is free and nothing needs resolving.
+// Every other error, a transport failure or an answer after the transport above all, leaves the outcome unknown and the controller
+// records it UNCERTAIN. The code of an answer is never the proof: EGRESS_BLOCKED is raised on both sides of the transport.
 package hostsender
 
 import (
@@ -37,14 +39,26 @@ type Sender struct {
 
 // Error is the error of a send that did not complete.
 type Error struct {
-	// Outcome is "denied" (the host refused before signing), "failed" (admitted, did not complete) or "invalid".
+	// Outcome is "denied" (the host refused), "failed" (admitted, did not complete) or "invalid".
 	Outcome string
 	// Code is the engine's code for it.
 	Code string
+	// Interaction is the digest of the host's interaction record of the answer; empty when there is none.
+	Interaction string
+	// BeforeTransport is true when the engine reports that the request was never handed to the transport.
+	BeforeTransport bool
 }
 
 // Error renders the outcome and the code.
 func (e *Error) Error() string { return fmt.Sprintf("send %s: %s", e.Outcome, e.Code) }
+
+// NotSent implements controlledwrite.NotSentError: true only for an answer the engine made before the transport and recorded.
+func (e *Error) NotSent() (string, string, bool) {
+	if e.BeforeTransport && e.Interaction != "" && (e.Outcome == "denied" || e.Outcome == "failed") {
+		return e.Code, e.Interaction, true
+	}
+	return "", "", false
+}
 
 // wireBody is the body member of a send request.
 type wireBody struct {
@@ -88,7 +102,7 @@ func (s *Sender) Send(ctx context.Context, req controlledwrite.SendRequest) (con
 	}
 	ctx = hostsign.WithStepAuthority(ctx, hostsign.StepAuthority{
 		Operation: req.Intent.Operation, Effect: hostsign.EffectExternalWrite, HostBoundary: hostsign.BoundarySignSend})
-	out := s.Engine.Handle(ctx, raw)
+	out, reached := s.Engine.HandleWithPhase(ctx, raw)
 	var resp hostsign.Response
 	if err := json.Unmarshal(out, &resp); err != nil || resp.Outcome == "" {
 		var inv hostsign.InvalidResponse
@@ -99,9 +113,9 @@ func (s *Sender) Send(ctx context.Context, req controlledwrite.SendRequest) (con
 	case resp.Outcome == "completed" && resp.HTTP != nil:
 		return controlledwrite.SendResult{Status: resp.HTTP.Status, ETag: resp.HTTP.Headers["etag"], OpcRequestID: resp.HTTP.Headers["opc-request-id"]}, nil
 	case resp.Denial != nil:
-		return controlledwrite.SendResult{}, &Error{Outcome: "denied", Code: resp.Denial.Code}
+		return controlledwrite.SendResult{}, &Error{Outcome: "denied", Code: resp.Denial.Code, Interaction: resp.InteractionDigest, BeforeTransport: !reached}
 	case resp.Failure != nil:
-		return controlledwrite.SendResult{}, &Error{Outcome: "failed", Code: resp.Failure.Code}
+		return controlledwrite.SendResult{}, &Error{Outcome: "failed", Code: resp.Failure.Code, Interaction: resp.InteractionDigest, BeforeTransport: !reached}
 	}
 	return controlledwrite.SendResult{}, &Error{Outcome: resp.Outcome}
 }

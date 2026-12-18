@@ -2,6 +2,7 @@ package controlledwrite
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -22,6 +23,9 @@ const (
 	StateCompleted = approvalledger.StateCompleted
 	// StateUncertain marks a write that may or may not have taken effect; its Approval is consumed for good.
 	StateUncertain = approvalledger.StateUncertain
+	// StateRefused marks a write the host refused before anything was handed to the transport: nothing happened, the Approval is
+	// consumed for good and the target is free.
+	StateRefused = approvalledger.StateRefused
 )
 
 // Target is the operator-pinned description of the one write the controller may perform. Nothing in it comes from a Decision
@@ -76,6 +80,37 @@ type SendResult struct {
 	Status       int
 	ETag         string
 	OpcRequestID string
+}
+
+// NotSentError is implemented by a Sender error that carries the sender's own proof that the request was not handed to the
+// transport: the refusal was decided before it, and the host recorded it. The code alone is not that proof (a code may be raised
+// on either side of the transport); only a sender that knows its own control flow may say so. Any other error leaves the outcome unknown.
+type NotSentError interface {
+	error
+	// NotSent returns the refusal code and the digest of the host's interaction record of the refusal, and true only when the
+	// request was never handed to the transport.
+	NotSent() (code, interactionDigest string, ok bool)
+}
+
+// RefusalLedger is a Ledger that can record a refusal before the transport. A Ledger without it records such a refusal as UNCERTAIN.
+type RefusalLedger interface {
+	// MarkRefused records the refusal of a RESERVED ref.
+	MarkRefused(ref approvalid.Ref, code, interactionDigest string) error
+}
+
+// refusedBeforeSend returns the code and interaction digest of a send error that is proven to have happened before the transport,
+// when the ledger can record it.
+func refusedBeforeSend(l Ledger, err error) (RefusalLedger, string, string, bool) {
+	var ns NotSentError
+	rl, ok := l.(RefusalLedger)
+	if !ok || !errors.As(err, &ns) {
+		return nil, "", "", false
+	}
+	code, digest, proven := ns.NotSent()
+	if !proven || code == "" || !approvalid.ValidDigest(digest) {
+		return nil, "", "", false
+	}
+	return rl, code, digest, true
 }
 
 // Sender signs and sends one request. A nil error means an answer was received and Status is it; any error means the outcome
@@ -304,7 +339,15 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 		Headers: map[string]string{"if-match": dec.ETag, "content-type": "application/json"},
 		Intent:  SendIntent{Operation: c.cfg.Target.Operation, ResourceID: dec.Target.ResourceID, BindingDigest: c.cfg.Target.BindingDigest},
 	})
-	// 7. Proof record: every answer that is not a definite provider answer is uncertain, for good.
+	// 7. Proof record. A refusal the sender proves was made before the transport is a refusal, not an unknown outcome; every other
+	// answer that is not a definite provider answer is uncertain, for good.
+	if rl, code, digest, ok := refusedBeforeSend(c.cfg.Ledger, sendErr); ok {
+		if err := rl.MarkRefused(ref, code, digest); err != nil {
+			return &Outcome{State: StateUncertain, Reason: "the ledger could not record the refusal", Record: rec}, fromLedger(StageRecord, err)
+		}
+		rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
+		return &Outcome{State: StateRefused, Reason: code, Record: rec}, nil
+	}
 	if reason := uncertainReason(res, sendErr); reason != "" {
 		if err := c.cfg.Ledger.MarkUncertain(ref, reason); err != nil {
 			return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, fromLedger(StageRecord, err)

@@ -178,6 +178,34 @@ func TestTheEnginesRefusalsAreNotBypassed(t *testing.T) {
 		assert.Empty(t, r.d.seen)
 		assert.Contains(t, se.Error(), "invalid")
 	})
+	t.Run("an engine answer after the transport is never proof of a refusal, whatever its code", func(t *testing.T) {
+		r := newRig(t, 200)
+		r.d.err = errors.New("reset")
+		_, err := r.s.Send(context.Background(), updateReq())
+		var se *hostsender.Error
+		require.ErrorAs(t, err, &se)
+		_, _, ok := se.NotSent()
+		assert.False(t, ok)
+		rb := newRig(t, 200)
+		rb.d.err = hostsign.ErrEgressBlockedAddr
+		_, err = rb.s.Send(context.Background(), updateReq())
+		require.ErrorAs(t, err, &se)
+		assert.Equal(t, "denied", se.Outcome, "the engine denies it ...")
+		assert.Equal(t, hostsign.CodeEgressBlocked, se.Code)
+		_, _, ok = se.NotSent()
+		assert.False(t, ok, "... but it came from the transport, so it proves nothing")
+		r2 := newRig(t, 200)
+		q := updateReq()
+		q.Intent.ResourceID = "ocid1.other"
+		_, err = r2.s.Send(context.Background(), q)
+		require.ErrorAs(t, err, &se)
+		code, dg, ok := se.NotSent()
+		assert.True(t, ok)
+		assert.Equal(t, hostsign.CodePolicyTarget, code)
+		want, derr := hostsign.RecordDigest(r2.e.Log().Records()[0])
+		require.NoError(t, derr)
+		assert.Equal(t, want, dg, "the digest names the engine's own interaction record")
+	})
 	t.Run("no engine", func(t *testing.T) {
 		_, err := (&hostsender.Sender{}).Send(context.Background(), updateReq())
 		assert.Error(t, err)
@@ -239,9 +267,36 @@ func TestControllerThroughTheEngine(t *testing.T) {
 	seenBefore := len(r.d.seen)
 	out2, err := c2.Execute(context.Background(), sc2.Input)
 	require.NoError(t, err)
-	assert.Equal(t, controlledwrite.StateUncertain, out2.State)
+	assert.Equal(t, controlledwrite.StateRefused, out2.State, "refused before the transport: nothing happened")
 	assert.Equal(t, seenBefore, len(r.d.seen), "the refused request never left the host")
 	assert.Equal(t, "denied", e2.Log().Records()[0].Decision)
+	st2, _ := led2.State(out2.Record.ApprovalDigest)
+	assert.Equal(t, approvalledger.StateRefused, st2)
+	assert.Equal(t, approvalledger.StateRefused, st2, "the Approval is consumed")
+
+	// a failure AFTER the transport was reached leaves the outcome unknown: UNCERTAIN, never a refusal
+	sc3 := synthetic.NewScenario(w, p, a)
+	sc3.ApprovalNonce = "nonce-third-01234567890"
+	sc3.Target.BindingDigest = digest
+	sc3.Decision["target"] = map[string]any{"operation": sc3.Target.Operation, "resource_id": synthetic.ResourceID, "binding_digest": digest}
+	sc3.SignDecision()
+	led3, err := approvalledger.Open(t.TempDir())
+	require.NoError(t, err)
+	defer led3.Close()
+	r3 := newRig(t, 200)
+	r3.d.err = errors.New("connection reset")
+	e3, err := hostsign.NewEngine(hostsign.Config{Policy: pol, Profiles: []hostsign.Profile{ociprofile.New()},
+		Keys:   func(ref string) (hostsign.Key, bool) { return hostsign.Key{Signer: r3.sg, KeyID: "k"}, true },
+		Egress: func(string, string, int, string) bool { return true }, Doer: r3.d, ProfileDigest: digest,
+		Realization: &hostsign.Realization{Host: host, BasePath: "/synthetic"}, Log: hostsign.NewLog()})
+	require.NoError(t, err)
+	c3, err := controlledwrite.New(controlledwrite.Config{Contract: a, Ledger: led3, Target: sc3.Target, View: w.View, Now: func() time.Time { return w.Now },
+		Sender: &hostsender.Sender{Engine: e3, Host: host, SigningProfile: profile, KeyRef: keyRef}})
+	require.NoError(t, err)
+	out3, err := c3.Execute(context.Background(), sc3.Input)
+	require.NoError(t, err)
+	assert.Equal(t, controlledwrite.StateUncertain, out3.State)
+	assert.Equal(t, 1, len(r3.d.seen), "the request was handed to the transport")
 	_ = approval.KindDecision
 	_ = approvalid.CodeTargetBusy
 }

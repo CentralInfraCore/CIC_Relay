@@ -290,6 +290,22 @@ func parse(raw []byte) (*wireRequest, []byte, error) {
 // Nothing is signed or sent before the policy steps have passed. Every well-formed request,
 // refused or not, gets exactly one interaction record.
 func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
+	var reached bool
+	return e.handle(ctx, raw, &reached)
+}
+
+// HandleWithPhase is Handle that also says whether the request was handed to the transport. The second result is false exactly
+// when every step that decided the answer ran before the transport's Do was called: a refusal at any earlier step, whatever its
+// code. It is the engine's own statement about its own control flow, so it holds for a code that is used both before and after
+// the transport (EGRESS_BLOCKED is); the code of an answer alone does not say it. A caller that treats a refusal as proof that
+// nothing was sent must use this and not the code.
+func (e *Engine) HandleWithPhase(ctx context.Context, raw []byte) (out []byte, reachedTransport bool) {
+	out = e.handle(ctx, raw, &reachedTransport)
+	return out, reachedTransport
+}
+
+// handle is the body of Handle; *reached is set to true at the moment the request is handed to the transport.
+func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	if len(raw) > 2*e.cfg.Policy.Limits.MaxRequestBytes+(64<<10) {
 		return invalid("request too large")
 	}
@@ -426,6 +442,7 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 		httpReq.Header.Set(k, v)
 	}
 	httpReq.Header.Set("authorization", prep.Authorize(key.KeyID, sig))
+	*reached = true
 	resp, err := e.cfg.Doer.Do(httpReq)
 	if err != nil {
 		switch {

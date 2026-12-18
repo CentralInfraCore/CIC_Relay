@@ -190,6 +190,13 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 		Method: ct.Method, Path: ct.Path, Body: sendable.Bytes, Headers: map[string]string{"content-type": "application/json"},
 		Intent: SendIntent{Operation: ct.Operation, ResourceID: dec.LogicalTarget, BindingDigest: ct.BindingDigest},
 	})
+	if rl, code, digest, ok := refusedBeforeSend(cl, sendErr); ok {
+		if err := rl.MarkRefused(ref, code, digest); err != nil {
+			return &Outcome{State: StateUncertain, Reason: "the ledger could not record the refusal", Record: rec}, info, fromLedger(StageRecord, err)
+		}
+		rec.LedgerSeq, rec.LedgerHead = cl.Head()
+		return &Outcome{State: StateRefused, Reason: code, Record: rec}, info, nil
+	}
 	if reason := uncertainReason(res, sendErr); reason != "" {
 		if err := cl.MarkUncertain(ref, reason); err != nil {
 			return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, info, fromLedger(StageRecord, err)

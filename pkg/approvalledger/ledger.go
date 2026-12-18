@@ -36,6 +36,12 @@ const (
 	StateCompleted = "COMPLETED"
 	// StateUncertain marks an entry whose outcome is unknown; it is never converted back to unused.
 	StateUncertain = "UNCERTAIN"
+	// StateRefused marks a RESERVED approval whose request the host refused before anything was handed to the transport. The
+	// approval stays consumed (one consumption ever); the target is free, because nothing happened, and no resolution is
+	// needed. The entry names the refusal code and the digest of the host's interaction record that shows it. That the refusal
+	// really came before the transport is the caller's claim, made from the engine's own statement of its control flow; the
+	// ledger records it and does not judge it.
+	StateRefused = "REFUSED"
 	// StateResolved is the state of an UNCERTAIN approval after a resolution entry. The approval stays consumed: it is
 	// never reserved again. Only the target is affected, according to the outcome.
 	StateResolved = "RESOLVED"
@@ -216,7 +222,10 @@ func verify(raw []byte) (*view, error) {
 // apply checks the entry against the state machine and updates the indexes.
 func (v *view) apply(e entry, ref approvalid.Ref) error {
 	cur := v.byApproval[e.ApprovalDigest]
-	if e.State != StateResolved && (e.Outcome != "" || e.EvidenceDigest != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
+	if e.State != StateResolved && e.State != StateRefused && e.EvidenceDigest != "" {
+		return errors.New("only a RESOLVED or REFUSED entry carries an evidence digest")
+	}
+	if e.State != StateResolved && (e.Outcome != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
 		return errors.New("only a RESOLVED entry carries resolution fields")
 	}
 	if e.State != StateReserved && e.Creates {
@@ -266,6 +275,19 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		} else if cur.creates && e.Status >= 200 && e.Status < 300 {
 			v.occupied[e.Target] = e.ApprovalDigest
 		}
+	case StateRefused:
+		if e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason == "" || len(e.Reason) > maxField || !approvalid.ValidDigest(e.EvidenceDigest) ||
+			e.Outcome != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "" {
+			return errors.New("a REFUSED entry needs exactly a reason and the digest of the interaction record")
+		}
+		if cur == nil || cur.state != StateReserved {
+			return errors.New("refusal for an approval that is not RESERVED")
+		}
+		if cur.ref != ref {
+			return errors.New("refusal does not match the reserved ref")
+		}
+		cur.state = StateRefused
+		delete(v.busy, e.Target)
 	case StateResolved:
 		if e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason != "" {
 			return errors.New("a RESOLVED entry carries outcome fields of another state")
@@ -695,6 +717,17 @@ func (l *Ledger) Complete(ref approvalid.Ref, status int, etag, opcRequestID str
 		return refuse(approvalid.CodeBadRef, "the outcome is malformed")
 	}
 	return l.transition(ref, entry{State: StateCompleted, Status: status, ETag: etag, OPCRequestID: opcRequestID})
+}
+
+// MarkRefused records that the host refused the write of a RESERVED approval before anything was handed to the transport,
+// exactly once. code is the host's refusal code and interactionDigest the digest of its interaction record. The approval is
+// consumed for good; the target is free and needs no resolution. Use it only for a refusal the engine itself reports as made
+// before the transport; every other end of a write that did not complete is MarkUncertain.
+func (l *Ledger) MarkRefused(ref approvalid.Ref, code, interactionDigest string) error {
+	if code == "" || len(code) > maxField || !utf8.ValidString(code) || !approvalid.ValidDigest(interactionDigest) {
+		return refuse(approvalid.CodeBadRef, "the refusal is malformed")
+	}
+	return l.transition(ref, entry{State: StateRefused, Reason: code, EvidenceDigest: interactionDigest})
 }
 
 // MarkUncertain records that the outcome of the write is not known, for a RESERVED approval, exactly once. The approval

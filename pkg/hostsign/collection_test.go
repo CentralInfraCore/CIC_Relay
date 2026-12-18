@@ -1,6 +1,9 @@
 package hostsign
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -131,4 +134,65 @@ func TestCollectionThroughTheEngine(t *testing.T) {
 	assert.Equal(t, "denied", resp.Outcome)
 	assert.Equal(t, CodePolicyPath, resp.Denial.Code)
 	r2.assertNothingLeft(t)
+}
+
+// TestHandleWithPhaseSaysWhetherTheTransportWasReached: the second result is the engine's own statement about its control flow.
+// EGRESS_BLOCKED is raised both before the transport (the manifest check) and after it (a blocked destination address), so the
+// code alone is not the proof; the flag is.
+func TestHandleWithPhaseSaysWhetherTheTransportWasReached(t *testing.T) {
+	handle := func(r *rig, req map[string]any) (Response, bool) {
+		raw, err := json.Marshal(req)
+		require.NoError(t, err)
+		out, reached := r.e.HandleWithPhase(stepFor(context.Background(), raw), raw)
+		var resp Response
+		require.NoError(t, json.Unmarshal(out, &resp), string(out))
+		return resp, reached
+	}
+	t.Run("completed: reached", func(t *testing.T) {
+		r := newRig(t, nil)
+		resp, reached := handle(r, baseReq())
+		assert.Equal(t, "completed", resp.Outcome)
+		assert.True(t, reached)
+		assert.Equal(t, 1, r.dc.calls)
+	})
+	t.Run("policy refusal: not reached", func(t *testing.T) {
+		r := newRig(t, nil)
+		req := baseReq()
+		sub(req, "intent")["binding_digest"] = digOther
+		resp, reached := handle(r, req)
+		assert.Equal(t, "denied", resp.Outcome)
+		assert.False(t, reached)
+		r.assertNothingLeft(t)
+	})
+	t.Run("egress refused by the manifest: not reached", func(t *testing.T) {
+		r := newRig(t, func(c *Config) { c.Egress = func(string, string, int, string) bool { return false } })
+		resp, reached := handle(r, baseReq())
+		require.NotNil(t, resp.Denial)
+		assert.Equal(t, CodeEgressBlocked, resp.Denial.Code)
+		assert.False(t, reached)
+		r.assertNothingLeft(t)
+	})
+	t.Run("a transport failure: reached", func(t *testing.T) {
+		r := newRig(t, nil)
+		r.dc.err = errors.New("reset")
+		resp, reached := handle(r, baseReq())
+		assert.Equal(t, "failed", resp.Outcome)
+		assert.True(t, reached)
+	})
+	t.Run("the same code after the transport: reached", func(t *testing.T) {
+		r := newRig(t, nil)
+		r.dc.err = ErrEgressBlockedAddr
+		resp, reached := handle(r, baseReq())
+		require.NotNil(t, resp.Denial, "%+v", resp)
+		assert.Equal(t, CodeEgressBlocked, resp.Denial.Code)
+		assert.True(t, reached, "an EGRESS_BLOCKED after the transport was called is not a proof that nothing was sent")
+	})
+	t.Run("Handle agrees with HandleWithPhase", func(t *testing.T) {
+		r := newRig(t, nil)
+		raw, _ := json.Marshal(baseReq())
+		a := r.e.Handle(stepFor(context.Background(), raw), raw)
+		var resp Response
+		require.NoError(t, json.Unmarshal(a, &resp))
+		assert.Equal(t, "completed", resp.Outcome)
+	})
 }

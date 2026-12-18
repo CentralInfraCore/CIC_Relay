@@ -219,3 +219,55 @@ func TestResolutionIsCorruptionChecked(t *testing.T) {
 		l2.Close()
 	})
 }
+
+// TestRefusedFreesTheTargetAndConsumesTheApproval: a write the host refused before the transport is not uncertain. The
+// Approval is consumed for good, the target is free at once, and nothing needs resolving.
+func TestRefusedFreesTheTargetAndConsumesTheApproval(t *testing.T) {
+	for _, create := range []bool{true, false} {
+		l, dir := openDir(t)
+		r := mkref("a", "op|t")
+		if create {
+			wantCode(t, l.ReserveCreate(context.Background(), r), "")
+		} else {
+			wantCode(t, l.Reserve(context.Background(), r), "")
+		}
+		wantCode(t, l.MarkRefused(r, "POLICY_BINDING", dg("interaction")), "")
+		if s, _ := l.State(r.ApprovalDigest); s != StateRefused {
+			t.Fatal(s)
+		}
+		wantCode(t, l.Reserve(context.Background(), r), approvalid.CodeAlreadyConsumed)             // the Approval is not reusable
+		wantCode(t, l.MarkUncertain(r, "late"), approvalid.CodeAlreadyConsumed)                     // and no other end follows
+		wantCode(t, l.Resolve(r, resolution(OutcomeNotEffected, "a")), approvalid.CodeNotUncertain) // nothing to resolve
+		wantCode(t, l.ReserveCreate(context.Background(), mkref("b", "op|t")), "")                  // the target is free: nothing happened
+		l.Close()
+		l2, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s, _ := l2.State(r.ApprovalDigest); s != StateRefused {
+			t.Fatal("a restart changed the state: ", s)
+		}
+		wantCode(t, l2.Reserve(context.Background(), r), approvalid.CodeAlreadyConsumed)
+		l2.Close()
+	}
+}
+
+func TestRefusedRefusals(t *testing.T) {
+	l, _ := openDir(t)
+	free := mkref("f", "op|f")
+	wantCode(t, l.Reserve(context.Background(), mkref("r", "op|r")), "") // reserved, so only the malformed refusal itself can fail
+	for name, f := range map[string]func() error{
+		"not reserved":          func() error { return l.MarkRefused(free, "C", dg("i")) },
+		"empty code":            func() error { return l.MarkRefused(mkref("r", "op|r"), "", dg("i")) },
+		"malformed interaction": func() error { return l.MarkRefused(mkref("r", "op|r"), "C", "x") },
+	} {
+		if err := f(); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+	wantCode(t, l.MarkRefused(mkref("r", "op|r"), "C", dg("i")), "") // positive control after the refusals
+	done := mkref("d", "op|d")
+	wantCode(t, l.Reserve(context.Background(), done), "")
+	wantCode(t, l.Complete(done, 200, "e", "o"), "")
+	wantCode(t, l.MarkRefused(done, "C", dg("i")), approvalid.CodeAlreadyConsumed)
+}

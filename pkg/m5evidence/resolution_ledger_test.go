@@ -19,6 +19,7 @@ var (
 	reservedPrior  = pl(ledgerLine{State: "RESERVED"})
 	createdPrior   = pl(ledgerLine{State: "RESERVED", Creates: true})
 	uncertainPrior = pl(ledgerLine{State: "UNCERTAIN", Reason: "timeout"})
+	refusedPrior   = pl(ledgerLine{State: "REFUSED", Reason: "POLICY_BINDING", Evidence: hx("4")})
 	resolvedPrior  = pl(ledgerLine{State: "RESOLVED", Outcome: "NOT_EFFECTED", Evidence: hx("1"), Document: hx("2"), Resolver: hx("3")})
 )
 
@@ -51,11 +52,20 @@ func TestLedgerResolution(t *testing.T) {
 		s.prior = []ledgerLine{createdPrior, uncertainPrior, with(resolvedPrior, func(l *ledgerLine) { l.Outcome = "EFFECTED" })}
 		need(t, build(t, s).check(), approvalid.CodeLedgerCorrupt)
 	})
+	t.Run("a write refused before the transport frees the target", func(t *testing.T) {
+		s := newSpec()
+		s.prior = []ledgerLine{reservedPrior, refusedPrior}
+		accept(t, build(t, s).check())
+	})
 	cases := []struct {
 		name  string
 		prior []ledgerLine
 		want  string
 	}{
+		{"a refusal without the interaction digest", []ledgerLine{reservedPrior, with(refusedPrior, func(l *ledgerLine) { l.Evidence = "" })}, approvalid.CodeLedgerCorrupt},
+		{"a refusal without a code", []ledgerLine{reservedPrior, with(refusedPrior, func(l *ledgerLine) { l.Reason = "" })}, approvalid.CodeLedgerCorrupt},
+		{"a refusal for an approval that is not reserved", []ledgerLine{refusedPrior}, approvalid.CodeLedgerCorrupt},
+		{"a refusal that carries an outcome", []ledgerLine{reservedPrior, with(refusedPrior, func(l *ledgerLine) { l.Outcome = "EFFECTED" })}, approvalid.CodeLedgerCorrupt},
 		{"this execution reserved a target an unresolved UNCERTAIN write holds", []ledgerLine{reservedPrior, uncertainPrior}, approvalid.CodeLedgerCorrupt},
 		{"a resolution with an unknown outcome", []ledgerLine{reservedPrior, uncertainPrior, with(resolvedPrior, func(l *ledgerLine) { l.Outcome = "MAYBE" })}, approvalid.CodeLedgerCorrupt},
 		{"a resolution without an evidence digest", []ledgerLine{reservedPrior, uncertainPrior, with(resolvedPrior, func(l *ledgerLine) { l.Evidence = "" })}, approvalid.CodeLedgerCorrupt},
