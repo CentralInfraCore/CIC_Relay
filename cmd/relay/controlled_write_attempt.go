@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"centralrelay/core/cabinet"
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/m5evidence/pkgwriter"
 )
 
 // An uncertain write has no write-evidence package: the outcome is unknown and nothing is proven of the provider's side. What the
@@ -29,16 +31,18 @@ const attemptDirPrefix = "attempt-"
 
 // attemptDoc is the attempt record: the digests of the files kept beside it, and the host's own account of the attempt.
 type attemptDoc struct {
-	Kind           string            `json:"kind"`
-	ApprovalDigest string            `json:"approval_digest"`
-	DecisionDigest string            `json:"decision_digest"`
-	Reason         string            `json:"reason"`
-	Method         string            `json:"method"`
-	Path           string            `json:"path"`
-	RequestBody    string            `json:"request_body_sha256"`
-	ScopeID        string            `json:"scope_id"`
-	LogicalTarget  string            `json:"logical_target"`
-	Files          map[string]string `json:"files"`
+	Kind           string `json:"kind"`
+	ApprovalDigest string `json:"approval_digest"`
+	DecisionDigest string `json:"decision_digest"`
+	Reason         string `json:"reason"`
+	Method         string `json:"method"`
+	Path           string `json:"path"`
+	RequestBody    string `json:"request_body_sha256"`
+	ScopeID        string `json:"scope_id"`
+	LogicalTarget  string `json:"logical_target"`
+	// AuthorizedAt is the instant the Approval was judged at, RFC 3339 UTC with whole seconds.
+	AuthorizedAt string            `json:"authorized_at"`
+	Files        map[string]string `json:"files"`
 	// Module is the authority the write was made under: the admitted module, its envelope and profile, and the operation.
 	Module *cabinet.OperationGrant `json:"module,omitempty"`
 }
@@ -64,8 +68,8 @@ func (wf *writeFiles) writeAttempt(out *controlledwrite.Outcome, in controlledwr
 	if out == nil || info == nil || out.Sent == nil {
 		return &attemptReport{Error: "the attempt is not complete: nothing was handed to the sender, or its bytes are unknown"}
 	}
-	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "scs.json": in.SCSRaw, "absence.json": absence, "sent_body.bin": out.Sent}
-	doc := attemptDoc{Kind: attemptKind, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest, Reason: out.Reason, Method: out.Record.Method,
+	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "scs.json": in.SCSRaw, "absence.json": absence, "sent_body.bin": out.Sent, "contract.json": wf.contract}
+	doc := attemptDoc{AuthorizedAt: wf.now().UTC().Format(time.RFC3339), Kind: attemptKind, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest, Reason: out.Reason, Method: out.Record.Method,
 		Path: out.Record.Path, RequestBody: out.Record.RequestBodySHA256, ScopeID: info.ScopeID, LogicalTarget: info.LogicalTarget, Files: map[string]string{}, Module: grant}
 	for n, b := range files {
 		doc.Files[n] = fileDigest(b)
@@ -112,48 +116,67 @@ var errNoAttempt = errors.New("no attempt record binds this resolution to the or
 // record digests, it is of this very Approval and Decision, and the Approval and Decision files are the ones those digests name.
 // It is required before the ledger is touched whenever a package directory is configured.
 func (wf *writeFiles) checkAttempt(d *approval.ResolutionDecision) (string, error) {
+	_, digest, err := wf.loadAttempt(d)
+	return digest, err
+}
+
+// loadAttempt is checkAttempt that also returns the attempt as the format 1 resolution package carries it.
+func (wf *writeFiles) loadAttempt(d *approval.ResolutionDecision) (*pkgwriter.Attempt, string, error) {
 	dir := filepath.Join(wf.packageDir, attemptDirPrefix+strings.TrimPrefix(d.UncertainApprovalDigest, "sha256:"))
 	raw, err := os.ReadFile(filepath.Join(dir, "attempt.json")) // #nosec G304 -- the operator's package directory plus a digest
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", errNoAttempt, err)
+		return nil, "", fmt.Errorf("%w: %v", errNoAttempt, err)
 	}
 	var doc attemptDoc
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Kind != attemptKind {
-		return "", fmt.Errorf("%w: attempt.json is not a %s", errNoAttempt, attemptKind)
+		return nil, "", fmt.Errorf("%w: attempt.json is not a %s", errNoAttempt, attemptKind)
 	}
 	if doc.ApprovalDigest != d.UncertainApprovalDigest || doc.DecisionDigest != d.UncertainDecisionDigest {
-		return "", fmt.Errorf("%w: the attempt is of another Approval or Decision", errNoAttempt)
+		return nil, "", fmt.Errorf("%w: the attempt is of another Approval or Decision", errNoAttempt)
 	}
-	for _, n := range []string{"decision.json", "approval.json", "scs.json", "absence.json", "sent_body.bin"} {
+	for _, n := range []string{"decision.json", "approval.json", "scs.json", "absence.json", "sent_body.bin", "contract.json"} {
 		b, err := os.ReadFile(filepath.Join(dir, n)) // #nosec G304 -- fixed names under the attempt directory
 		if err != nil || fileDigest(b) != doc.Files[n] {
-			return "", fmt.Errorf("%w: %s is not what the attempt record digests", errNoAttempt, n)
+			return nil, "", fmt.Errorf("%w: %s is not what the attempt record digests", errNoAttempt, n)
 		}
 		if n == "sent_body.bin" && fileDigest(b) != doc.RequestBody {
-			return "", fmt.Errorf("%w: the sent bytes are not the request body the host recorded", errNoAttempt)
+			return nil, "", fmt.Errorf("%w: the sent bytes are not the request body the host recorded", errNoAttempt)
 		}
 	}
 	dec, err := os.ReadFile(filepath.Join(dir, "decision.json")) // #nosec G304
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", errNoAttempt, err)
+		return nil, "", fmt.Errorf("%w: %v", errNoAttempt, err)
 	}
 	cd, err := approval.ParseCreateDecision(dec)
 	if err != nil {
-		return "", fmt.Errorf("%w: decision.json: %v", errNoAttempt, err)
+		return nil, "", fmt.Errorf("%w: decision.json: %v", errNoAttempt, err)
 	}
 	if dg, err := cd.Digest(); err != nil || dg != d.UncertainDecisionDigest {
-		return "", fmt.Errorf("%w: decision.json is not the Decision the resolution names", errNoAttempt)
+		return nil, "", fmt.Errorf("%w: decision.json is not the Decision the resolution names", errNoAttempt)
 	}
 	ap, err := os.ReadFile(filepath.Join(dir, "approval.json")) // #nosec G304
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", errNoAttempt, err)
+		return nil, "", fmt.Errorf("%w: %v", errNoAttempt, err)
 	}
 	pa, err := approval.ParseApproval(ap)
 	if err != nil {
-		return "", fmt.Errorf("%w: approval.json: %v", errNoAttempt, err)
+		return nil, "", fmt.Errorf("%w: approval.json: %v", errNoAttempt, err)
 	}
 	if dg, err := pa.Payload.Digest(); err != nil || dg != d.UncertainApprovalDigest {
-		return "", fmt.Errorf("%w: approval.json is not the Approval the resolution names", errNoAttempt)
+		return nil, "", fmt.Errorf("%w: approval.json is not the Approval the resolution names", errNoAttempt)
 	}
-	return fileDigest(raw), nil
+	at, err := time.Parse(time.RFC3339, doc.AuthorizedAt)
+	if err != nil || at.UTC().Format(time.RFC3339) != doc.AuthorizedAt {
+		return nil, "", fmt.Errorf("%w: authorized_at is not an RFC 3339 UTC time with whole seconds", errNoAttempt)
+	}
+	if doc.Module == nil {
+		return nil, "", fmt.Errorf("%w: the attempt names no module grant", errNoAttempt)
+	}
+	grant, err := json.Marshal(doc.Module)
+	if err != nil {
+		return nil, "", err
+	}
+	read := func(n string) []byte { b, _ := os.ReadFile(filepath.Join(dir, n)); return b } // #nosec G304 -- digested above
+	return &pkgwriter.Attempt{Decision: dec, Approval: ap, SCS: read("scs.json"), Contract: read("contract.json"), Absence: read("absence.json"), Sent: read("sent_body.bin"),
+		AuthorizedAt: at.UTC(), Reason: doc.Reason, Method: doc.Method, Path: doc.Path, Module: grant}, fileDigest(raw), nil
 }

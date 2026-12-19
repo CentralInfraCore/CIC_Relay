@@ -206,6 +206,8 @@ type run struct {
 	// wantContract is the member contract digest the Decision names; creates marks a create package.
 	wantContract string
 	creates      bool
+	// view is the verification view built from the retained bundles; a resolution of format 1 verifies the original Approval under it.
+	view approval.View
 	// cdec is the CreateDecision of a create package, rdec the ResolutionDecision of a resolution package.
 	cdec *approval.CreateDecision
 	rdec *approval.ResolutionDecision
@@ -457,6 +459,7 @@ func (r *run) stepApproval() *refusal {
 	if !ok {
 		return refuse(ReasonEvidenceMalformed, "record.json: authorized_at is not an RFC 3339 UTC time with whole seconds")
 	}
+	r.view = view
 	return r.verifyApproval(view, at)
 }
 

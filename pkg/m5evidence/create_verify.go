@@ -18,6 +18,8 @@ package m5evidence
 //	evidence.bin   the bytes whose sha256 is the Decision's evidence_digest
 //	ledger.*, history.json, bundles/<N>.json, keys.json, proof.json
 //
+// Format "cic-m5-resolution-evidence/1" also retains the original attempt and the authority of the observation (resolution_v1.go).
+//
 // What these packages prove and what they do not. A create package proves that the Approval was valid for the create, that the
 // scope and the logical target are the ones the operator pinned and the desired state names, that the sent body is the one the
 // pinned contract derives from the desired state, that the ledger reserved the create and recorded its answer once, and that the
@@ -308,9 +310,10 @@ func VerifyResolution(fsys fs.FS, pol Policy) Result {
 
 // resolutionRun verifies a resolution package and keeps the run, whose verified facts Facts reads.
 func resolutionRun(fsys fs.FS, pol Policy) (*run, Result) {
-	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: ResolutionFormatID, required: resolutionRequired, proof: resolutionProof, rdec: &approval.ResolutionDecision{}}
+	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: ResolutionFormatID, formatV1: ResolutionFormatIDv1, required: resolutionRequired, proof: resolutionProof, rdec: &approval.ResolutionDecision{}}
 	return r, r.execute(stepList{
 		{"manifest", r.stepManifest},
+		{"format", r.stepResolutionFormat},
 		{"retention", r.stepRetention},
 		{"secrets", r.stepSecrets},
 		{"record", r.stepResolutionRecord},
@@ -318,6 +321,8 @@ func resolutionRun(fsys fs.FS, pol Policy) (*run, Result) {
 		{"revocation-monotone", r.stepMonotone},
 		{"digests", r.stepDigests},
 		{"resolution-gates", r.stepResolutionGates},
+		{"original-attempt", r.stepOriginalAttempt},
+		{"read-origin", r.stepReadOrigin},
 		{"record-claims", r.checkRevokesDigest},
 		{"ledger", r.stepResolutionLedger},
 		{"proof-chain", r.stepProof},
@@ -331,8 +336,13 @@ func (r *run) stepResolutionRecord() *refusal {
 		return numberRefusal("record.json", err, ReasonEvidenceMalformed)
 	}
 	for k := range m {
-		if !resolutionRecordKeys[k] {
+		if !r.resolutionKeyAllowed(k) {
 			return refuse(ReasonEvidenceMalformed, "record.json: unknown member %q", k)
+		}
+	}
+	if r.withInteraction {
+		if rf := r.checkResolutionRecordV1(m); rf != nil {
+			return rf
 		}
 	}
 	if k, _ := m["kind"].(string); k != "CICM5ResolutionRecordV0" {

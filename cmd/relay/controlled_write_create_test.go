@@ -362,7 +362,7 @@ func TestAResolutionNeedsTheOriginalAttempt(t *testing.T) {
 
 func TestAnAttemptIsKeptOnceAndOnlyWhenItWasSent(t *testing.T) {
 	dir := t.TempDir()
-	wf := &writeFiles{packageDir: dir}
+	wf := &writeFiles{packageDir: dir, now: func() time.Time { return time.Unix(1_800_000_000, 0) }}
 	out := &controlledwrite.Outcome{State: controlledwrite.StateUncertain, Reason: "r", Sent: []byte("body"),
 		Record: controlledwrite.Record{ApprovalDigest: cwHex([]byte("a")), DecisionDigest: cwHex([]byte("d")), RequestBodySHA256: cwHex([]byte("body"))}}
 	info := &controlledwrite.CreateInfo{ScopeID: cwScope, LogicalTarget: cwName}

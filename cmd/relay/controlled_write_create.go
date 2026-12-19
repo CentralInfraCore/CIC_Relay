@@ -370,6 +370,7 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 	}
 	in := controlledwrite.ResolveInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), Evidence: evidence}
 	resp := map[string]any{}
+	var attempt *pkgwriter.Attempt
 	// With a package directory the original attempt must be on hand and must be the one this Decision names, before the judge or
 	// the ledger is touched: a resolution that cannot be tied to its attempt is not accepted.
 	if controlledWriteFiles != nil && controlledWriteFiles.packageDir != "" {
@@ -378,11 +379,15 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 			writeError(w, http.StatusBadRequest, "invalid_field", "decision is not a resolution decision")
 			return
 		}
-		ad, aerr := controlledWriteFiles.checkAttempt(rd)
+		att, ad, aerr := controlledWriteFiles.loadAttempt(rd)
+		if aerr == nil {
+			aerr = controlledWriteFiles.attachRead(att, evidence)
+		}
 		if aerr != nil {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "resolution", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: aerr.Error()}})
 			return
 		}
+		attempt = att
 		resp["attempt_digest"] = ad
 	}
 	if err := controlledWriter.Resolve(in); err != nil {
@@ -398,7 +403,7 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 	if perr == nil {
 		if dg, derr := ap.Payload.Digest(); derr == nil {
 			if rep := controlledWriteFiles.publishPackage(m5evidence.KindResolution, dg, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
-				return pkgwriter.WriteResolution(dir, pkgwriter.Resolution{Input: in}, m, v)
+				return pkgwriter.WriteResolution(dir, pkgwriter.Resolution{Input: in, Attempt: attempt}, m, v)
 			}); rep != nil {
 				resp["package"] = rep
 			}

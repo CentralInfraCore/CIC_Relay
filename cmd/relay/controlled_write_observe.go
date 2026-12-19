@@ -15,6 +15,7 @@ import (
 	"centralrelay/pkg/controlledwrite/hostsender"
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/m5evidence/pkgwriter"
 	"centralrelay/pkg/resolutionjudge"
 )
 
@@ -218,3 +219,21 @@ func (s *relayServer) controlledWriteObserveHandler(w http.ResponseWriter, r *ht
 
 // errNoRetention is returned at start-up for a production sender without retention.
 var errNoRetention = fmt.Errorf("the controlled write's production sender needs %s and %s: write evidence and attempt records are not optional", controlledWritePackageDirEnv, controlledWritePackagePolicyEnv)
+
+// attachRead adds to an attempt the authority the observation in evidence was made under: the grant the host kept beside the record the
+// evidence carries. An observation the host holds no authorization for is not one a package can be written about.
+func (wf *writeFiles) attachRead(a *pkgwriter.Attempt, evidence []byte) error {
+	digest, err := resolutionjudge.ReadInteractionDigest(evidence)
+	if err != nil {
+		return fmt.Errorf("%w: the observation: %v", errNoAttempt, err)
+	}
+	if strings.ContainsAny(digest, "/\\.") || !strings.HasPrefix(digest, "sha256:") {
+		return fmt.Errorf("%w: the observation names no usable record digest", errNoAttempt)
+	}
+	az, err := os.ReadFile(authzFile(wf.packageDir, digest)) // #nosec G304 -- the operator's directory and a validated digest
+	if err != nil {
+		return fmt.Errorf("%w: no authorization is kept for the observation: %v", errNoAttempt, err)
+	}
+	a.ReadAuthz = az
+	return nil
+}

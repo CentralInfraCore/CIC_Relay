@@ -25,6 +25,7 @@ import (
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/resolutionjudge"
 )
 
 // Bundle is one trust bundle of the admission history, as retained.
@@ -66,6 +67,23 @@ type Create struct {
 // Resolution is the raw material of a resolution package.
 type Resolution struct {
 	Input controlledwrite.ResolveInput
+	// Attempt is the original attempt the resolution closes and the authority of the observation it rests on. With it the package is
+	// of format 1; without it, of format 0, which names the uncertain write by its digests only.
+	Attempt *Attempt
+}
+
+// Attempt is the original attempt of an uncertain create, as the host kept it, and the grant the observation was made under.
+type Attempt struct {
+	// Decision, Approval, SCS, Contract, Absence and Sent are the exact bytes of the attempt.
+	Decision, Approval, SCS, Contract, Absence, Sent []byte
+	// AuthorizedAt is the instant the original Approval was judged at.
+	AuthorizedAt time.Time
+	// Reason is why the outcome was unknown; Method and Path are the request that was handed over.
+	Reason, Method, Path string
+	// Module is the module grant of the attempt (the admission's answer for the create), as JSON.
+	Module json.RawMessage
+	// ReadAuthz is the module grant of the observation, as the host kept it.
+	ReadAuthz []byte
 }
 
 // Error codes of a refusal to write a package.
@@ -273,20 +291,68 @@ func WriteResolution(dir string, r Resolution, m Material, verify Verifier) erro
 		return err
 	}
 	files := map[string][]byte{"decision.json": r.Input.DecisionRaw, "approval.json": r.Input.ApprovalRaw, "evidence.bin": r.Input.Evidence}
-	if files["record.json"], err = js(map[string]any{"kind": "CICM5ResolutionRecordV0", "approval_digest": apDigest, "decision_digest": decDigest,
-		"authorized_at": timeText(m.AuthorizedAt), "bundle_version": cur.Version, "bundle_digest": cur.Digest, "revokes_digest": rev}); err != nil {
+	record := map[string]any{"kind": "CICM5ResolutionRecordV0", "approval_digest": apDigest, "decision_digest": decDigest,
+		"authorized_at": timeText(m.AuthorizedAt), "bundle_version": cur.Version, "bundle_digest": cur.Digest, "revokes_digest": rev}
+	format := m5evidence.ResolutionFormatID
+	steps := [][2]string{{"evidence", "evidence.bin"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"record", "record.json"}}
+	if a := r.Attempt; a != nil {
+		if err := attemptFiles(files, record, a, r.Input.Evidence); err != nil {
+			return err
+		}
+		format = m5evidence.ResolutionFormatIDv1
+		steps = [][2]string{{"attempt", "attempt.json"}, {"original_decision", "original_decision.json"}, {"original_approval", "original_approval.json"},
+			{"evidence", "evidence.bin"}, {"read_authz", "read_authz.json"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"record", "record.json"}}
+	}
+	if files["record.json"], err = js(record); err != nil {
 		return err
 	}
-	if files["manifest.json"], err = js(map[string]any{"format": m5evidence.ResolutionFormatID}); err != nil {
+	if files["manifest.json"], err = js(map[string]any{"format": format}); err != nil {
 		return err
 	}
 	if err := common(files, m); err != nil {
 		return err
 	}
-	if files["proof.json"], err = prove(files, [][2]string{{"evidence", "evidence.bin"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"record", "record.json"}}); err != nil {
+	if files["proof.json"], err = prove(files, steps); err != nil {
 		return err
 	}
 	return publish(dir, files, verify)
+}
+
+// attemptFiles adds the files of a format 1 resolution package and the three digests of its record.
+func attemptFiles(files map[string][]byte, record map[string]any, a *Attempt, evidence []byte) error {
+	cd, err := approval.ParseCreateDecision(a.Decision)
+	if err != nil {
+		return fmt.Errorf("pkgwriter: the original Decision: %w", err)
+	}
+	dd, err := cd.Digest()
+	if err != nil {
+		return err
+	}
+	ap, err := approval.ParseApproval(a.Approval)
+	if err != nil {
+		return fmt.Errorf("pkgwriter: the original Approval: %w", err)
+	}
+	ad, err := ap.Payload.Digest()
+	if err != nil {
+		return err
+	}
+	readDigest, err := resolutionjudge.ReadInteractionDigest(evidence)
+	if err != nil {
+		return fmt.Errorf("pkgwriter: the observation: %w", err)
+	}
+	var module any
+	if err := json.Unmarshal(a.Module, &module); err != nil || module == nil {
+		return errors.New("pkgwriter: the attempt names no module grant")
+	}
+	files["original_decision.json"], files["original_approval.json"], files["scs.json"] = a.Decision, a.Approval, a.SCS
+	files["contract.json"], files["absence.json"], files["sent_body.bin"], files["read_authz.json"] = a.Contract, a.Absence, a.Sent, a.ReadAuthz
+	if files["attempt.json"], err = js(map[string]any{"kind": "CICM5AttemptV1", "approval_digest": ad, "decision_digest": dd, "authorized_at": timeText(a.AuthorizedAt),
+		"reason": a.Reason, "method": a.Method, "path": a.Path, "request_body_sha256": hexSum(a.Sent), "scope_id": cd.ScopeID, "logical_target": cd.LogicalTarget,
+		"module": module}); err != nil {
+		return err
+	}
+	record["attempt_digest"], record["read_interaction_digest"], record["read_authz_digest"] = hexSum(files["attempt.json"]), readDigest, hexSum(a.ReadAuthz)
+	return nil
 }
 
 // publish writes the files beside dir, verifies them, and renames the directory into place.

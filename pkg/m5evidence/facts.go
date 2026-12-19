@@ -47,6 +47,9 @@ type Facts struct {
 	InteractionDigest string
 	// Resolves names the uncertain write a resolution closed: its Approval and Decision digests.
 	ResolvesApproval, ResolvesDecision string
+	// AttemptDigest and ReadInteractionDigest are, for a resolution of format 1, the digest of the retained original attempt and of the
+	// observation's interaction record ("" otherwise).
+	AttemptDigest, ReadInteractionDigest string
 	// Ledger is every entry of the retained ledger, in order.
 	Ledger []LedgerFact
 }
@@ -72,6 +75,8 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 	f := &Facts{Kind: kind, Approval: r.apRef.ApprovalDigest, Decision: r.apRef.DecisionDigest, Target: r.apRef.Target}
 	if kind == KindResolution {
 		f.ResolvesApproval, f.ResolvesDecision = r.rdec.UncertainApprovalDigest, r.rdec.UncertainDecisionDigest
+		f.AttemptDigest, _ = r.record["attempt_digest"].(string)
+		f.ReadInteractionDigest, _ = r.record["read_interaction_digest"].(string)
 	} else {
 		f.RequestBodySHA256, _ = r.record["request_body_sha256"].(string)
 		f.Status, f.ETag, f.OpcRequestID, f.InteractionDigest = r.execStatus, r.execETag, r.execOPC, r.interaction
