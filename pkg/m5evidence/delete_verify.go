@@ -708,6 +708,12 @@ func (r *run) stepDeleteLedger() *refusal {
 		if !created {
 			return refuse(ReasonBindingNotProven, "the ledger holds no create of the logical target under the Approval the Decision names")
 		}
+		for i := range entries {
+			e := &entries[i]
+			if e.approval == d.BindingEvidence && e.state == "BOUND" && e.object != "obj|"+d.Target.ResourceID {
+				return refuse(ReasonBindingNotProven, "the create the Decision names is bound to another object than the one deleted")
+			}
+		}
 	}
 	if d.BindingOrigin == approval.OriginAdopted {
 		var adopted bool

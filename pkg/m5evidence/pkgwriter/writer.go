@@ -732,3 +732,65 @@ func WriteAdoption(dir string, a AdoptionPackage, m Material, verify Verifier) e
 	}
 	return publish(dir, files, verify)
 }
+
+// BindingPackage is the raw material of a binding package: the identity of the object a create made.
+type BindingPackage struct {
+	// Decision and Approval are the exact bytes of the create's CreateDecision and its Approval.
+	Decision, Approval []byte
+	// Evidence is the host's own list read that shows the object, as the observe route answered it; ReadAuthz the authority of that read as
+	// JSON, keyed by the read's interaction digest.
+	Evidence, ReadAuthz []byte
+	// ResourceID is the object the judge found in the evidence.
+	ResourceID string
+}
+
+// WriteBinding writes the package of a binding to dir (which must not exist) and verifies it before publishing. m.AuthorizedAt is the time the
+// create's Approval was verified at (the create's own), not the time of the binding.
+func WriteBinding(dir string, b BindingPackage, m Material, verify Verifier) error {
+	cur, err := current(m)
+	if err != nil {
+		return err
+	}
+	ap, err := approval.ParseApproval(b.Approval)
+	if err != nil {
+		return err
+	}
+	apDigest, err := ap.Payload.Digest()
+	if err != nil {
+		return err
+	}
+	d, err := approval.ParseCreateDecision(b.Decision)
+	if err != nil {
+		return err
+	}
+	decDigest, err := d.Digest()
+	if err != nil {
+		return err
+	}
+	rd, err := resolutionjudge.ReadInteractionDigest(b.Evidence)
+	if err != nil {
+		return err
+	}
+	rev, err := revokesDigest(m.Revoked)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{"decision.json": b.Decision, "approval.json": b.Approval, "bind_evidence.bin": b.Evidence, "read_authz.json": b.ReadAuthz}
+	rec := map[string]any{"kind": "CICM5BindingRecordV0", "approval_digest": apDigest, "decision_digest": decDigest, "authorized_at": timeText(m.AuthorizedAt),
+		"bundle_version": cur.Version, "bundle_digest": cur.Digest, "revokes_digest": rev, "operation": d.Operation, "binding_digest": d.BindingDigest,
+		"scope_id": d.ScopeID, "logical_target": d.LogicalTarget, "resource_id": b.ResourceID, "evidence_digest": hexSum(b.Evidence),
+		"read_interaction_digest": rd, "read_authz_digest": hexSum(b.ReadAuthz)}
+	if files["record.json"], err = js(rec); err != nil {
+		return err
+	}
+	if files["manifest.json"], err = js(map[string]any{"format": m5evidence.BindingFormatID}); err != nil {
+		return err
+	}
+	if err := common(files, m); err != nil {
+		return err
+	}
+	if files["proof.json"], err = prove(files, m5evidence.BindingProof()); err != nil {
+		return err
+	}
+	return publish(dir, files, verify)
+}

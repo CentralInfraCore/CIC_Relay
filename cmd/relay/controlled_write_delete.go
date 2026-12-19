@@ -57,7 +57,9 @@ type deleteConfig struct {
 	requestJudge controlledwrite.EvidenceJudge
 	// adoptJudge decides an adoption from the host's own list read of the object under its logical name.
 	adoptJudge controlledwrite.AdoptJudge
-	op         string
+	// bindJudge decides which object a create made, from the host's own list read and the create's marker.
+	bindJudge controlledwrite.BindJudge
+	op        string
 }
 
 // loadDeleteConfig reads the optional delete target document. The absence judge shares the list read with the resolution judge, so it
@@ -95,6 +97,11 @@ func loadDeleteConfig(src kindSource, jd *judgeDoc, scopes []string) (*deleteCon
 		Known: knownHostRead, RequestOf: hostRequestOf, SeqOf: hostSeqOf,
 	}
 	cfg.adoptJudge = resolutionjudge.AdoptJudge{
+		Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField, ReadOperation: jd.ReadOperation,
+			ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
+		IDField: d.IDField, Known: knownHostRead, Scopes: scopes,
+	}
+	cfg.bindJudge = resolutionjudge.BindJudge{
 		Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField, ReadOperation: jd.ReadOperation,
 			ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
 		IDField: d.IDField, Known: knownHostRead, Scopes: scopes,
@@ -742,6 +749,14 @@ func adoptJudgeOf(c *deleteConfig) controlledwrite.AdoptJudge {
 		return nil
 	}
 	return c.adoptJudge
+}
+
+// bindJudgeOf hands the controller the judge of a create's object the document configured; nil without one.
+func bindJudgeOf(c *deleteConfig) controlledwrite.BindJudge {
+	if c == nil {
+		return nil
+	}
+	return c.bindJudge
 }
 
 // absenceJudgeOf hands the controller the judge of an absence the document configured; nil without one.

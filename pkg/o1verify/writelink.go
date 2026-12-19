@@ -36,6 +36,11 @@ const (
 	// ReasonAdoptionReadNotInRun: the read an adoption rests on is not an interaction record of the artifact: the evidence is missing from the
 	// run, from another run, or substituted.
 	ReasonAdoptionReadNotInRun = "ADOPTION_READ_NOT_IN_RUN"
+	// ReasonBindingReadNotInRun: the read a binding of a create's object rests on is not an interaction record of the artifact.
+	ReasonBindingReadNotInRun = "BINDING_READ_NOT_IN_RUN"
+	// ReasonBindingNotEvidenced: a binding names a create that is no write of the artifact's run: the origin of the object identity is
+	// not tied to the run.
+	ReasonBindingNotEvidenced = "BINDING_NOT_EVIDENCED"
 	// ReasonAdoptionNotEvidenced: a delete names an adopted binding and no adoption package of that Approval was supplied.
 	ReasonAdoptionNotEvidenced = "ADOPTION_NOT_EVIDENCED"
 	// ReasonNoWriteInteraction: the artifact records no write link, so there is nothing to tie a package to.
@@ -129,7 +134,7 @@ func judgeLinkFull(pkgs []WritePackage, links []writeInteraction, reads map[stri
 	}
 	var onlyAdoptions = true
 	for _, f := range facts {
-		onlyAdoptions = onlyAdoptions && f.Kind == m5evidence.KindAdoption
+		onlyAdoptions = onlyAdoptions && (f.Kind == m5evidence.KindAdoption || f.Kind == m5evidence.KindBinding)
 	}
 	if len(links) == 0 && !onlyAdoptions {
 		return fail(ReasonNoWriteInteraction)
@@ -143,7 +148,7 @@ func judgeLinkFull(pkgs []WritePackage, links []writeInteraction, reads map[stri
 	}
 	packaged := map[string]*m5evidence.Facts{}
 	for _, f := range facts {
-		if f.Kind == m5evidence.KindResolution || f.Kind == m5evidence.KindAdoption {
+		if f.Kind == m5evidence.KindResolution || f.Kind == m5evidence.KindAdoption || f.Kind == m5evidence.KindBinding {
 			continue
 		}
 		if _, again := packaged[f.Approval]; again {
@@ -227,8 +232,26 @@ func judgeLinkFull(pkgs []WritePackage, links []writeInteraction, reads map[stri
 		}
 	}
 	// the packages, each belonging to a write of the run
+	// the bindings: each rests on a read that is a record of this run, and on a create (effected or resolved) that is a write of the run;
+	// one create has one binding
+	bound := map[string]bool{}
 	for _, f := range facts {
-		if f.Kind == m5evidence.KindAdoption {
+		if f.Kind != m5evidence.KindBinding {
+			continue
+		}
+		if bound[f.Approval] {
+			return fail(ReasonWriteApprovalReused, "binding="+f.Approval)
+		}
+		bound[f.Approval] = true
+		if !reads[f.ReadInteractionDigest] {
+			return fail(ReasonBindingReadNotInRun, "approval="+f.Approval)
+		}
+		if _, ok := byApproval[f.Approval]; !ok {
+			return fail(ReasonBindingNotEvidenced, "approval="+f.Approval)
+		}
+	}
+	for _, f := range facts {
+		if f.Kind == m5evidence.KindAdoption || f.Kind == m5evidence.KindBinding {
 			continue
 		}
 		a := f.Approval
@@ -260,6 +283,9 @@ func judgeLinkFull(pkgs []WritePackage, links []writeInteraction, reads map[stri
 	}
 	for range adopted {
 		basis = append(basis, "linked=adoption")
+	}
+	for range bound {
+		basis = append(basis, "linked=binding")
 	}
 	return writeOutcome{supplied: true, basis: basis}
 }

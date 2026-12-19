@@ -25,6 +25,8 @@ const (
 	KindWriteResolution = "write-resolution"
 	// KindAdoption is the package of an authorised binding of an existing object to a logical target: nothing was written to the provider.
 	KindAdoption = "adoption"
+	// KindBinding is the package of the identity of the object a create made: nothing was written to the provider.
+	KindBinding = "binding"
 )
 
 // LedgerFact is one entry of the ledger a verified package retained.
@@ -96,6 +98,8 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		r, res = writeResolutionRun(fsys, pol)
 	case KindAdoption:
 		r, res = adoptionRun(fsys, pol)
+	case KindBinding:
+		r, res = bindingRun(fsys, pol)
 	default:
 		return Result{Code: ReasonEvidenceMalformed, Detail: "unknown package kind " + kind}, nil
 	}
@@ -103,7 +107,7 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		return res, nil
 	}
 	f := &Facts{Kind: kind, Approval: r.apRef.ApprovalDigest, Decision: r.apRef.DecisionDigest, Target: r.apRef.Target}
-	if kind == KindAdoption {
+	if kind == KindAdoption || kind == KindBinding {
 		f.ReadInteractionDigest, _ = r.record["read_interaction_digest"].(string)
 	} else if kind == KindResolution {
 		f.ResolvesApproval, f.ResolvesDecision = r.rdec.UncertainApprovalDigest, r.rdec.UncertainDecisionDigest

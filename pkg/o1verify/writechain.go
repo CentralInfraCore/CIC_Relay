@@ -23,6 +23,8 @@ const (
 	WriteWriteResolution = "write-resolution"
 	// WriteAdoption is the evidence of an authorised binding of an existing object to a logical target. It writes nothing to the provider.
 	WriteAdoption = "adoption"
+	// WriteBinding is the evidence of which provider object a create made. It writes nothing to the provider.
+	WriteBinding = "binding"
 )
 
 // ClaimWriteEvidence: every write evidence package of the run verifies offline under the operator's policy, and the packages are
@@ -61,7 +63,7 @@ type writeOutcome struct {
 // writeVerifiers are the verifiers of the kinds; a test of the aggregation replaces them, the real ones are tested in m5evidence.
 var writeVerifiers = map[string]func(fs.FS, m5evidence.Policy) m5evidence.Result{
 	WriteUpdate: m5evidence.Verify, WriteCreate: m5evidence.VerifyCreate, WriteResolution: m5evidence.VerifyResolution,
-	WriteDelete: m5evidence.VerifyDelete, WriteWriteResolution: m5evidence.VerifyWriteResolution, WriteAdoption: m5evidence.VerifyAdoption,
+	WriteDelete: m5evidence.VerifyDelete, WriteWriteResolution: m5evidence.VerifyWriteResolution, WriteAdoption: m5evidence.VerifyAdoption, WriteBinding: m5evidence.VerifyBinding,
 }
 
 // judgeWrite verifies every package and requires the ledgers to be one chain: for any two, the shorter is a prefix of the longer.

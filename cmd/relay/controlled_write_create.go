@@ -239,6 +239,8 @@ func (wf *writeFiles) verifier(kind string) pkgwriter.Verifier {
 			return m5evidence.VerifyWriteResolution(f, *wf.policy)
 		case m5evidence.KindAdoption:
 			return m5evidence.VerifyAdoption(f, *wf.policy)
+		case m5evidence.KindBinding:
+			return m5evidence.VerifyBinding(f, *wf.policy)
 		}
 		return m5evidence.Verify(f, *wf.policy)
 	}

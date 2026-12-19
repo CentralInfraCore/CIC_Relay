@@ -1,0 +1,1 @@
+{"cidrBlocks":["10.0.0.0/16"],"compartmentId":"ocid1.compartment.oc1..c","displayName":"prod-vcn","freeformTags":{"cic_approval":"sha256:e9b2721b1538d63a307f4cf3153220e789aa3227f702d57468e1bd1da49357a0"}}

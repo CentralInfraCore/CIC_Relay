@@ -192,7 +192,7 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 		Contract: contract, Ledger: led,
 		Target: controlledwrite.Target{Operation: td.Operation, Method: td.Method, PathTemplate: td.PathTemplate, BindingDigest: td.BindingDigest},
 		View:   view, Sender: sender, Now: now, CreateTarget: x.ct, Judge: x.judge, DeleteTarget: deleteTargetOf(x.del), AbsenceJudge: absenceJudgeOf(x.del), DeleteJudge: deleteJudgeOf(x.del),
-		CreateRequestJudge: createRequestJudgeOf(reqJudges), UpdateRequestJudge: updateRequestJudgeOf(reqJudges), UpdateStateJudge: updateStateJudgeOf(reqJudges), AdoptJudge: adoptJudgeOf(x.del),
+		CreateRequestJudge: createRequestJudgeOf(reqJudges), UpdateRequestJudge: updateRequestJudgeOf(reqJudges), UpdateStateJudge: updateStateJudgeOf(reqJudges), AdoptJudge: adoptJudgeOf(x.del), BindJudge: bindJudgeOf(x.del),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
@@ -293,13 +293,18 @@ func (s *kindSet) pick(name string, ops ...string) (*writeKind, *kindError) {
 
 // kindFor selects the kind of a request and answers the refusal itself: nothing is reserved or sent for a request without one target.
 func kindFor(w http.ResponseWriter, name string, decisions ...[]byte) (*writeKind, bool) {
-	if writeKinds == nil {
-		writeError(w, http.StatusServiceUnavailable, "controlled_write_not_configured", "the controlled write is not configured on this relay")
-		return nil, false
-	}
 	var ops []string
 	for _, d := range decisions {
 		ops = append(ops, opsOfDecision(d)...)
+	}
+	return kindForOps(w, name, ops...)
+}
+
+// kindForOps is kindFor for operations the host read from its own ledger rather than from a Decision of the caller.
+func kindForOps(w http.ResponseWriter, name string, ops ...string) (*writeKind, bool) {
+	if writeKinds == nil {
+		writeError(w, http.StatusServiceUnavailable, "controlled_write_not_configured", "the controlled write is not configured on this relay")
+		return nil, false
 	}
 	k, err := writeKinds.pick(name, ops...)
 	if err != nil {

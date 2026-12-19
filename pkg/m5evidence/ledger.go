@@ -65,6 +65,7 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 	busyObj, blockedObj, pendingObj := map[string]string{}, map[string]string{}, map[string]string{}
 	boundObj := map[string]string{}      // object -> approval_digest of the ADOPTED entry that binds it
 	adopters := map[string]ledgerEntry{} // approval_digest -> its ADOPTED entry
+	boundTo := map[string]string{}       // approval_digest of a create -> the object its BOUND entry names
 	marks := map[string]ledgerEntry{}    // approval_digest -> its RESERVED entry
 	effected := map[string]bool{}        // approval_digest -> the delete was accepted by the provider
 	for i, line := range bytes.Split(raw[:len(raw)-1], []byte{'\n'}) {
@@ -105,10 +106,13 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		if st == "ADOPTED" && (e.object == "" || e.logical == "" || e.creates || e.deletes || e.creator != "" || !approvalid.ValidDigest(e.evidence) || e.status != 0 || e.etag != "" || e.reason != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: an ADOPTED entry names exactly its object, logical target and evidence", n)
 		}
-		if st != "RESOLVED" && st != "RELEASED" && (e.outcome != "" || e.resolution != "" || e.resolver != "") || st != "RESOLVED" && st != "REFUSED" && st != "RELEASED" && st != "ADOPTED" && e.evidence != "" {
+		if st == "BOUND" && (e.object == "" || e.logical != "" || e.creates || e.deletes || e.creator != "" || !approvalid.ValidDigest(e.evidence) || e.status != 0 || e.etag != "" || e.reason != "") {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a BOUND entry names exactly its object and the digest of its evidence", n)
+		}
+		if st != "RESOLVED" && st != "RELEASED" && (e.outcome != "" || e.resolution != "" || e.resolver != "") || st != "RESOLVED" && st != "REFUSED" && st != "RELEASED" && st != "ADOPTED" && st != "BOUND" && e.evidence != "" {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: resolution members on a state that is not RESOLVED", n)
 		}
-		if st != "RESERVED" && st != "ADOPTED" && (e.creates || e.object != "" || e.deletes || e.logical != "" || e.creator != "") {
+		if st != "RESERVED" && st != "ADOPTED" && st != "BOUND" && (e.creates || e.object != "" || e.deletes || e.logical != "" || e.creator != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the creates, object and delete marks are only for RESERVED", n)
 		}
 		if st == "RESERVED" && (e.deletes && (e.object == "" || e.logical == "" || e.creates) || !e.deletes && (e.logical != "" || e.creator != "") || e.creates && e.object != "") {
@@ -160,6 +164,9 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 				if a, ok := adopters[e.creator]; ok && (a.object != e.object || a.logical != e.logical) {
 					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the adoption the delete names binds another object or logical target", n)
 				}
+				if b := boundTo[e.creator]; e.creator != "" && b != "" && b != e.object {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the create the delete names is bound to another object", n)
+				}
 			}
 			state[e.approval] = st
 			busy[e.target] = e.approval
@@ -168,6 +175,20 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			if e.object != "" {
 				busyObj[e.object] = e.approval
 			}
+		case "BOUND":
+			if (state[e.approval] != "COMPLETED" && state[e.approval] != "RESOLVED") || !creates[e.approval] || boundTo[e.approval] != "" || occupied[e.target] != e.approval {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a BOUND entry for a create that did not take effect, or is bound already", n)
+			}
+			if mk := marks[e.approval]; mk.decision != e.decision || mk.target != e.target {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the BOUND entry names another Decision or target than the create", n)
+			}
+			for _, h := range []map[string]string{busyObj, blockedObj, pendingObj, boundObj} {
+				if _, held := h[e.object]; held {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the object is held while it is bound to a create", n)
+				}
+			}
+			boundObj[e.object] = e.approval
+			boundTo[e.approval] = e.object
 		case "ADOPTED":
 			if _, seen := state[e.approval]; seen {
 				return nil, nil, refuse(ReasonApprovalReused, "entry %d: the approval adopts a second time", n)
@@ -242,6 +263,8 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			delete(occupied, mk.logical)
 			if a, ok := adopters[mk.creator]; ok && mk.deletes {
 				delete(boundObj, a.object)
+			} else if b := boundTo[mk.creator]; mk.deletes && b != "" {
+				delete(boundObj, b)
 			}
 		case "RESOLVED":
 			if state[e.approval] != "UNCERTAIN" || blocked[e.target] != e.approval {
@@ -293,7 +316,7 @@ func (r *run) stepLedger() *refusal {
 		}
 		if e.state == "RESERVED" {
 			res = e
-		} else {
+		} else if e.state != "BOUND" { // the identity of the object is a later entry of the create, not its outcome
 			fin = e
 		}
 	}
