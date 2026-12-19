@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"centralrelay/core/cabinet"
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
 )
@@ -38,6 +39,8 @@ type attemptDoc struct {
 	ScopeID        string            `json:"scope_id"`
 	LogicalTarget  string            `json:"logical_target"`
 	Files          map[string]string `json:"files"`
+	// Module is the authority the write was made under: the admitted module, its envelope and profile, and the operation.
+	Module *cabinet.OperationGrant `json:"module,omitempty"`
 }
 
 // attemptReport is what the answer says about the attempt record.
@@ -54,7 +57,7 @@ func fileDigest(b []byte) string { s := sha256.Sum256(b); return "sha256:" + hex
 
 // writeAttempt keeps the attempt record of an uncertain create beside the packages. Like a package it is written beside and renamed,
 // and never overwrites; unlike a package it claims nothing about the provider. nil when no package directory is configured.
-func (wf *writeFiles) writeAttempt(out *controlledwrite.Outcome, in controlledwrite.CreateInput, info *controlledwrite.CreateInfo, absence []byte) *attemptReport {
+func (wf *writeFiles) writeAttempt(out *controlledwrite.Outcome, in controlledwrite.CreateInput, info *controlledwrite.CreateInfo, absence []byte, grant *cabinet.OperationGrant) *attemptReport {
 	if wf == nil || wf.packageDir == "" {
 		return nil
 	}
@@ -63,7 +66,7 @@ func (wf *writeFiles) writeAttempt(out *controlledwrite.Outcome, in controlledwr
 	}
 	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "scs.json": in.SCSRaw, "absence.json": absence, "sent_body.bin": out.Sent}
 	doc := attemptDoc{Kind: attemptKind, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest, Reason: out.Reason, Method: out.Record.Method,
-		Path: out.Record.Path, RequestBody: out.Record.RequestBodySHA256, ScopeID: info.ScopeID, LogicalTarget: info.LogicalTarget, Files: map[string]string{}}
+		Path: out.Record.Path, RequestBody: out.Record.RequestBodySHA256, ScopeID: info.ScopeID, LogicalTarget: info.LogicalTarget, Files: map[string]string{}, Module: grant}
 	for n, b := range files {
 		doc.Files[n] = fileDigest(b)
 	}

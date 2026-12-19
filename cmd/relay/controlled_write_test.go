@@ -2,8 +2,10 @@ package main
 
 import (
 	"bytes"
+	"centralrelay/core/cabinet"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,7 +48,22 @@ func resetControlledWriteGlobals(t *testing.T) {
 	t.Cleanup(func() {
 		closeControlledWrite()
 		admittedApprovalTrust, admittedTrustBundle, controlledWriteSender = nil, nil, nil
+		controlledWriteAuthorizer = nil
 	})
+	controlledWriteAuthorizer = cwAuthorizer
+}
+
+// cwModule is the one module the test authorizer admits.
+const cwModule = "mod-1"
+
+// cwAuthorizer is the cabinet's answer in the route tests: it admits cwModule for any operation and effect and nothing else. The
+// rules themselves are the cabinet's, tested there (core/cabinet/operation_authority_test.go).
+func cwAuthorizer(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
+	if moduleID != cwModule {
+		return nil, errors.New("the module is not admitted")
+	}
+	return &cabinet.OperationGrant{ModuleID: moduleID, EnvelopeDigest: cwHex([]byte("env")), ProfileID: "cic:test@1", ProfileDigest: cwHex([]byte("profile")),
+		Operation: operation, HostBoundary: "sign+send", Effect: effect}, nil
 }
 
 // newCWRelay writes the operator's files for a world whose first bundle is version 5 and starts nothing yet.
@@ -111,7 +128,7 @@ func (r *cwRelay) execute() (int, map[string]any) {
 	r.t.Helper()
 	in := r.sc.Input
 	body := synthetic.Bytes(r.t, map[string]any{
-		"decision": json.RawMessage(in.DecisionRaw), "approval": json.RawMessage(nilToNull(in.ApprovalRaw)), "scs": json.RawMessage(in.SCSRaw), "observed": json.RawMessage(in.ObservedRaw),
+		"module_id": cwModule, "decision": json.RawMessage(in.DecisionRaw), "approval": json.RawMessage(nilToNull(in.ApprovalRaw)), "scs": json.RawMessage(in.SCSRaw), "observed": json.RawMessage(in.ObservedRaw),
 		"request": map[string]any{"method": in.Module.Method, "path": in.Module.Path, "headers": in.Module.Headers, "body_base64": base64.StdEncoding.EncodeToString(in.Module.Body)},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/controlled-write/execute", bytes.NewReader(body))

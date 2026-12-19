@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"centralrelay/core/cabinet"
 	"centralrelay/pkg/controlledwrite/hostsender"
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
@@ -20,8 +22,9 @@ import (
 // read goes through the same engine as every send (hostsender.Observe), under the operator's policy, retention and realization, and
 // what it leaves is what the engine kept. This file only keeps that durably and hands the evidence to the caller.
 
-// hostRecordsDir is where the host's own interaction records of observations are kept, beside the packages.
-const hostRecordsDir = "host-records"
+// hostLogDir is the directory, under the package directory, of the host's authenticated record log: the chain, its head, and beside
+// them the record and the authorization of every entry.
+const hostLogDir = "host-log"
 
 // observeDirName is where the objects of observations are kept (the engine's retention, content-addressed).
 const observeDirName = "observation-objects"
@@ -37,18 +40,29 @@ var controlledWriteReadPins *readPins
 // controlledWriteObserver is the controlled write's sender, kept to observe through; nil without a production sender.
 var controlledWriteObserver *hostsender.Sender
 
-// persistedRecordPath is the file of a host record: named by the hex of its digest.
-func persistedRecordPath(dir, digest string) string {
-	return filepath.Join(dir, hostRecordsDir, strings.TrimPrefix(digest, "sha256:")+".json")
+// recordFile and authzFile are the files of an entry, named by the hex of the record digest.
+func recordFile(dir, digest string) string {
+	return filepath.Join(dir, hostLogDir, strings.TrimPrefix(digest, "sha256:")+".record.json")
 }
 
-// persistedHostRecord says whether the host kept an interaction record with this digest on disk, and that what is kept hashes to it. A
-// file that does not is not a record of this host.
-func persistedHostRecord(dir, digest string) bool {
-	if dir == "" || !strings.HasPrefix(digest, "sha256:") || strings.ContainsAny(digest, "/\\.") {
+// authzFile is the file of the authorization an entry was read under.
+func authzFile(dir, digest string) string {
+	return filepath.Join(dir, hostLogDir, strings.TrimPrefix(digest, "sha256:")+".authz.json")
+}
+
+// heldHostRead says whether the host itself made the read that has this record digest, for an authorised observation: the record is
+// a member of the host's authenticated log (a chain that does not verify decides nothing), the record kept beside the entry is the
+// bytes that digest, and the authorization kept beside it is the one the entry authenticates and is an external-read of the very
+// operation the record names. A digest that merely names a file, or a file that merely hashes to its name, is not enough.
+func (wf *writeFiles) heldHostRead(digest string) bool {
+	if wf == nil || wf.hostlog == nil || !strings.HasPrefix(digest, "sha256:") || strings.ContainsAny(digest, "/\\.") {
 		return false
 	}
-	raw, err := os.ReadFile(persistedRecordPath(dir, digest)) // #nosec G304 -- the operator's directory and a validated digest
+	e, ok, err := wf.hostlog.Member(digest)
+	if err != nil || !ok {
+		return false
+	}
+	raw, err := os.ReadFile(recordFile(wf.packageDir, digest)) // #nosec G304 -- the operator's directory and a validated digest
 	if err != nil {
 		return false
 	}
@@ -56,12 +70,24 @@ func persistedHostRecord(dir, digest string) bool {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return false
 	}
-	d, err := hostsign.RecordDigest(r)
-	return err == nil && d == digest
+	if d, err := hostsign.RecordDigest(r); err != nil || d != digest {
+		return false
+	}
+	az, err := os.ReadFile(authzFile(wf.packageDir, digest)) // #nosec G304
+	if err != nil || fileDigest(az) != e.Authz {
+		return false
+	}
+	var g cabinet.OperationGrant
+	if err := json.Unmarshal(az, &g); err != nil {
+		return false
+	}
+	return g.Effect == cabinet.EffectExternalRead && g.Operation != "" && g.Operation == r.Intent.Operation
 }
 
-// keepObservation writes the engine's retained objects into the content-addressed store and the host record beside them, durably.
-func (wf *writeFiles) keepObservation(o *hostsender.Observation) error {
+// keepObservation keeps the engine's retained objects in the content-addressed store, and the host's record and the authorization it
+// was read under beside the authenticated log, then appends the entry. The files come first: an entry is never written for a record
+// that is not kept.
+func (wf *writeFiles) keepObservation(o *hostsender.Observation, grant *cabinet.OperationGrant) error {
 	store, err := evidencestore.Open(filepath.Join(wf.packageDir, observeDirName))
 	if err != nil {
 		return err
@@ -71,22 +97,39 @@ func (wf *writeFiles) keepObservation(o *hostsender.Observation) error {
 			return err
 		}
 	}
-	raw, err := json.Marshal(o.Record)
+	rec, err := json.Marshal(o.Record)
 	if err != nil {
 		return err
 	}
-	p := persistedRecordPath(wf.packageDir, o.Digest)
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(p); err == nil {
-		return nil // the same record, kept before
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), ".rec-")
+	az, err := json.Marshal(grant)
 	if err != nil {
 		return err
 	}
-	if _, err := tmp.Write(raw); err != nil {
+	if err := os.MkdirAll(filepath.Join(wf.packageDir, hostLogDir), 0o700); err != nil {
+		return err
+	}
+	for p, b := range map[string][]byte{recordFile(wf.packageDir, o.Digest): rec, authzFile(wf.packageDir, o.Digest): az} {
+		if err := writeFileDurably(p, b); err != nil {
+			return err
+		}
+	}
+	_, err = wf.hostlog.Append(o.Digest, fileDigest(az))
+	return err
+}
+
+// writeFileDurably writes the file beside and renames it; the same bytes written again are no change, other bytes are refused.
+func writeFileDurably(p string, b []byte) error {
+	if have, err := os.ReadFile(p); err == nil { // #nosec G304 -- a path the host built
+		if bytes.Equal(have, b) {
+			return nil
+		}
+		return fmt.Errorf("%s exists with other content", filepath.Base(p))
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(p), ".w-")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.Write(b); err != nil {
 		_ = tmp.Close()
 		_ = os.Remove(tmp.Name())
 		return err
@@ -105,6 +148,8 @@ func (wf *writeFiles) keepObservation(o *hostsender.Observation) error {
 
 // controlledWriteObserveRequest is the wire form of POST /v1/controlled-write/observe.
 type controlledWriteObserveRequest struct {
+	// ModuleID is the admitted module whose list operation this observation is.
+	ModuleID      string `json:"module_id"`
 	ScopeID       string `json:"scope_id"`
 	LogicalTarget string `json:"logical_target"`
 }
@@ -139,6 +184,10 @@ func (s *relayServer) controlledWriteObserveHandler(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusForbidden, "SCOPE_NOT_ALLOWED", "the scope is not one pinned for the create")
 		return
 	}
+	grant, ok := authorizeModule(w, req.ModuleID, pins.operation, cabinet.EffectExternalRead)
+	if !ok {
+		return
+	}
 	o, err := obs.Observe(r.Context(), hostsender.ObserveRequest{Operation: pins.operation, Path: pins.path,
 		Query:      map[string]string{pins.scopeKey: req.ScopeID, pins.nameKey: req.LogicalTarget},
 		ResourceID: req.LogicalTarget, BindingDigest: pins.bindingDigest})
@@ -151,7 +200,7 @@ func (s *relayServer) controlledWriteObserveHandler(w http.ResponseWriter, r *ht
 		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": controlledWriteError{Stage: "observation", Code: code, Detail: err.Error()}})
 		return
 	}
-	if err := wf.keepObservation(o); err != nil {
+	if err := wf.keepObservation(o, grant); err != nil {
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "EVIDENCE_NOT_KEPT", Detail: err.Error()}})
 		return
 	}
@@ -164,7 +213,7 @@ func (s *relayServer) controlledWriteObserveHandler(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
 		return
 	}
-	writeJSONStatus(w, http.StatusOK, map[string]any{"evidence_base64": base64.StdEncoding.EncodeToString(ev), "interaction_digest": o.Digest})
+	writeJSONStatus(w, http.StatusOK, map[string]any{"evidence_base64": base64.StdEncoding.EncodeToString(ev), "interaction_digest": o.Digest, "module": grant})
 }
 
 // errNoRetention is returned at start-up for a production sender without retention.

@@ -21,9 +21,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"centralrelay/core/cabinet"
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/controlledwrite/hostsender"
 	"centralrelay/pkg/controlledwrite/synthetic"
 	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/m5evidence"
@@ -86,11 +88,14 @@ func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
 	t.Setenv(controlledWriteJudgeEnv, filepath.Join(r.dir, "judge.json"))
 	t.Setenv(controlledWritePackageDirEnv, "")
 	t.Setenv(controlledWritePackagePolicyEnv, "")
+	t.Setenv(controlledWriteLogKeyEnv, "")
 	if withPackages {
 		pol := map[string]any{"pinned_current_bundle_digest": r.w.Current.Digest, "writer_key_id": r.w.Writer.ID, "pinned_contract_digests": []string{r.contract.Digest()},
 			"create_target": map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
 				"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name"}, "resolution_judge": createJudge}
 		r.write("package-policy.json", synthetic.Bytes(t, pol))
+		r.write("log.key", bytes.Repeat([]byte{0x5a}, 32))
+		t.Setenv(controlledWriteLogKeyEnv, filepath.Join(r.dir, "log.key"))
 		t.Setenv(controlledWritePackageDirEnv, x.pkgDir)
 		t.Setenv(controlledWritePackagePolicyEnv, filepath.Join(r.dir, "package-policy.json"))
 	}
@@ -141,7 +146,7 @@ func (x *cwCreate) post(path string, body any) (int, map[string]any) {
 }
 
 func (x *cwCreate) create() (int, map[string]any) {
-	return x.post("/v1/controlled-write/create", map[string]any{"decision": json.RawMessage(x.decRaw), "approval": json.RawMessage(x.apRaw), "scs": json.RawMessage(x.scsRaw),
+	return x.post("/v1/controlled-write/create", map[string]any{"module_id": cwModule, "decision": json.RawMessage(x.decRaw), "approval": json.RawMessage(x.apRaw), "scs": json.RawMessage(x.scsRaw),
 		"absence": json.RawMessage(x.absence), "request": map[string]any{"method": "POST", "path": "/synthetic/things", "headers": map[string]string{"content-type": "application/json"},
 			"body_base64": base64.StdEncoding.EncodeToString(x.body)}})
 }
@@ -197,6 +202,7 @@ func TestACreateThroughTheRouteWritesAPackageThatVerifies(t *testing.T) {
 
 func TestAFailedPackageDoesNotChangeTheWrite(t *testing.T) {
 	x := newCWCreate(t, true)
+	require.NoError(t, os.RemoveAll(x.pkgDir))
 	require.NoError(t, os.WriteFile(x.pkgDir, []byte("a file where the directory should be"), 0o600))
 	x.documents(cwName)
 	code, body := x.create()
@@ -238,13 +244,9 @@ func TestAnUncertainCreateStaysUncertainUntilTheCauseIsShown(t *testing.T) {
 	code, out := x.resolve(body, "EFFECTED", ours)
 	assert.NotEqual(t, http.StatusOK, code, "%v", out)
 	assert.Equal(t, string(approvalledger.StateUncertain), state())
-	held := map[string]bool{}
 	for _, ev := range [][]byte{ours, listing(`[{"display-name":"vcn-main"}]`), listing(`[]`)} {
-		d, err := resolutionjudge.ReadInteractionDigest(ev)
-		require.NoError(t, err)
-		held[d] = true
+		x.holdRead(ev)
 	}
-	controlledWriteHoldsRecord = func(d string) bool { return held[d] }
 	// present, but without this create's marker: not shown to be its result
 	code, _ = x.resolve(body, "EFFECTED", listing(`[{"display-name":"vcn-main"}]`))
 	assert.NotEqual(t, http.StatusOK, code)
@@ -317,9 +319,7 @@ func TestAResolutionNeedsTheOriginalAttempt(t *testing.T) {
 	require.Equal(t, true, att["written"], "%v", att)
 	dir := att["path"].(string)
 	ours := listing(`[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`)
-	d, err := resolutionjudge.ReadInteractionDigest(ours)
-	require.NoError(t, err)
-	controlledWriteHoldsRecord = func(x string) bool { return x == d }
+	x.holdRead(ours)
 	attempt := func() string { b, _ := os.ReadFile(filepath.Join(dir, "attempt.json")); return string(b) }
 	original := attempt()
 	refused := func(why string) {
@@ -366,11 +366,23 @@ func TestAnAttemptIsKeptOnceAndOnlyWhenItWasSent(t *testing.T) {
 	out := &controlledwrite.Outcome{State: controlledwrite.StateUncertain, Reason: "r", Sent: []byte("body"),
 		Record: controlledwrite.Record{ApprovalDigest: cwHex([]byte("a")), DecisionDigest: cwHex([]byte("d")), RequestBodySHA256: cwHex([]byte("body"))}}
 	info := &controlledwrite.CreateInfo{ScopeID: cwScope, LogicalTarget: cwName}
-	assert.True(t, wf.writeAttempt(out, controlledwrite.CreateInput{}, info, []byte("{}")).Written)
-	rep := wf.writeAttempt(out, controlledwrite.CreateInput{}, info, []byte("{}"))
+	assert.True(t, wf.writeAttempt(out, controlledwrite.CreateInput{}, info, []byte("{}"), nil).Written)
+	rep := wf.writeAttempt(out, controlledwrite.CreateInput{}, info, []byte("{}"), nil)
 	assert.False(t, rep.Written)
 	assert.Contains(t, rep.Error, "never overwritten")
 	out.Sent = nil
-	assert.Contains(t, wf.writeAttempt(out, controlledwrite.CreateInput{}, info, nil).Error, "not complete")
-	assert.Nil(t, (&writeFiles{}).writeAttempt(out, controlledwrite.CreateInput{}, info, nil), "no package directory: no attempt record")
+	assert.Contains(t, wf.writeAttempt(out, controlledwrite.CreateInput{}, info, nil, nil).Error, "not complete")
+	assert.Nil(t, (&writeFiles{}).writeAttempt(out, controlledwrite.CreateInput{}, info, nil, nil), "no package directory: no attempt record")
+}
+
+// holdRead puts the host's read of the evidence into the authenticated log the way an authorised observation does, for the tests that
+// do not make the read through the engine.
+func (x *cwCreate) holdRead(evidence []byte) {
+	x.t.Helper()
+	rec, err := resolutionjudge.ReadRecord(evidence)
+	require.NoError(x.t, err)
+	d, err := hostsign.RecordDigest(rec)
+	require.NoError(x.t, err)
+	g, _ := cwAuthorizer(cwModule, rec.Intent.Operation, cabinet.EffectExternalRead)
+	require.NoError(x.t, controlledWriteFiles.keepObservation(&hostsender.Observation{Record: rec, Digest: d}, g))
 }

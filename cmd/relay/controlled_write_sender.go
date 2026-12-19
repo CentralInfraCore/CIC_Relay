@@ -23,19 +23,9 @@ const (
 // transport that never leaves the process.
 var controlledWriteDoer httpDoer
 
-// controlledWriteHoldsRecord says whether the controlled write's engine holds an interaction record with the digest: the host's own
-// account of what it sent and read. nil until a sender is built.
-var controlledWriteHoldsRecord func(digest string) bool
-
-// knownHostRead says whether the host holds an interaction record with this digest. Without an engine it knows none, so no
-// resolution evidence is accepted: the records live only in the process that made them.
-func knownHostRead(digest string) bool {
-	if controlledWriteHoldsRecord != nil && controlledWriteHoldsRecord(digest) {
-		return true
-	}
-	// the host's own record kept on disk by an observation survives a restart
-	return controlledWriteFiles != nil && persistedHostRecord(controlledWriteFiles.packageDir, digest)
-}
+// knownHostRead says whether the host itself made the read with this record digest: membership of its authenticated record log, for
+// an authorised observation. Without a log nothing is known, so no resolution evidence is accepted.
+func knownHostRead(digest string) bool { return controlledWriteFiles.heldHostRead(digest) }
 
 // controlledWriteKeyResolver resolves the key handle to a signer; nil means the operator's Vault OCI signer (buildOCIKeyResolver).
 var controlledWriteKeyResolver keyResolver
@@ -110,14 +100,6 @@ func buildControlledWriteSender() (controlledwrite.Sender, error) {
 	})
 	if err != nil {
 		return nil, fmt.Errorf("controlled write engine: %w", err)
-	}
-	controlledWriteHoldsRecord = func(digest string) bool {
-		for _, r := range eng.Log().Records() {
-			if d, err := hostsign.RecordDigest(r); err == nil && d == digest {
-				return true
-			}
-		}
-		return false
 	}
 	snd := &hostsender.Sender{Engine: eng, Host: rc.Host, SigningProfile: ociprofile.ProfileID, KeyRef: ref}
 	controlledWriteObserver = snd

@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"centralrelay/core/cabinet"
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/hostrecordlog"
 	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/m5evidence/pkgwriter"
 	"centralrelay/pkg/resolutionjudge"
@@ -32,6 +34,8 @@ const (
 	controlledWriteJudgeEnv = "CIC_CONTROLLED_WRITE_RESOLUTION_JUDGE"
 	// controlledWritePackageDirEnv is the directory evidence packages are written into; it needs the package policy.
 	controlledWritePackageDirEnv = "CIC_CONTROLLED_WRITE_PACKAGE_DIR"
+	// controlledWriteLogKeyEnv is the file holding the key (at least 32 bytes) the host authenticates its record log under.
+	controlledWriteLogKeyEnv = "CIC_CONTROLLED_WRITE_LOG_KEY_FILE"
 	// controlledWritePackagePolicyEnv is the policy file (m5evidence) every package is verified under before it is published.
 	controlledWritePackagePolicyEnv = "CIC_CONTROLLED_WRITE_PACKAGE_POLICY"
 )
@@ -95,8 +99,11 @@ type writeFiles struct {
 	keys map[string][]byte
 	// ledgerDir is the ledger directory.
 	ledgerDir string
-	// scopes are the scopes the create target pins; an observation is made for these only.
-	scopes []string
+	// scopes are the scopes the create target pins; an observation is made for these only; createOperation is its operation.
+	scopes          []string
+	createOperation string
+	// hostlog is the authenticated log of the host's own reads; set with the package directory.
+	hostlog *hostrecordlog.Log
 	// packageDir and policy are set together or not at all.
 	packageDir string
 	policy     *m5evidence.Policy
@@ -111,6 +118,7 @@ var controlledWriteFiles *writeFiles
 func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledgerDir string, now func() time.Time) (*controlledwrite.CreateTarget, controlledwrite.EvidenceJudge, error) {
 	var ct *controlledwrite.CreateTarget
 	var scopes []string
+	var createOp string
 	controlledWriteReadPins = nil
 	if p := strings.TrimSpace(os.Getenv(controlledWriteCreateTargetEnv)); p != "" {
 		raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
@@ -121,7 +129,7 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		if err := decodeAllMembers(raw, &d); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", controlledWriteCreateTargetEnv, err)
 		}
-		scopes = d.Scopes
+		scopes, createOp = d.Scopes, d.Operation
 		ct = &controlledwrite.CreateTarget{Operation: d.Operation, Method: d.Method, Path: d.Path, BindingDigest: d.BindingDigest, Scopes: d.Scopes, ScopePath: d.ScopePath, NamePath: d.NamePath}
 	}
 	var judge controlledwrite.EvidenceJudge
@@ -138,7 +146,7 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
 			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}}
 	}
-	wf := &writeFiles{scopes: scopes, contract: contractRaw, keys: keys, ledgerDir: ledgerDir, now: now}
+	wf := &writeFiles{scopes: scopes, createOperation: createOp, contract: contractRaw, keys: keys, ledgerDir: ledgerDir, now: now}
 	dir, polPath := strings.TrimSpace(os.Getenv(controlledWritePackageDirEnv)), strings.TrimSpace(os.Getenv(controlledWritePackagePolicyEnv))
 	if (dir == "") != (polPath == "") {
 		return nil, nil, fmt.Errorf("%s and %s go together: a package is published only after it verifies under the operator's policy", controlledWritePackageDirEnv, controlledWritePackagePolicyEnv)
@@ -152,7 +160,19 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", controlledWritePackagePolicyEnv, err)
 		}
-		wf.packageDir, wf.policy = dir, &pol
+		keyPath := strings.TrimSpace(os.Getenv(controlledWriteLogKeyEnv))
+		if keyPath == "" {
+			return nil, nil, fmt.Errorf("%s is required with %s: a record is the host's own only if it is a member of the host's authenticated log", controlledWriteLogKeyEnv, controlledWritePackageDirEnv)
+		}
+		key, err := os.ReadFile(keyPath) // #nosec G304 -- operator-supplied path
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", controlledWriteLogKeyEnv, err)
+		}
+		hl, err := hostrecordlog.Open(filepath.Join(dir, hostLogDir), key)
+		if err != nil {
+			return nil, nil, fmt.Errorf("host record log: %w", err)
+		}
+		wf.packageDir, wf.policy, wf.hostlog = dir, &pol, hl
 	}
 	controlledWriteFiles = wf
 	return ct, judge, nil
@@ -221,6 +241,8 @@ func (wf *writeFiles) publishPackage(kind, approvalDigest string, write func(dir
 
 // controlledWriteCreateRequest is the wire form of POST /v1/controlled-write/create.
 type controlledWriteCreateRequest struct {
+	// ModuleID is the admitted module whose create operation this is.
+	ModuleID string          `json:"module_id"`
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
 	SCS      json.RawMessage `json:"scs"`
@@ -277,6 +299,14 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 			return
 		}
 	}
+	if wf := controlledWriteFiles; wf == nil || wf.createOperation == "" {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: controlledwrite.CodeCreateNotConfigured, Detail: "no create target is pinned"}})
+		return
+	}
+	grant, ok := authorizeModule(w, req.ModuleID, controlledWriteFiles.createOperation, cabinet.EffectExternalWrite)
+	if !ok {
+		return
+	}
 	in := controlledwrite.CreateInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS),
 		Module: controlledwrite.ModuleRequest{Method: req.Request.Method, Path: req.Request.Path, Headers: req.Request.Headers, Body: modBody}}
 	out, info, err := controlledWriter.ExecuteCreate(context.WithoutCancel(r.Context()), in)
@@ -292,13 +322,13 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 	if out.State == controlledwrite.StateUncertain {
 		status = http.StatusAccepted
 	}
-	resp := map[string]any{"state": out.State, "succeeded": out.Succeeded(), "conflict": out.Conflict, "reason": out.Reason, "record": out.Record}
+	resp := map[string]any{"state": out.State, "succeeded": out.Succeeded(), "conflict": out.Conflict, "reason": out.Reason, "record": out.Record, "module": grant}
 	if d, ok := err.(*controlledwrite.Denial); ok {
 		resp["error"] = controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}
 		status = http.StatusInternalServerError
 	}
 	if out.State == controlledwrite.StateUncertain && info != nil {
-		if rep := controlledWriteFiles.writeAttempt(out, in, info, bytes.Clone(req.Absence)); rep != nil {
+		if rep := controlledWriteFiles.writeAttempt(out, in, info, bytes.Clone(req.Absence), grant); rep != nil {
 			resp["attempt"] = rep
 		}
 	}

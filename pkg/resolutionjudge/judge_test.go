@@ -236,3 +236,16 @@ func TestTheOriginOfTheReadIsTheHostsOwnOrNothingIsDecided(t *testing.T) {
 	require.NoError(t, err)
 	assert.Error(t, Origin{Inner: j, Known: func(d string) bool { return d == bd }}.Judge(decision("EFFECTED"), bad.evidence(t)))
 }
+
+func TestTheCarriedRecordCanBeReadBack(t *testing.T) {
+	r := newRead(`[]`)
+	got, err := ReadRecord(r.evidence(t))
+	require.NoError(t, err)
+	want, err := hostsign.RecordDigest(r.rec)
+	require.NoError(t, err)
+	have, err := hostsign.RecordDigest(got)
+	require.NoError(t, err)
+	assert.Equal(t, want, have)
+	_, err = ReadRecord([]byte("x"))
+	assert.Error(t, err)
+}

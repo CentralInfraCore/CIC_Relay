@@ -128,6 +128,15 @@ func ReadInteractionDigest(evidence []byte) (string, error) {
 	return d, nil
 }
 
+// ReadRecord returns the interaction record the evidence carries, as the document states it. It is not shown to be the host's own.
+func ReadRecord(evidence []byte) (hostsign.Record, error) {
+	doc, _, _, err := decode(evidence)
+	if err != nil {
+		return hostsign.Record{}, err
+	}
+	return doc.Interaction, nil
+}
+
 // checkRead binds the record, the headers document and the body to the pinned read and to each other.
 func (j Judge) checkRead(doc *document, body, hdoc []byte) error {
 	r := doc.Interaction

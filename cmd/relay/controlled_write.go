@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"centralrelay/core/cabinet"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -162,6 +163,7 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 	if err != nil {
 		return err
 	}
+	controlledWriteUpdateOperation = td.Operation
 	sender := controlledWriteSender
 	if sender == nil {
 		if sender, err = buildControlledWriteSender(); err != nil {
@@ -194,6 +196,8 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 // controlledWriteRequest is the wire form of POST /v1/controlled-write/execute. The four documents are passed as the exact
 // bytes the caller sent: the digests the host checks are computed from them, never from the caller's claims.
 type controlledWriteRequest struct {
+	// ModuleID is the admitted module whose operation this write is; the host asks the cabinet whether it may.
+	ModuleID string          `json:"module_id"`
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
 	SCS      json.RawMessage `json:"scs"`
@@ -268,6 +272,10 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 			return
 		}
 	}
+	grant, ok := authorizeModule(w, req.ModuleID, controlledWriteUpdateOperation, cabinet.EffectExternalWrite)
+	if !ok {
+		return
+	}
 	in := controlledwrite.Input{
 		DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), ObservedRaw: bytes.Clone(req.Observed),
 		Module: controlledwrite.ModuleRequest{Method: req.Request.Method, Path: req.Request.Path, Headers: req.Request.Headers, Body: modBody},
@@ -285,7 +293,7 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 	if out.State == controlledwrite.StateUncertain {
 		status = http.StatusAccepted
 	}
-	resp := map[string]any{"state": out.State, "succeeded": out.Succeeded(), "conflict": out.Conflict, "reason": out.Reason, "record": out.Record}
+	resp := map[string]any{"state": out.State, "succeeded": out.Succeeded(), "conflict": out.Conflict, "reason": out.Reason, "record": out.Record, "module": grant}
 	if d, ok := err.(*controlledwrite.Denial); ok {
 		resp["error"] = controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}
 		status = http.StatusInternalServerError
@@ -299,5 +307,5 @@ func closeControlledWrite() {
 		_ = controlledWriteLedger.Close()
 		controlledWriteLedger, controlledWriter = nil, nil
 	}
-	controlledWriteFiles, controlledWriteHoldsRecord, controlledWriteObserver, controlledWriteReadPins = nil, nil, nil, nil
+	controlledWriteFiles, controlledWriteObserver, controlledWriteReadPins, controlledWriteUpdateOperation = nil, nil, nil, ""
 }

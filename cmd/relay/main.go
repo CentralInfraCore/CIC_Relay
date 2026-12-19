@@ -790,6 +790,10 @@ func main() {
 		logger.WithField("error", err).Fatal("FATAL: Failed to create cabinet service")
 	}
 	defer cabinetSvc.Close(context.Background()) // Ensure WASM runtime is closed
+	// the controlled write asks the cabinet, by the rules of the profile gate, whether a module may write or observe
+	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
+		return cabinet.AuthorizeOperation(cabinetSvc, moduleID, operation, effect)
+	}
 	logger.Info("Cabinet service initialized.")
 
 	// --- Component Loading ---
