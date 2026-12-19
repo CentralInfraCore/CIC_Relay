@@ -447,3 +447,17 @@ func TestTheCreateRequestIsTheModulesAndNeverTheCallers(t *testing.T) {
 	// and through all of it nothing was sent and nothing reserved
 	assert.Equal(t, 0, len(x.p.Calls), "the provider was never reached")
 }
+
+// The host takes the first proposal of a run and refuses anything else: a request that is not a v1 send request, and a second one.
+func TestTheHostTakesOneWellFormedProposal(t *testing.T) {
+	_, c := cabinet.WithProposalCapture(context.Background())
+	for name, raw := range map[string]string{"not json": `x`, "another version": `{"v":2}`, "no version": `{}`} {
+		assert.Contains(t, string(takeProposal(c, []byte(raw))), "PROPOSAL_MALFORMED", name)
+	}
+	_, ok := c.Result()
+	assert.False(t, ok, "a malformed request was not taken")
+	assert.JSONEq(t, `{"v":1,"outcome":"captured"}`, string(takeProposal(c, []byte(`{"v":1}`))))
+	assert.Contains(t, string(takeProposal(c, []byte(`{"v":1}`))), "PROPOSAL_EXTRA")
+	_, ok = c.Result()
+	assert.False(t, ok)
+}
