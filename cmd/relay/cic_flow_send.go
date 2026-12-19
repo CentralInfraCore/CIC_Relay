@@ -146,13 +146,32 @@ func makeSendFn(deps cicFlowDeps) func(context.Context, api.Module, uint32, uint
 			return gitWriteError(mod, outPtr, outLen, "bad request memory")
 		}
 		raw := append([]byte(nil), view...)
-		if capture, ok := cabinet.ProposalCaptureFrom(ctx); ok {
-			// a proposal run: the host takes the request and sends nothing; the engine is not reached
-			return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(takeProposal(capture, raw)))
-		}
-		out := deps.send.Handle(ctx, raw)
-		return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(out))
+		return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(routeSend(ctx, deps.send, raw)))
 	}
+}
+
+// proposalIntentOperation is the intent operation of a module's proposal. It names no send policy and no send policy may be given it:
+// a request under it is only ever taken by a proposal run, never handed to the engine, so a proposal cannot become a send by an
+// operator's policy, a workflow step or a module's choice.
+const proposalIntentOperation = "cic.propose"
+
+// routeSend is what the send host function does with a request: in a proposal run the host takes it and sends nothing; anywhere else a
+// request that names the proposal intent is refused before the engine, and every other request is the engine's.
+func routeSend(ctx context.Context, engine interface {
+	Handle(context.Context, []byte) []byte
+}, raw []byte) []byte {
+	if capture, ok := cabinet.ProposalCaptureFrom(ctx); ok {
+		return takeProposal(capture, raw)
+	}
+	var probe struct {
+		Intent struct {
+			Operation string `json:"operation"`
+		} `json:"intent"`
+	}
+	if json.Unmarshal(raw, &probe) == nil && probe.Intent.Operation == proposalIntentOperation {
+		return []byte(`{"v":1,"outcome":"failed","failure":{"code":"PROPOSAL_OUTSIDE_PROPOSAL_RUN"}}`)
+	}
+	return engine.Handle(ctx, raw)
 }
 
 // stepEvidence is the evidence collection of the step a call belongs to.

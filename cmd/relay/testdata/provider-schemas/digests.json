@@ -4,5 +4,7 @@
  "observe-request": "sha256:ee1cc266b72a68d3f9a01a9245cf35362c5998bcf00d7ddbb6a270f3448f3e80",
  "observation": "sha256:9a12df3a8f8185ded89e523505caad4789ff13310edad69a52cb413facbe8c9f",
  "create-vcn-request": "sha256:c6a186dcba3b1dad9f6dcb78cc358fdb388b2bd0cc2954cb9256305f732c4e14",
- "proposal": "sha256:9a93cd0fc1f402a4ed252227bb7c537d38bba60a5175e5fda62d2a4a60c53c92"
+ "proposal": "sha256:9a93cd0fc1f402a4ed252227bb7c537d38bba60a5175e5fda62d2a4a60c53c92",
+ "plan-request": "sha256:55c8f12caf49e519a0bbf5a23e9843355da5bd8f6783e5e932413ba86331971d",
+ "plan-response": "sha256:1c60c609b1f2f3d3193f844e79eb772e7c1e2414f3b2b2dca66074369bcfbfd4"
 }

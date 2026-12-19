@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -33,6 +35,14 @@ type oracleProposer struct {
 
 // newOracleProposer builds the cabinet; effects is the operator's effect policy.
 func newOracleProposer(t *testing.T, effects ...string) *oracleProposer {
+	t.Helper()
+	return newOracleProposerWithPolicy(t, nil, false, effects...)
+}
+
+// newOracleProposerWithPolicy is newOracleProposer with more operations in the send policy of the engine behind the module, to show
+// that no send policy can turn a proposal into a send.
+// With recordable the cabinet records its runs (ProofTrace V2), which a workflow with a provider step requires.
+func newOracleProposerWithPolicy(t *testing.T, extraOps map[string]hostsign.OperationPolicy, recordable bool, effects ...string) *oracleProposer {
 	t.Helper()
 	root, wasm := os.Getenv(oracleModuleEnv), os.Getenv(oracleWasmEnv)
 	if root == "" || wasm == "" {
@@ -55,7 +65,8 @@ func newOracleProposer(t *testing.T, effects ...string) *oracleProposer {
 		"limits": map[string]int{"max_request_bytes": 1048576, "max_response_bytes": 1048576, "timeout_ms": 60000},
 		"schemas": []map[string]string{schema("describe-request", "describe-request"), schema("module-manifest", "module-manifest"),
 			schema("observe-request", "observe-request"), schema("observation", "observation"),
-			schema("create-vcn-request", "create-vcn-request"), schema("proposal", "proposal")}})
+			schema("create-vcn-request", "create-vcn-request"), schema("proposal", "proposal"),
+			schema("plan-request", "plan-request"), schema("plan-response", "plan-response")}})
 	require.NoError(t, err)
 	profileOperator, err = parseProfileOperatorConfig(cfgDoc, providerSchemaDir)
 	require.NoError(t, err)
@@ -66,6 +77,9 @@ func newOracleProposer(t *testing.T, effects ...string) *oracleProposer {
 		Operations: map[string]hostsign.OperationPolicy{"observe": {Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true}},
 		Bindings:   map[string]string{sendRes: sendBind},
 		Limits:     hostsign.Limits{TimeoutMS: 5000, MaxRequestBytes: 4096, MaxResponseBytes: 65536},
+	}
+	for k, v := range extraOps {
+		policy.Operations[k] = v
 	}
 	sendCfg, err := loadSendConfigForTest(policy)
 	require.NoError(t, err)
@@ -81,6 +95,8 @@ func newOracleProposer(t *testing.T, effects ...string) *oracleProposer {
 		ops[0].(map[string]any)["response_schema"] = ref("cic:provider:module-manifest", digests["module-manifest"])
 		ops[1].(map[string]any)["request_schema"] = ref("cic:provider:observe-request", digests["observe-request"])
 		ops[1].(map[string]any)["response_schema"] = ref("cic:provider:observation", digests["observation"])
+		ops = append(ops, map[string]any{"name": "plan", "host_boundary": "none", "effect": "local",
+			"request_schema": ref("cic:provider:plan-request", digests["plan-request"]), "response_schema": ref("cic:provider:plan-response", digests["plan-response"])})
 		p["operations"] = append(ops, map[string]any{"name": "create_vcn", "host_boundary": "sign+send", "effect": "external-write",
 			"request_schema": ref("cic:provider:create-vcn-request", digests["create-vcn-request"]), "response_schema": ref("cic:provider:proposal", digests["proposal"])})
 	})
@@ -91,14 +107,21 @@ func newOracleProposer(t *testing.T, effects ...string) *oracleProposer {
 	envDigest := d64("12")
 	require.NoError(t, reg.stageVerified(mod.ID(), manifest, mod.Checksum(), envDigest))
 	reg.commitGrant(mod.ID(), mod.Checksum())
-	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(profileDoc), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(profileDoc)}, []string{"observe", "create_vcn"})
+	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(profileDoc), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(profileDoc)}, []string{"observe", "plan", "create_vcn"})
 	require.NoError(t, err)
 	mods := cabinet.NewMemModuleStore()
 	mods.Put(mod)
+	opts := []cabinet.CabinetOption{cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(effects...), cabinet.WithPayloadValidator(operatorValidator{}),
+		cabinet.WithRealizationContext(realizationDigest)}
+	if recordable {
+		ids := newIdentityRegistry()
+		ids.set(mod.ID(), mod.Checksum(), executedIdentityOf(strings.Repeat("ab", 32), mod, manifest, envDigest, binding))
+		src := newTraceSource(ids, "prod", nil)
+		rk := newE2EKey(t)
+		opts = append(opts, cabinet.WithTraceV2(src, src.traceSink(t.TempDir(), &recorderKey{priv: rk.priv, spki: rk.spki, id: rk.id}, logrus.New())))
+	}
 	svc, err := cabinet.NewCabinetService(ctx, cabinet.NewMemSchemaStore(), mods, cabinet.NewMemWorkflowStore(),
-		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 60, HostSetupFn: makeCICFlowHostSetupFn(reg), InstanceBinding: reg.bindingFor},
-		cabinet.WithGenericDispatch(true), cabinet.WithEffectPolicy(effects...), cabinet.WithPayloadValidator(operatorValidator{}),
-		cabinet.WithRealizationContext(realizationDigest))
+		cabinet.WasmManagerConfig{LRUCacheSize: 10, DefaultTimeoutSeconds: 60, HostSetupFn: makeCICFlowHostSetupFn(reg), InstanceBinding: reg.bindingFor}, opts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { svc.Close(ctx) })
 	svc.(interface {

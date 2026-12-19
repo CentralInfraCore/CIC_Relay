@@ -68,20 +68,28 @@ func cwAuthorizer(moduleID, operation, effect string) (*cabinet.OperationGrant, 
 }
 
 // newCWRelay writes the operator's files for a world whose first bundle is version 5 and starts nothing yet.
-func newCWRelay(t *testing.T) *cwRelay {
+func newCWRelay(t *testing.T) *cwRelay { return newCWRelayWith(t, synthetic.ContractDoc()) }
+
+// newCWRelayWith is newCWRelay for another member contract. The scenario (the update's Decision and Approval, which the create tests
+// use only to sign) stays on the synthetic contract it is built for.
+func newCWRelayWith(t *testing.T, contractDoc map[string]any) *cwRelay {
 	t.Helper()
 	resetControlledWriteGlobals(t)
 	r := &cwRelay{t: t, dir: t.TempDir(), w: synthetic.NewWorld(t), p: synthetic.NewProvider()}
 	r.w.MustAdmit(r.w.BundleJSON(5, nil, -1))
 	var raw []byte
-	r.contract, raw, _ = synthetic.PinnedContract(t, synthetic.ContractDoc())
+	r.contract, raw, _ = synthetic.PinnedContract(t, contractDoc)
+	scContract := r.contract
+	if contractDoc["contract_id"] != "synthetic-rr" {
+		scContract, _, _ = synthetic.PinnedContract(t, synthetic.ContractDoc())
+	}
 	r.write("contract.json", raw)
 	keys := map[string]string{}
 	for _, k := range []synthetic.Key{r.w.Approver, r.w.Writer, r.w.Other} {
 		keys[k.ID] = base64.StdEncoding.EncodeToString(k.SPKI)
 	}
 	r.write("approver-keys.json", synthetic.Bytes(t, keys))
-	r.sc = synthetic.NewScenario(r.w, r.p, r.contract)
+	r.sc = synthetic.NewScenario(r.w, r.p, scContract)
 	r.write("target.json", synthetic.Bytes(t, map[string]string{"operation": r.sc.Target.Operation, "method": r.sc.Target.Method,
 		"path_template": r.sc.Target.PathTemplate, "binding_digest": r.sc.Target.BindingDigest}))
 	t.Setenv(trustBundleEnv, filepath.Join(r.dir, "bundle.json"))

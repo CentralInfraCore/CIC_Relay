@@ -36,7 +36,7 @@ func providerSchema(t *testing.T, id string) *schemalite.Schema {
 func TestProviderSchemaDigestsAreTheFilesDigests(t *testing.T) {
 	var d map[string]string
 	require.NoError(t, json.Unmarshal(readProviderFile(t, "digests.json"), &d))
-	require.Len(t, d, 6)
+	require.Len(t, d, 8)
 	for id, digest := range d {
 		assert.Equal(t, sha256Ref(readProviderFile(t, id+".json")), digest, id)
 	}

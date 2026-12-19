@@ -23,6 +23,17 @@ const markerOfTheFixture = "sha256:111111111111111111111111111111111111111111111
 // real provider is made from this one.
 func oracleVcnContract(t *testing.T) *realizationrel.Admitted {
 	t.Helper()
+	raw, err := json.Marshal(oracleVcnContractDoc())
+	require.NoError(t, err)
+	d, err := realizationrel.DigestOf(raw)
+	require.NoError(t, err)
+	a, err := realizationrel.Admit(raw, []string{d})
+	require.NoError(t, err)
+	return a
+}
+
+// oracleVcnContractDoc is the document of oracleVcnContract.
+func oracleVcnContractDoc() map[string]any {
 	member := func(body string, covers, mutable, createOnly []string, sem string) map[string]any {
 		return map[string]any{"body_member": body, "covers": covers, "semantics": sem, "unchanged": realizationrel.UnchangedOmit,
 			"mutable": mutable, "create_only": createOnly, "carried": []string{}, "reserved": []string{}, "volatile": []string{}}
@@ -34,13 +45,7 @@ func oracleVcnContract(t *testing.T) *realizationrel.Admitted {
 			member("cidrBlocks", []string{"cidr"}, []string{}, []string{"cidrBlocks"}, realizationrel.SemReplaceScalar),
 			member("freeformTags", []string{"tags.*"}, []string{}, []string{"freeformTags.*"}, realizationrel.SemMergeKeys),
 		}}
-	raw, err := json.Marshal(doc)
-	require.NoError(t, err)
-	d, err := realizationrel.DigestOf(raw)
-	require.NoError(t, err)
-	a, err := realizationrel.Admit(raw, []string{d})
-	require.NoError(t, err)
-	return a
+	return doc
 }
 
 func vcnDesiredState(t *testing.T) *realizationrel.SCS {

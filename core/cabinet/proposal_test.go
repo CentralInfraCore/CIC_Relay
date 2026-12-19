@@ -73,3 +73,33 @@ func TestAProposalIsAskedOnlyOfACabinetThatCanRunIt(t *testing.T) {
 
 // cabinetWithoutProposals is a Cabinet that is not an OperationProposer.
 type cabinetWithoutProposals struct{ Cabinet }
+
+// A module's local operation answers what it answers: its own error is an error, and a send or read operation is not run as a local one.
+func TestALocalOperationReturnsWhatTheModuleAnswersAndOnlyThat(t *testing.T) {
+	mod, b := writeProfileModule(t, []string{"describe", "observe", "invoke", "create_synthetic", "list_things"})
+	host := new(MockCicWasmHost)
+	svc := dispatchSvc(true, mod, host, b)
+	WithEffectPolicy(EffectLocal, EffectExternalRead, EffectExternalWrite)(svc)
+	host.On("Call", mock.Anything, "describe", mock.Anything, mock.Anything).Return(`{"status":"ok"}`, "null").Once()
+	r, err := RunLocalOperation(context.Background(), svc, mod.ID(), "describe", []byte(`{}`))
+	require.NoError(t, err)
+	assert.Equal(t, `{"status":"ok"}`, string(r.Response))
+	assert.Equal(t, "none", r.Grant.HostBoundary)
+	assert.Equal(t, EffectLocal, r.Grant.Effect)
+
+	host.On("Call", mock.Anything, "describe", mock.Anything, mock.Anything).Return(`{"status":"ok"}`, `{"code":"trap"}`).Once()
+	r, err = RunLocalOperation(context.Background(), svc, mod.ID(), "describe", []byte(`{}`))
+	require.Error(t, err, "an error of the module is not an answer")
+	assert.Nil(t, r)
+
+	for _, op := range []string{"create_synthetic", "list_things"} {
+		_, err = RunLocalOperation(context.Background(), svc, mod.ID(), op, []byte(`{}`))
+		require.Error(t, err, op)
+		assert.Contains(t, err.Error(), CodeBindingModuleUnauthorized, op)
+	}
+	host.AssertNumberOfCalls(t, "Call", 2)
+
+	_, err = RunLocalOperation(context.Background(), cabinetWithoutProposals{}, "m", "op", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot run a local operation")
+}

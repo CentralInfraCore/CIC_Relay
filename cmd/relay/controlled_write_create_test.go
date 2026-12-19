@@ -74,14 +74,29 @@ type cwCreate struct {
 	tag            int
 }
 
+// cwVariant is what differs between the synthetic create and a create of another shape: the member contract, the pinned create target
+// and the operator's judge.
+type cwVariant struct {
+	contract map[string]any
+	target   map[string]any
+	judge    map[string]string
+}
+
 func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
+	return newCWCreateVariant(t, withPackages, nil)
+}
+
+func newCWCreateVariant(t *testing.T, withPackages bool, v *cwVariant) *cwCreate {
 	t.Helper()
-	r := newCWRelay(t)
+	if v == nil {
+		v = &cwVariant{contract: synthetic.ContractDoc(), judge: createJudge, target: map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
+			"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name", "correlation_path": "opts.marker"}}
+	}
+	r := newCWRelayWith(t, v.contract)
 	x := &cwCreate{cwRelay: r, snd: &createSender{}, pkgDir: filepath.Join(r.dir, "packages")}
-	r.write("create-target.json", synthetic.Bytes(t, map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
-		"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name", "correlation_path": "opts.marker"}))
+	r.write("create-target.json", synthetic.Bytes(t, v.target))
 	operatorJudge := map[string]string{"read_binding_digest": cwBind}
-	for k, v := range createJudge {
+	for k, v := range v.judge {
 		operatorJudge[k] = v
 	}
 	r.write("judge.json", synthetic.Bytes(t, operatorJudge))
@@ -92,8 +107,7 @@ func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
 	t.Setenv(controlledWriteLogKeyEnv, "")
 	if withPackages {
 		pol := map[string]any{"pinned_current_bundle_digest": r.w.Current.Digest, "writer_key_id": r.w.Writer.ID, "pinned_contract_digests": []string{r.contract.Digest()},
-			"create_target": map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
-				"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name", "correlation_path": "opts.marker"}, "resolution_judge": createJudge}
+			"create_target": v.target, "resolution_judge": v.judge}
 		r.write("package-policy.json", synthetic.Bytes(t, pol))
 		r.write("log.key", bytes.Repeat([]byte{0x5a}, 32))
 		t.Setenv(controlledWriteLogKeyEnv, filepath.Join(r.dir, "log.key"))
