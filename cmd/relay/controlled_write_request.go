@@ -52,9 +52,6 @@ type requestJudges struct {
 	state *resolutionjudge.UpdateStateJudge
 }
 
-// controlledWriteJudgeDoc is the document of the pinned list read the judges share; nil without one.
-var controlledWriteJudgeDoc *judgeDoc
-
 // createBodyOf returns the digest of the request body the host kept of an uncertain create's attempt, after checking it against the
 // retained sent bytes. false without a retained attempt.
 func createBodyOf(approvalDigest string) (string, bool) {
@@ -87,13 +84,10 @@ func updateBodyOf(approvalDigest string) (string, bool) {
 	return doc.Record.RequestBodySHA256, true
 }
 
-// controlledWriteRequestJudges are the judges of the loaded configuration; nil when no pins are configured.
-var controlledWriteRequestJudges *requestJudges
-
 // loadRequestJudges reads the pins document, when one is named, and builds the judges of the pinned create and update. The create target
 // may be absent (then only the update is judged); the update target is always pinned.
-func loadRequestJudges(ct *controlledwrite.CreateTarget, td targetDoc) (*requestJudges, error) {
-	p := strings.TrimSpace(os.Getenv(controlledWriteRequestPinsEnv))
+func loadRequestJudges(src kindSource, jd *judgeDoc, ct *controlledwrite.CreateTarget, td targetDoc) (*requestJudges, error) {
+	p := strings.TrimSpace(src.get(controlledWriteRequestPinsEnv))
 	if p == "" {
 		return nil, nil
 	}
@@ -118,7 +112,7 @@ func loadRequestJudges(ct *controlledwrite.CreateTarget, td targetDoc) (*request
 	}
 	out.update = resolutionjudge.WriteRequestJudge{Operation: td.Operation, BindingDigest: td.BindingDigest, Method: td.Method, PathTemplate: td.PathTemplate,
 		Placeholder: controlledwrite.ResourcePlaceholder, AcceptedStatuses: d.Update.AcceptedStatuses, RefusedStatuses: d.Update.RefusedStatuses, Known: knownHostWrite, BodyOf: updateBodyOf}
-	if us, jd := d.UpdateState, controlledWriteJudgeDoc; us != nil {
+	if us := d.UpdateState; us != nil {
 		if jd == nil || ct == nil || us.IDField == "" || len(us.Projection) == 0 {
 			return nil, fmt.Errorf("%s: update_state needs the pinned list read, the create target's scopes, an id_field and a projection", controlledWriteRequestPinsEnv)
 		}
@@ -149,15 +143,15 @@ func updateRequestJudgeOf(j *requestJudges) controlledwrite.EvidenceJudge {
 
 // requestResolution says whether a resolution is of the kind this file handles: an uncertain update, or an uncertain create resolved as
 // NOT_EFFECTED, with the judges configured. isUpdate tells which.
-func requestResolution(rd *approval.ResolutionDecision) (handles, isUpdate bool) {
-	j, wf := controlledWriteRequestJudges, controlledWriteFiles
+func requestResolution(k *writeKind, rd *approval.ResolutionDecision) (handles, isUpdate bool) {
+	j, wf := k.judges, k.files
 	if j == nil || wf == nil {
 		return false, false
 	}
 	switch {
 	case wf.createOperation != "" && strings.HasPrefix(rd.Target, wf.createOperation+"|create@"):
 		return j.create != nil && rd.Outcome == "NOT_EFFECTED", false
-	case controlledWriteUpdateOperation != "" && strings.HasPrefix(rd.Target, controlledWriteUpdateOperation+"|"):
+	case k.updateOp != "" && strings.HasPrefix(rd.Target, k.updateOp+"|"):
 		return j.update != nil, true
 	}
 	return false, false
@@ -211,8 +205,8 @@ func (wf *writeFiles) writeRequestResolution(rd *approval.ResolutionDecision, in
 // by the host's own record of it. It states acceptance or refusal and nothing else. An accepted update leaves its object held in the
 // ledger: that the update completed, and that the state after it is the one asked for, are two more statements with evidence of their own,
 // not made here.
-func (s *relayServer) resolveRequestHandler(w http.ResponseWriter, in controlledwrite.ResolveInput, rd *approval.ResolutionDecision, isUpdate bool) {
-	wf := controlledWriteFiles
+func (s *relayServer) resolveRequestHandler(w http.ResponseWriter, k *writeKind, in controlledwrite.ResolveInput, rd *approval.ResolutionDecision, isUpdate bool) {
+	wf := k.files
 	if wf != nil && wf.packageDir != "" {
 		// the write's own attempt must be on hand and be the one this Decision names, before the judge or the ledger is touched
 		var err error
@@ -226,7 +220,7 @@ func (s *relayServer) resolveRequestHandler(w http.ResponseWriter, in controlled
 			return
 		}
 	}
-	if err := controlledWriter.Resolve(in); err != nil {
+	if err := k.writer.Resolve(in); err != nil {
 		if d, ok := err.(*controlledwrite.Denial); ok {
 			writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 			return

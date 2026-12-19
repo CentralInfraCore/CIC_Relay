@@ -42,9 +42,6 @@ const (
 	changeWriterKeyEnv = "CIC_CHANGE_WRITER_KEY_ID"
 )
 
-// controlledWriter is the controller the execute route runs; nil unless loadControlledWrite configured it.
-var controlledWriter *controlledwrite.Controller
-
 // controlledWriteLedger is the ledger of controlledWriter, kept to close it; nil when not configured.
 var controlledWriteLedger *approvalledger.Ledger
 
@@ -117,10 +114,12 @@ func evidenceDirSource(dir string) controlledwrite.EvidenceSource {
 	}
 }
 
-// loadControlledWrite builds the controlled-write controller from the operator's configuration. Unset
+// loadControlledWrite builds the controlled-write controllers from the operator's configuration. Unset
 // (CIC_CONTROLLED_WRITE_DIR empty): nothing changes. Set: a trust bundle must have been admitted (loadTrustBundle), the
-// contract, its pins, the target and the approver keys are required, the contract goes through controlledwrite.AdmitContract
-// (pin, evidence, unmeasured refusal), and the ledger is opened. Any failure is an error and the caller stops the start-up.
+// approver keys are required, and every resource kind (the default one from the environment, further ones from the kinds document,
+// see loadKinds) goes through controlledwrite.AdmitContract (pin, evidence, unmeasured refusal). The kinds share one ledger, one
+// sender and one retention directory: a provider object has one binding across all of them. Any failure is an error and the
+// caller stops the start-up.
 func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 	dir := strings.TrimSpace(os.Getenv(controlledWriteDirEnv))
 	if dir == "" {
@@ -129,50 +128,23 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 	if admittedApprovalTrust == nil {
 		return fmt.Errorf("%s is set but no trust bundle was admitted: an Approval is verified against the admitted bundle only", controlledWriteDirEnv)
 	}
-	contractPath := strings.TrimSpace(os.Getenv(controlledWriteContractEnv))
-	targetPath := strings.TrimSpace(os.Getenv(controlledWriteTargetEnv))
 	keysPath := strings.TrimSpace(os.Getenv(approverKeysEnv))
 	writerKey := strings.TrimSpace(os.Getenv(changeWriterKeyEnv))
-	var pins []string
-	for _, p := range strings.Split(os.Getenv(controlledWritePinsEnv), ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			pins = append(pins, p)
-		}
-	}
-	if contractPath == "" || targetPath == "" || keysPath == "" || writerKey == "" || len(pins) == 0 {
+	if keysPath == "" || writerKey == "" {
 		return fmt.Errorf("%s needs %s, %s, %s, %s and %s", controlledWriteDirEnv, controlledWriteContractEnv, controlledWritePinsEnv, controlledWriteTargetEnv, approverKeysEnv, changeWriterKeyEnv)
 	}
-	contractRaw, err := os.ReadFile(contractPath) // #nosec G304 -- operator-supplied path
+	srcs, err := kindSources()
 	if err != nil {
-		return fmt.Errorf("%s: %w", controlledWriteContractEnv, err)
-	}
-	contract, err := controlledwrite.AdmitContract(contractRaw, pins, evidenceDirSource(strings.TrimSpace(os.Getenv(controlledWriteEvidenceDirEnv))))
-	if err != nil {
-		return fmt.Errorf("member contract admission: %w", err)
-	}
-	traw, err := readStrictFile(targetPath, &strictjson.Shape{Keys: map[string]*strictjson.Shape{"operation": nil, "method": nil, "path_template": nil, "binding_digest": nil},
-		Required: []string{"operation", "method", "path_template", "binding_digest"}})
-	if err != nil {
-		return fmt.Errorf("%s: %w", controlledWriteTargetEnv, err)
-	}
-	var td targetDoc
-	if err := json.Unmarshal(traw, &td); err != nil {
-		return fmt.Errorf("%s: %w", controlledWriteTargetEnv, err)
+		return err
 	}
 	verifier, err := loadApproverVerifier(keysPath)
 	if err != nil {
 		return err
 	}
-	ct, judge, err := loadControlledWriteExtras(contractRaw, verifier.SPKI, dir, now)
+	base, err := loadSharedFiles(verifier.SPKI, dir, now)
 	if err != nil {
 		return err
 	}
-	controlledWriteUpdateOperation = td.Operation
-	reqJudges, err := loadRequestJudges(ct, td)
-	if err != nil {
-		return err
-	}
-	controlledWriteRequestJudges = reqJudges
 	sender := controlledWriteSender
 	if sender == nil {
 		if sender, err = buildControlledWriteSender(); err != nil {
@@ -187,28 +159,29 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 		return fmt.Errorf("approval ledger: %w", err)
 	}
 	trust := admittedApprovalTrust
-	c, err := controlledwrite.New(controlledwrite.Config{
-		Contract: contract, Ledger: led,
-		Target: controlledwrite.Target{Operation: td.Operation, Method: td.Method, PathTemplate: td.PathTemplate, BindingDigest: td.BindingDigest},
-		View: func() (approval.View, error) {
-			return trust.view(verifier, writerKey), nil
-		},
-		Sender: sender, Now: now, CreateTarget: ct, Judge: judge, DeleteTarget: deleteTargetOf(controlledWriteDelete), AbsenceJudge: absenceJudgeOf(controlledWriteDelete), DeleteJudge: deleteJudgeOf(controlledWriteDelete),
-		CreateRequestJudge: createRequestJudgeOf(reqJudges), UpdateRequestJudge: updateRequestJudgeOf(reqJudges), UpdateStateJudge: updateStateJudgeOf(reqJudges), AdoptJudge: adoptJudgeOf(controlledWriteDelete),
-	})
-	if err != nil {
-		_ = led.Close()
-		return err
+	set := &kindSet{byName: map[string]*writeKind{}, byOp: map[string]*writeKind{}}
+	for _, src := range srcs {
+		k, err := loadKind(src, base, verifier.SPKI, led, sender, func() (approval.View, error) { return trust.view(verifier, writerKey), nil }, now)
+		if err == nil {
+			err = set.add(k)
+		}
+		if err != nil {
+			_ = led.Close()
+			return err
+		}
+		logger.WithFields(logrus.Fields{"kind": k.name, "contract": k.contractID, "measured": k.measured, "sender_configured": sender != nil}).
+			Info("controlled write configured (Approval verified against the admitted trust bundle)")
 	}
-	controlledWriter, controlledWriteLedger = c, led
-	logger.WithFields(logrus.Fields{"contract": contract.ID(), "measured": contract.Measured(), "sender_configured": sender != nil}).
-		Info("controlled write configured (Approval verified against the admitted trust bundle)")
+	writeKinds, controlledWriteLedger = set, led
+	controlledWriteFiles = set.first.files
 	return nil
 }
 
 // controlledWriteRequest is the wire form of POST /v1/controlled-write/execute. The four documents are passed as the exact
 // bytes the caller sent: the digests the host checks are computed from them, never from the caller's claims.
 type controlledWriteRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ModuleID is the admitted module whose operation this write is; the host asks the cabinet whether it may.
 	ModuleID string          `json:"module_id"`
 	Decision json.RawMessage `json:"decision"`
@@ -258,7 +231,7 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Only POST method is allowed")
 		return
 	}
-	if controlledWriter == nil {
+	if writeKinds == nil {
 		writeError(w, http.StatusServiceUnavailable, "controlled_write_not_configured", "the controlled write is not configured on this relay")
 		return
 	}
@@ -277,7 +250,11 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	grant, ok := authorizeModule(w, req.ModuleID, controlledWriteUpdateOperation, cabinet.EffectExternalWrite)
+	k, ok := kindFor(w, req.Kind, req.Decision)
+	if !ok {
+		return
+	}
+	grant, ok := authorizeModule(w, req.ModuleID, k.updateOp, cabinet.EffectExternalWrite)
 	if !ok {
 		return
 	}
@@ -286,14 +263,14 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 			Detail: "the request of an update is built by the module: send module_input, not request"}})
 		return
 	}
-	proposal, ok := proposeWrite(w, r.Context(), req.ModuleID, controlledWriteUpdateOperation, req.ModuleInput)
+	proposal, ok := proposeWrite(w, r.Context(), req.ModuleID, k.updateOp, req.ModuleInput)
 	if !ok {
 		return
 	}
 	in := controlledwrite.Input{
 		DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal,
 	}
-	out, err := controlledWriter.Execute(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
+	out, err := k.writer.Execute(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 		return
@@ -312,7 +289,7 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 		status = http.StatusInternalServerError
 	}
 	if out.State == controlledwrite.StateCompleted || out.State == controlledwrite.StateUncertain {
-		if rep := controlledWriteFiles.writeUpdateAttempt(out, in, grant); rep != nil {
+		if rep := k.files.writeUpdateAttempt(out, in, grant); rep != nil {
 			resp["attempt"] = rep
 		}
 	}
@@ -323,8 +300,8 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 func closeControlledWrite() {
 	if controlledWriteLedger != nil {
 		_ = controlledWriteLedger.Close()
-		controlledWriteLedger, controlledWriter = nil, nil
+		controlledWriteLedger = nil
 	}
-	controlledWriteFiles, controlledWriteObserver, controlledWriteReadPins, controlledWriteUpdateOperation, controlledWriteDelete = nil, nil, nil, "", nil
-	controlledWriteRequestJudges, controlledWriteJudgeDoc = nil, nil
+	writeKinds = nil
+	controlledWriteFiles, controlledWriteObserver = nil, nil
 }

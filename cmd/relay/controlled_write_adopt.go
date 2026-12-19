@@ -23,6 +23,8 @@ import (
 
 // controlledWriteAdoptObserveRequest is the wire form of POST /v1/controlled-write/adopt-observe.
 type controlledWriteAdoptObserveRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ModuleID is the admitted module whose list operation the read is.
 	ModuleID string `json:"module_id"`
 	// ScopeID and LogicalTarget are the query of the pinned list read: the scope and the logical name the object is listed under.
@@ -44,7 +46,11 @@ func (s *relayServer) controlledWriteAdoptObserveHandler(w http.ResponseWriter, 
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf, pins, obs, dc := controlledWriteFiles, controlledWriteReadPins, controlledWriteObserver, controlledWriteDelete
+	k, ok := kindFor(w, req.Kind)
+	if !ok {
+		return
+	}
+	wf, pins, obs, dc := k.files, k.pins, controlledWriteObserver, k.del
 	if wf == nil || wf.packageDir == "" || pins == nil || obs == nil || dc == nil || dc.adoptJudge == nil {
 		writeError(w, http.StatusServiceUnavailable, "observation_not_configured", "no engine, read pins, delete target or retention directory: nothing is read")
 		return
@@ -87,6 +93,8 @@ func (s *relayServer) controlledWriteAdoptObserveHandler(w http.ResponseWriter, 
 
 // controlledWriteAdoptRequest is the wire form of POST /v1/controlled-write/adopt.
 type controlledWriteAdoptRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind     string          `json:"kind"`
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
 	// EvidenceBase64 is the evidence as /adopt-observe answered it.
@@ -106,7 +114,11 @@ func (s *relayServer) controlledWriteAdoptHandler(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	if controlledWriter == nil {
+	k, ok := kindFor(w, req.Kind, req.Decision)
+	if !ok {
+		return
+	}
+	if writeKinds == nil {
 		writeError(w, http.StatusServiceUnavailable, "controlled_write_not_configured", "no controlled write is configured")
 		return
 	}
@@ -115,7 +127,7 @@ func (s *relayServer) controlledWriteAdoptHandler(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "invalid_field", "evidence_base64 is standard base64")
 		return
 	}
-	ref, err := controlledWriter.Adopt(controlledwrite.AdoptInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), Evidence: ev})
+	ref, err := k.writer.Adopt(controlledwrite.AdoptInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), Evidence: ev})
 	if d, ok := err.(*controlledwrite.Denial); ok {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}})
 		return
@@ -125,7 +137,7 @@ func (s *relayServer) controlledWriteAdoptHandler(w http.ResponseWriter, r *http
 		return
 	}
 	resp := map[string]any{"state": "ADOPTED", "approval_digest": ref.ApprovalDigest, "decision_digest": ref.DecisionDigest, "target": ref.Target}
-	if rep := controlledWriteFiles.writeAdoptionPackage(bytes.Clone(req.Decision), bytes.Clone(req.Approval), ev, ref.ApprovalDigest); rep != nil {
+	if rep := k.files.writeAdoptionPackage(bytes.Clone(req.Decision), bytes.Clone(req.Approval), ev, ref.ApprovalDigest); rep != nil {
 		resp["package"] = rep
 	}
 	writeJSONStatus(w, http.StatusOK, resp)

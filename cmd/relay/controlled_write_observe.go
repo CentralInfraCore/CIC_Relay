@@ -36,9 +36,6 @@ type readPins struct {
 	operation, path, scopeKey, nameKey, bindingDigest string
 }
 
-// controlledWriteReadPins are the pins; nil unless a judge is configured.
-var controlledWriteReadPins *readPins
-
 // controlledWriteObserver is the controlled write's sender, kept to observe through; nil without a production sender.
 var controlledWriteObserver *hostsender.Sender
 
@@ -262,6 +259,8 @@ func writeFileDurably(p string, b []byte) error {
 
 // controlledWriteObserveRequest is the wire form of POST /v1/controlled-write/observe.
 type controlledWriteObserveRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ModuleID is the admitted module whose list operation this observation is.
 	ModuleID      string `json:"module_id"`
 	ScopeID       string `json:"scope_id"`
@@ -281,7 +280,11 @@ func (s *relayServer) controlledWriteObserveHandler(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf, pins, obs := controlledWriteFiles, controlledWriteReadPins, controlledWriteObserver
+	k, ok := kindFor(w, req.Kind)
+	if !ok {
+		return
+	}
+	wf, pins, obs := k.files, k.pins, controlledWriteObserver
 	if wf == nil || wf.packageDir == "" || pins == nil || obs == nil {
 		writeError(w, http.StatusServiceUnavailable, "observation_not_configured", "no engine, read pins or retention directory: nothing is read")
 		return

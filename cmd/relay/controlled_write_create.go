@@ -112,81 +112,90 @@ type writeFiles struct {
 	now        func() time.Time
 }
 
-// controlledWriteFiles is set by loadControlledWriteExtras; nil when the controlled write is not configured.
+// controlledWriteFiles is the files of the default kind (the shared retention is the same in every kind); nil when the controlled write is
+// not configured. A route takes the files of the kind it serves from writeKind.files.
 var controlledWriteFiles *writeFiles
 
-// loadControlledWriteExtras reads the optional create target, judge and package configuration. It returns what to put into the
-// controller's configuration; any failure stops the start-up.
-func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledgerDir string, now func() time.Time) (*controlledwrite.CreateTarget, controlledwrite.EvidenceJudge, error) {
-	var ct *controlledwrite.CreateTarget
-	var scopes []string
-	var createOp string
-	controlledWriteReadPins = nil
-	if p := strings.TrimSpace(os.Getenv(controlledWriteCreateTargetEnv)); p != "" {
+// kindExtras is what a kind's create target, resolution judge and delete target documents give.
+type kindExtras struct {
+	ct      *controlledwrite.CreateTarget
+	judge   controlledwrite.EvidenceJudge
+	judgeD  *judgeDoc
+	pins    *readPins
+	del     *deleteConfig
+	scopes  []string
+	createO string
+}
+
+// loadKindExtras reads the optional create target, judge and delete target of one kind from its settings.
+func loadKindExtras(src kindSource) (*kindExtras, error) {
+	x := &kindExtras{}
+	if p := strings.TrimSpace(src.get(controlledWriteCreateTargetEnv)); p != "" {
 		raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", controlledWriteCreateTargetEnv, err)
+			return nil, fmt.Errorf("%s: %w", controlledWriteCreateTargetEnv, err)
 		}
 		var d createTargetDoc
 		if err := decodeAllMembers(raw, &d); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", controlledWriteCreateTargetEnv, err)
+			return nil, fmt.Errorf("%s: %w", controlledWriteCreateTargetEnv, err)
 		}
-		scopes, createOp = d.Scopes, d.Operation
-		ct = &controlledwrite.CreateTarget{Operation: d.Operation, Method: d.Method, Path: d.Path, BindingDigest: d.BindingDigest, Scopes: d.Scopes, ScopePath: d.ScopePath, NamePath: d.NamePath, CorrelationPath: d.CorrelationPath}
+		x.scopes, x.createO = d.Scopes, d.Operation
+		x.ct = &controlledwrite.CreateTarget{Operation: d.Operation, Method: d.Method, Path: d.Path, BindingDigest: d.BindingDigest, Scopes: d.Scopes, ScopePath: d.ScopePath, NamePath: d.NamePath, CorrelationPath: d.CorrelationPath}
 	}
-	var judge controlledwrite.EvidenceJudge
-	var judgeCfg *judgeDoc
-	controlledWriteDelete, controlledWriteJudgeDoc = nil, nil
-	if p := strings.TrimSpace(os.Getenv(controlledWriteJudgeEnv)); p != "" {
+	if p := strings.TrimSpace(src.get(controlledWriteJudgeEnv)); p != "" {
 		raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
+			return nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
 		}
 		var d judgeDoc
 		if err := decodeAllMembers(raw, &d); err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
+			return nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
 		}
-		judgeCfg = &d
-		controlledWriteJudgeDoc = &d
-		controlledWriteReadPins = &readPins{operation: d.ReadOperation, path: d.ReadPath, scopeKey: d.ScopeQueryKey, nameKey: d.NameQueryKey, bindingDigest: d.ReadBindingDigest}
-		judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
+		x.judgeD = &d
+		x.pins = &readPins{operation: d.ReadOperation, path: d.ReadPath, scopeKey: d.ScopeQueryKey, nameKey: d.NameQueryKey, bindingDigest: d.ReadBindingDigest}
+		x.judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
 			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}}
 	}
-	dc, err := loadDeleteConfig(judgeCfg, scopes)
+	dc, err := loadDeleteConfig(src, x.judgeD, x.scopes)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	controlledWriteDelete = dc
-	wf := &writeFiles{scopes: scopes, createOperation: createOp, contract: contractRaw, keys: keys, ledgerDir: ledgerDir, now: now}
+	x.del = dc
+	return x, nil
+}
+
+// loadSharedFiles reads the retention configuration every kind shares: the package directory with its policy and the host's authenticated
+// log. Any failure stops the start-up.
+func loadSharedFiles(keys map[string][]byte, ledgerDir string, now func() time.Time) (*writeFiles, error) {
+	wf := &writeFiles{keys: keys, ledgerDir: ledgerDir, now: now}
 	dir, polPath := strings.TrimSpace(os.Getenv(controlledWritePackageDirEnv)), strings.TrimSpace(os.Getenv(controlledWritePackagePolicyEnv))
 	if (dir == "") != (polPath == "") {
-		return nil, nil, fmt.Errorf("%s and %s go together: a package is published only after it verifies under the operator's policy", controlledWritePackageDirEnv, controlledWritePackagePolicyEnv)
+		return nil, fmt.Errorf("%s and %s go together: a package is published only after it verifies under the operator's policy", controlledWritePackageDirEnv, controlledWritePackagePolicyEnv)
 	}
 	if dir != "" {
 		raw, err := os.ReadFile(polPath) // #nosec G304 -- operator-supplied path
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", controlledWritePackagePolicyEnv, err)
+			return nil, fmt.Errorf("%s: %w", controlledWritePackagePolicyEnv, err)
 		}
 		pol, err := m5evidence.ParsePolicy(raw)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", controlledWritePackagePolicyEnv, err)
+			return nil, fmt.Errorf("%s: %w", controlledWritePackagePolicyEnv, err)
 		}
 		keyPath := strings.TrimSpace(os.Getenv(controlledWriteLogKeyEnv))
 		if keyPath == "" {
-			return nil, nil, fmt.Errorf("%s is required with %s: a record is the host's own only if it is a member of the host's authenticated log", controlledWriteLogKeyEnv, controlledWritePackageDirEnv)
+			return nil, fmt.Errorf("%s is required with %s: a record is the host's own only if it is a member of the host's authenticated log", controlledWriteLogKeyEnv, controlledWritePackageDirEnv)
 		}
 		key, err := os.ReadFile(keyPath) // #nosec G304 -- operator-supplied path
 		if err != nil {
-			return nil, nil, fmt.Errorf("%s: %w", controlledWriteLogKeyEnv, err)
+			return nil, fmt.Errorf("%s: %w", controlledWriteLogKeyEnv, err)
 		}
 		hl, err := hostrecordlog.Open(filepath.Join(dir, hostLogDir), key)
 		if err != nil {
-			return nil, nil, fmt.Errorf("host record log: %w", err)
+			return nil, fmt.Errorf("host record log: %w", err)
 		}
 		wf.packageDir, wf.policy, wf.hostlog = dir, &pol, hl
 	}
-	controlledWriteFiles = wf
-	return ct, judge, nil
+	return wf, nil
 }
 
 // packageReport is what the answer says about the evidence package of a write. A package failure never changes the write: the
@@ -258,6 +267,8 @@ func (wf *writeFiles) publishPackage(kind, approvalDigest string, write func(dir
 
 // controlledWriteCreateRequest is the wire form of POST /v1/controlled-write/create.
 type controlledWriteCreateRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ModuleID is the admitted module whose create operation this is.
 	ModuleID string          `json:"module_id"`
 	Decision json.RawMessage `json:"decision"`
@@ -279,7 +290,7 @@ func (s *relayServer) readBody(w http.ResponseWriter, r *http.Request) ([]byte, 
 		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed", "Only POST method is allowed")
 		return nil, false
 	}
-	if controlledWriter == nil {
+	if writeKinds == nil {
 		writeError(w, http.StatusServiceUnavailable, "controlled_write_not_configured", "the controlled write is not configured on this relay")
 		return nil, false
 	}
@@ -308,11 +319,15 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	if wf := controlledWriteFiles; wf == nil || wf.createOperation == "" {
+	k, ok := kindFor(w, req.Kind, req.Decision)
+	if !ok {
+		return
+	}
+	if wf := k.files; wf == nil || wf.createOperation == "" {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: controlledwrite.CodeCreateNotConfigured, Detail: "no create target is pinned"}})
 		return
 	}
-	grant, ok := authorizeModule(w, req.ModuleID, controlledWriteFiles.createOperation, cabinet.EffectExternalWrite)
+	grant, ok := authorizeModule(w, req.ModuleID, k.files.createOperation, cabinet.EffectExternalWrite)
 	if !ok {
 		return
 	}
@@ -321,12 +336,12 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 			Detail: "the request of a create is built by the module: send module_input, not request"}})
 		return
 	}
-	proposal, ok := proposeWrite(w, r.Context(), req.ModuleID, controlledWriteFiles.createOperation, req.ModuleInput)
+	proposal, ok := proposeWrite(w, r.Context(), req.ModuleID, k.files.createOperation, req.ModuleInput)
 	if !ok {
 		return
 	}
 	in := controlledwrite.CreateInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), Module: *proposal}
-	out, info, err := controlledWriter.ExecuteCreate(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
+	out, info, err := k.writer.ExecuteCreate(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 		return
@@ -345,13 +360,13 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 		status = http.StatusInternalServerError
 	}
 	if out.State == controlledwrite.StateUncertain && info != nil {
-		if rep := controlledWriteFiles.writeAttempt(out, in, info, bytes.Clone(req.Absence), grant); rep != nil {
+		if rep := k.files.writeAttempt(out, in, info, bytes.Clone(req.Absence), grant); rep != nil {
 			resp["attempt"] = rep
 		}
 	}
 	if out.State == controlledwrite.StateCompleted && info != nil {
-		rep := controlledWriteFiles.publishPackage(m5evidence.KindCreate, out.Record.ApprovalDigest, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
-			return pkgwriter.WriteCreate(dir, out, pkgwriter.Create{Input: in, Info: info, Contract: controlledWriteFiles.contract, Absence: bytes.Clone(req.Absence), Sent: out.Sent}, m, v)
+		rep := k.files.publishPackage(m5evidence.KindCreate, out.Record.ApprovalDigest, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
+			return pkgwriter.WriteCreate(dir, out, pkgwriter.Create{Input: in, Info: info, Contract: k.files.contract, Absence: bytes.Clone(req.Absence), Sent: out.Sent}, m, v)
 		})
 		if rep != nil {
 			resp["package"] = rep
@@ -362,6 +377,8 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 
 // controlledWriteResolveRequest is the wire form of POST /v1/controlled-write/resolve.
 type controlledWriteResolveRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind     string          `json:"kind"`
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
 	// EvidenceBase64 is the retained evidence, exactly as the Decision's evidence_digest names it.
@@ -380,6 +397,10 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
+	k, ok := kindFor(w, req.Kind, req.Decision)
+	if !ok {
+		return
+	}
 	evidence, err := base64.StdEncoding.Strict().DecodeString(req.EvidenceBase64)
 	if err != nil || len(evidence) == 0 {
 		writeError(w, http.StatusBadRequest, "invalid_field", "evidence_base64 is not standard base64 of a document")
@@ -387,28 +408,28 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 	}
 	in := controlledwrite.ResolveInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), Evidence: evidence}
 	resp := map[string]any{}
-	if rd, perr := approval.ParseResolutionDecision(in.DecisionRaw); perr == nil && controlledWriteDelete != nil && strings.HasPrefix(rd.Target, controlledWriteDelete.op+"|delete@") {
-		s.resolveDeleteHandler(w, in, rd)
+	if rd, perr := approval.ParseResolutionDecision(in.DecisionRaw); perr == nil && k.del != nil && strings.HasPrefix(rd.Target, k.del.op+"|delete@") {
+		s.resolveDeleteHandler(w, k, in, rd)
 		return
 	}
 	if rd, perr := approval.ParseResolutionDecision(in.DecisionRaw); perr == nil {
-		if handles, isUpdate := requestResolution(rd); handles {
-			s.resolveRequestHandler(w, in, rd, isUpdate)
+		if handles, isUpdate := requestResolution(k, rd); handles {
+			s.resolveRequestHandler(w, k, in, rd, isUpdate)
 			return
 		}
 	}
 	var attempt *pkgwriter.Attempt
 	// With a package directory the original attempt must be on hand and must be the one this Decision names, before the judge or
 	// the ledger is touched: a resolution that cannot be tied to its attempt is not accepted.
-	if controlledWriteFiles != nil && controlledWriteFiles.packageDir != "" {
+	if k.files != nil && k.files.packageDir != "" {
 		rd, perr := approval.ParseResolutionDecision(in.DecisionRaw)
 		if perr != nil {
 			writeError(w, http.StatusBadRequest, "invalid_field", "decision is not a resolution decision")
 			return
 		}
-		att, ad, aerr := controlledWriteFiles.loadAttempt(rd)
+		att, ad, aerr := k.files.loadAttempt(rd)
 		if aerr == nil {
-			aerr = controlledWriteFiles.attachRead(att, evidence)
+			aerr = k.files.attachRead(att, evidence)
 		}
 		if aerr != nil {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "resolution", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: aerr.Error()}})
@@ -417,7 +438,7 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 		attempt = att
 		resp["attempt_digest"] = ad
 	}
-	if err := controlledWriter.Resolve(in); err != nil {
+	if err := k.writer.Resolve(in); err != nil {
 		if d, ok := err.(*controlledwrite.Denial); ok {
 			writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 			return
@@ -429,7 +450,7 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 	ap, perr := approval.ParseApproval(in.ApprovalRaw)
 	if perr == nil {
 		if dg, derr := ap.Payload.Digest(); derr == nil {
-			if rep := controlledWriteFiles.publishPackage(m5evidence.KindResolution, dg, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
+			if rep := k.files.publishPackage(m5evidence.KindResolution, dg, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
 				return pkgwriter.WriteResolution(dir, pkgwriter.Resolution{Input: in, Attempt: attempt}, m, v)
 			}); rep != nil {
 				resp["package"] = rep
@@ -442,8 +463,8 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 // resolveDeleteHandler resolves an UNCERTAIN delete: whether the provider accepted the request, by the host's own record of the request. It
 // is one statement; that the object is gone, and that the logical target is free, are two more, each by its own evidence and Approval
 // (/absence and /close). The resolution is tied to the delete's own attempt before the judge or the ledger is touched.
-func (s *relayServer) resolveDeleteHandler(w http.ResponseWriter, in controlledwrite.ResolveInput, rd *approval.ResolutionDecision) {
-	wf := controlledWriteFiles
+func (s *relayServer) resolveDeleteHandler(w http.ResponseWriter, k *writeKind, in controlledwrite.ResolveInput, rd *approval.ResolutionDecision) {
+	wf := k.files
 	if wf != nil && wf.packageDir != "" {
 		att, _, err := wf.loadDeleteAttempt(rd.UncertainApprovalDigest)
 		if err == nil && (att.State != string(controlledwrite.StateUncertain) || att.DecisionDigest != rd.UncertainDecisionDigest) {
@@ -454,7 +475,7 @@ func (s *relayServer) resolveDeleteHandler(w http.ResponseWriter, in controlledw
 			return
 		}
 	}
-	if err := controlledWriter.Resolve(in); err != nil {
+	if err := k.writer.Resolve(in); err != nil {
 		if d, ok := err.(*controlledwrite.Denial); ok {
 			writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 			return

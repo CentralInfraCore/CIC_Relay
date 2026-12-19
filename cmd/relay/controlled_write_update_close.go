@@ -183,6 +183,8 @@ type updateClosing struct{ decision, approval, evidence []byte }
 
 // controlledWriteUpdateStateRequest is the wire form of POST /v1/controlled-write/update-state.
 type controlledWriteUpdateStateRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ModuleID is the admitted module whose list operation the read is.
 	ModuleID string `json:"module_id"`
 	// ApprovalDigest names the accepted update the read is of.
@@ -225,12 +227,16 @@ func (s *relayServer) controlledWriteUpdateStateHandler(w http.ResponseWriter, r
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf, pins, obs, jd := controlledWriteFiles, controlledWriteReadPins, controlledWriteObserver, controlledWriteRequestJudges
+	k, ok := kindFor(w, req.Kind)
+	if !ok {
+		return
+	}
+	wf, pins, obs, jd := k.files, k.pins, controlledWriteObserver, k.judges
 	if wf == nil || wf.packageDir == "" || pins == nil || obs == nil || jd == nil || jd.state == nil {
 		writeError(w, http.StatusServiceUnavailable, "observation_not_configured", "no engine, read pins, update_state pins or retention directory: nothing is read")
 		return
 	}
-	d, k, err := wf.acceptedUpdateOf(req.ApprovalDigest)
+	d, kept, err := wf.acceptedUpdateOf(req.ApprovalDigest)
 	if err != nil {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "UPDATE_NOT_ACCEPTED", Detail: err.Error()}})
 		return
@@ -263,7 +269,7 @@ func (s *relayServer) controlledWriteUpdateStateHandler(w http.ResponseWriter, r
 		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
 		return
 	}
-	scs, err := realizationrel.ParseSCS(k.files["scs.json"])
+	scs, err := realizationrel.ParseSCS(kept.files["scs.json"])
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the attempt's change set cannot be read")
 		return
@@ -277,6 +283,8 @@ func (s *relayServer) controlledWriteUpdateStateHandler(w http.ResponseWriter, r
 
 // controlledWriteUpdateCloseRequest is the wire form of POST /v1/controlled-write/update-close.
 type controlledWriteUpdateCloseRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind     string          `json:"kind"`
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
 	// UpdateApprovalDigest names the accepted update that is closed; the host takes its Decision and change set from the attempt it kept.
@@ -298,12 +306,16 @@ func (s *relayServer) controlledWriteUpdateCloseHandler(w http.ResponseWriter, r
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf := controlledWriteFiles
+	k, ok := kindFor(w, req.Kind, req.Decision)
+	if !ok {
+		return
+	}
+	wf := k.files
 	if wf == nil || wf.packageDir == "" {
 		writeError(w, http.StatusServiceUnavailable, "observation_not_configured", "no retention directory: an update cannot be closed")
 		return
 	}
-	_, k, err := wf.acceptedUpdateOf(req.UpdateApprovalDigest)
+	_, kept, err := wf.acceptedUpdateOf(req.UpdateApprovalDigest)
 	if err != nil {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "close", Code: "UPDATE_NOT_ACCEPTED", Detail: err.Error()}})
 		return
@@ -313,8 +325,8 @@ func (s *relayServer) controlledWriteUpdateCloseHandler(w http.ResponseWriter, r
 		writeError(w, http.StatusBadRequest, "invalid_field", "evidence_base64 is standard base64")
 		return
 	}
-	err = controlledWriter.CloseUpdate(controlledwrite.CloseUpdateInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval),
-		UpdateDecisionRaw: k.files["decision.json"], SCSRaw: k.files["scs.json"], Evidence: ev})
+	err = k.writer.CloseUpdate(controlledwrite.CloseUpdateInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval),
+		UpdateDecisionRaw: kept.files["decision.json"], SCSRaw: kept.files["scs.json"], Evidence: ev})
 	if d, ok := err.(*controlledwrite.Denial); ok {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}})
 		return

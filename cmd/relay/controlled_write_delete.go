@@ -60,13 +60,10 @@ type deleteConfig struct {
 	op         string
 }
 
-// controlledWriteDelete is the configuration of the delete routes; nil without a delete target document.
-var controlledWriteDelete *deleteConfig
-
 // loadDeleteConfig reads the optional delete target document. The absence judge shares the list read with the resolution judge, so it
 // needs that judge's document too.
-func loadDeleteConfig(jd *judgeDoc, scopes []string) (*deleteConfig, error) {
-	p := strings.TrimSpace(os.Getenv(controlledWriteDeleteTargetEnv))
+func loadDeleteConfig(src kindSource, jd *judgeDoc, scopes []string) (*deleteConfig, error) {
+	p := strings.TrimSpace(src.get(controlledWriteDeleteTargetEnv))
 	if p == "" {
 		return nil, nil
 	}
@@ -351,6 +348,8 @@ func (wf *writeFiles) acceptedDelete(att *deleteAttemptDoc) (*deleteResolutionDo
 
 // controlledWriteDeleteRequest is the wire form of POST /v1/controlled-write/delete.
 type controlledWriteDeleteRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind     string          `json:"kind"`
 	ModuleID string          `json:"module_id"`
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
@@ -373,7 +372,11 @@ func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	dc := controlledWriteDelete
+	k, ok := kindFor(w, req.Kind, req.Decision)
+	if !ok {
+		return
+	}
+	dc := k.del
 	if dc == nil {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: controlledwrite.CodeDeleteNotConfigured, Detail: "no delete target is pinned"}})
 		return
@@ -392,7 +395,7 @@ func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	in := controlledwrite.DeleteInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal}
-	out, info, err := controlledWriter.ExecuteDelete(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
+	out, info, err := k.writer.ExecuteDelete(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 		return
@@ -410,7 +413,7 @@ func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *htt
 		resp["error"] = controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}
 		status = http.StatusInternalServerError
 	}
-	if rep := controlledWriteFiles.writeDeleteAttempt(out, in, grant); rep != nil {
+	if rep := k.files.writeDeleteAttempt(out, in, grant); rep != nil {
 		resp["attempt"] = rep
 	}
 	writeJSONStatus(w, status, resp)
@@ -418,6 +421,8 @@ func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *htt
 
 // controlledWriteRequestEvidenceRequest is the wire form of POST /v1/controlled-write/request-evidence.
 type controlledWriteRequestEvidenceRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ApprovalDigest names the write whose kept record is asked for.
 	ApprovalDigest string `json:"approval_digest"`
 }
@@ -438,7 +443,11 @@ func (s *relayServer) controlledWriteRequestEvidenceHandler(w http.ResponseWrite
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf := controlledWriteFiles
+	k, ok := kindFor(w, req.Kind)
+	if !ok {
+		return
+	}
+	wf := k.files
 	if wf == nil || wf.hostlog == nil {
 		writeError(w, http.StatusServiceUnavailable, "retention_not_configured", "no host record log is configured: nothing is kept")
 		return
@@ -458,7 +467,7 @@ func (s *relayServer) controlledWriteRequestEvidenceHandler(w http.ResponseWrite
 	if ev, err := resolutionjudge.AssembleWriteRequest(rec); err == nil {
 		resp["write_request_evidence_base64"] = base64.StdEncoding.EncodeToString(ev)
 	}
-	if dc := controlledWriteDelete; dc != nil && rec.Intent.Operation == dc.op {
+	if dc := k.del; dc != nil && rec.Intent.Operation == dc.op {
 		ev, err := resolutionjudge.AssembleDeleteRequest(rec)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
@@ -471,6 +480,8 @@ func (s *relayServer) controlledWriteRequestEvidenceHandler(w http.ResponseWrite
 
 // controlledWriteAbsenceRequest is the wire form of POST /v1/controlled-write/absence.
 type controlledWriteAbsenceRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ModuleID is the admitted module whose list operation the observation is.
 	ModuleID string `json:"module_id"`
 	// ApprovalDigest names the delete the observation is of.
@@ -491,7 +502,11 @@ func (s *relayServer) controlledWriteAbsenceHandler(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf, pins, obs, dc := controlledWriteFiles, controlledWriteReadPins, controlledWriteObserver, controlledWriteDelete
+	k, ok := kindFor(w, req.Kind)
+	if !ok {
+		return
+	}
+	wf, pins, obs, dc := k.files, k.pins, controlledWriteObserver, k.del
 	if wf == nil || wf.packageDir == "" || pins == nil || obs == nil || dc == nil {
 		writeError(w, http.StatusServiceUnavailable, "observation_not_configured", "no engine, read pins, delete target or retention directory: nothing is read")
 		return
@@ -566,6 +581,8 @@ func (s *relayServer) controlledWriteAbsenceHandler(w http.ResponseWriter, r *ht
 
 // controlledWriteCloseRequest is the wire form of POST /v1/controlled-write/close.
 type controlledWriteCloseRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind     string          `json:"kind"`
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
 	// DeleteApprovalDigest names the delete that is closed; the host takes its Decision from the attempt it kept.
@@ -586,7 +603,11 @@ func (s *relayServer) controlledWriteCloseHandler(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf := controlledWriteFiles
+	k, ok := kindFor(w, req.Kind, req.Decision)
+	if !ok {
+		return
+	}
+	wf := k.files
 	att, files, err := wf.loadDeleteAttempt(req.DeleteApprovalDigest)
 	if err != nil {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "close", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: err.Error()}})
@@ -602,7 +623,7 @@ func (s *relayServer) controlledWriteCloseHandler(w http.ResponseWriter, r *http
 		writeError(w, http.StatusBadRequest, "invalid_field", "evidence_base64 is standard base64")
 		return
 	}
-	err = controlledWriter.Close(controlledwrite.CloseInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval),
+	err = k.writer.Close(controlledwrite.CloseInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval),
 		DeleteDecisionRaw: files["decision.json"], Evidence: ev})
 	if d, ok := err.(*controlledwrite.Denial); ok {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}})

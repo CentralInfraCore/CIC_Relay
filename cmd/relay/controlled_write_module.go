@@ -26,9 +26,6 @@ import (
 // nil authorizer authorises nothing.
 var controlledWriteAuthorizer func(moduleID, operation, effect string) (*cabinet.OperationGrant, error)
 
-// controlledWriteUpdateOperation is the operation of the pinned update target.
-var controlledWriteUpdateOperation string
-
 // authorizeModule answers a refusal with its status and returns the grant when the module may do it.
 func authorizeModule(w http.ResponseWriter, moduleID, operation, effect string) (*cabinet.OperationGrant, bool) {
 	if moduleID == "" {

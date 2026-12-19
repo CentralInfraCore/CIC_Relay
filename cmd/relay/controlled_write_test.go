@@ -443,13 +443,13 @@ func TestControlledWriteConfigurationIsFailClosed(t *testing.T) {
 			ok(rr)
 			mut(t, rr)
 			assert.Error(t, loadControlledWrite(logrus.New(), time.Now))
-			assert.Nil(t, controlledWriter, "nothing is installed on a failure")
+			assert.Nil(t, writeKinds, "nothing is installed on a failure")
 		})
 	}
 	t.Run("no admitted trust bundle: an approval has nothing to be verified against", func(t *testing.T) {
 		newCWRelay(t)
 		assert.Error(t, loadControlledWrite(logrus.New(), time.Now))
-		assert.Nil(t, controlledWriter)
+		assert.Nil(t, writeKinds)
 	})
 	t.Run("a provider-measured contract without its evidence file is refused at start-up", func(t *testing.T) {
 		rr := newCWRelay(t)

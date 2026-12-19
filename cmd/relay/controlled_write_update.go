@@ -101,6 +101,8 @@ func (wf *writeFiles) loadUpdateAttempt(approvalDigest string) (*updateAttemptDo
 
 // controlledWriteUpdateEvidenceRequest is the wire form of POST /v1/controlled-write/update-evidence.
 type controlledWriteUpdateEvidenceRequest struct {
+	// Kind names the resource kind the request is for; it may be left out only when one kind is configured.
+	Kind string `json:"kind"`
 	// ApprovalDigest names the update the evidence is for.
 	ApprovalDigest string `json:"approval_digest"`
 	// ObservedAfter is the observed projection of the object after the write and ETagAfter its etag.
@@ -122,7 +124,11 @@ func (s *relayServer) controlledWriteUpdateEvidenceHandler(w http.ResponseWriter
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	wf := controlledWriteFiles
+	k, ok := kindFor(w, req.Kind)
+	if !ok {
+		return
+	}
+	wf := k.files
 	if wf == nil || wf.packageDir == "" || wf.policy == nil {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: "evidence", Code: "PACKAGES_NOT_CONFIGURED", Detail: "no package directory and policy are configured"}})
 		return
