@@ -69,6 +69,8 @@ const (
 	ReasonResolutionTargetMismatch = "RESOLUTION_TARGET_MISMATCH"
 	// ReasonEvidenceMismatch is retained resolution evidence that is not the evidence the ResolutionDecision names.
 	ReasonEvidenceMismatch = "RESOLUTION_EVIDENCE_MISMATCH"
+	// ReasonAdoptionNotShown is an adoption whose evidence does not show the object under the logical name.
+	ReasonAdoptionNotShown = "ADOPTION_NOT_SHOWN"
 	// ReasonEvidenceNotJudged is a resolution package verified without a judge: what the evidence shows is then not established.
 	ReasonEvidenceNotJudged = "RESOLUTION_EVIDENCE_NOT_JUDGED"
 	// ReasonEvidenceRejected is resolution evidence that the judge finds does not show the outcome of the Decision.

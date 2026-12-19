@@ -3,6 +3,8 @@ package m5evidence
 import (
 	"io/fs"
 	"regexp"
+
+	"centralrelay/pkg/approval"
 )
 
 // digestForm is the closed form of a sha256 digest.
@@ -21,6 +23,8 @@ const (
 	// KindWriteResolution is the package of a create (refused) or update that was UNCERTAIN and was resolved from the host's own record of
 	// the request, with, for an accepted update, optionally the closing on the state after it.
 	KindWriteResolution = "write-resolution"
+	// KindAdoption is the package of an authorised binding of an existing object to a logical target: nothing was written to the provider.
+	KindAdoption = "adoption"
 )
 
 // LedgerFact is one entry of the ledger a verified package retained.
@@ -67,6 +71,9 @@ type Facts struct {
 	Outcome                string
 	Held                   bool
 	StateInteractionDigest string
+	// AdoptionApproval is, for a delete of an adopted object, the Approval of the adoption the delete names ("" for any other package). For an
+	// adoption package ReadInteractionDigest is the digest of the host's own read that shows the object under the logical name.
+	AdoptionApproval string
 	// Ledger is every entry of the retained ledger, in order.
 	Ledger []LedgerFact
 }
@@ -87,6 +94,8 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		r, res = deleteRun(fsys, pol)
 	case KindWriteResolution:
 		r, res = writeResolutionRun(fsys, pol)
+	case KindAdoption:
+		r, res = adoptionRun(fsys, pol)
 	default:
 		return Result{Code: ReasonEvidenceMalformed, Detail: "unknown package kind " + kind}, nil
 	}
@@ -94,7 +103,9 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		return res, nil
 	}
 	f := &Facts{Kind: kind, Approval: r.apRef.ApprovalDigest, Decision: r.apRef.DecisionDigest, Target: r.apRef.Target}
-	if kind == KindResolution {
+	if kind == KindAdoption {
+		f.ReadInteractionDigest, _ = r.record["read_interaction_digest"].(string)
+	} else if kind == KindResolution {
 		f.ResolvesApproval, f.ResolvesDecision = r.rdec.UncertainApprovalDigest, r.rdec.UncertainDecisionDigest
 		f.AttemptDigest, _ = r.record["attempt_digest"].(string)
 		f.ReadInteractionDigest, _ = r.record["read_interaction_digest"].(string)
@@ -111,6 +122,9 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		f.ReleaseApproval, f.ReleaseDecision, f.AbsenceEvidence = r.clRef.ApprovalDigest, r.clRef.DecisionDigest, r.cldec.EvidenceDigest
 		if r.resolved {
 			f.ResolveApproval = r.delResRef.ApprovalDigest
+		}
+		if r.ddec != nil && r.ddec.BindingOrigin == approval.OriginAdopted {
+			f.AdoptionApproval = r.ddec.BindingEvidence
 		}
 	} else {
 		f.RequestBodySHA256, _ = r.record["request_body_sha256"].(string)

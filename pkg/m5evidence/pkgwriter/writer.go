@@ -673,3 +673,62 @@ func WriteWriteResolution(dir string, w WriteResolutionPackage, m Material, veri
 	}
 	return publish(dir, files, verify)
 }
+
+// AdoptionPackage is the raw material of an adoption package: the authorised binding of an existing object to a logical target.
+type AdoptionPackage struct {
+	// Decision and Approval are the exact bytes of the AdoptDecision and its Approval.
+	Decision, Approval []byte
+	// Evidence is the host's own list read the Decision names, as /adopt-observe answered it; ReadAuthz the authority of that read as JSON,
+	// keyed by the read's interaction digest.
+	Evidence, ReadAuthz []byte
+}
+
+// WriteAdoption writes the package of an adoption to dir (which must not exist) and verifies it before publishing.
+func WriteAdoption(dir string, a AdoptionPackage, m Material, verify Verifier) error {
+	cur, err := current(m)
+	if err != nil {
+		return err
+	}
+	ap, err := approval.ParseApproval(a.Approval)
+	if err != nil {
+		return err
+	}
+	apDigest, err := ap.Payload.Digest()
+	if err != nil {
+		return err
+	}
+	d, err := approval.ParseAdopt(a.Decision)
+	if err != nil {
+		return err
+	}
+	decDigest, err := d.Digest()
+	if err != nil {
+		return err
+	}
+	rd, err := resolutionjudge.ReadInteractionDigest(a.Evidence)
+	if err != nil {
+		return err
+	}
+	rev, err := revokesDigest(m.Revoked)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{"decision.json": a.Decision, "approval.json": a.Approval, "adopt_evidence.bin": a.Evidence, "read_authz.json": a.ReadAuthz}
+	rec := map[string]any{"kind": "CICM5AdoptionRecordV0", "approval_digest": apDigest, "decision_digest": decDigest, "authorized_at": timeText(m.AuthorizedAt),
+		"bundle_version": cur.Version, "bundle_digest": cur.Digest, "revokes_digest": rev, "operation": d.Operation, "binding_digest": d.BindingDigest,
+		"scope_id": d.ScopeID, "logical_target": d.LogicalTarget, "resource_id": d.ResourceID, "evidence_digest": hexSum(a.Evidence),
+		"read_interaction_digest": rd, "read_authz_digest": hexSum(a.ReadAuthz)}
+	if files["record.json"], err = js(rec); err != nil {
+		return err
+	}
+	if files["manifest.json"], err = js(map[string]any{"format": m5evidence.AdoptionFormatID}); err != nil {
+		return err
+	}
+	if err := common(files, m); err != nil {
+		return err
+	}
+	if files["proof.json"], err = prove(files, m5evidence.AdoptionProof()); err != nil {
+		return err
+	}
+	return publish(dir, files, verify)
+}

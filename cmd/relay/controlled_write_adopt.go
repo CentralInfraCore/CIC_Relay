@@ -5,11 +5,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"os"
 
 	"centralrelay/core/cabinet"
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/controlledwrite/hostsender"
+	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/m5evidence/pkgwriter"
 	"centralrelay/pkg/resolutionjudge"
 )
 
@@ -121,5 +124,33 @@ func (s *relayServer) controlledWriteAdoptHandler(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the adoption failed")
 		return
 	}
-	writeJSONStatus(w, http.StatusOK, map[string]any{"state": "ADOPTED", "approval_digest": ref.ApprovalDigest, "decision_digest": ref.DecisionDigest, "target": ref.Target})
+	resp := map[string]any{"state": "ADOPTED", "approval_digest": ref.ApprovalDigest, "decision_digest": ref.DecisionDigest, "target": ref.Target}
+	if rep := controlledWriteFiles.writeAdoptionPackage(bytes.Clone(req.Decision), bytes.Clone(req.Approval), ev, ref.ApprovalDigest); rep != nil {
+		resp["package"] = rep
+	}
+	writeJSONStatus(w, http.StatusOK, resp)
+}
+
+// writeAdoptionPackage writes the evidence package of an adoption from the Decision, the Approval and the host's own read the Decision names,
+// with the authority that read was made under. The ledger is final whether or not this succeeds, and nothing here touches it. nil without a
+// package directory or a policy.
+func (wf *writeFiles) writeAdoptionPackage(decision, approvalRaw, evidence []byte, approvalDigest string) *packageReport {
+	if wf == nil || wf.packageDir == "" || wf.policy == nil {
+		return nil
+	}
+	rd, err := resolutionjudge.ReadInteractionDigest(evidence)
+	if err != nil {
+		return &packageReport{Error: err.Error()}
+	}
+	az, err := os.ReadFile(authzFile(wf.packageDir, rd)) // #nosec G304 -- the operator's directory and a digest the host computed
+	if err != nil {
+		return &packageReport{Error: "no authorization is kept for the read: " + err.Error()}
+	}
+	grants, err := json.Marshal(map[string]json.RawMessage{rd: az})
+	if err != nil {
+		return &packageReport{Error: err.Error()}
+	}
+	return wf.publishPackage(m5evidence.KindAdoption, approvalDigest, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
+		return pkgwriter.WriteAdoption(dir, pkgwriter.AdoptionPackage{Decision: decision, Approval: approvalRaw, Evidence: evidence, ReadAuthz: grants}, m, v)
+	})
 }

@@ -1,6 +1,6 @@
 // Command m5verify is the offline verifier of an M5 controlled-write evidence package (WP6).
 //
-//	m5verify [--kind update|create|resolution|delete|write-resolution] --package DIR --policy FILE
+//	m5verify [--kind update|create|resolution|delete|write-resolution|adoption] --package DIR --policy FILE
 //
 // It reads the package directory and the operator's policy file, uses no network, no Vault and no runtime code, and prints
 // the verdict as JSON. The package layout is the SCAFFOLD format of pkg/m5evidence, pending owner confirmation. Exit 0:
@@ -28,7 +28,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	dir := fs.String("package", "", "directory of the evidence package")
 	policy := fs.String("policy", "", "operator policy file (JSON)")
-	kind := fs.String("kind", "update", "package kind: update, create, resolution, delete or write-resolution")
+	kind := fs.String("kind", "update", "package kind: update, create, resolution, delete, write-resolution or adoption")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -58,8 +58,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		res = m5evidence.VerifyDeleteDir(*dir, pol)
 	case "write-resolution":
 		res = m5evidence.VerifyWriteResolutionDir(*dir, pol)
+	case "adoption":
+		res = m5evidence.VerifyAdoptionDir(*dir, pol)
 	default:
-		fmt.Fprintf(stderr, "unknown --kind %q: update, create, resolution, delete or write-resolution\n", *kind)
+		fmt.Fprintf(stderr, "unknown --kind %q: update, create, resolution, delete, write-resolution or adoption\n", *kind)
 		return 2
 	}
 	out, err := json.MarshalIndent(res, "", "  ")

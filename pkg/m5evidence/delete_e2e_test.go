@@ -61,6 +61,7 @@ type deleteWorld struct {
 	mutClose   func(map[string]any)
 	// adoptRun makes the object an adopted one: no create, an authorised adoption instead.
 	adoptRun bool
+	adopted  *adoptKept
 }
 
 func newDeleteWorld(t *testing.T) *deleteWorld {
@@ -86,10 +87,22 @@ func (laxAdopt) JudgeAdopt(*approval.AdoptDecision, []byte) error { return nil }
 
 // adopt binds the object resource to the logical name by an authorised adoption and returns the digest of its Approval.
 func (d *deleteWorld) adopt(name, resource string) string {
+	return d.adoptOn(name, resource, d.read(`[{"id":"`+resource+`","display-name":"`+name+`","state":"AVAILABLE"}]`, delSeqReq-1), nil)
+}
+
+// adoptKept is what one adoption left, as the package writer takes it.
+type adoptKept struct {
+	decision, approval, evidence []byte
+}
+
+// adoptOn is adopt on the evidence given; mut changes the Decision. The adoption's material is kept in d.adopted.
+func (d *deleteWorld) adoptOn(name, resource string, ev []byte, mut func(map[string]any)) string {
 	t := d.t
-	ev := []byte("the host's read of the name")
 	m := map[string]any{"kind": approval.KindAdoptDecision, "operation": "create-synthetic", "binding_digest": e2eBind, "scope_id": e2eScope, "logical_target": name,
 		"resource_id": resource, "evidence_digest": hexOf(ev), "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": d.w.Current.Version}
+	if mut != nil {
+		mut(m)
+	}
 	raw := synthetic.Bytes(t, m)
 	ad, err := approval.ParseAdopt(raw)
 	require.NoError(t, err)
@@ -104,6 +117,7 @@ func (d *deleteWorld) adopt(name, resource string) string {
 	d.rebuild()
 	_, err = d.c.Adopt(controlledwrite.AdoptInput{DecisionRaw: raw, ApprovalRaw: ap, Evidence: ev})
 	require.NoError(t, err)
+	d.adopted = &adoptKept{decision: raw, approval: ap, evidence: ev}
 	return apd
 }
 

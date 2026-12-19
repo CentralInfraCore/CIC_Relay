@@ -61,6 +61,9 @@ func TestRunReadsThePackageOfTheKindItIsAsked(t *testing.T) {
 	rc, c = code("--kind", "resolution")
 	require.Equal(t, 1, rc)
 	require.Equal(t, m5evidence.ReasonFormatUnsupported, c)
+	rc, c = code("--kind", "adoption")
+	require.Equal(t, 1, rc)
+	require.Equal(t, m5evidence.ReasonFormatUnsupported, c, "a create manifest is not an adoption package")
 	rc, _ = code("--kind", "other")
 	require.Equal(t, 2, rc)
 }

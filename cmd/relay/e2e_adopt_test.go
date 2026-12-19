@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"path/filepath"
+	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +15,7 @@ import (
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite/synthetic"
+	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/m5evidence"
 )
 
@@ -82,6 +85,12 @@ func TestAnExistingObjectIsAdoptedByAnAuthorisedBindingAndHeldAcrossARestart(t *
 	require.Equal(t, http.StatusOK, code, "%v", out)
 	assert.Equal(t, "ADOPTED", out["state"])
 	assert.Len(t, e.d.seen, sent, "an adoption sends nothing to the provider")
+	pk, _ := out["package"].(map[string]any)
+	require.Equal(t, true, pk["written"], "%v", pk)
+	ares, afacts := m5evidence.VerifyFacts(m5evidence.KindAdoption, os.DirFS(pk["path"].(string)), *controlledWriteFiles.policy)
+	require.True(t, ares.Accepted, "%s: %s (after %v)", ares.Code, ares.Detail, ares.Checks)
+	assert.Equal(t, obs["interaction_digest"], afacts.ReadInteractionDigest, "the package is tied to the host's own read")
+	adoptPkgDir := pk["path"].(string)
 	assert.Equal(t, string(approvalledger.StateAdopted), e.ledgerState(ad))
 
 	checkHeld := func() {
@@ -134,4 +143,43 @@ func TestAnExistingObjectIsAdoptedByAnAuthorisedBindingAndHeldAcrossARestart(t *
 	body, _ = e.adoptBody(t, vcnID, ev, evB64, "", nil)
 	code, out = e.post("/v1/controlled-write/adopt", body)
 	assert.Equal(t, http.StatusOK, code, "%v", out)
+	e.fixtureOut(t, adoptPkgDir, pkg["path"].(string))
+}
+
+// fixtureOut writes the adoption package, the package of the delete that ended it, the host's interaction records of the run and the operator's policy to CIC_E5_FIXTURE_OUT, for the
+// o1verify measurement. Nothing is written without it.
+func (e *engineFlow) fixtureOut(t *testing.T, adoptDir, deleteDir string) {
+	t.Helper()
+	out := os.Getenv("CIC_E5_FIXTURE_OUT")
+	if out == "" {
+		return
+	}
+	matches, err := filepath.Glob(filepath.Join(controlledWriteFiles.packageDir, hostLogDir, "*.record.json"))
+	require.NoError(t, err)
+	type kept struct {
+		seq int
+		raw json.RawMessage
+	}
+	var all []kept
+	for _, m := range matches {
+		b, rerr := os.ReadFile(m)
+		require.NoError(t, rerr)
+		var r hostsign.Record
+		require.NoError(t, json.Unmarshal(b, &r))
+		all = append(all, kept{r.Seq, b})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].seq < all[j].seq })
+	list := make([]json.RawMessage, 0, len(all))
+	for _, k := range all {
+		list = append(list, k.raw)
+	}
+	require.NoError(t, os.MkdirAll(out, 0o700))
+	copyTree(t, adoptDir, filepath.Join(out, "adoption"))
+	copyTree(t, deleteDir, filepath.Join(out, "delete"))
+	recs, err := json.Marshal(list)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out, "records.json"), recs, 0o600))
+	pol, err := os.ReadFile(os.Getenv(controlledWritePackagePolicyEnv))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out, "policy.json"), pol, 0o600))
 }

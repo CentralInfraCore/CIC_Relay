@@ -122,7 +122,7 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	signKey := fs.String("sign-key", "", "a PKCS#8 PEM ed25519 key to sign the result with (it must hold verifier:attest in the bundle)")
 	requireEffective := fs.Bool("require-effective-config", false, "make the effective-configuration claim mandatory (NO_CHECK is then a failure of the full acceptance)")
 	var writePkgs []o1verify.WritePackage
-	fs.Func("write-package", "a write evidence package as kind:directory:policyfile (kind update, create, resolution, delete or write-resolution); repeatable", func(v string) error {
+	fs.Func("write-package", "a write evidence package as kind:directory:policyfile (kind update, create, resolution, delete, write-resolution or adoption); repeatable", func(v string) error {
 		p, err := writePackage(v)
 		if err != nil {
 			return err

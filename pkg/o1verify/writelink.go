@@ -33,6 +33,11 @@ const (
 	// ReasonWriteStillHeld: the full acceptance was asked for and a package says an accepted update is still HELD: the provider accepted the
 	// request, and nothing yet shows that the update completed or the state after it.
 	ReasonWriteStillHeld = "WRITE_STILL_HELD"
+	// ReasonAdoptionReadNotInRun: the read an adoption rests on is not an interaction record of the artifact: the evidence is missing from the
+	// run, from another run, or substituted.
+	ReasonAdoptionReadNotInRun = "ADOPTION_READ_NOT_IN_RUN"
+	// ReasonAdoptionNotEvidenced: a delete names an adopted binding and no adoption package of that Approval was supplied.
+	ReasonAdoptionNotEvidenced = "ADOPTION_NOT_EVIDENCED"
 	// ReasonNoWriteInteraction: the artifact records no write link, so there is nothing to tie a package to.
 	ReasonNoWriteInteraction = "NO_WRITE_INTERACTION"
 )
@@ -102,6 +107,12 @@ func judgeLink(pkgs []WritePackage, links []writeInteraction) writeOutcome {
 
 // judgeLinkMode is judgeLink; strict refuses an allowed write that a package ties only by fields (the full acceptance).
 func judgeLinkMode(pkgs []WritePackage, links []writeInteraction, strict bool) writeOutcome {
+	return judgeLinkFull(pkgs, links, nil, strict)
+}
+
+// judgeLinkFull is judgeLinkMode that also knows the digests of every interaction record of the artifact (reads nil: none are known, and an
+// adoption package, which rests on a read, is then not in the run).
+func judgeLinkFull(pkgs []WritePackage, links []writeInteraction, reads map[string]bool, strict bool) writeOutcome {
 	if len(pkgs) == 0 {
 		return writeOutcome{reason: ReasonNoWriteEvidence}
 	}
@@ -116,7 +127,11 @@ func judgeLinkMode(pkgs []WritePackage, links []writeInteraction, strict bool) w
 	fail := func(reason string, basis ...string) writeOutcome {
 		return writeOutcome{supplied: true, reason: reason, basis: basis}
 	}
-	if len(links) == 0 {
+	var onlyAdoptions = true
+	for _, f := range facts {
+		onlyAdoptions = onlyAdoptions && f.Kind == m5evidence.KindAdoption
+	}
+	if len(links) == 0 && !onlyAdoptions {
 		return fail(ReasonNoWriteInteraction)
 	}
 	byApproval := map[string]writeInteraction{}
@@ -128,7 +143,7 @@ func judgeLinkMode(pkgs []WritePackage, links []writeInteraction, strict bool) w
 	}
 	packaged := map[string]*m5evidence.Facts{}
 	for _, f := range facts {
-		if f.Kind == m5evidence.KindResolution {
+		if f.Kind == m5evidence.KindResolution || f.Kind == m5evidence.KindAdoption {
 			continue
 		}
 		if _, again := packaged[f.Approval]; again {
@@ -192,8 +207,30 @@ func judgeLinkMode(pkgs []WritePackage, links []writeInteraction, strict bool) w
 			return fail(ReasonWriteNotCovered, "approval="+a, "interaction="+l.outcome)
 		}
 	}
+	// the adoptions: each rests on a read that is a record of this run, and a delete of an adopted object has the adoption's package
+	adopted := map[string]*m5evidence.Facts{}
+	for _, f := range facts {
+		if f.Kind != m5evidence.KindAdoption {
+			continue
+		}
+		if _, again := adopted[f.Approval]; again {
+			return fail(ReasonWriteApprovalReused, "approval="+f.Approval)
+		}
+		if !reads[f.ReadInteractionDigest] {
+			return fail(ReasonAdoptionReadNotInRun, "approval="+f.Approval)
+		}
+		adopted[f.Approval] = f
+	}
+	for _, f := range facts {
+		if f.AdoptionApproval != "" && adopted[f.AdoptionApproval] == nil {
+			return fail(ReasonAdoptionNotEvidenced, "delete="+f.Approval, "adoption="+f.AdoptionApproval)
+		}
+	}
 	// the packages, each belonging to a write of the run
 	for _, f := range facts {
+		if f.Kind == m5evidence.KindAdoption {
+			continue
+		}
 		a := f.Approval
 		if f.Kind == m5evidence.KindResolution {
 			a = f.ResolvesApproval
@@ -220,6 +257,9 @@ func judgeLinkMode(pkgs []WritePackage, links []writeInteraction, strict bool) w
 	}
 	for _, a := range approvals {
 		basis = append(basis, "linked="+byApproval[a].outcome)
+	}
+	for range adopted {
+		basis = append(basis, "linked=adoption")
 	}
 	return writeOutcome{supplied: true, basis: basis}
 }

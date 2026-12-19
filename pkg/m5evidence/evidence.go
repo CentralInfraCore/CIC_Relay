@@ -247,6 +247,8 @@ type run struct {
 	// ddec and cldec are the DeleteDecision and the closing of a delete package, clRef the closing's verified reference; reqRec is the
 	// host's record of the delete request and reqDigest its digest.
 	ddec *approval.DeleteDecision
+	// adopt is the AdoptDecision of an adoption package.
+	adopt *approval.AdoptDecision
 	// resolved says that the delete package is of an UNCERTAIN delete the provider's acceptance of which was resolved by evidence of its
 	// request; delResDec and delResRef are that resolution's Decision and verified reference.
 	resolved  bool
@@ -515,6 +517,8 @@ func (r *run) stepApproval() *refusal {
 func (r *run) verifyApproval(view approval.View, at time.Time) *refusal {
 	verify, parse := approval.Verify, func(raw []byte) error { d, err := approval.ParseDecision(raw); r.decision = d; return err }
 	switch {
+	case r.adopt != nil:
+		verify, parse = approval.VerifyAdopt, func(raw []byte) error { d, err := approval.ParseAdopt(raw); r.adopt = d; return err }
 	case r.ddec != nil:
 		verify, parse = approval.VerifyDelete, func(raw []byte) error { d, err := approval.ParseDeleteDecision(raw); r.ddec = d; return err }
 	case r.cdec != nil || r.creates:

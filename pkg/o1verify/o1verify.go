@@ -105,6 +105,9 @@ type Result struct {
 	FullAcceptance string `json:"full_acceptance"`
 	// writeLinks are the interactions of the run that carry a write link, from the lists the artifact's steps reference and that verified.
 	writeLinks []writeInteraction
+	// artifactReads are the digests of every interaction record of the verified lists the artifact's steps reference: what an adoption's read
+	// must be among to belong to this run.
+	artifactReads map[string]bool
 	// evaluated are the positions of the successful evaluated steps the evidence was checked for.
 	evaluated []int
 	// origin is the outcome of the observation binding over the evaluated steps
@@ -541,6 +544,14 @@ func Verify(doc []byte, opt Options) Result {
 		got, per, err := interactionDigests(recs)
 		if err == nil && got == r.digest && len(recs) == r.count {
 			res.writeLinks = appendWriteLinks(res.writeLinks, r.digest, recs, per)
+			if res.artifactReads == nil {
+				res.artifactReads = map[string]bool{}
+			}
+			for _, d := range per {
+				if d != "" {
+					res.artifactReads[d] = true
+				}
+			}
 		}
 		if err != nil {
 			fail("HOST_INTERACTIONS_INVALID: %v", err)
@@ -685,7 +696,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), judgeLinkMode(opt.WriteEvidence, res.writeLinks, opt.RequireWriteEvidence), opt.RequireWriteEvidence)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), judgeLinkFull(opt.WriteEvidence, res.writeLinks, res.artifactReads, opt.RequireWriteEvidence), opt.RequireWriteEvidence)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }
