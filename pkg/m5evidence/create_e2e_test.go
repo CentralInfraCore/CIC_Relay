@@ -73,7 +73,7 @@ type world struct {
 	sc       *synthetic.Scenario
 	c        *controlledwrite.Controller
 	snd      *fakeSender
-	judge    *fakeJudge
+	judge    judgeBoth
 	tag      int
 	pins     m5evidence.CreatePins
 	scsRaw   []byte
@@ -84,7 +84,14 @@ type world struct {
 	lastInfo *controlledwrite.CreateInfo
 }
 
-func newWorld(t *testing.T) *world {
+// judgeBoth is a judge both the controller and the verifier take.
+type judgeBoth interface {
+	Judge(*approval.ResolutionDecision, []byte) error
+}
+
+func newWorld(t *testing.T) *world { return newWorldJudging(t, &fakeJudge{}) }
+
+func newWorldJudging(t *testing.T, judge judgeBoth) *world {
 	t.Helper()
 	w := synthetic.NewWorld(t)
 	w.MustAdmit(w.BundleJSON(5, nil, -1))
@@ -94,7 +101,7 @@ func newWorld(t *testing.T) *world {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = led.Close() })
 	p := synthetic.NewProvider()
-	x := &world{t: t, w: w, a: a, raw: raw, led: led, dir: dir, sc: synthetic.NewScenario(w, p, a), judge: &fakeJudge{}}
+	x := &world{t: t, w: w, a: a, raw: raw, led: led, dir: dir, sc: synthetic.NewScenario(w, p, a), judge: judge}
 	x.snd = &fakeSender{answer: func() (controlledwrite.SendResult, error) {
 		return controlledwrite.SendResult{InteractionDigest: hexOf([]byte("the host record of the send")), Date: "Sat, 12 Dec 2026 10:30:00 GMT", Status: 201, ETag: "etag-c", OpcRequestID: "opc-c"}, nil
 	}}
@@ -111,7 +118,7 @@ func newWorld(t *testing.T) *world {
 func (x *world) policy() m5evidence.Policy {
 	c := x.pins
 	return m5evidence.Policy{PinnedCurrentBundleDigest: x.w.Current.Digest, WriterKeyID: x.w.Writer.ID, PinnedContractDigests: []string{x.a.Digest()},
-		Create: &c, Judge: &fakeJudge{}}
+		Create: &c, Judge: x.judge}
 }
 
 // create runs one create through the controller and returns the outcome.

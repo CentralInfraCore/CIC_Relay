@@ -11,11 +11,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/controlledwrite/synthetic"
 	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/m5evidence/pkgwriter"
 	"centralrelay/pkg/realizationrel"
+	"centralrelay/pkg/resolutionjudge"
 )
 
 // material is what the operator's runtime holds beside the writes of the world.
@@ -155,4 +158,40 @@ func TestARuntimeUpdatePackageVerifiesAndNamesTheInteraction(t *testing.T) {
 	res, f := m5evidence.VerifyFacts(m5evidence.KindUpdate, os.DirFS(dir), pol)
 	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
 	assert.Equal(t, out.Record.InteractionDigest, f.InteractionDigest)
+}
+
+// observation is the evidence a resolution of the world's create rests on: one listing of the scope.
+func observation(items string) []byte {
+	return []byte(`{"kind":"CICResolutionObservationV0","scope_id":"` + e2eScope + `","logical_target":"` + e2eName + `","has_more":false,"items":` + items + `}`)
+}
+
+// TestTheRealJudgeDecidesInTheRunAndInTheAudit: the same judge is the controller's and the verifier's, so the run and the audit
+// cannot disagree about evidence, and a listing that does not show the Decision's outcome closes nothing.
+func TestTheRealJudgeDecidesInTheRunAndInTheAudit(t *testing.T) {
+	j := resolutionjudge.Judge{Operation: "create-synthetic", NameField: "display-name"}
+	for outcome, items := range map[string]string{"EFFECTED": `[{"display-name":"vcn-main"}]`, "NOT_EFFECTED": `[{"display-name":"other"}]`} {
+		t.Run(outcome, func(t *testing.T) {
+			x := newWorldJudging(t, j)
+			out := x.uncertain(e2eName)
+			files, in := x.resolve(out, outcome, observation(items))
+			res := m5evidence.VerifyResolution(mapFS(files), x.policy())
+			require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+			_ = in
+		})
+	}
+	// evidence that shows the other outcome is refused by the controller, and the write stays uncertain
+	x := newWorldJudging(t, j)
+	out := x.uncertain(e2eName)
+	rd := map[string]any{"kind": approval.KindResolutionDecision, "uncertain_approval_digest": out.Record.ApprovalDigest, "uncertain_decision_digest": out.Record.DecisionDigest,
+		"target": e2eTarget, "outcome": "EFFECTED", "evidence_digest": hexOf(observation(`[]`)), "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": x.w.Current.Version}
+	raw := synthetic.Bytes(t, rd)
+	d, err := approval.ParseResolutionDecision(raw)
+	require.NoError(t, err)
+	dd, err := d.Digest()
+	require.NoError(t, err)
+	x.sc.ApprovalNonce = "nonce-resolve-0123456789ab"
+	err = x.c.Resolve(controlledwrite.ResolveInput{DecisionRaw: raw, ApprovalRaw: x.sc.ApprovalFor(dd, x.w.Approver, x.w.Approver.ID), Evidence: observation(`[]`)})
+	require.Error(t, err)
+	st, _ := x.led.State(out.Record.ApprovalDigest)
+	assert.Equal(t, approvalledger.StateUncertain, st)
 }

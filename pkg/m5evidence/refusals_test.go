@@ -8,6 +8,7 @@ import (
 
 	"centralrelay/pkg/approvalid"
 	"centralrelay/pkg/realizationrel"
+	"centralrelay/pkg/resolutionjudge"
 )
 
 // modJSON rewrites a retained JSON file through fn.
@@ -578,4 +579,16 @@ func TestTheUpdatePackageOfFormat1(t *testing.T) {
 		}, ReasonEvidenceMalformed},
 		{"another format", func(t *testing.T, s *spec) { s.manifest = map[string]any{"format": "cic-m5-write-evidence/2"} }, ReasonFormatUnsupported},
 	})
+}
+
+// TestThePolicyFileNamesTheResolutionJudge: a policy file may set the one judge the repository ships, and only completely.
+func TestThePolicyFileNamesTheResolutionJudge(t *testing.T) {
+	p, err := ParsePolicy([]byte(`{"resolution_judge":{"operation":"create-vcn","name_field":"display-name"}}`))
+	require.NoError(t, err)
+	require.Equal(t, resolutionjudge.Judge{Operation: "create-vcn", NameField: "display-name"}, p.Judge)
+	for _, bad := range []string{`{"resolution_judge":{"operation":"create-vcn"}}`, `{"resolution_judge":{"operation":"","name_field":"n"}}`,
+		`{"resolution_judge":{"operation":"o","name_field":"n","x":1}}`, `{"resolution_judge":"yes"}`} {
+		_, err = ParsePolicy([]byte(bad))
+		require.Error(t, err, bad)
+	}
 }

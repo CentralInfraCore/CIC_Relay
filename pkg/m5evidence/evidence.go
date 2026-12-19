@@ -51,6 +51,7 @@ import (
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalid"
 	"centralrelay/pkg/realizationrel"
+	"centralrelay/pkg/resolutionjudge"
 	"centralrelay/pkg/trustbundle"
 )
 
@@ -109,6 +110,14 @@ func ParsePolicy(raw []byte) (Policy, error) {
 				return Policy{}, err
 			}
 			p.Create = ct
+		case "resolution_judge":
+			jm, ok := v.(map[string]any)
+			op, _ := jm["operation"].(string)
+			nf, _ := jm["name_field"].(string)
+			if !ok || len(jm) != 2 || op == "" || nf == "" {
+				return Policy{}, fmt.Errorf("policy: resolution_judge must be {operation, name_field}, both non-empty")
+			}
+			p.Judge = resolutionjudge.Judge{Operation: op, NameField: nf}
 		default:
 			return Policy{}, fmt.Errorf("policy: unknown member %q", k)
 		}
