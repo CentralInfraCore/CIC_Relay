@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -313,4 +314,74 @@ func TestTheClosedPackageRefusesWhatItDoesNotShow(t *testing.T) {
 	w3, m3 := rebuilt(t, dir)
 	w3.Close = nil
 	assert.Equal(t, m5evidence.ReasonWriteHeldNotClosed, write("noclose", w3, m3).Code)
+}
+
+// copyTree copies a directory tree of regular files.
+func copyTree(t *testing.T, from, to string) {
+	t.Helper()
+	require.NoError(t, filepath.WalkDir(from, func(p string, de os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, p)
+		if de.IsDir() {
+			return os.MkdirAll(filepath.Join(to, rel), 0o700)
+		}
+		b, rerr := os.ReadFile(p)
+		if rerr != nil {
+			return rerr
+		}
+		return os.WriteFile(filepath.Join(to, rel), b, 0o600)
+	}))
+}
+
+// With CIC_E1_FIXTURE_OUT set, the closed update of a real run is written out: its package, the policy it verifies under, and every record
+// the host kept, in the order of the host's numbering, as the artifact's host-interaction list would carry them. The o1verify measurement
+// (pkg/o1verify, testdata/e1-run) reads exactly this. Without the variable the test only checks that the run produces it.
+func TestARealRunProducesThePackageAndTheRecordsTheArtifactCarries(t *testing.T) {
+	e := newEngineDeleteFlow(t)
+	ad, dd, target, _ := e.uncertainUpdate(t, 200)
+	ev := e.keptEvidence(t, ad)
+	code, out := e.post("/v1/controlled-write/resolve", e.resolveWriteBody(t, ad, dd, target, "EFFECTED", ev, "a"))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	e.d.list = listingOf(vcnRenamed)
+	code, st := e.updateState(ad)
+	require.Equal(t, http.StatusOK, code, "%v", st)
+	stEv, err := base64.StdEncoding.DecodeString(st["evidence_base64"].(string))
+	require.NoError(t, err)
+	code, out = e.post("/v1/controlled-write/update-close", e.updateCloseBody(t, ad, dd, target, stEv, st["evidence_base64"].(string), nil))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	dir := out["package"].(map[string]any)["path"].(string)
+	matches, err := filepath.Glob(filepath.Join(controlledWriteFiles.packageDir, hostLogDir, "*.record.json"))
+	require.NoError(t, err)
+	type kept struct {
+		seq int
+		raw json.RawMessage
+	}
+	var all []kept
+	for _, m := range matches {
+		b, rerr := os.ReadFile(m)
+		require.NoError(t, rerr)
+		var r hostsign.Record
+		require.NoError(t, json.Unmarshal(b, &r))
+		all = append(all, kept{r.Seq, b})
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i].seq < all[j].seq })
+	list := make([]json.RawMessage, 0, len(all))
+	for _, k := range all {
+		list = append(list, k.raw)
+	}
+	require.NotEmpty(t, list)
+	out2 := os.Getenv("CIC_E1_FIXTURE_OUT")
+	if out2 == "" {
+		return
+	}
+	require.NoError(t, os.MkdirAll(out2, 0o700))
+	copyTree(t, dir, filepath.Join(out2, "package"))
+	recs, err := json.Marshal(list)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out2, "records.json"), recs, 0o600))
+	pol, err := os.ReadFile(os.Getenv(controlledWritePackagePolicyEnv))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(out2, "policy.json"), pol, 0o600))
 }

@@ -1,0 +1,1 @@
+{"changes":{"name":{"from":"prod-vcn","to":"renamed-vcn"}},"kind":"CICSCSV1","preserve":{"cidr":["10.0.0.0/16"],"compartment":"ocid1.compartment.oc1..c"}}

@@ -1,6 +1,7 @@
 package o1verify
 
 import (
+	"encoding/json"
 	"sort"
 
 	"centralrelay/pkg/m5evidence"
@@ -61,9 +62,22 @@ func appendWriteLinks(into []writeInteraction, list string, recs []map[string]an
 			continue
 		}
 		into = append(into, writeInteraction{list: list, index: itoa(i), approval: a, decision: str(r, "intent.decision_digest"), outcome: str(r, "decision"),
-			requestBody: str(r, "request_body_sha256"), status: str(r, "status"), recordDigest: per[i]})
+			requestBody: str(r, "request_body_sha256"), status: numberOf(r, "status"), recordDigest: per[i]})
 	}
 	return into
+}
+
+// numberOf reads an integer member of a record as the digits it is written with. A record of the artifact decodes numbers exactly
+// (json.Number), a scripted one may hold a string; anything else is "".
+func numberOf(m map[string]any, path string) string {
+	v, _ := walk(m, path)
+	switch x := v.(type) {
+	case json.Number:
+		return x.String()
+	case string:
+		return x
+	}
+	return ""
 }
 
 // itoa writes a small non-negative integer.
