@@ -163,8 +163,6 @@ func TestAnAcceptedUpdateKeepsItsObjectHeldAfterResolution(t *testing.T) {
 		n := string(rune('0' + round))
 		wantCode(t, l.ReserveObject(ctx, mkref("u2"+n, "update|ocid1"), "obj|ocid1"), approvalid.CodeTargetOccupied)
 		wantCode(t, l.ReserveDelete(ctx, mkref("d2"+n, "delete|ocid1"), Deletion{Object: "obj|ocid1", Logical: "create|vcn-main"}), approvalid.CodeTargetOccupied)
-		// a closing is the delete's: an accepted update is not released by it
-		wantCode(t, l.Release(u, Closing{EvidenceDigest: dg("a"), ClosingDigest: dg("c"), ClosingApprovalDigest: dg("closer")}), approvalid.CodeBadRef)
 		wantCode(t, l.ReserveObject(ctx, mkref("other"+n, "update|oth"+n), "obj|oth"+n), "") // another object is not held
 	}
 	check(l)
@@ -174,6 +172,23 @@ func TestAnAcceptedUpdateKeepsItsObjectHeldAfterResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(l2)
+
+	// only a closing frees it, exactly once, and the closing Approval is consumed
+	cl := Closing{EvidenceDigest: dg("a"), ClosingDigest: dg("c"), ClosingApprovalDigest: dg("closer")}
+	wantCode(t, l2.Release(u, Closing{EvidenceDigest: "bad", ClosingDigest: cl.ClosingDigest, ClosingApprovalDigest: cl.ClosingApprovalDigest}), approvalid.CodeBadRef)
+	wantCode(t, l2.Release(mkref("never", "update|ocid1"), cl), approvalid.CodeBadRef)
+	wantCode(t, l2.Release(u, cl), "")
+	if s, _ := l2.State(u.ApprovalDigest); s != StateReleased {
+		t.Fatal(s)
+	}
+	wantCode(t, l2.Release(u, Closing{EvidenceDigest: cl.EvidenceDigest, ClosingDigest: cl.ClosingDigest, ClosingApprovalDigest: dg("closer2")}), approvalid.CodeNotUncertain)
+	wantCode(t, l2.ReserveObject(ctx, mkref("after", "update|ocid1"), "obj|ocid1"), "")
+
+	// an update that completed on its own answer is not held and has nothing to release
+	c := mkref("c", "update|ocid4")
+	wantCode(t, l2.ReserveObject(ctx, c, "obj|ocid4"), "")
+	wantCode(t, l2.Complete(c, 200, "e", "o"), "")
+	wantCode(t, l2.Release(c, Closing{EvidenceDigest: dg("a"), ClosingDigest: dg("c2"), ClosingApprovalDigest: dg("closer3")}), approvalid.CodeNotUncertain)
 
 	// refused: the object is free
 	r := mkref("r", "update|ocid3")

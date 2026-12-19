@@ -29,6 +29,9 @@ const (
 	// ReasonWriteInteractionNotBound: the full acceptance was asked for and an allowed write is tied to its package by fields only, the
 	// package (format 0) not naming the host's interaction record of the send.
 	ReasonWriteInteractionNotBound = "WRITE_INTERACTION_NOT_BOUND"
+	// ReasonWriteStillHeld: the full acceptance was asked for and a package says an accepted update is still HELD: the provider accepted the
+	// request, and nothing yet shows that the update completed or the state after it.
+	ReasonWriteStillHeld = "WRITE_STILL_HELD"
 	// ReasonNoWriteInteraction: the artifact records no write link, so there is nothing to tie a package to.
 	ReasonNoWriteInteraction = "NO_WRITE_INTERACTION"
 )
@@ -184,6 +187,13 @@ func judgeLinkMode(pkgs []WritePackage, links []writeInteraction, strict bool) w
 		l, ok := byApproval[a]
 		if !ok || (f.Kind == m5evidence.KindResolution && (l.outcome != "failed" || l.decision != f.ResolvesDecision)) {
 			return fail(ReasonWritePackageNotInRun, "kind="+f.Kind, "approval="+a)
+		}
+	}
+	if strict {
+		for _, f := range facts {
+			if f.Held {
+				return fail(ReasonWriteStillHeld, "approval="+f.Approval)
+			}
 		}
 	}
 	if strict && len(unbound) > 0 {

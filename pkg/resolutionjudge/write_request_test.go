@@ -17,21 +17,27 @@ const (
 	wrUpdateT  = "update-vcn|ocid1.vcn.x"
 )
 
+// wrBody is the digest of the request body the host retained of the write.
+var wrBody = sha([]byte("the body the host sent"))
+
+func wrBodyOf(string) (string, bool) { return wrBody, true }
+
 func wrRecord(method, path, op, id string, status *int) hostsign.Record {
 	a, d := drApp, drDec
-	return hostsign.Record{InteractionID: "i-1", Seq: 4, Decision: "allowed", Method: method, Host: "h", PathSHA256: sha([]byte(path)), Status: status,
+	b := wrBody
+	return hostsign.Record{RequestBodySHA256: &b, InteractionID: "i-1", Seq: 4, Decision: "allowed", Method: method, Host: "h", PathSHA256: sha([]byte(path)), Status: status,
 		PolicyDigest: sha([]byte("p")), ProfileDigest: sha([]byte("q")), SigningProfileDigest: sha([]byte("s")),
 		Intent: hostsign.RecordIntent{Operation: op, ResourceID: id, BindingDigest: drBinding, ApprovalDigest: &a, DecisionDigest: &d}}
 }
 
 func wrCreateJudge(known bool) WriteRequestJudge {
 	return WriteRequestJudge{Creates: true, Operation: wrCreateOp, BindingDigest: drBinding, Method: "POST", Path: "/20160918/vcns",
-		AcceptedStatuses: []int{200, 201}, RefusedStatuses: []int{400, 409}, Known: func(string) bool { return known }}
+		AcceptedStatuses: []int{200, 201}, RefusedStatuses: []int{400, 409}, Known: func(string) bool { return known }, BodyOf: wrBodyOf}
 }
 
 func wrUpdateJudge(known bool) WriteRequestJudge {
 	return WriteRequestJudge{Operation: wrUpdateOp, BindingDigest: drBinding, Method: "PUT", PathTemplate: "/20160918/vcns/{id}", Placeholder: "{id}",
-		AcceptedStatuses: []int{200}, RefusedStatuses: []int{412}, Known: func(string) bool { return known }}
+		AcceptedStatuses: []int{200}, RefusedStatuses: []int{412}, Known: func(string) bool { return known }, BodyOf: wrBodyOf}
 }
 
 func wrDec(target, outcome string) *approval.ResolutionDecision {
@@ -99,7 +105,12 @@ func TestARecordThatIsNotThisWritesDecidesNothing(t *testing.T) {
 			x := drApp
 			r.Intent.DecisionDigest = &x
 		},
-		"no status": func(r *hostsign.Record) { r.Status = nil },
+		"no status":      func(r *hostsign.Record) { r.Status = nil },
+		"no body digest": func(r *hostsign.Record) { r.RequestBodySHA256 = nil },
+		"another body": func(r *hostsign.Record) {
+			x := sha([]byte("another"))
+			r.RequestBodySHA256 = &x
+		},
 	}
 	for name, m := range mut {
 		r := good
@@ -116,6 +127,12 @@ func TestARecordThatIsNotThisWritesDecidesNothing(t *testing.T) {
 	assert.Error(t, wrUpdateJudge(true).Judge(wrDec("other|ocid1.vcn.x", "EFFECTED"), wrEv(t, good)), "another operation")
 	assert.Error(t, wrCreateJudge(true).Judge(wrDec(wrUpdateT, "NOT_EFFECTED"), wrEv(t, good)), "an update target is not a create")
 	assert.Error(t, wrUpdateJudge(true).Judge(nil, wrEv(t, good)))
+	noBody := wrUpdateJudge(true)
+	noBody.BodyOf = func(string) (string, bool) { return "", false }
+	assert.Error(t, noBody.Judge(d, wrEv(t, good)), "no retained body to hold the record to")
+	unbodied := wrUpdateJudge(true)
+	unbodied.BodyOf = nil
+	assert.Error(t, unbodied.Judge(d, wrEv(t, good)), "a judge without the retained body is not set")
 	unset := wrUpdateJudge(true)
 	unset.RefusedStatuses = nil
 	assert.Error(t, unset.Judge(d, wrEv(t, good)), "an unpinned judge decides nothing")

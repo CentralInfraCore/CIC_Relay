@@ -34,11 +34,57 @@ type statusPinsDoc struct {
 type requestPinsDoc struct {
 	Create statusPinsDoc `json:"create"`
 	Update statusPinsDoc `json:"update"`
+	// UpdateState pins how the host's own listing shows the state of an updated object; without it an accepted update cannot be closed.
+	UpdateState *updateStateDoc `json:"update_state,omitempty"`
+}
+
+// updateStateDoc is the wire form of the update_state member: the listed member that holds the resource id and, per logical path of the
+// desired state, the listed member that holds it.
+type updateStateDoc struct {
+	IDField    string            `json:"id_field"`
+	Projection map[string]string `json:"projection"`
 }
 
 // requestJudges are the judges the document configured.
 type requestJudges struct {
 	create, update controlledwrite.EvidenceJudge
+	// state is the judge of the state after an accepted update; nil without the update_state pins or the pinned list read.
+	state *resolutionjudge.UpdateStateJudge
+}
+
+// controlledWriteJudgeDoc is the document of the pinned list read the judges share; nil without one.
+var controlledWriteJudgeDoc *judgeDoc
+
+// createBodyOf returns the digest of the request body the host kept of an uncertain create's attempt, after checking it against the
+// retained sent bytes. false without a retained attempt.
+func createBodyOf(approvalDigest string) (string, bool) {
+	wf := controlledWriteFiles
+	if wf == nil || wf.packageDir == "" {
+		return "", false
+	}
+	dir := filepath.Join(wf.packageDir, attemptDirPrefix+strings.TrimPrefix(approvalDigest, "sha256:"))
+	raw, err := os.ReadFile(filepath.Join(dir, "attempt.json")) // #nosec G304 -- the operator's directory plus a digest
+	if err != nil {
+		return "", false
+	}
+	var doc attemptDoc
+	if json.Unmarshal(raw, &doc) != nil || doc.Kind != attemptKind || doc.ApprovalDigest != approvalDigest || doc.RequestBody == "" {
+		return "", false
+	}
+	sent, err := os.ReadFile(filepath.Join(dir, "sent_body.bin")) // #nosec G304
+	if err != nil || fileDigest(sent) != doc.RequestBody {
+		return "", false
+	}
+	return doc.RequestBody, true
+}
+
+// updateBodyOf is createBodyOf for the attempt record of an update.
+func updateBodyOf(approvalDigest string) (string, bool) {
+	doc, files, err := controlledWriteFiles.loadUpdateAttempt(approvalDigest)
+	if err != nil || doc.Record.RequestBodySHA256 == "" || fileDigest(files["sent_body.bin"]) != doc.Record.RequestBodySHA256 {
+		return "", false
+	}
+	return doc.Record.RequestBodySHA256, true
 }
 
 // controlledWriteRequestJudges are the judges of the loaded configuration; nil when no pins are configured.
@@ -65,13 +111,23 @@ func loadRequestJudges(ct *controlledwrite.CreateTarget, td targetDoc) (*request
 			return nil, fmt.Errorf("%s: the create's accepted and refused statuses must be non-empty, sorted, unique, in 100..599 and disjoint", controlledWriteRequestPinsEnv)
 		}
 		out.create = resolutionjudge.WriteRequestJudge{Creates: true, Operation: ct.Operation, BindingDigest: ct.BindingDigest, Method: ct.Method, Path: ct.Path,
-			AcceptedStatuses: d.Create.AcceptedStatuses, RefusedStatuses: d.Create.RefusedStatuses, Known: knownHostWrite}
+			AcceptedStatuses: d.Create.AcceptedStatuses, RefusedStatuses: d.Create.RefusedStatuses, Known: knownHostWrite, BodyOf: createBodyOf}
 	}
 	if !controlledwrite.ValidStatusPins(d.Update.AcceptedStatuses, d.Update.RefusedStatuses) {
 		return nil, fmt.Errorf("%s: the update's accepted and refused statuses must be non-empty, sorted, unique, in 100..599 and disjoint", controlledWriteRequestPinsEnv)
 	}
 	out.update = resolutionjudge.WriteRequestJudge{Operation: td.Operation, BindingDigest: td.BindingDigest, Method: td.Method, PathTemplate: td.PathTemplate,
-		Placeholder: controlledwrite.ResourcePlaceholder, AcceptedStatuses: d.Update.AcceptedStatuses, RefusedStatuses: d.Update.RefusedStatuses, Known: knownHostWrite}
+		Placeholder: controlledwrite.ResourcePlaceholder, AcceptedStatuses: d.Update.AcceptedStatuses, RefusedStatuses: d.Update.RefusedStatuses, Known: knownHostWrite, BodyOf: updateBodyOf}
+	if us, jd := d.UpdateState, controlledWriteJudgeDoc; us != nil {
+		if jd == nil || ct == nil || us.IDField == "" || len(us.Projection) == 0 {
+			return nil, fmt.Errorf("%s: update_state needs the pinned list read, the create target's scopes, an id_field and a projection", controlledWriteRequestPinsEnv)
+		}
+		out.state = &resolutionjudge.UpdateStateJudge{Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField,
+			ReadOperation: jd.ReadOperation, ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
+			IDField: us.IDField, Projection: us.Projection, Known: knownHostRead, RequestOf: hostRequestOf, SeqOf: hostSeqOf, Scopes: ct.Scopes}
+	} else if d.UpdateState != nil {
+		return nil, fmt.Errorf("%s: update_state needs the pinned list read", controlledWriteRequestPinsEnv)
+	}
 	return out, nil
 }
 
@@ -112,7 +168,7 @@ const (
 	// writeResolutionKind is the kind of that record.
 	writeResolutionKind = "CICWriteResolutionRecordV0"
 	// writeResolutionPrefix names the directory of that record.
-	writeResolutionPrefix = "write-resolution-"
+	writeResolutionPrefix = "write-resolution-record-"
 )
 
 // writeResolutionDoc is the record of one such resolution: what the Resolution mechanism decided and the files it rests on.
@@ -157,9 +213,15 @@ func (wf *writeFiles) writeRequestResolution(rd *approval.ResolutionDecision, in
 // not made here.
 func (s *relayServer) resolveRequestHandler(w http.ResponseWriter, in controlledwrite.ResolveInput, rd *approval.ResolutionDecision, isUpdate bool) {
 	wf := controlledWriteFiles
-	if wf != nil && wf.packageDir != "" && !isUpdate {
-		// the create's own attempt must be on hand and be the one this Decision names, before the judge or the ledger is touched
-		if _, _, err := wf.loadAttempt(rd); err != nil {
+	if wf != nil && wf.packageDir != "" {
+		// the write's own attempt must be on hand and be the one this Decision names, before the judge or the ledger is touched
+		var err error
+		if isUpdate {
+			_, _, err = wf.loadUpdateAttempt(rd.UncertainApprovalDigest)
+		} else {
+			_, _, err = wf.loadAttempt(rd)
+		}
+		if err != nil {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "resolution", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: err.Error()}})
 			return
 		}
@@ -179,6 +241,9 @@ func (s *relayServer) resolveRequestHandler(w http.ResponseWriter, in controlled
 	}
 	if err := wf.writeRequestResolution(rd, in); err != nil {
 		resp["resolution_record_error"] = err.Error()
+	}
+	if rep := wf.writeWriteResolutionPackage(rd, isUpdate, nil); rep != nil {
+		resp["package"] = rep
 	}
 	writeJSONStatus(w, http.StatusOK, resp)
 }

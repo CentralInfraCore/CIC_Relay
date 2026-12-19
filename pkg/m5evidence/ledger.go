@@ -195,8 +195,8 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			}
 		case "RELEASED":
 			mk := marks[e.approval]
-			if !mk.deletes || !effected[e.approval] || pendingObj[mk.object] != e.approval || e.status != 0 || e.etag != "" || e.reason != "" || e.outcome != "" {
-				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a release of a delete that is not accepted and held", n)
+			if mk.object == "" || !effected[e.approval] || pendingObj[mk.object] != e.approval || e.status != 0 || e.etag != "" || e.reason != "" || e.outcome != "" {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a release of a write that is not accepted and held", n)
 			}
 			if !approvalid.ValidDigest(e.evidence) || !approvalid.ValidDigest(e.resolution) || !approvalid.ValidDigest(e.resolver) || e.resolver == e.approval {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a release needs the digests of its evidence, closing and closing approval", n)
@@ -226,7 +226,7 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			delete(blocked, e.target)
 			if mk := marks[e.approval]; mk.object != "" {
 				delete(blockedObj, mk.object)
-				if mk.deletes && e.outcome == "EFFECTED" {
+				if e.outcome == "EFFECTED" { // a delete the provider took, or an update it accepted: the object stays held
 					effected[e.approval] = true
 					pendingObj[mk.object] = e.approval
 				}

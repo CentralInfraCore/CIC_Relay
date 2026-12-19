@@ -524,3 +524,152 @@ func publish(dir string, files map[string][]byte, verify Verifier) (err error) {
 	}
 	return os.Rename(tmp, dir)
 }
+
+// WriteResolutionPackage is the raw material of a write-resolution package: a create or an update that was UNCERTAIN, the resolution that
+// established the provider's answer from the host's own record of the request, and, for an accepted update, the closing.
+type WriteResolutionPackage struct {
+	// Creates marks a create; Update then holds the update's own material and Create the create's.
+	Creates bool
+	// Decision, Approval, SCS, Contract and Sent are the exact bytes of the write; Observed is the observed projection (update) the Decision
+	// binds, Etag the etag it was read at, and Absence the absence evidence (create).
+	Decision, Approval, SCS, Contract, Sent, Observed, Absence []byte
+	Etag                                                       string
+	// Method and Path are the request a create was handed over as.
+	Method, Path string
+	// SerializerID, ExpectedPRRDigest and ActualPRRDigest are the host's claims of the body derivation, from its record of the attempt.
+	SerializerID, ExpectedPRRDigest, ActualPRRDigest string
+	// AuthorizedAt is the instant the write's Approval was judged at, SignedAt the instant the request was signed.
+	AuthorizedAt, SignedAt time.Time
+	// RequestRecord is the host's interaction record of the request, RequestAuthz the authority it was made under, as JSON.
+	RequestRecord, RequestAuthz []byte
+	// ResolutionDecision, ResolutionApproval and ResolutionEvidence are the resolution; ResolvedAt the instant its Approval was judged at.
+	ResolutionDecision, ResolutionApproval, ResolutionEvidence []byte
+	ResolvedAt                                                 time.Time
+	// Close, set only for an accepted update that was closed: the closing, the host's own read of the state after the request and the
+	// authority of that read.
+	Close *WriteClosing
+}
+
+// WriteClosing is the closing of an accepted update.
+type WriteClosing struct {
+	Decision, Approval, State, StateAuthz []byte
+	ClosedAt                              time.Time
+}
+
+// WriteWriteResolution writes the package of a resolved create or update to dir (which must not exist) and verifies it before publishing.
+func WriteWriteResolution(dir string, w WriteResolutionPackage, m Material, verify Verifier) error {
+	cur, err := current(m)
+	if err != nil {
+		return err
+	}
+	var hr hostsign.Record
+	if err := json.Unmarshal(w.RequestRecord, &hr); err != nil {
+		return err
+	}
+	interaction, err := hostsign.RecordDigest(hr)
+	if err != nil {
+		return err
+	}
+	ap, err := approval.ParseApproval(w.Approval)
+	if err != nil {
+		return err
+	}
+	apDigest, err := ap.Payload.Digest()
+	if err != nil {
+		return err
+	}
+	rp, err := approval.ParseApproval(w.ResolutionApproval)
+	if err != nil {
+		return err
+	}
+	rpd, err := rp.Payload.Digest()
+	if err != nil {
+		return err
+	}
+	rd, err := approval.ParseResolutionDecision(w.ResolutionDecision)
+	if err != nil {
+		return err
+	}
+	rdd, err := rd.Digest()
+	if err != nil {
+		return err
+	}
+	rev, err := revokesDigest(m.Revoked)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{"decision.json": w.Decision, "approval.json": w.Approval, "scs.json": w.SCS, "contract.json": w.Contract, "sent_body.bin": w.Sent,
+		"request_record.json": w.RequestRecord, "request_authz.json": w.RequestAuthz, "resolution_decision.json": w.ResolutionDecision,
+		"resolution_approval.json": w.ResolutionApproval, "resolution_evidence.json": w.ResolutionEvidence}
+	rec := map[string]any{"kind": "CICM5WriteResolutionRecordV0", "approval_digest": apDigest, "authorized_at": timeText(m.AuthorizedAt),
+		"bundle_version": cur.Version, "bundle_digest": cur.Digest, "revokes_digest": rev, "signed_at": timeText(m.SignedAt), "interaction_digest": interaction,
+		"request_authz_digest": hexSum(w.RequestAuthz), "resolution_approval_digest": rpd, "resolution_decision_digest": rdd,
+		"resolution_evidence_digest": hexSum(w.ResolutionEvidence), "resolved_at": timeText(w.ResolvedAt), "request_body_sha256": hexSum(w.Sent)}
+	var decDigest, contractDigest string
+	if w.Creates {
+		d, err := approval.ParseCreateDecision(w.Decision)
+		if err != nil {
+			return err
+		}
+		if decDigest, err = d.Digest(); err != nil {
+			return err
+		}
+		contractDigest = d.MemberContractDigest
+		files["absence.json"] = w.Absence
+		rec["write"], rec["scope_id"], rec["logical_target"], rec["absence_digest"] = "create", d.ScopeID, d.LogicalTarget, d.AbsenceDigest
+		rec["method"], rec["path"] = w.Method, w.Path
+	} else {
+		d, err := approval.ParseDecision(w.Decision)
+		if err != nil {
+			return err
+		}
+		if decDigest, err = d.Digest(); err != nil {
+			return err
+		}
+		contractDigest = d.MemberContractDigest
+		if files["observe1.json"], err = js(map[string]any{"kind": "CICObservationEvidenceV0", "etag": d.ETag, "observed": json.RawMessage(w.Observed)}); err != nil {
+			return err
+		}
+		rec["write"], rec["if_match"] = "update", d.ETag
+	}
+	rec["decision_digest"], rec["member_contract_digest"] = decDigest, contractDigest
+	rec["serializer_id"], rec["expected_prr_digest"], rec["actual_prr_digest"] = w.SerializerID, w.ExpectedPRRDigest, w.ActualPRRDigest
+	if w.Close != nil {
+		cp, err := approval.ParseApproval(w.Close.Approval)
+		if err != nil {
+			return err
+		}
+		cpd, err := cp.Payload.Digest()
+		if err != nil {
+			return err
+		}
+		cd, err := approval.ParseUpdateClose(w.Close.Decision)
+		if err != nil {
+			return err
+		}
+		cdd, err := cd.Digest()
+		if err != nil {
+			return err
+		}
+		sd, err := resolutionjudge.ReadInteractionDigest(w.Close.State)
+		if err != nil {
+			return err
+		}
+		files["close_decision.json"], files["close_approval.json"], files["state.bin"], files["state_authz.json"] = w.Close.Decision, w.Close.Approval, w.Close.State, w.Close.StateAuthz
+		rec["close_approval_digest"], rec["close_decision_digest"], rec["close_evidence_digest"] = cpd, cdd, hexSum(w.Close.State)
+		rec["closed_at"], rec["state_interaction_digest"], rec["state_authz_digest"] = timeText(w.Close.ClosedAt), sd, hexSum(w.Close.StateAuthz)
+	}
+	if files["record.json"], err = js(rec); err != nil {
+		return err
+	}
+	if files["manifest.json"], err = js(map[string]any{"format": m5evidence.WriteResolutionFormatID}); err != nil {
+		return err
+	}
+	if err := common(files, m); err != nil {
+		return err
+	}
+	if files["proof.json"], err = prove(files, m5evidence.WriteResolutionProof(w.Creates, w.Close != nil)); err != nil {
+		return err
+	}
+	return publish(dir, files, verify)
+}

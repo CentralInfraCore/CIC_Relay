@@ -194,8 +194,12 @@ func TestTheWriteEvidenceClaimFollowsTheSuppliedPackages(t *testing.T) {
 	assert.Equal(t, "WRITE_EVIDENCE_REFUSED", refused["reason"])
 	assert.Equal(t, true, refused["mandatory"])
 	assert.Equal(t, []any{"kind=create", "refusal=EVIDENCE_NOT_RETAINED"}, refused["basis"])
-	unknown := claim("--write-package", "delete:"+t.TempDir()+":"+pol)
+	unknown := claim("--write-package", "frobnicate:"+t.TempDir()+":"+pol)
 	assert.Equal(t, "WRITE_KIND_UNKNOWN", unknown["reason"])
+	for _, kind := range []string{"delete", "write-resolution"} {
+		known := claim("--write-package", kind+":"+t.TempDir()+":"+pol)
+		assert.Equal(t, "WRITE_EVIDENCE_REFUSED", known["reason"], kind+" is a kind of the chain; an empty directory is no package")
+	}
 }
 
 func TestAMalformedWritePackageSpecIsAnInputError(t *testing.T) {

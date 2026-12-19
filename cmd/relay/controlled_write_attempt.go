@@ -40,6 +40,10 @@ type attemptDoc struct {
 	RequestBody    string `json:"request_body_sha256"`
 	ScopeID        string `json:"scope_id"`
 	LogicalTarget  string `json:"logical_target"`
+	// SerializerID, ExpectedPRR and ActualPRR are the host's claims of the body derivation (the controller's own record of the attempt).
+	SerializerID string `json:"serializer_id,omitempty"`
+	ExpectedPRR  string `json:"expected_prr_digest,omitempty"`
+	ActualPRR    string `json:"actual_prr_digest,omitempty"`
 	// AuthorizedAt is the instant the Approval was judged at, RFC 3339 UTC with whole seconds.
 	AuthorizedAt string            `json:"authorized_at"`
 	Files        map[string]string `json:"files"`
@@ -70,7 +74,7 @@ func (wf *writeFiles) writeAttempt(out *controlledwrite.Outcome, in controlledwr
 	}
 	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "scs.json": in.SCSRaw, "absence.json": absence, "sent_body.bin": out.Sent, "contract.json": wf.contract}
 	doc := attemptDoc{AuthorizedAt: wf.now().UTC().Format(time.RFC3339), Kind: attemptKind, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest, Reason: out.Reason, Method: out.Record.Method,
-		Path: out.Record.Path, RequestBody: out.Record.RequestBodySHA256, ScopeID: info.ScopeID, LogicalTarget: info.LogicalTarget, Files: map[string]string{}, Module: grant}
+		Path: out.Record.Path, RequestBody: out.Record.RequestBodySHA256, SerializerID: out.Record.SerializerID, ExpectedPRR: out.Record.ExpectedPRRDigest, ActualPRR: out.Record.ActualPRRDigest, ScopeID: info.ScopeID, LogicalTarget: info.LogicalTarget, Files: map[string]string{}, Module: grant}
 	for n, b := range files {
 		doc.Files[n] = fileDigest(b)
 	}

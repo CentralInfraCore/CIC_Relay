@@ -54,7 +54,11 @@ func newVCNDeleteFlow(t *testing.T) *vcnFlow {
 		"delete_target": map[string]any{"operation": d["operation"], "path_template": d["path_template"], "binding_digest": d["binding_digest"], "effects": d["effects"],
 			"absence_operation": d["absence_operation"], "min_observations": d["min_observations"], "dependents_path": d["dependents_path"], "adopted": d["adopted"],
 			"accepted_statuses": d["accepted_statuses"], "refused_statuses": d["refused_statuses"]},
-		"absence_judge": map[string]any{"id_field": d["id_field"], "state_field": d["state_field"], "terminal_states": d["terminal_states"], "progress_states": d["progress_states"]}}
+		"absence_judge": map[string]any{"id_field": d["id_field"], "state_field": d["state_field"], "terminal_states": d["terminal_states"], "progress_states": d["progress_states"]},
+		"write_request": map[string]any{"create": map[string]any{"accepted_statuses": []int{200, 201}, "refused_statuses": []int{400, 409}},
+			"update": map[string]any{"operation": "update_vcn", "method": "PUT", "path_template": "/20160918/vcns/{resource_id}", "binding_digest": cwBind,
+				"accepted_statuses": []int{200}, "refused_statuses": []int{412}}},
+		"update_state": map[string]any{"id_field": "id", "projection": map[string]any{"name": "displayName"}}}
 	o := newOracleProposer(t, cabinet.EffectLocal, cabinet.EffectExternalRead, cabinet.EffectExternalWrite)
 	x := newCWCreateVariant(t, true, v)
 	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
@@ -73,8 +77,9 @@ func newEngineDeleteFlow(t *testing.T) *engineFlow {
 	f.write("delete-target.json", synthetic.Bytes(t, deleteTargetDocument()))
 	t.Setenv(controlledWriteDeleteTargetEnv, filepath.Join(f.dir, "delete-target.json"))
 	f.write("request-pins.json", synthetic.Bytes(t, map[string]any{
-		"create": map[string]any{"accepted_statuses": []int{200, 201}, "refused_statuses": []int{400, 409}},
-		"update": map[string]any{"accepted_statuses": []int{200}, "refused_statuses": []int{412}}}))
+		"create":       map[string]any{"accepted_statuses": []int{200, 201}, "refused_statuses": []int{400, 409}},
+		"update":       map[string]any{"accepted_statuses": []int{200}, "refused_statuses": []int{412}},
+		"update_state": map[string]any{"id_field": "id", "projection": map[string]any{"name": "displayName"}}}))
 	t.Setenv(controlledWriteRequestPinsEnv, filepath.Join(f.dir, "request-pins.json"))
 	prev := controlledWriteAuthorizer
 	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {

@@ -83,6 +83,10 @@ type Policy struct {
 	// refused without them, and without a Judge (the pinned list read) too.
 	Delete  *DeletePins
 	Absence *AbsencePins
+	// WriteRequest and UpdateState are what the operator pinned for resolving an UNCERTAIN create (as refused) or update from the host's own
+	// record of the request, and for showing the state after an accepted update; a write-resolution package is refused without them.
+	WriteRequest *WriteRequestPins
+	UpdateState  *UpdateStatePins
 	// Judge decides whether the evidence of a resolution shows the outcome its Decision states. It is code, not a file: a
 	// resolution package is refused without one (RESOLUTION_EVIDENCE_NOT_JUDGED), because the verifier cannot read a provider.
 	Judge EvidenceJudge
@@ -121,6 +125,18 @@ func ParsePolicy(raw []byte) (Policy, error) {
 				return Policy{}, err
 			}
 			p.Delete = dp
+		case "write_request":
+			wp, err := parseWriteRequestPins(v)
+			if err != nil {
+				return Policy{}, err
+			}
+			p.WriteRequest = wp
+		case "update_state":
+			up, err := parseUpdateStatePins(v)
+			if err != nil {
+				return Policy{}, err
+			}
+			p.UpdateState = up
 		case "absence_judge":
 			ap, err := parseAbsencePins(v)
 			if err != nil {
@@ -238,6 +254,9 @@ type run struct {
 	delResRef approvalid.Ref
 	cldec     *approval.AbsenceCloseDecision
 	clRef     approvalid.Ref
+	// ucdec is the closing of an accepted update of a write-resolution package; wr holds what that kind established.
+	ucdec     *approval.UpdateCloseDecision
+	wr        writeResFacts
 	reqRec    hostsign.Record
 	reqDigest string
 }

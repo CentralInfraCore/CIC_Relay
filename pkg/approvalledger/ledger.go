@@ -402,7 +402,7 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 			if e.Outcome == OutcomeEffected {
 				// the provider took the write. For a delete the object is gone or going, and the logical target stays held until its absence is
 				// closed. For an update the request was accepted, but whether it completed and whether the state after it is the one asked for
-				// are not shown: the object stays held, and only a closing on evidence of its state (not built yet) could end that
+				// are not shown: the object stays held, and only a Release on a closing Approval and the evidence of its state ends that
 				cur.effected = true
 				v.pendingObj[cur.object] = e.ApprovalDigest
 			}
@@ -423,8 +423,8 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 				return fmt.Errorf("a RELEASED entry needs a digest in %s", name)
 			}
 		}
-		if cur == nil || !cur.deletes || !cur.effected || v.pendingObj[cur.object] != e.ApprovalDigest {
-			return errors.New("release of a delete that is not accepted and held")
+		if cur == nil || cur.object == "" || !cur.effected || v.pendingObj[cur.object] != e.ApprovalDigest {
+			return errors.New("release of a write that is not accepted and held")
 		}
 		if cur.ref != ref {
 			return errors.New("release does not match the delete ref")
@@ -913,8 +913,9 @@ type Closing struct {
 	ClosingApprovalDigest string
 }
 
-// Release closes the delete of ref, exactly once, when the provider accepted it (REQUESTED, or an uncertain delete resolved as
-// effected): the object lock ends and the logical target it occupied is free again. Nothing else frees it.
+// Release closes the delete or update of ref, exactly once, when the provider accepted it (a delete REQUESTED, or an uncertain delete or
+// update resolved as effected): the object lock ends and, for a delete, the logical target it occupied is free again. Nothing else frees
+// it. Whether the evidence of the closing shows what it must, and whether its Approval is valid, is the controller's and the verifier's work.
 func (l *Ledger) Release(ref approvalid.Ref, c Closing) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -930,11 +931,11 @@ func (l *Ledger) Release(ref approvalid.Ref, c Closing) error {
 		}
 	}
 	cur, ok := l.v.byApproval[ref.ApprovalDigest]
-	if !ok || cur.ref != ref || !cur.deletes {
-		return refuse(approvalid.CodeBadRef, "no delete matches the ref")
+	if !ok || cur.ref != ref || cur.object == "" {
+		return refuse(approvalid.CodeBadRef, "no delete or update matches the ref")
 	}
 	if !cur.effected || l.v.pendingObj[cur.object] != ref.ApprovalDigest {
-		return refuse(approvalid.CodeNotUncertain, "the delete is %s: only an accepted delete can be released", cur.state)
+		return refuse(approvalid.CodeNotUncertain, "the write is %s: only an accepted delete, or an accepted update whose uncertainty was resolved, can be released", cur.state)
 	}
 	if other, ok := l.v.byApproval[c.ClosingApprovalDigest]; ok {
 		return refuse(approvalid.CodeAlreadyConsumed, "the closing approval is already %s", other.state)

@@ -18,6 +18,9 @@ const (
 	KindDelete = "delete"
 	// KindResolution is a resolution package.
 	KindResolution = "resolution"
+	// KindWriteResolution is the package of a create (refused) or update that was UNCERTAIN and was resolved from the host's own record of
+	// the request, with, for an accepted update, optionally the closing on the state after it.
+	KindWriteResolution = "write-resolution"
 )
 
 // LedgerFact is one entry of the ledger a verified package retained.
@@ -58,6 +61,12 @@ type Facts struct {
 	// ResolveApproval is, for a delete that was UNCERTAIN, the Approval of the resolution that stated the provider accepted it ("" when the
 	// provider's answer was recorded directly).
 	ResolveApproval string
+	// Outcome, Held and StateInteractionDigest are, for a write-resolution package, the resolution's outcome (EFFECTED: the provider accepted,
+	// NOT_EFFECTED: it refused), whether an accepted update is still HELD (no closing: completion and state not shown), and the digest of the
+	// host's own read that shows the state after an update (when closed).
+	Outcome                string
+	Held                   bool
+	StateInteractionDigest string
 	// Ledger is every entry of the retained ledger, in order.
 	Ledger []LedgerFact
 }
@@ -76,6 +85,8 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		r, res = resolutionRun(fsys, pol)
 	case KindDelete:
 		r, res = deleteRun(fsys, pol)
+	case KindWriteResolution:
+		r, res = writeResolutionRun(fsys, pol)
 	default:
 		return Result{Code: ReasonEvidenceMalformed, Detail: "unknown package kind " + kind}, nil
 	}
@@ -87,6 +98,14 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		f.ResolvesApproval, f.ResolvesDecision = r.rdec.UncertainApprovalDigest, r.rdec.UncertainDecisionDigest
 		f.AttemptDigest, _ = r.record["attempt_digest"].(string)
 		f.ReadInteractionDigest, _ = r.record["read_interaction_digest"].(string)
+	} else if kind == KindWriteResolution {
+		f.RequestBodySHA256, _ = r.record["request_body_sha256"].(string)
+		f.Status, f.InteractionDigest = r.execStatus, r.reqDigest
+		f.ResolveApproval, f.Outcome, f.StateInteractionDigest = r.delResRef.ApprovalDigest, r.wr.outcome, r.wr.stateDigest
+		f.Held = !r.wr.creates && r.wr.outcome == "EFFECTED" && !r.wr.closed
+		if r.wr.closed {
+			f.ReleaseApproval, f.ReleaseDecision, f.AbsenceEvidence = r.clRef.ApprovalDigest, r.clRef.DecisionDigest, r.ucdec.EvidenceDigest
+		}
 	} else if kind == KindDelete {
 		f.Status, f.ETag, f.OpcRequestID, f.InteractionDigest = r.execStatus, r.execETag, r.execOPC, r.reqDigest
 		f.ReleaseApproval, f.ReleaseDecision, f.AbsenceEvidence = r.clRef.ApprovalDigest, r.clRef.DecisionDigest, r.cldec.EvidenceDigest

@@ -32,8 +32,8 @@ const WriteRequestKind = "CICWriteRequestEvidenceV0"
 // RefusedStatuses), never a class of HTTP status: any other status, no status, and a record that is not linked to the very request the
 // Decision names decide nothing.
 //
-// Not established here: that the record is the host's own beyond Known (the host's authenticated log), and the request body the
-// record digests (the attempt retains it).
+// Not established here: that the record is the host's own beyond Known (the host's authenticated log). The request body is tied: the
+// record's digest of what it sent must be the digest of the body the host retained of this very write (BodyOf).
 type WriteRequestJudge struct {
 	// Creates selects the create form: the target is "<Operation>|create@<scope>/<name>" and the request is a POST at Path; otherwise
 	// the target is "<Operation>|<resource id>" and the request is Method at PathTemplate with the id put in.
@@ -48,6 +48,9 @@ type WriteRequestJudge struct {
 	AcceptedStatuses, RefusedStatuses []int
 	// Known reports whether the host's own log holds an interaction record with the digest.
 	Known func(digest string) bool
+	// BodyOf returns the digest of the request body the host retained of the write an Approval authorised (the exact bytes it handed to
+	// the sender). The host's record of the request must digest that same body: a record of another request body is no evidence of this one.
+	BodyOf func(approvalDigest string) (string, bool)
 }
 
 // writeRequestDoc is the strict shape of the evidence.
@@ -93,7 +96,7 @@ func decodeWriteRequest(evidence []byte) (*writeRequestDoc, error) {
 
 // set reports whether the judge is fully pinned.
 func (j WriteRequestJudge) set() bool {
-	if j.Operation == "" || j.BindingDigest == "" || j.Method == "" || j.Known == nil || len(j.AcceptedStatuses) == 0 || len(j.RefusedStatuses) == 0 {
+	if j.Operation == "" || j.BindingDigest == "" || j.Method == "" || j.Known == nil || j.BodyOf == nil || len(j.AcceptedStatuses) == 0 || len(j.RefusedStatuses) == 0 {
 		return false
 	}
 	if j.Creates {
@@ -140,6 +143,11 @@ func (j WriteRequestJudge) Judge(d *approval.ResolutionDecision, evidence []byte
 		return refuse("the record is not linked to the write the Decision names: another request is no evidence of this one")
 	case r.Status == nil:
 		return refuse("the record carries no status: no answer of the provider is shown")
+	case r.RequestBodySHA256 == nil:
+		return refuse("the record carries no digest of a request body: a write has one")
+	}
+	if body, ok := j.BodyOf(d.UncertainApprovalDigest); !ok || *r.RequestBodySHA256 != body {
+		return refuse("the record digests another request body than the one the host retained of this write")
 	}
 	digest, err := hostsign.RecordDigest(r)
 	if err != nil {

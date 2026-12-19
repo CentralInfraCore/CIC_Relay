@@ -194,3 +194,30 @@ func TestTheFullAcceptanceDoesNotTakeAWriteBoundByFieldsOnly(t *testing.T) {
 	f.InteractionDigest = dg("e")
 	assert.Empty(t, judgeLinkMode(pkgs, links, true).reason, "a package that names the interaction passes")
 }
+
+// A write whose answer the controller lost is covered by the package of its resolution: the facts of the package name the host's record
+// of the request, its body and its answer, and they are compared with the interaction of the artifact like those of any other write.
+func TestAResolvedWritePackageCoversTheAllowedInteractionItRestsOn(t *testing.T) {
+	a, d := dg("1"), dg("2")
+	wr := func(held bool) *m5evidence.Facts {
+		return &m5evidence.Facts{Kind: m5evidence.KindWriteResolution, Approval: a, Decision: d, RequestBodySHA256: dg("b"), Status: 200, InteractionDigest: dg("e"), Held: held}
+	}
+	factsFor(t, map[string]*m5evidence.Facts{"w": wr(false), "h": wr(true)})
+	links := []writeInteraction{allowed(a, d)}
+	assert.Empty(t, judgeLinkMode([]WritePackage{pk(WriteWriteResolution, "w")}, links, true).reason)
+	for name, l := range map[string]writeInteraction{
+		"another record of the request": {approval: a, decision: d, outcome: "allowed", requestBody: dg("b"), status: "200", recordDigest: dg("f")},
+		"another body":                  {approval: a, decision: d, outcome: "allowed", requestBody: dg("c"), status: "200", recordDigest: dg("e")},
+		"another answer":                {approval: a, decision: d, outcome: "allowed", requestBody: dg("b"), status: "409", recordDigest: dg("e")},
+	} {
+		assert.Equal(t, ReasonWritePackageMismatch, judgeLinkMode([]WritePackage{pk(WriteWriteResolution, "w")}, []writeInteraction{l}, true).reason, name)
+	}
+	// an accepted update that is still held is evidence of the hold, not of completion: the full acceptance does not take it
+	assert.Empty(t, judgeLinkMode([]WritePackage{pk(WriteWriteResolution, "h")}, links, false).reason)
+	assert.Equal(t, ReasonWriteStillHeld, judgeLinkMode([]WritePackage{pk(WriteWriteResolution, "h")}, links, true).reason)
+	assert.Equal(t, ReasonWriteNotCovered, judgeLinkMode([]WritePackage{pk(WriteWriteResolution, "w")}, []writeInteraction{allowed(a, d), allowed(dg("5"), d)}, true).reason, "a write of the run no package covers")
+	_, known := writeVerifiers[WriteDelete]
+	assert.True(t, known, "the delete package is a kind of the write chain")
+	_, known = writeVerifiers[WriteWriteResolution]
+	assert.True(t, known)
+}

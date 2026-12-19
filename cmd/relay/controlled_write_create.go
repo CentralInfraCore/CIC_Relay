@@ -136,7 +136,7 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 	}
 	var judge controlledwrite.EvidenceJudge
 	var judgeCfg *judgeDoc
-	controlledWriteDelete = nil
+	controlledWriteDelete, controlledWriteJudgeDoc = nil, nil
 	if p := strings.TrimSpace(os.Getenv(controlledWriteJudgeEnv)); p != "" {
 		raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
 		if err != nil {
@@ -147,6 +147,7 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 			return nil, nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
 		}
 		judgeCfg = &d
+		controlledWriteJudgeDoc = &d
 		controlledWriteReadPins = &readPins{operation: d.ReadOperation, path: d.ReadPath, scopeKey: d.ScopeQueryKey, nameKey: d.NameQueryKey, bindingDigest: d.ReadBindingDigest}
 		judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
 			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}}
@@ -225,6 +226,8 @@ func (wf *writeFiles) verifier(kind string) pkgwriter.Verifier {
 			return m5evidence.VerifyResolution(f, *wf.policy)
 		case m5evidence.KindDelete:
 			return m5evidence.VerifyDelete(f, *wf.policy)
+		case m5evidence.KindWriteResolution, writeClosedKind:
+			return m5evidence.VerifyWriteResolution(f, *wf.policy)
 		}
 		return m5evidence.Verify(f, *wf.policy)
 	}
