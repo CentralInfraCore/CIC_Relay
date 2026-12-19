@@ -31,7 +31,7 @@ func deleteRecord(status *int) hostsign.Record {
 func intp(i int) *int { return &i }
 
 func drJudge(known bool) DeleteRequestJudge {
-	return DeleteRequestJudge{Operation: drOp, PathTemplate: drPath, Placeholder: "{id}", BindingDigest: drBinding, Known: func(string) bool { return known }}
+	return DeleteRequestJudge{Operation: drOp, PathTemplate: drPath, Placeholder: "{id}", BindingDigest: drBinding, AcceptedStatuses: []int{202, 204}, RefusedStatuses: []int{409, 412}, Known: func(string) bool { return known }}
 }
 
 func drDecision(outcome string) *approval.ResolutionDecision {
@@ -121,4 +121,20 @@ func TestOnlyTheRecordOfARequestIsEvidenceOfIt(t *testing.T) {
 		assert.Error(t, err, label)
 	}
 	assert.NoError(t, j.Judge(drDecision("EFFECTED"), good))
+}
+
+// Which answers are an acceptance and a refusal is the pinned operation's semantics: the same status in another class decides nothing,
+// and a judge with no pins decides nothing.
+func TestOnlyTheOperationsPinnedAnswersDecide(t *testing.T) {
+	j := drJudge(true)
+	for _, st := range []int{200, 201, 203} {
+		assert.Error(t, j.Judge(drDecision("EFFECTED"), drEvidence(t, deleteRecord(intp(st)))), "a 2xx the operation does not pin is no acceptance: %d", st)
+	}
+	for _, st := range []int{400, 401, 403, 404, 410} {
+		assert.Error(t, j.Judge(drDecision("NOT_EFFECTED"), drEvidence(t, deleteRecord(intp(st)))), "a 4xx the operation does not pin is no refusal: %d", st)
+	}
+	assert.Error(t, j.Judge(drDecision("EFFECTED"), drEvidence(t, deleteRecord(intp(409)))), "a refusal is not an acceptance")
+	assert.Error(t, j.Judge(drDecision("NOT_EFFECTED"), drEvidence(t, deleteRecord(intp(202)))), "an acceptance is not a refusal")
+	j.AcceptedStatuses = nil
+	assert.Error(t, j.Judge(drDecision("EFFECTED"), drEvidence(t, deleteRecord(intp(202)))))
 }

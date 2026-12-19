@@ -64,7 +64,8 @@ type deleteWorld struct {
 func newDeleteWorld(t *testing.T) *deleteWorld {
 	d := &deleteWorld{world: newWorld(t), known: map[string]bool{}, seq: map[string]int{}, dependentsPin: "dependents"}
 	d.pins = m5evidence.DeletePins{Operation: delOp, PathTemplate: "/synthetic/things/" + controlledwrite.ResourcePlaceholder, BindingDigest: delBind,
-		AbsenceOperation: delRead, MinObservations: 1, DependentsPath: "dependents", Adopted: map[string]string{}}
+		AbsenceOperation: delRead, MinObservations: 1, DependentsPath: "dependents", Adopted: map[string]string{},
+		AcceptedStatuses: []int{202, 204}, RefusedStatuses: []int{409, 412}}
 	d.absence = m5evidence.AbsencePins{IDField: "id", StateField: "state", TerminalStates: []string{"TERMINATED"}, ProgressStates: []string{"TERMINATING"}}
 	return d
 }
@@ -88,13 +89,14 @@ func (d *deleteWorld) rebuild() {
 	ct := controlledwrite.CreateTarget{Operation: "create-synthetic", Method: "POST", Path: "/synthetic/things", BindingDigest: e2eBind,
 		Scopes: []string{e2eScope}, ScopePath: "opts.scope", NamePath: "opts.name", CorrelationPath: "opts.marker"}
 	dt := controlledwrite.DeleteTarget{Operation: d.pins.Operation, Method: "DELETE", PathTemplate: d.pins.PathTemplate, BindingDigest: d.pins.BindingDigest,
-		AbsenceOperation: d.pins.AbsenceOperation, MinObservations: d.pins.MinObservations, DependentsPath: d.dependentsPin, Adopted: d.pins.Adopted}
+		AbsenceOperation: d.pins.AbsenceOperation, MinObservations: d.pins.MinObservations, DependentsPath: d.dependentsPin, Adopted: d.pins.Adopted,
+		AcceptedStatuses: d.pins.AcceptedStatuses, RefusedStatuses: d.pins.RefusedStatuses}
 	var aj controlledwrite.AbsenceJudge = d.absenceJudge()
 	if d.lax {
 		aj = laxAbsence{}
 	}
 	c, err := controlledwrite.New(controlledwrite.Config{Contract: d.a, Ledger: d.led, Target: d.sc.Target, CreateTarget: &ct, DeleteTarget: &dt, AbsenceJudge: aj,
-		DeleteJudge: resolutionjudge.DeleteRequestJudge{Operation: d.pins.Operation, PathTemplate: d.pins.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder, BindingDigest: d.pins.BindingDigest,
+		DeleteJudge: resolutionjudge.DeleteRequestJudge{Operation: d.pins.Operation, PathTemplate: d.pins.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder, BindingDigest: d.pins.BindingDigest, AcceptedStatuses: d.pins.AcceptedStatuses, RefusedStatuses: d.pins.RefusedStatuses,
 			Known: func(x string) bool { return d.known[x] }},
 		Judge: d.judge, Sender: d.snd, View: d.w.View, Now: func() time.Time { return d.w.Now }})
 	require.NoError(t, err)
@@ -382,6 +384,12 @@ func TestTheAuditHoldsTheDeleteToWhatTheOperatorPinned(t *testing.T) {
 	check("more observations pinned", m5evidence.ReasonDeleteTargetMismatch, func(p *m5evidence.Policy) { dp := *p.Delete; dp.MinObservations = 2; p.Delete = &dp })
 	check("another absence read", m5evidence.ReasonDeleteTargetMismatch, func(p *m5evidence.Policy) { dp := *p.Delete; dp.AbsenceOperation = "other"; p.Delete = &dp })
 	check("a scope not pinned", m5evidence.ReasonScopeNotAllowed, func(p *m5evidence.Policy) { cp := *p.Create; cp.Scopes = []string{"other"}; p.Create = &cp })
+	check("another operation semantics: the answer is not pinned as an acceptance", m5evidence.ReasonExecutionNotSuccessful, func(p *m5evidence.Policy) {
+		dp := *p.Delete
+		dp.AcceptedStatuses = []int{200}
+		p.Delete = &dp
+	})
+	check("no pinned answers", m5evidence.ReasonPolicyIncomplete, func(p *m5evidence.Policy) { dp := *p.Delete; dp.RefusedStatuses = nil; p.Delete = &dp })
 	check("no delete pinned", m5evidence.ReasonPolicyIncomplete, func(p *m5evidence.Policy) { p.Delete = nil })
 	check("no absence judge", m5evidence.ReasonEvidenceNotJudged, func(p *m5evidence.Policy) { p.Absence = nil })
 	check("a pinned marker path the object lacks", m5evidence.ReasonBindingNotProven, func(p *m5evidence.Policy) { cp := *p.Create; cp.CorrelationPath = "opts.other"; p.Create = &cp })
@@ -825,4 +833,18 @@ func TestTheRetainedEvidenceIsTheEvidenceTheResolutionNames(t *testing.T) {
 	res := m5evidence.VerifyDelete(mapFS(d.files(r)), d.policy())
 	require.False(t, res.Accepted)
 	assert.Equal(t, m5evidence.ReasonClosingMismatch, res.Code, res.Detail)
+}
+
+// The same holds of a resolved delete: the host's record of the request is held to the operation's pinned acceptance.
+func TestAResolvedDeleteIsHeldToThePinnedAcceptance(t *testing.T) {
+	d := newDeleteWorld(t)
+	d.uncertain = true
+	good, _ := d.good()
+	p := d.policy()
+	dp := *p.Delete
+	dp.AcceptedStatuses = []int{204}
+	p.Delete = &dp
+	res := m5evidence.VerifyDelete(mapFS(good), p)
+	require.False(t, res.Accepted)
+	assert.Equal(t, m5evidence.ReasonExecutionNotSuccessful, res.Code, res.Detail)
 }

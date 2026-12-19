@@ -30,9 +30,19 @@ const (
 	profile = "http-signature:oci:draft-cavage@1"
 )
 
-type fakeSigner struct{ calls int }
+type fakeSigner struct {
+	calls int
+	// err, when set, is what signing fails with: the engine admitted the request and stopped before the transport.
+	err error
+}
 
-func (s *fakeSigner) Sign(context.Context, []byte) (string, error) { s.calls++; return "c2ln", nil }
+func (s *fakeSigner) Sign(context.Context, []byte) (string, error) {
+	s.calls++
+	if s.err != nil {
+		return "", s.err
+	}
+	return "c2ln", nil
+}
 
 // fakeDoer answers every request with status and records what it was asked.
 type fakeDoer struct {
@@ -328,5 +338,89 @@ func TestAWriteWithoutItsLinkIsRefusedBeforeTheTransport(t *testing.T) {
 	code, _, ok := se.NotSent()
 	assert.True(t, ok)
 	assert.Equal(t, hostsign.CodeWriteLinkRequired, code)
+	assert.Empty(t, r.d.seen)
+}
+
+// The host keeps its record of a write that reached the transport BEFORE the controller sees the answer, through one mechanism for
+// create, update and delete alike; a record that cannot be kept makes the send an error that is no proof of non-delivery, so the
+// controller records UNCERTAIN and nothing is sent again.
+func TestTheHostKeepsItsRecordBeforeTheControllerSeesTheAnswer(t *testing.T) {
+	r := newRig(t, 200)
+	var kept []hostsign.Record
+	r.s.Keep = func(_ context.Context, rec hostsign.Record) error { kept = append(kept, rec); return nil }
+	res, err := r.s.Send(context.Background(), updateReq())
+	require.NoError(t, err)
+	require.Len(t, kept, 1, "one record kept for one send")
+	d, derr := hostsign.RecordDigest(kept[0])
+	require.NoError(t, derr)
+	assert.Equal(t, res.InteractionDigest, d, "the kept record is the one the answer names")
+	assert.Equal(t, "allowed", kept[0].Decision)
+	require.NotNil(t, kept[0].Status)
+	assert.Equal(t, 200, *kept[0].Status)
+	c := controlledwrite.SendRequest{Method: "POST", Path: "/synthetic/things", Headers: map[string]string{"content-type": "application/json"}, Body: []byte(`{"a":1}`),
+		Intent: controlledwrite.SendIntent{Operation: "create-synthetic", ResourceID: "vcn-main", BindingDigest: digest, ApprovalDigest: linkA, DecisionDigest: linkD}}
+	_, err = r.s.Send(context.Background(), c)
+	require.NoError(t, err)
+	assert.Len(t, kept, 2, "the same mechanism keeps the create's record")
+}
+
+// The answer is not handed over when the host could not keep its record, and that is not a proof that nothing was sent.
+func TestARecordThatCannotBeKeptMakesTheSendUncertain(t *testing.T) {
+	r := newRig(t, 200)
+	r.s.Keep = func(context.Context, hostsign.Record) error { return errors.New("disk full") }
+	res, err := r.s.Send(context.Background(), updateReq())
+	require.Error(t, err)
+	assert.Equal(t, controlledwrite.SendResult{}, res, "nothing of the answer is handed over")
+	var se *hostsender.Error
+	require.ErrorAs(t, err, &se)
+	assert.Equal(t, hostsender.ErrNotRetained, se.Code)
+	_, _, notSent := se.NotSent()
+	assert.False(t, notSent, "the request reached the provider: the write is not refused, it is unknown")
+	assert.Len(t, r.d.seen, 1, "and it was sent once")
+}
+
+// A refusal before the transport leaves nothing to keep, and nothing is kept for a record the host did not allow.
+func TestNothingIsKeptForARequestThatWasNeverSent(t *testing.T) {
+	r := newRig(t, 200)
+	called := 0
+	r.s.Keep = func(context.Context, hostsign.Record) error { called++; return nil }
+	q := updateReq()
+	q.Intent.ApprovalDigest, q.Intent.DecisionDigest = "", ""
+	_, err := r.s.Send(context.Background(), q)
+	require.Error(t, err)
+	assert.Zero(t, called)
+	q = updateReq()
+	q.Intent.ResourceID = "ocid1.other"
+	_, err = r.s.Send(context.Background(), q)
+	require.Error(t, err)
+	assert.Zero(t, called)
+}
+
+// A transport that failed after the engine admitted the request: the host keeps what it did (the request and that no answer came), but the
+// send is an error, so the write is UNCERTAIN and is not sent again.
+func TestARequestThatGotNoAnswerIsKeptAsSuch(t *testing.T) {
+	r := newRig(t, 200)
+	r.d.err = errors.New("connection reset")
+	var kept []hostsign.Record
+	r.s.Keep = func(_ context.Context, rec hostsign.Record) error { kept = append(kept, rec); return nil }
+	_, err := r.s.Send(context.Background(), updateReq())
+	require.Error(t, err)
+	require.Len(t, kept, 1)
+	assert.Nil(t, kept[0].Status, "no answer is claimed")
+}
+
+// A request the engine admitted and then failed before it reached the transport (the key could not sign) was never made: its record is
+// not kept as a record of a request, and the controller is told it was not sent.
+func TestARequestThatFailedBeforeTheTransportIsNotKept(t *testing.T) {
+	r := newRig(t, 200)
+	r.sg.err = errors.New("vault sealed")
+	called := 0
+	r.s.Keep = func(context.Context, hostsign.Record) error { called++; return nil }
+	_, err := r.s.Send(context.Background(), updateReq())
+	var se *hostsender.Error
+	require.ErrorAs(t, err, &se)
+	_, _, notSent := se.NotSent()
+	require.True(t, notSent, "it never reached the transport")
+	assert.Zero(t, called, "nothing is kept of a request that was not made")
 	assert.Empty(t, r.d.seen)
 }

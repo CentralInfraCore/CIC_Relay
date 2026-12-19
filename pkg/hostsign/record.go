@@ -223,6 +223,8 @@ func ItemsDigest(items []Item) (string, error) {
 type Log struct {
 	mu    sync.Mutex
 	items []Item
+	// base is the position of the first item: a log that continues the numbering of an earlier life of the same host starts above it.
+	base int
 }
 
 // logScopeKey is the context key of a scoped log.
@@ -242,11 +244,21 @@ func LogFrom(ctx context.Context) (*Log, bool) {
 // NewLog returns an empty log.
 func NewLog() *Log { return &Log{} }
 
+// NewLogFrom returns an empty log whose first record takes the position base. A host that keeps its records durably continues the
+// numbering after a restart, so that the position of a record says which came first across the restart too. Such a log is not a
+// run's list: InteractionsDigest and ItemsDigest, which count from 0, are not defined over it.
+func NewLogFrom(base int) *Log {
+	if base < 0 {
+		base = 0
+	}
+	return &Log{base: base}
+}
+
 // Append assigns seq and interaction_id, stores the record and returns it with its digest.
 func (l *Log) Append(r Record) (Record, string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r.Seq = len(l.items)
+	r.Seq = l.base + len(l.items)
 	r.InteractionID = fmt.Sprintf("i-%04d", r.Seq+1)
 	d, err := RecordDigest(r)
 	if err != nil {
@@ -262,7 +274,7 @@ func (l *Log) Append(r Record) (Record, string, error) {
 func (l *Log) AppendSealed(header string, seal func(seq int) ([]byte, error)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	b, err := seal(len(l.items))
+	b, err := seal(l.base + len(l.items))
 	if err != nil {
 		return err
 	}

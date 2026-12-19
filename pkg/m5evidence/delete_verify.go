@@ -74,6 +74,8 @@ type DeletePins struct {
 	MinObservations  uint64
 	// DependentsPath is the logical path of the observed state that lists dependents; "" pins none.
 	DependentsPath string
+	// AcceptedStatuses and RefusedStatuses are the answers the provider operation is pinned to take and to refuse the delete with.
+	AcceptedStatuses, RefusedStatuses []int
 	// Adopted is the operator's table of adopted bindings: "<scope>/<logical>/<resource id>" to the digest of the adoption record.
 	Adopted map[string]string
 }
@@ -89,7 +91,7 @@ type AbsencePins struct {
 // complete reports whether every pin is set.
 func (d *DeletePins) complete() bool {
 	return d != nil && d.Operation != "" && approvalid.ValidDigest(d.BindingDigest) && strings.Count(d.PathTemplate, controlledwrite.ResourcePlaceholder) == 1 &&
-		strings.HasPrefix(d.PathTemplate, "/") && d.AbsenceOperation != "" && d.MinObservations >= 1
+		strings.HasPrefix(d.PathTemplate, "/") && d.AbsenceOperation != "" && d.MinObservations >= 1 && len(d.AcceptedStatuses) > 0 && len(d.RefusedStatuses) > 0
 }
 
 // parseDeletePins reads the delete_target member of a policy file.
@@ -118,6 +120,16 @@ func parseDeletePins(v any) (*DeletePins, error) {
 			}
 		case "dependents_path":
 			d.DependentsPath, _ = x.(string)
+		case "accepted_statuses", "refused_statuses":
+			l, err := intList(x)
+			if err != nil {
+				return nil, fmt.Errorf("policy: delete_target: %s: %v", k, err)
+			}
+			if k == "accepted_statuses" {
+				d.AcceptedStatuses = l
+			} else {
+				d.RefusedStatuses = l
+			}
 		case "adopted":
 			am, ok := x.(map[string]any)
 			if !ok {
@@ -132,6 +144,37 @@ func parseDeletePins(v any) (*DeletePins, error) {
 		}
 	}
 	return &d, nil
+}
+
+// intList reads a list of integers of a policy file.
+func intList(v any) ([]int, error) {
+	l, ok := v.([]any)
+	if !ok {
+		return nil, fmt.Errorf("not a list")
+	}
+	out := make([]int, 0, len(l))
+	for _, e := range l {
+		n, ok := e.(json.Number)
+		var i int
+		if !ok {
+			return nil, fmt.Errorf("not a list of integers")
+		}
+		if _, err := fmt.Sscanf(string(n), "%d", &i); err != nil {
+			return nil, fmt.Errorf("not a list of integers")
+		}
+		out = append(out, i)
+	}
+	return out, nil
+}
+
+// hasStatus reports whether list holds n.
+func hasStatus(list []int, n int) bool {
+	for _, e := range list {
+		if e == n {
+			return true
+		}
+	}
+	return false
 }
 
 // parseAbsencePins reads the absence_judge member of a policy file.
@@ -399,7 +442,7 @@ func (r *run) stepDeleteExecution() *refusal {
 	if r.resolved {
 		// no answer was kept by the controller: the host's own record of the request carries the provider's status, and the resolution
 		// that rests on it is verified in its own step
-		if r.reqRec.Status == nil || *r.reqRec.Status < 200 || *r.reqRec.Status > 299 {
+		if r.reqRec.Status == nil || !hasStatus(r.pol.Delete.AcceptedStatuses, *r.reqRec.Status) {
 			return refuse(ReasonExecutionNotSuccessful, "the host's record of the request shows no accepted answer")
 		}
 		r.execStatus, r.execETag, r.execOPC = *r.reqRec.Status, "", ""
@@ -425,8 +468,8 @@ func (r *run) stepDeleteExecution() *refusal {
 	if !e2 || !e3 {
 		return refuse(ReasonEvidenceNotRetained, "the response opc-request-id or date is missing from the evidence")
 	}
-	if st < 200 || st > 299 {
-		return refuse(ReasonExecutionNotSuccessful, "the provider status is %d", st)
+	if !hasStatus(r.pol.Delete.AcceptedStatuses, st) {
+		return refuse(ReasonExecutionNotSuccessful, "the provider status %d is not one the operation is pinned to accept the delete with", st)
 	}
 	if r.reqRec.Status == nil || *r.reqRec.Status != st {
 		return refuse(ReasonRequestMismatch, "the request record's status is not the retained answer's %d", st)
@@ -483,7 +526,7 @@ func (r *run) stepDeleteResolution() *refusal {
 		return refuse(ReasonRequestMismatch, "the resolution's evidence is not the retained host record of the request")
 	}
 	judge := resolutionjudge.DeleteRequestJudge{Operation: pins.Operation, PathTemplate: pins.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder,
-		BindingDigest: pins.BindingDigest, Known: func(d string) bool { return d == r.reqDigest }}
+		BindingDigest: pins.BindingDigest, AcceptedStatuses: pins.AcceptedStatuses, RefusedStatuses: pins.RefusedStatuses, Known: func(d string) bool { return d == r.reqDigest }}
 	if err := judge.Judge(rd, ev); err != nil {
 		return refuse(ReasonRequestMismatch, "%v", err)
 	}

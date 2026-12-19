@@ -42,7 +42,8 @@ func newDeleteWorld(t *testing.T) *deleteWorld {
 	cw.ct.CorrelationPath = "opts.marker"
 	d := &deleteWorld{createWorld: cw, absence: &scriptedAbsence{}, adopted: map[string]string{}}
 	d.dt = controlledwrite.DeleteTarget{Operation: "delete-synthetic", Method: "DELETE", PathTemplate: "/synthetic/things/" + controlledwrite.ResourcePlaceholder,
-		BindingDigest: sha([]byte("delete-binding")), AbsenceOperation: "list-things", MinObservations: 1, DependentsPath: "dependents", Adopted: d.adopted}
+		BindingDigest: sha([]byte("delete-binding")), AbsenceOperation: "list-things", MinObservations: 1, DependentsPath: "dependents", Adopted: d.adopted,
+		AcceptedStatuses: []int{202, 204}, RefusedStatuses: []int{409, 412}}
 	d.rebuildDelete()
 	return d
 }
@@ -512,4 +513,43 @@ func TestAnUncertainDeleteResolvedAsRefusedFreesTheObjectNotTheName(t *testing.T
 	nout, _, err := d.del(d.deleteInput("vcn-main", "thing-1", "2", approval.OriginCreate, marker, nil, nil, nil))
 	require.NoError(t, err)
 	assert.Equal(t, controlledwrite.StateRequested, nout.State)
+}
+
+// What the provider's answer means is the pinned semantics of the delete operation, not the class of the status: an answer the operation
+// pins as neither acceptance nor refusal leaves the delete UNCERTAIN and its object blocked, whatever its class.
+func TestOnlyThePinnedAnswersDecideADelete(t *testing.T) {
+	for status, want := range map[int]string{202: controlledwrite.StateRequested, 204: controlledwrite.StateRequested, 409: controlledwrite.StateCompleted,
+		412: controlledwrite.StateCompleted, 200: controlledwrite.StateUncertain, 201: controlledwrite.StateUncertain, 404: controlledwrite.StateUncertain,
+		400: controlledwrite.StateUncertain, 403: controlledwrite.StateUncertain} {
+		d := newDeleteWorld(t)
+		marker := d.createdVCN("vcn-main", "1")
+		st := status
+		d.answer = func() (controlledwrite.SendResult, error) { return controlledwrite.SendResult{Status: st}, nil }
+		out, _, err := d.del(d.deleteInput("vcn-main", "thing-1", "1", approval.OriginCreate, marker, nil, nil, nil))
+		require.NoError(t, err)
+		assert.Equal(t, want, out.State, "status %d", status)
+		if want == controlledwrite.StateUncertain {
+			assert.Equal(t, status, out.Record.Status, "the answer the controller saw is kept in the outcome")
+			d.sent = nil
+			d.refusedDelete(d.deleteInput("vcn-main", "thing-1", "2", approval.OriginCreate, marker, nil, nil, nil), approvalid.CodeTargetUncertain)
+		}
+	}
+}
+
+// The delete target is refused at start-up without the pinned answers, or with pins that overlap or are out of order.
+func TestTheDeleteTargetNeedsItsPinnedAnswers(t *testing.T) {
+	for name, mut := range map[string]func(*controlledwrite.DeleteTarget){
+		"no accepted":  func(x *controlledwrite.DeleteTarget) { x.AcceptedStatuses = nil },
+		"no refused":   func(x *controlledwrite.DeleteTarget) { x.RefusedStatuses = nil },
+		"overlap":      func(x *controlledwrite.DeleteTarget) { x.RefusedStatuses = []int{202, 412} },
+		"unsorted":     func(x *controlledwrite.DeleteTarget) { x.AcceptedStatuses = []int{204, 202} },
+		"duplicate":    func(x *controlledwrite.DeleteTarget) { x.AcceptedStatuses = []int{202, 202} },
+		"out of range": func(x *controlledwrite.DeleteTarget) { x.RefusedStatuses = []int{99} },
+	} {
+		d := newDeleteWorld(t)
+		mut(&d.dt)
+		dt := d.dt
+		_, err := controlledwrite.New(controlledwrite.Config{Contract: d.a, Ledger: d.led, Target: d.sc.Target, CreateTarget: &d.ct, DeleteTarget: &dt, View: d.w.View})
+		assert.Error(t, err, name)
+	}
 }

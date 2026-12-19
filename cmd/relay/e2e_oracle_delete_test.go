@@ -41,7 +41,7 @@ func vcnDeletePolicy() hostsign.Policy {
 // life-cycle states, and no adopted binding.
 func deleteTargetDocument() map[string]any {
 	return map[string]any{"operation": "delete_vcn", "path_template": "/20160918/vcns/{resource_id}", "binding_digest": cwBind, "effects": []string{},
-		"absence_operation": "list_vcns", "min_observations": 1, "dependents_path": "dependents", "adopted": map[string]string{},
+		"absence_operation": "list_vcns", "min_observations": 1, "dependents_path": "dependents", "adopted": map[string]string{}, "accepted_statuses": []int{202, 204}, "refused_statuses": []int{409, 412},
 		"id_field": "id", "state_field": "lifecycleState", "terminal_states": []string{"TERMINATED"}, "progress_states": []string{"TERMINATING"}}
 }
 
@@ -52,7 +52,8 @@ func newVCNDeleteFlow(t *testing.T) *vcnFlow {
 	v := vcnVariant().withUpdate()
 	v.policyExtra = map[string]any{
 		"delete_target": map[string]any{"operation": d["operation"], "path_template": d["path_template"], "binding_digest": d["binding_digest"], "effects": d["effects"],
-			"absence_operation": d["absence_operation"], "min_observations": d["min_observations"], "dependents_path": d["dependents_path"], "adopted": d["adopted"]},
+			"absence_operation": d["absence_operation"], "min_observations": d["min_observations"], "dependents_path": d["dependents_path"], "adopted": d["adopted"],
+			"accepted_statuses": d["accepted_statuses"], "refused_statuses": d["refused_statuses"]},
 		"absence_judge": map[string]any{"id_field": d["id_field"], "state_field": d["state_field"], "terminal_states": d["terminal_states"], "progress_states": d["progress_states"]}}
 	o := newOracleProposer(t, cabinet.EffectLocal, cabinet.EffectExternalRead, cabinet.EffectExternalWrite)
 	x := newCWCreateVariant(t, true, v)
@@ -361,6 +362,12 @@ func (e *engineFlow) resolveDeleteBody(t *testing.T, d deleteDocs, outcome strin
 	t.Helper()
 	ev, err := resolutionjudge.AssembleDeleteRequest(rec)
 	require.NoError(t, err)
+	return e.resolveDeleteWith(t, d, outcome, ev, tag)
+}
+
+// resolveDeleteWith builds the resolution of the UNCERTAIN delete d with the outcome on exactly these evidence bytes.
+func (e *engineFlow) resolveDeleteWith(t *testing.T, d deleteDocs, outcome string, ev []byte, tag string) map[string]any {
+	t.Helper()
 	pd, err := approval.ParseDeleteDecision(d.decision)
 	require.NoError(t, err)
 	ddig, err := pd.Digest()

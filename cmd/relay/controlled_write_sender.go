@@ -92,7 +92,8 @@ func buildControlledWriteSender() (controlledwrite.Sender, error) {
 		},
 		Doer:        doer,
 		Realization: engineRealization(),
-		Log:         hostsign.NewLog(),
+		// the numbering continues above every record the host kept before: a position says which came first across a restart
+		Log: hostsign.NewLogFrom(durableNextSeq(strings.TrimSpace(os.Getenv(controlledWritePackageDirEnv)))),
 		// the raw response of a retained read goes into the step's own evidence collection, as for every other read
 		Evidence: stepEvidence,
 		// the digest of the realization context stands for the profile of this fixed path until an ABI profile exists for it
@@ -101,7 +102,7 @@ func buildControlledWriteSender() (controlledwrite.Sender, error) {
 	if err != nil {
 		return nil, fmt.Errorf("controlled write engine: %w", err)
 	}
-	snd := &hostsender.Sender{Engine: eng, Host: rc.Host, SigningProfile: ociprofile.ProfileID, KeyRef: ref}
+	snd := &hostsender.Sender{Engine: eng, Host: rc.Host, SigningProfile: ociprofile.ProfileID, KeyRef: ref, Keep: keepWrite}
 	controlledWriteObserver = snd
 	return snd, nil
 }

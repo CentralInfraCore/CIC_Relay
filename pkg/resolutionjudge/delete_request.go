@@ -23,9 +23,11 @@ const DeleteRequestKind = "CICDeleteRequestEvidenceV0"
 // Approval and the DeleteDecision it was made under) and the provider's status. Without such a record, or with a record that does not
 // carry the status of an answer, nothing is decided and the delete stays UNCERTAIN, its object and its logical target blocked.
 //
-// What it decides. EFFECTED means the provider ACCEPTED the request (a 2xx answer): the object may still exist, and whether and when
-// it is gone is a separate claim, shown later by the absence evidence and a signed closing. NOT_EFFECTED means the provider REFUSED it
-// with a definite 4xx answer. A 408, a 429, a 5xx, a redirect or no status decide nothing.
+// What it decides. EFFECTED means the provider ACCEPTED the request: the object may still exist, and whether and when it is gone is a
+// separate claim, shown later by the absence evidence and a signed closing. NOT_EFFECTED means the provider REFUSED it. Which answers
+// are the one and the other is the SEMANTICS OF THE PINNED PROVIDER OPERATION, set by the operator from the operation's contract
+// (AcceptedStatuses, RefusedStatuses), never a class of HTTP status: a 4xx the operation does not pin as a refusal, a 2xx it does not
+// pin as an acceptance, a 408, a 429, a 5xx, a redirect or no status decide nothing.
 //
 // Not established here: that the record is the host's own. That is shown by Known, the host's own log, and by the digest of the record
 // being in the interaction list of a verified artifact, not by the document that carries it.
@@ -35,6 +37,9 @@ type DeleteRequestJudge struct {
 	Operation, PathTemplate, BindingDigest string
 	// Placeholder is the member of PathTemplate the resource id replaces.
 	Placeholder string
+	// AcceptedStatuses and RefusedStatuses are the operation's pinned answers: the provider took the delete, and the provider
+	// definitely did not take it.
+	AcceptedStatuses, RefusedStatuses []int
 	// Known reports whether the host's own log holds an interaction record with the digest.
 	Known func(digest string) bool
 }
@@ -73,7 +78,7 @@ func decodeDeleteRequest(evidence []byte) (*deleteRequestDoc, error) {
 
 // Judge implements the judge seam of the controller for the targets of deletes.
 func (j DeleteRequestJudge) Judge(d *approval.ResolutionDecision, evidence []byte) error {
-	if j.Operation == "" || j.PathTemplate == "" || j.Placeholder == "" || j.BindingDigest == "" || j.Known == nil {
+	if j.Operation == "" || j.PathTemplate == "" || j.Placeholder == "" || j.BindingDigest == "" || j.Known == nil || len(j.AcceptedStatuses) == 0 || len(j.RefusedStatuses) == 0 {
 		return refuse("the delete-request judge is not set")
 	}
 	doc, err := decodeDeleteRequest(evidence)
@@ -117,12 +122,12 @@ func (j DeleteRequestJudge) Judge(d *approval.ResolutionDecision, evidence []byt
 	st := *r.Status
 	switch d.Outcome {
 	case outcomeEffected:
-		if st < 200 || st > 299 {
-			return refuse("the provider answered %d: a request it did not accept is not an accepted delete", st)
+		if !hasInt(j.AcceptedStatuses, st) {
+			return refuse("the provider answered %d: that is not an answer the operation pins as an acceptance", st)
 		}
 	case outcomeNotEffected:
-		if st < 400 || st > 499 || st == 408 || st == 429 {
-			return refuse("the provider answered %d: that is no definite refusal", st)
+		if !hasInt(j.RefusedStatuses, st) {
+			return refuse("the provider answered %d: that is not an answer the operation pins as a refusal", st)
 		}
 	default:
 		return refuse("the outcome %q is neither %s nor %s", d.Outcome, outcomeEffected, outcomeNotEffected)
@@ -137,4 +142,14 @@ func AssembleDeleteRequest(rec hostsign.Record) ([]byte, error) {
 		return nil, fmt.Errorf("resolutionjudge: %w", err)
 	}
 	return b, nil
+}
+
+// hasInt reports whether list holds n.
+func hasInt(list []int, n int) bool {
+	for _, e := range list {
+		if e == n {
+			return true
+		}
+	}
+	return false
 }

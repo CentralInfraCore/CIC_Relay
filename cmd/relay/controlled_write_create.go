@@ -321,7 +321,7 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	in := controlledwrite.CreateInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), Module: *proposal}
-	out, info, err := controlledWriter.ExecuteCreate(context.WithoutCancel(r.Context()), in)
+	out, info, err := controlledWriter.ExecuteCreate(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 		return

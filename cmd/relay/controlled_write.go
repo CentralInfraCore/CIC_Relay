@@ -53,6 +53,10 @@ var controlledWriteLedger *approvalledger.Ledger
 // execution with SENDER_UNAVAILABLE before it reserves anything. Tests install the synthetic provider here.
 var controlledWriteSender controlledwrite.Sender
 
+// controlledWriteSenderTap, when set, wraps the sender the controller is given. It exists only so that a test can lose an answer between the
+// host and the controller (the host has kept its record; the controller never sees the answer). Nothing in the relay assigns it.
+var controlledWriteSenderTap func(controlledwrite.Sender) controlledwrite.Sender
+
 // digestFormRE is the closed digest form, used to keep an evidence file name free of path elements.
 var digestFormRE = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
@@ -170,6 +174,9 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 			return err
 		}
 	}
+	if controlledWriteSenderTap != nil {
+		sender = controlledWriteSenderTap(sender)
+	}
 	led, err := approvalledger.Open(dir)
 	if err != nil {
 		return fmt.Errorf("approval ledger: %w", err)
@@ -280,7 +287,7 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 	in := controlledwrite.Input{
 		DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal,
 	}
-	out, err := controlledWriter.Execute(context.WithoutCancel(r.Context()), in)
+	out, err := controlledWriter.Execute(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 		return

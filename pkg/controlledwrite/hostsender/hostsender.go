@@ -36,6 +36,36 @@ type Sender struct {
 	SigningProfile string
 	// KeyRef is the manifest key handle the engine resolves to a key; it is not a key identifier.
 	KeyRef string
+	// Keep, when set, retains the host's interaction record of every write that reached the transport, durably, BEFORE the answer is handed
+	// to the controller. The same mechanism serves create, update and delete: the sender knows no operation. A record that cannot be kept
+	// makes the send an error, so the controller records the write UNCERTAIN: nothing is sent again, and the write is not claimed.
+	Keep func(ctx context.Context, rec hostsign.Record) error
+}
+
+// ErrNotRetained is the code of a send whose answer the host received but could not keep.
+const ErrNotRetained = "RECORD_NOT_RETAINED"
+
+// record returns the host's interaction record with the digest, when the host admitted the request: "allowed", or "failed" (admitted, and
+// the transport or the answer failed). A denial is a record of a request that was refused, not of one that was made.
+func (s *Sender) record(digest string) (hostsign.Record, bool) {
+	for _, r := range s.Engine.Log().Records() {
+		if d, err := hostsign.RecordDigest(r); err == nil && d == digest && (r.Decision == "allowed" || r.Decision == "failed") {
+			return r, true
+		}
+	}
+	return hostsign.Record{}, false
+}
+
+// keep retains the record of an answer; nil when the sender keeps nothing.
+func (s *Sender) keep(ctx context.Context, digest string) error {
+	if s.Keep == nil || digest == "" {
+		return nil
+	}
+	r, ok := s.record(digest)
+	if !ok {
+		return nil
+	}
+	return s.Keep(ctx, r)
 }
 
 // Error is the error of a send that did not complete.
@@ -191,6 +221,17 @@ func (s *Sender) Send(ctx context.Context, req controlledwrite.SendRequest) (con
 		var inv hostsign.InvalidResponse
 		_ = json.Unmarshal(out, &inv)
 		return controlledwrite.SendResult{}, &Error{Outcome: "invalid", Code: inv.Code}
+	}
+	if resp.Outcome == "completed" && resp.HTTP != nil {
+		if err := s.keep(ctx, resp.InteractionDigest); err != nil {
+			return controlledwrite.SendResult{}, &Error{Outcome: "failed", Code: ErrNotRetained, Interaction: resp.InteractionDigest}
+		}
+	} else if resp.Failure != nil && !reached {
+		// nothing reached the transport: there is no answer to keep
+	} else {
+		// admitted, and the transport may have been reached: the record of what the host did is kept whatever became of the answer; the
+		// send is an error either way, so a failure to keep changes nothing for the controller
+		_ = s.keep(ctx, resp.InteractionDigest)
 	}
 	switch {
 	case resp.Outcome == "completed" && resp.HTTP != nil:

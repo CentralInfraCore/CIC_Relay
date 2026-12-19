@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -51,38 +52,75 @@ func authzFile(dir, digest string) string {
 	return filepath.Join(dir, hostLogDir, strings.TrimPrefix(digest, "sha256:")+".authz.json")
 }
 
-// heldHostRead says whether the host itself made the read that has this record digest, for an authorised observation: the record is
-// a member of the host's authenticated log (a chain that does not verify decides nothing), the record kept beside the entry is the
-// bytes that digest, and the authorization kept beside it is the one the entry authenticates and is an external-read of the very
-// operation the record names. A digest that merely names a file, or a file that merely hashes to its name, is not enough.
-func (wf *writeFiles) heldHostRead(digest string) bool {
+// heldRecord returns the host's own record with the digest, if, and only if, it was kept by the host: the record is a member of the host's
+// authenticated log (a chain that does not verify decides nothing), the record kept beside the entry is the bytes that digest, and the
+// authorization kept beside it is the one the entry authenticates and carries the wanted effect for the very operation the record names.
+// A digest that merely names a file, or a file that merely hashes to its name, is not enough. The same test serves reads and writes.
+func (wf *writeFiles) heldRecord(digest, effect string) (hostsign.Record, bool) {
 	if wf == nil || wf.hostlog == nil || !strings.HasPrefix(digest, "sha256:") || strings.ContainsAny(digest, "/\\.") {
-		return false
+		return hostsign.Record{}, false
 	}
 	e, ok, err := wf.hostlog.Member(digest)
 	if err != nil || !ok {
-		return false
+		return hostsign.Record{}, false
 	}
 	raw, err := os.ReadFile(recordFile(wf.packageDir, digest)) // #nosec G304 -- the operator's directory and a validated digest
 	if err != nil {
-		return false
+		return hostsign.Record{}, false
 	}
 	var r hostsign.Record
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return false
+		return hostsign.Record{}, false
 	}
 	if d, err := hostsign.RecordDigest(r); err != nil || d != digest {
-		return false
+		return hostsign.Record{}, false
 	}
 	az, err := os.ReadFile(authzFile(wf.packageDir, digest)) // #nosec G304
 	if err != nil || fileDigest(az) != e.Authz {
-		return false
+		return hostsign.Record{}, false
 	}
 	var g cabinet.OperationGrant
 	if err := json.Unmarshal(az, &g); err != nil {
-		return false
+		return hostsign.Record{}, false
 	}
-	return g.Effect == cabinet.EffectExternalRead && g.Operation != "" && g.Operation == r.Intent.Operation
+	if g.Effect != effect || g.Operation == "" || g.Operation != r.Intent.Operation {
+		return hostsign.Record{}, false
+	}
+	return r, true
+}
+
+// heldHostRead says whether the host itself made the read that has this record digest, for an authorised observation.
+func (wf *writeFiles) heldHostRead(digest string) bool {
+	_, ok := wf.heldRecord(digest, cabinet.EffectExternalRead)
+	return ok
+}
+
+// heldHostWrite returns the host's own record of a write that reached the transport, kept durably under an authorised write.
+func (wf *writeFiles) heldHostWrite(digest string) (hostsign.Record, bool) {
+	return wf.heldRecord(digest, cabinet.EffectExternalWrite)
+}
+
+// writeIndexFile names the file that says which record the host kept of the write an Approval authorised.
+func writeIndexFile(dir, approvalDigest string) string {
+	return filepath.Join(dir, hostLogDir, strings.TrimPrefix(approvalDigest, "sha256:")+".write")
+}
+
+// writeRecordOf returns the digest of the record the host kept of the write the Approval authorised, if the host kept exactly one and it is
+// held (a member of the log, with its authorization).
+func (wf *writeFiles) writeRecordOf(approvalDigest string) (string, bool) {
+	if wf == nil || wf.hostlog == nil || !digestFormRE.MatchString(approvalDigest) {
+		return "", false
+	}
+	raw, err := os.ReadFile(writeIndexFile(wf.packageDir, approvalDigest)) // #nosec G304 -- the operator's directory and a validated digest
+	if err != nil {
+		return "", false
+	}
+	digest := strings.TrimSpace(string(raw))
+	r, ok := wf.heldHostWrite(digest)
+	if !ok || r.Intent.ApprovalDigest == nil || *r.Intent.ApprovalDigest != approvalDigest {
+		return "", false
+	}
+	return digest, true
 }
 
 // keepObservation keeps the engine's retained objects in the content-addressed store, and the host's record and the authorization it
@@ -98,7 +136,23 @@ func (wf *writeFiles) keepObservation(o *hostsender.Observation, grant *cabinet.
 			return err
 		}
 	}
-	rec, err := json.Marshal(o.Record)
+	return wf.keepRecord(o.Record, o.Digest, grant)
+}
+
+// keepRecord keeps the host's record of one interaction and the authorization it was made under beside the authenticated log, then
+// appends the entry. The files come first: an entry is never written for a record that is not kept. It is the one mechanism for the
+// host's reads and for its creates, updates and deletes, and it keeps a record exactly once.
+func (wf *writeFiles) keepRecord(rec hostsign.Record, digest string, grant *cabinet.OperationGrant) error {
+	if wf == nil || wf.hostlog == nil {
+		return errors.New("no host record log is configured")
+	}
+	if grant == nil {
+		return errors.New("a record is kept only with the authorization it was made under")
+	}
+	if d, err := hostsign.RecordDigest(rec); err != nil || d != digest {
+		return errors.New("the record is not the one the digest names")
+	}
+	raw, err := json.Marshal(rec)
 	if err != nil {
 		return err
 	}
@@ -109,13 +163,72 @@ func (wf *writeFiles) keepObservation(o *hostsender.Observation, grant *cabinet.
 	if err := os.MkdirAll(filepath.Join(wf.packageDir, hostLogDir), 0o700); err != nil {
 		return err
 	}
-	for p, b := range map[string][]byte{recordFile(wf.packageDir, o.Digest): rec, authzFile(wf.packageDir, o.Digest): az} {
+	for p, b := range map[string][]byte{recordFile(wf.packageDir, digest): raw, authzFile(wf.packageDir, digest): az} {
 		if err := writeFileDurably(p, b); err != nil {
 			return err
 		}
 	}
-	_, err = wf.hostlog.Append(o.Digest, fileDigest(az))
+	if _, member, err := wf.hostlog.Member(digest); err != nil {
+		return err
+	} else if member {
+		return nil
+	}
+	_, err = wf.hostlog.Append(digest, fileDigest(az))
 	return err
+}
+
+// writeGrantKey is the context key of the authorization a write is made under.
+type writeGrantKey struct{}
+
+// withWriteGrant returns a context that carries the grant the module's write operation was authorised under: the sender keeps it beside
+// the record of the write. Only the routes set it, after the cabinet answered.
+func withWriteGrant(ctx context.Context, g *cabinet.OperationGrant) context.Context {
+	return context.WithValue(ctx, writeGrantKey{}, g)
+}
+
+// keepWrite is the sender's Keep: it keeps the record of a write that reached the transport, durably, and indexes it by the Approval
+// that authorised it. It fails when nothing is configured to keep it to, so a write whose record cannot be kept is UNCERTAIN, not claimed.
+func keepWrite(ctx context.Context, rec hostsign.Record) error {
+	wf := controlledWriteFiles
+	if wf == nil || wf.hostlog == nil {
+		return nil // no retention is configured: nothing is promised
+	}
+	g, _ := ctx.Value(writeGrantKey{}).(*cabinet.OperationGrant)
+	digest, err := hostsign.RecordDigest(rec)
+	if err != nil {
+		return err
+	}
+	if rec.Intent.ApprovalDigest == nil || !digestFormRE.MatchString(*rec.Intent.ApprovalDigest) {
+		return errors.New("the record of a write carries no write link")
+	}
+	if err := wf.keepRecord(rec, digest, g); err != nil {
+		return err
+	}
+	return writeFileDurably(writeIndexFile(wf.packageDir, *rec.Intent.ApprovalDigest), []byte(digest))
+}
+
+// durableNextSeq is the position the host's next interaction takes: above every record it kept before, so that the position says which
+// came first across a restart. 0 when nothing was kept.
+func durableNextSeq(dir string) int {
+	if dir == "" {
+		return 0
+	}
+	files, err := filepath.Glob(filepath.Join(dir, hostLogDir, "*.record.json"))
+	if err != nil {
+		return 0
+	}
+	next := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f) // #nosec G304 -- a file of the operator's own directory
+		if err != nil {
+			continue
+		}
+		var r hostsign.Record
+		if json.Unmarshal(raw, &r) == nil && r.Seq+1 > next {
+			next = r.Seq + 1
+		}
+	}
+	return next
 }
 
 // writeFileDurably writes the file beside and renames it; the same bytes written again are no change, other bytes are refused.

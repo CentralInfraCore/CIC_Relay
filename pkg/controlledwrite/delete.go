@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -44,12 +45,52 @@ type DeleteTarget struct {
 	// AbsenceOperation is the pinned read whose observations can close the delete, and MinObservations the least number a Decision may ask for.
 	AbsenceOperation string
 	MinObservations  uint64
+	// AcceptedStatuses are the provider's answers that mean it took the delete request, and RefusedStatuses the answers that mean it
+	// definitely did not: the semantics of THIS provider operation, pinned by the operator from its contract. No other status decides
+	// anything, whatever its class: the delete stays UNCERTAIN. Both are required, sorted, unique and disjoint.
+	AcceptedStatuses, RefusedStatuses []int
 	// DependentsPath is the logical path of the observed state that lists the objects that depend on this one; a non-empty value there
 	// refuses the delete (no cascade over objects that are managed on their own). "" pins none.
 	DependentsPath string
 	// Adopted is the operator's table of bindings made by taking existing objects into management: "<scope>/<logical>/<resource id>" to the
 	// digest of the adoption record. A binding of origin "adopted" needs its entry.
 	Adopted map[string]string
+}
+
+// Accepts reports whether status is one the operator pinned as the provider's acceptance of the delete.
+func (d *DeleteTarget) Accepts(status int) bool { return containsInt(d.AcceptedStatuses, status) }
+
+// Refuses reports whether status is one the operator pinned as the provider's definite refusal of the delete.
+func (d *DeleteTarget) Refuses(status int) bool { return containsInt(d.RefusedStatuses, status) }
+
+// containsInt reports whether list holds n.
+func containsInt(list []int, n int) bool {
+	for _, e := range list {
+		if e == n {
+			return true
+		}
+	}
+	return false
+}
+
+// validStatusPins reports whether the two lists are non-empty, sorted, unique, within 100..599, and disjoint.
+func validStatusPins(accepted, refused []int) bool {
+	for _, l := range [][]int{accepted, refused} {
+		if len(l) == 0 {
+			return false
+		}
+		for i, n := range l {
+			if n < 100 || n > 599 || (i > 0 && l[i-1] >= n) {
+				return false
+			}
+		}
+	}
+	for _, n := range accepted {
+		if containsInt(refused, n) {
+			return false
+		}
+	}
+	return true
 }
 
 // DeleteLedger is the part of the ledger the delete path needs on top of CreateLedger.
@@ -215,11 +256,20 @@ func (c *Controller) ExecuteDelete(ctx context.Context, in DeleteInput) (*Outcom
 		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, info, nil
 	}
 	rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest, rec.ResponseDate = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest, res.Date
-	state := StateCompleted
-	if res.Status >= 200 && res.Status <= 299 {
+	var state string
+	switch {
+	case dt.Accepts(res.Status):
 		state, err = StateRequested, dl.Request(ref, res.Status, res.ETag, res.OpcRequestID)
-	} else {
-		err = dl.Complete(ref, res.Status, res.ETag, res.OpcRequestID)
+	case dt.Refuses(res.Status):
+		state, err = StateCompleted, dl.Complete(ref, res.Status, res.ETag, res.OpcRequestID)
+	default:
+		reason := fmt.Sprintf("the provider answered %d: neither an acceptance nor a refusal pinned for the operation %s", res.Status, dt.Operation)
+		if err := dl.MarkUncertain(ref, reason); err != nil {
+			return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, info, fromLedger(StageRecord, err)
+		}
+		rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest, rec.ResponseDate = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest, res.Date
+		rec.LedgerSeq, rec.LedgerHead = dl.Head()
+		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, info, nil
 	}
 	if err != nil {
 		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, info, fromLedger(StageRecord, err)

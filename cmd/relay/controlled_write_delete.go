@@ -32,13 +32,16 @@ const controlledWriteDeleteTargetEnv = "CIC_CONTROLLED_WRITE_DELETE_TARGET"
 
 // deleteTargetDoc is the wire form of the pinned delete target document.
 type deleteTargetDoc struct {
-	Operation        string            `json:"operation"`
-	PathTemplate     string            `json:"path_template"`
-	BindingDigest    string            `json:"binding_digest"`
-	Effects          []string          `json:"effects"`
-	AbsenceOperation string            `json:"absence_operation"`
-	MinObservations  uint64            `json:"min_observations"`
-	DependentsPath   string            `json:"dependents_path"`
+	Operation        string   `json:"operation"`
+	PathTemplate     string   `json:"path_template"`
+	BindingDigest    string   `json:"binding_digest"`
+	Effects          []string `json:"effects"`
+	AbsenceOperation string   `json:"absence_operation"`
+	MinObservations  uint64   `json:"min_observations"`
+	DependentsPath   string   `json:"dependents_path"`
+	// AcceptedStatuses and RefusedStatuses are the answers the provider operation takes and refuses the delete with (its contract's semantics).
+	AcceptedStatuses []int             `json:"accepted_statuses"`
+	RefusedStatuses  []int             `json:"refused_statuses"`
 	Adopted          map[string]string `json:"adopted"`
 	IDField          string            `json:"id_field"`
 	StateField       string            `json:"state_field"`
@@ -81,7 +84,8 @@ func loadDeleteConfig(jd *judgeDoc) (*deleteConfig, error) {
 	}
 	cfg := &deleteConfig{op: d.Operation}
 	cfg.target = &controlledwrite.DeleteTarget{Operation: d.Operation, Method: "DELETE", PathTemplate: d.PathTemplate, BindingDigest: d.BindingDigest, Effects: d.Effects,
-		AbsenceOperation: d.AbsenceOperation, MinObservations: d.MinObservations, DependentsPath: d.DependentsPath, Adopted: d.Adopted}
+		AbsenceOperation: d.AbsenceOperation, MinObservations: d.MinObservations, DependentsPath: d.DependentsPath, Adopted: d.Adopted,
+		AcceptedStatuses: d.AcceptedStatuses, RefusedStatuses: d.RefusedStatuses}
 	cfg.judge = resolutionjudge.AbsenceJudge{
 		Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField, ReadOperation: jd.ReadOperation,
 			ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
@@ -89,14 +93,18 @@ func loadDeleteConfig(jd *judgeDoc) (*deleteConfig, error) {
 		Known: knownHostRead, RequestOf: hostRequestOf, SeqOf: hostSeqOf,
 	}
 	cfg.requestJudge = resolutionjudge.DeleteRequestJudge{Operation: d.Operation, PathTemplate: d.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder,
-		BindingDigest: d.BindingDigest, Known: knownHostWrite}
+		BindingDigest: d.BindingDigest, AcceptedStatuses: d.AcceptedStatuses, RefusedStatuses: d.RefusedStatuses, Known: knownHostWrite}
 	return cfg, nil
 }
 
-// hostWriteRecord returns the host's own record of a write by its digest: the record in the engine's log, which carries the digest of its
-// own content. The engine's log is held in memory, so after a restart no write is known and no resolution of a delete is accepted: the
-// delete stays blocked. It is a variable so that a test can stand in for the log; nothing else assigns it.
+// hostWriteRecord returns the host's own record of a write by its digest. With a retention directory it is the record the host KEPT, a
+// member of its authenticated log with the authorization it was made under: it survives a restart, and what the host did not keep is not
+// known. Without one it is the record in the engine's log in memory. It is a variable so that a test can stand in for the log; nothing
+// else assigns it.
 var hostWriteRecord = func(digest string) (hostsign.Record, bool) {
+	if wf := controlledWriteFiles; wf != nil && wf.hostlog != nil {
+		return wf.heldHostWrite(digest)
+	}
 	obs := controlledWriteObserver
 	if obs == nil || obs.Engine == nil {
 		return hostsign.Record{}, false
@@ -115,9 +123,12 @@ func knownHostWrite(digest string) bool {
 	return ok
 }
 
-// hostRequestOf returns the digest of the host's own record of the write the Approval authorised: the record in the engine's log that
-// carries the Approval's digest as its write link.
+// hostRequestOf returns the digest of the host's own record of the write the Approval authorised: the record the host kept of it (or,
+// without retention, the record in the engine's log) that carries the Approval's digest as its write link.
 func hostRequestOf(approvalDigest string) (string, bool) {
+	if wf := controlledWriteFiles; wf != nil && wf.hostlog != nil {
+		return wf.writeRecordOf(approvalDigest)
+	}
 	obs := controlledWriteObserver
 	if obs == nil || obs.Engine == nil {
 		return "", false
@@ -139,8 +150,17 @@ func hostRequestOf(approvalDigest string) (string, bool) {
 	return found, found != ""
 }
 
-// hostSeqOf returns the position of a record in the engine's log.
+// hostSeqOf returns the position of a record the host kept (a write or a read) in the host's numbering, which continues across restarts.
 func hostSeqOf(digest string) (int, bool) {
+	if wf := controlledWriteFiles; wf != nil && wf.hostlog != nil {
+		if r, ok := wf.heldHostWrite(digest); ok {
+			return r.Seq, true
+		}
+		if r, ok := wf.heldRecord(digest, cabinet.EffectExternalRead); ok {
+			return r.Seq, true
+		}
+		return 0, false
+	}
 	obs := controlledWriteObserver
 	if obs == nil || obs.Engine == nil {
 		return 0, false
@@ -362,7 +382,7 @@ func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	in := controlledwrite.DeleteInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal}
-	out, info, err := controlledWriter.ExecuteDelete(context.WithoutCancel(r.Context()), in)
+	out, info, err := controlledWriter.ExecuteDelete(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
 		return
@@ -384,6 +404,56 @@ func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *htt
 		resp["attempt"] = rep
 	}
 	writeJSONStatus(w, status, resp)
+}
+
+// controlledWriteRequestEvidenceRequest is the wire form of POST /v1/controlled-write/request-evidence.
+type controlledWriteRequestEvidenceRequest struct {
+	// ApprovalDigest names the write whose kept record is asked for.
+	ApprovalDigest string `json:"approval_digest"`
+}
+
+// controlledWriteRequestEvidenceHandler handles POST /v1/controlled-write/request-evidence: the record the host kept of the write an
+// Approval authorised (create, update or delete alike), read back from the host's durable, authenticated retention, with a restart in
+// between if there was one. It makes nothing and sends nothing; it answers only what the host held, or that it holds nothing, and for the
+// pinned delete it also hands the evidence document a resolution of an UNCERTAIN delete takes. The record is the host's claim of its
+// own interaction, checked here against the authenticated log; the caller does not have to trust the answer, since the judge asks the
+// log again.
+func (s *relayServer) controlledWriteRequestEvidenceHandler(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.readBody(w, r)
+	if !ok {
+		return
+	}
+	var req controlledWriteRequestEvidenceRequest
+	if err := decodeClientBody(body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
+		return
+	}
+	wf := controlledWriteFiles
+	if wf == nil || wf.hostlog == nil {
+		writeError(w, http.StatusServiceUnavailable, "retention_not_configured", "no host record log is configured: nothing is kept")
+		return
+	}
+	if !digestFormRE.MatchString(req.ApprovalDigest) {
+		writeError(w, http.StatusBadRequest, "invalid_field", "approval_digest is not a digest")
+		return
+	}
+	digest, ok := wf.writeRecordOf(req.ApprovalDigest)
+	if !ok {
+		writeJSONStatus(w, http.StatusNotFound, map[string]any{"error": controlledWriteError{Stage: "evidence", Code: "NO_KEPT_RECORD",
+			Detail: "the host holds no record of a write under this Approval: no evidence of what became of it"}})
+		return
+	}
+	rec, _ := wf.heldHostWrite(digest)
+	resp := map[string]any{"record_digest": digest, "record": rec}
+	if dc := controlledWriteDelete; dc != nil && rec.Intent.Operation == dc.op {
+		ev, err := resolutionjudge.AssembleDeleteRequest(rec)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
+			return
+		}
+		resp["delete_request_evidence_base64"] = base64.StdEncoding.EncodeToString(ev)
+	}
+	writeJSONStatus(w, http.StatusOK, resp)
 }
 
 // controlledWriteAbsenceRequest is the wire form of POST /v1/controlled-write/absence.

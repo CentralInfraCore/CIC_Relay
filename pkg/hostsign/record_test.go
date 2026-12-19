@@ -179,3 +179,18 @@ func TestRealizationContextIsEnforcedAtTheHostBoundary(t *testing.T) {
 	var none *Realization
 	assert.Equal(t, "", none.realizationDenial("anything", "/any"), "nil: not enforced (library default)")
 }
+
+// A log that continues the numbering of an earlier life numbers its records above it, and says so in the interaction id.
+func TestALogContinuesTheNumberingOfAnEarlierLife(t *testing.T) {
+	l := NewLogFrom(7)
+	r, _, err := l.Append(Record{Decision: "allowed", Method: "GET"})
+	require.NoError(t, err)
+	assert.Equal(t, 7, r.Seq)
+	assert.Equal(t, "i-0008", r.InteractionID)
+	r, _, err = l.Append(Record{Decision: "allowed", Method: "GET"})
+	require.NoError(t, err)
+	assert.Equal(t, 8, r.Seq)
+	neg, _, nerr := NewLogFrom(-3).Append(Record{Decision: "allowed", Method: "GET"})
+	require.NoError(t, nerr)
+	assert.Equal(t, 0, neg.Seq, "a negative base is no base")
+}

@@ -202,6 +202,9 @@ func New(cfg Config) (*Controller, error) {
 		if dt.Operation == cfg.Target.Operation || dt.Operation == cfg.CreateTarget.Operation {
 			return nil, fmt.Errorf("controlled write: the delete operation must differ from the update and the create operation")
 		}
+		if !validStatusPins(dt.AcceptedStatuses, dt.RefusedStatuses) {
+			return nil, fmt.Errorf("controlled write: the delete target needs the statuses the provider accepts and refuses it with, as sorted, unique, disjoint lists: no other status decides anything")
+		}
 		for i, e := range dt.Effects {
 			if i > 0 && dt.Effects[i-1] >= e {
 				return nil, fmt.Errorf("controlled write: the declared effects of the delete target must be sorted and unique")
