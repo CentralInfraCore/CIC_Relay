@@ -238,9 +238,15 @@ func (f *vcnFlow) updateDocuments(t *testing.T, changes map[string]any) updateDo
 // state the operator observed, on the target that names the resource and the revision.
 func (f *vcnFlow) updateInput(t *testing.T, name string) json.RawMessage {
 	t.Helper()
+	return f.updateInputRev(t, name, vcnEtagBefore)
+}
+
+// updateInputRev is updateInput for a module whose observed revision is rev.
+func (f *vcnFlow) updateInputRev(t *testing.T, name, rev string) json.RawMessage {
+	t.Helper()
 	desired := vcnPayload("cic:network:vcn-config", map[string]any{"displayName": name})
 	observed := vcnPayload("cic:network:vcn-state", map[string]any{"displayName": vcnName})
-	target := map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID, "binding_digest": sendBind, "resource_id": vcnID, "revision": vcnEtagBefore}
+	target := map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID, "binding_digest": sendBind, "resource_id": vcnID, "revision": rev}
 	planReq, err := json.Marshal(map[string]any{"kind": "cic:network:vcn", "desired": desired, "observed": observed, "target": target})
 	require.NoError(t, err)
 	res, err := cabinet.RunLocalOperation(context.Background(), f.o.svc, f.o.mod.ID(), "plan", planReq)

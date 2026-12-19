@@ -56,14 +56,21 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 		Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 }
 
-type cwSigner struct{ calls int }
+type cwSigner struct {
+	calls int
+	// signed is every string the host handed the key to sign, in order.
+	signed []string
+}
 
-func (s *cwSigner) Sign(context.Context, []byte) (string, error) { s.calls++; return "c2ln", nil }
+func (s *cwSigner) Sign(_ context.Context, b []byte) (string, error) {
+	s.calls++
+	s.signed = append(s.signed, string(b))
+	return "c2ln", nil
+}
 
 // useTheEngine replaces the test sender by the operator-configured production path: the send policy file, the key handle, the admitted
 // realization context and the relay's engine, over the substituted transport. started reports the start-up error.
 func (x *cwCreate) useTheEngine(d *cwDoer, sg *cwSigner, keyRef string, withRealization bool) error {
-	t := x.t
 	pol := hostsign.Policy{
 		Hosts: []string{cwHost},
 		Operations: map[string]hostsign.OperationPolicy{
@@ -75,6 +82,12 @@ func (x *cwCreate) useTheEngine(d *cwDoer, sg *cwSigner, keyRef string, withReal
 		Limits:                  hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 4096},
 		RecordVersion:           hostsign.RecordFormHeaders, RecordWriteLink: true, RecordResponseHeaders: []string{"opc-next-page"},
 	}
+	return x.useTheEnginePolicy(d, sg, keyRef, withRealization, pol, "/synthetic", cwScope)
+}
+
+// useTheEnginePolicy is useTheEngine for the policy, the API base path and the scope the operator chose.
+func (x *cwCreate) useTheEnginePolicy(d *cwDoer, sg *cwSigner, keyRef string, withRealization bool, pol hostsign.Policy, basePath, scope string) error {
+	t := x.t
 	x.write("hostsign.json", synthetic.Bytes(t, pol))
 	t.Setenv("CIC_HOSTSIGN_POLICY", filepath.Join(x.dir, "hostsign.json"))
 	t.Setenv("CIC_OCI_SIGN_KEY_ID", "ten/usr/fp")
@@ -88,7 +101,7 @@ func (x *cwCreate) useTheEngine(d *cwDoer, sg *cwSigner, keyRef string, withReal
 	admittedRealization = nil
 	if withRealization {
 		raw := synthetic.Bytes(t, map[string]any{"kind": "CICRealizationContext", "version": 1, "context_id": "ctx-1", "provider": "oci", "region": "eu-frankfurt-1",
-			"host": cwHost, "base_path": "/synthetic", "scope_id": cwScope})
+			"host": cwHost, "base_path": basePath, "scope_id": scope})
 		a, err := realization.Admit(raw, realization.Digest(raw))
 		require.NoError(t, err)
 		admittedRealization = a
