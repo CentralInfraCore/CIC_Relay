@@ -24,11 +24,11 @@ import (
 // after is the state the write was to produce. An update whose outcome is unknown has an attempt and no package; the ledger keeps
 // blocking the object until a resolution is defined for updates (it is not yet).
 
-// updateAttemptKind is the kind of the attempt record of an update; updateAttemptPrefix names its directory.
-const (
-	updateAttemptKind   = "CICM5UpdateAttemptV0"
-	updateAttemptPrefix = "update-attempt-"
-)
+// updateAttemptKind is the kind of the attempt record of an update.
+const updateAttemptKind = "CICM5UpdateAttemptV0"
+
+// updateAttemptPrefix names the attempt record directory of an update.
+const updateAttemptPrefix = "update-attempt-"
 
 // updateAttemptDoc is the attempt record of an update.
 type updateAttemptDoc struct {
