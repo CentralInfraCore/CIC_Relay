@@ -794,6 +794,10 @@ func main() {
 	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
 		return cabinet.AuthorizeOperation(cabinetSvc, moduleID, operation, effect)
 	}
+	// and runs the module's write operation as a proposal, under the same gate: the request of a create is what the module builds
+	controlledWriteProposer = func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error) {
+		return cabinet.ProposeOperation(ctx, cabinetSvc, moduleID, operation, input)
+	}
 	logger.Info("Cabinet service initialized.")
 
 	// --- Component Loading ---

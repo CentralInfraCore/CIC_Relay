@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 
 	"centralrelay/core/cabinet"
@@ -47,4 +50,51 @@ func authorizeModule(w http.ResponseWriter, moduleID, operation, effect string) 
 		return nil, false
 	}
 	return g, true
+}
+
+// controlledWriteProposer runs the module's write operation as a proposal and returns what the module built; nil until the relay
+// wires the cabinet. The request of a create is never taken from the caller: it is what this returns.
+var controlledWriteProposer func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error)
+
+// proposeCreate obtains the module's proposal for the create and turns it into the request the controller compares. A refusal is
+// answered with its status; the controller never sees a request the module did not build.
+func proposeCreate(w http.ResponseWriter, ctx context.Context, moduleID, operation string, input json.RawMessage) (*controlledwrite.ModuleRequest, bool) {
+	refuse := func(status int, code, detail string) (*controlledwrite.ModuleRequest, bool) {
+		writeJSONStatus(w, status, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: code, Detail: detail}})
+		return nil, false
+	}
+	if controlledWriteProposer == nil {
+		return refuse(http.StatusServiceUnavailable, "MODULE_PROPOSER_UNAVAILABLE", "the relay cannot run a module's proposal: nothing is proposed")
+	}
+	if len(input) == 0 {
+		return refuse(http.StatusBadRequest, "MODULE_INPUT_REQUIRED", "the request carries no module_input: the module builds the request of the create")
+	}
+	p, err := controlledWriteProposer(context.WithoutCancel(ctx), moduleID, operation, input)
+	if err != nil {
+		code := "MODULE_PROPOSAL_FAILED"
+		if ge, ok := err.(*cabinet.ProfileGateError); ok {
+			code = ge.Code
+		}
+		return refuse(http.StatusForbidden, code, err.Error())
+	}
+	var wire struct {
+		Request struct {
+			Method  string            `json:"method"`
+			Path    string            `json:"path"`
+			Headers map[string]string `json:"headers"`
+			Body    *struct {
+				Base64 string `json:"base64"`
+			} `json:"body"`
+		} `json:"request"`
+	}
+	if err := json.Unmarshal(p.Request.Raw, &wire); err != nil {
+		return refuse(http.StatusBadGateway, "MODULE_PROPOSAL_MALFORMED", "the module's proposal is not a send request")
+	}
+	var body []byte
+	if wire.Request.Body != nil {
+		if body, err = base64.StdEncoding.Strict().DecodeString(wire.Request.Body.Base64); err != nil {
+			return refuse(http.StatusBadGateway, "MODULE_PROPOSAL_MALFORMED", "the module's proposed body is not standard base64")
+		}
+	}
+	return &controlledwrite.ModuleRequest{Method: wire.Request.Method, Path: wire.Request.Path, Headers: wire.Request.Headers, Body: body}, true
 }

@@ -358,8 +358,7 @@ func TestNoWriteAndNoObservationWithoutAnAdmittedModule(t *testing.T) {
 	x.documents(cwName)
 	createWith := func(module any) (int, map[string]any) {
 		return x.post("/v1/controlled-write/create", map[string]any{"module_id": module, "decision": json.RawMessage(x.decRaw), "approval": json.RawMessage(x.apRaw),
-			"scs": json.RawMessage(x.scsRaw), "absence": json.RawMessage(x.absence), "request": map[string]any{"method": "POST", "path": "/synthetic/things",
-				"headers": map[string]string{"content-type": "application/json"}, "body_base64": base64.StdEncoding.EncodeToString(x.body)}})
+			"scs": json.RawMessage(x.scsRaw), "absence": json.RawMessage(x.absence), "module_input": map[string]any{"test_body_base64": base64.StdEncoding.EncodeToString(x.body)}})
 	}
 	observeWith := func(module any) (int, map[string]any) {
 		return x.post("/v1/controlled-write/observe", map[string]any{"module_id": module, "scope_id": cwScope, "logical_target": cwName})

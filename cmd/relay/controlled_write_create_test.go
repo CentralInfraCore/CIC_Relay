@@ -147,8 +147,7 @@ func (x *cwCreate) post(path string, body any) (int, map[string]any) {
 
 func (x *cwCreate) create() (int, map[string]any) {
 	return x.post("/v1/controlled-write/create", map[string]any{"module_id": cwModule, "decision": json.RawMessage(x.decRaw), "approval": json.RawMessage(x.apRaw), "scs": json.RawMessage(x.scsRaw),
-		"absence": json.RawMessage(x.absence), "request": map[string]any{"method": "POST", "path": "/synthetic/things", "headers": map[string]string{"content-type": "application/json"},
-			"body_base64": base64.StdEncoding.EncodeToString(x.body)}})
+		"absence": json.RawMessage(x.absence), "module_input": map[string]any{"test_body_base64": base64.StdEncoding.EncodeToString(x.body)}})
 }
 
 // listing is the evidence of one list read of the scope: the host's record, the headers document it digests and the body.
@@ -385,4 +384,66 @@ func (x *cwCreate) holdRead(evidence []byte) {
 	require.NoError(x.t, err)
 	g, _ := cwAuthorizer(cwModule, rec.Intent.Operation, cabinet.EffectExternalRead)
 	require.NoError(x.t, controlledWriteFiles.keepObservation(&hostsender.Observation{Record: rec, Digest: d}, g))
+}
+
+// The request of a create is the module's, never the caller's: a caller that supplies one is refused, a relay that cannot run the
+// module's proposal proposes nothing, and whatever the proposal run refuses or gets wrong never reaches the controller.
+func TestTheCreateRequestIsTheModulesAndNeverTheCallers(t *testing.T) {
+	x := newCWCreate(t, true)
+	x.documents(cwName)
+	post := func(extra map[string]any) (int, map[string]any) {
+		m := map[string]any{"module_id": cwModule, "decision": json.RawMessage(x.decRaw), "approval": json.RawMessage(x.apRaw), "scs": json.RawMessage(x.scsRaw),
+			"absence": json.RawMessage(x.absence), "module_input": map[string]any{"test_body_base64": base64.StdEncoding.EncodeToString(x.body)}}
+		for k, v := range extra {
+			if v == nil {
+				delete(m, k)
+			} else {
+				m[k] = v
+			}
+		}
+		return x.post("/v1/controlled-write/create", m)
+	}
+	code := func(body map[string]any) string {
+		e, _ := body["error"].(map[string]any)
+		c, _ := e["code"].(string)
+		return c
+	}
+	// a request of the caller's own
+	status, body := post(map[string]any{"request": map[string]any{"method": "POST", "path": "/synthetic/things", "body_base64": base64.StdEncoding.EncodeToString(x.body)}})
+	assert.Equal(t, http.StatusBadRequest, status, "%v", body)
+	assert.Equal(t, "REQUEST_NOT_ACCEPTED", code(body))
+	// no module input
+	status, body = post(map[string]any{"module_input": nil})
+	assert.Equal(t, http.StatusBadRequest, status)
+	assert.Equal(t, "MODULE_INPUT_REQUIRED", code(body))
+	// the proposal run refuses
+	controlledWriteProposer = func(context.Context, string, string, []byte) (*cabinet.Proposal, error) {
+		return nil, &cabinet.ProfileGateError{Code: cabinet.CodeEffectNotAuthorized}
+	}
+	status, body = post(nil)
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Equal(t, cabinet.CodeEffectNotAuthorized, code(body))
+	controlledWriteProposer = func(context.Context, string, string, []byte) (*cabinet.Proposal, error) {
+		return nil, errors.New("boom")
+	}
+	status, body = post(nil)
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Equal(t, "MODULE_PROPOSAL_FAILED", code(body))
+	// the module's proposal is not a send request, or its body is not base64
+	for name, raw := range map[string]string{"not json": `x`, "bad base64": `{"v":1,"request":{"method":"POST","path":"/p","body":{"base64":"!!"}}}`} {
+		raw := raw
+		controlledWriteProposer = func(context.Context, string, string, []byte) (*cabinet.Proposal, error) {
+			return &cabinet.Proposal{Request: cabinet.ProposedRequest{Raw: []byte(raw)}}, nil
+		}
+		status, body = post(nil)
+		assert.Equal(t, http.StatusBadGateway, status, name)
+		assert.Equal(t, "MODULE_PROPOSAL_MALFORMED", code(body), name)
+	}
+	// no proposer at all
+	controlledWriteProposer = nil
+	status, body = post(nil)
+	assert.Equal(t, http.StatusServiceUnavailable, status)
+	assert.Equal(t, "MODULE_PROPOSER_UNAVAILABLE", code(body))
+	// and through all of it nothing was sent and nothing reserved
+	assert.Equal(t, 0, len(x.p.Calls), "the provider was never reached")
 }

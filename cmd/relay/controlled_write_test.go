@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"centralrelay/core/cabinet"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -48,9 +49,9 @@ func resetControlledWriteGlobals(t *testing.T) {
 	t.Cleanup(func() {
 		closeControlledWrite()
 		admittedApprovalTrust, admittedTrustBundle, controlledWriteSender = nil, nil, nil
-		controlledWriteAuthorizer = nil
+		controlledWriteAuthorizer, controlledWriteProposer = nil, nil
 	})
-	controlledWriteAuthorizer = cwAuthorizer
+	controlledWriteAuthorizer, controlledWriteProposer = cwAuthorizer, cwProposer
 }
 
 // cwModule is the one module the test authorizer admits.
@@ -457,4 +458,23 @@ func TestControlledWriteConfigurationIsFailClosed(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), approvalid.CodeMeasurementEvidenceInvalid)
 	})
+}
+
+// cwProposer stands for the cabinet's proposal run in the route tests: the module of the test "builds" the request named in the
+// module input (test_body_base64 is the body it proposes), under the same authorization answer. The run of the real module through
+// the real cabinet is tested in e2e_oracle_proposal_test.go.
+func cwProposer(_ context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error) {
+	g, err := cwAuthorizer(moduleID, operation, cabinet.EffectExternalWrite)
+	if err != nil {
+		return nil, err
+	}
+	var in struct {
+		Body string `json:"test_body_base64"`
+	}
+	if err := json.Unmarshal(input, &in); err != nil {
+		return nil, err
+	}
+	raw, _ := json.Marshal(map[string]any{"v": 1, "request": map[string]any{"method": "POST", "path": "/synthetic/things", "headers": map[string]string{"content-type": "application/json"},
+		"body": map[string]string{"base64": in.Body}}, "intent": map[string]string{"operation": "cic.propose"}})
+	return &cabinet.Proposal{Request: cabinet.ProposedRequest{Raw: raw}, Response: []byte(`{"status":"ok"}`), Grant: *g}, nil
 }

@@ -248,12 +248,12 @@ type controlledWriteCreateRequest struct {
 	SCS      json.RawMessage `json:"scs"`
 	// Absence is the evidence of absence the Decision names (its digest is the Decision's absence_digest); the package retains it.
 	Absence json.RawMessage `json:"absence"`
-	Request struct {
-		Method     string            `json:"method"`
-		Path       string            `json:"path"`
-		Headers    map[string]string `json:"headers"`
-		BodyBase64 string            `json:"body_base64"`
-	} `json:"request"`
+	// ModuleInput is the request of the module's create operation (its plan, desired state and target). The module builds the
+	// proposal from it; the caller supplies no request of its own.
+	ModuleInput json.RawMessage `json:"module_input"`
+	// Request is not accepted: a request of the caller's own is refused rather than ignored, so a caller that still sends one learns
+	// that it is not what gets written.
+	Request json.RawMessage `json:"request"`
 }
 
 // readBody reads and bounds a request body.
@@ -291,14 +291,6 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	var modBody []byte
-	if req.Request.BodyBase64 != "" {
-		var err error
-		if modBody, err = base64.StdEncoding.Strict().DecodeString(req.Request.BodyBase64); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_field", "request.body_base64 is not standard base64")
-			return
-		}
-	}
 	if wf := controlledWriteFiles; wf == nil || wf.createOperation == "" {
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: controlledwrite.CodeCreateNotConfigured, Detail: "no create target is pinned"}})
 		return
@@ -307,8 +299,16 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 	if !ok {
 		return
 	}
-	in := controlledwrite.CreateInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS),
-		Module: controlledwrite.ModuleRequest{Method: req.Request.Method, Path: req.Request.Path, Headers: req.Request.Headers, Body: modBody}}
+	if len(req.Request) != 0 {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: "REQUEST_NOT_ACCEPTED",
+			Detail: "the request of a create is built by the module: send module_input, not request"}})
+		return
+	}
+	proposal, ok := proposeCreate(w, r.Context(), req.ModuleID, controlledWriteFiles.createOperation, req.ModuleInput)
+	if !ok {
+		return
+	}
+	in := controlledwrite.CreateInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), Module: *proposal}
 	out, info, err := controlledWriter.ExecuteCreate(context.WithoutCancel(r.Context()), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
 		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})

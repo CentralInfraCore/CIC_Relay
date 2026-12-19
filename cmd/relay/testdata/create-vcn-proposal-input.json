@@ -1,0 +1,61 @@
+{
+ "kind": "cic:network:vcn",
+ "plan": {
+  "plan_digest": "sha256:aa3d912623714aeb8147e36030d74607a4095175ceb0da1e4d2db9a1a09d3ae6",
+  "target_digest": "sha256:3970212a84412fed7cdf795b68632792b0a8c5da49d8f219d6f17604be8206e9",
+  "execution_digest": "sha256:ff2fb16bc47bfaf3301cf96fd4dcd7880749af68fb344b5f269436e189a8d802",
+  "operation": "create",
+  "provider_operations": [
+   {
+    "operation": "CreateVcn",
+    "method": "POST",
+    "path": "/vcns",
+    "reason": "the resource does not exist yet"
+   }
+  ],
+  "notes": [
+   "create: no observed state and no resource id"
+  ]
+ },
+ "desired": {
+  "schema_id": "cic:network:vcn-config",
+  "schema_version": "v0.1.0",
+  "schema_hash": "abc123",
+  "encoding": "canonical-json",
+  "data": {
+   "compartmentId": "ocid1.compartment.oc1..c",
+   "displayName": "prod-vcn",
+   "cidrBlocks": [
+    "10.0.0.0/16"
+   ]
+  }
+ },
+ "observed": {
+  "schema_id": "cic:network:vcn-state",
+  "schema_version": "v0.1.0",
+  "schema_hash": "abc123",
+  "encoding": "canonical-json",
+  "data": {}
+ },
+ "config": {
+  "schema_id": "cic:network:vcn-config",
+  "schema_version": "v0.1.0",
+  "schema_hash": "abc123",
+  "encoding": "canonical-json",
+  "data": {
+   "compartmentId": "ocid1.compartment.oc1..c",
+   "displayName": "prod-vcn",
+   "cidrBlocks": [
+    "10.0.0.0/16"
+   ]
+  }
+ },
+ "binding": {
+  "host": "iaas.eu-frankfurt-1.oraclecloud.com",
+  "base_path": "/20160918",
+  "key_id": "tenancy/user/fp",
+  "binding_digest": "",
+  "resource_id": "",
+  "revision": ""
+ }
+}

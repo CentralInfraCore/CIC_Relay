@@ -12,6 +12,7 @@ import (
 
 	"github.com/tetratelabs/wazero/api"
 
+	"centralrelay/core/cabinet"
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/hostsign/ociprofile"
@@ -145,6 +146,10 @@ func makeSendFn(deps cicFlowDeps) func(context.Context, api.Module, uint32, uint
 			return gitWriteError(mod, outPtr, outLen, "bad request memory")
 		}
 		raw := append([]byte(nil), view...)
+		if capture, ok := cabinet.ProposalCaptureFrom(ctx); ok {
+			// a proposal run: the host takes the request and sends nothing; the engine is not reached
+			return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(takeProposal(capture, raw)))
+		}
 		out := deps.send.Handle(ctx, raw)
 		return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(out))
 	}
@@ -167,4 +172,19 @@ func engineRealization() *hostsign.Realization {
 	}
 	c := admittedRealization.Context
 	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath, Document: admittedRealization.Raw, Scope: c.ScopeID}
+}
+
+// takeProposal answers a request of a proposal run: the first request is taken and answered "captured", any other is refused. The
+// answer has the shape of a send answer and no field that says anything about the provider, because nothing was sent.
+func takeProposal(c *cabinet.ProposalCapture, raw []byte) []byte {
+	var probe struct {
+		V int `json:"v"`
+	}
+	if json.Unmarshal(raw, &probe) != nil || probe.V != 1 {
+		return []byte(`{"v":1,"outcome":"failed","failure":{"code":"PROPOSAL_MALFORMED"}}`)
+	}
+	if !c.Take(raw) {
+		return []byte(`{"v":1,"outcome":"failed","failure":{"code":"PROPOSAL_EXTRA"}}`)
+	}
+	return []byte(`{"v":1,"outcome":"captured"}`)
 }
