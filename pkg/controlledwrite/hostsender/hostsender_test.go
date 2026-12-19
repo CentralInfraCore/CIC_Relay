@@ -72,6 +72,7 @@ func policy() hostsign.Policy {
 		Bindings:                map[string]string{synthetic.ResourceID: digest, "vcn-main": digest},
 		ResponseHeaderAllowlist: []string{"etag", "opc-request-id"},
 		Limits:                  hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 4096},
+		RecordVersion:           hostsign.RecordFormQuery, RecordWriteLink: true,
 	}
 }
 
@@ -98,7 +99,7 @@ func newRig(t *testing.T, status int) *rig {
 func updateReq() controlledwrite.SendRequest {
 	return controlledwrite.SendRequest{Method: "PUT", Path: strings.Replace(synthetic.PathTemplate, controlledwrite.ResourcePlaceholder, synthetic.ResourceID, 1),
 		Headers: map[string]string{"if-match": "etag-1", "content-type": "application/json"}, Body: []byte(`{"labels":{}}`),
-		Intent: controlledwrite.SendIntent{Operation: "update-synthetic", ResourceID: synthetic.ResourceID, BindingDigest: digest}}
+		Intent: controlledwrite.SendIntent{Operation: "update-synthetic", ResourceID: synthetic.ResourceID, BindingDigest: digest, ApprovalDigest: linkA, DecisionDigest: linkD}}
 }
 
 func TestUpdateAndCreateGoThroughTheEngine(t *testing.T) {
@@ -117,7 +118,7 @@ func TestUpdateAndCreateGoThroughTheEngine(t *testing.T) {
 	assert.Equal(t, "allowed", r.e.Log().Records()[0].Decision)
 
 	c := controlledwrite.SendRequest{Method: "POST", Path: "/synthetic/things", Headers: map[string]string{"content-type": "application/json"}, Body: []byte(`{"a":1}`),
-		Intent: controlledwrite.SendIntent{Operation: "create-synthetic", ResourceID: "vcn-main", BindingDigest: digest}}
+		Intent: controlledwrite.SendIntent{Operation: "create-synthetic", ResourceID: "vcn-main", BindingDigest: digest, ApprovalDigest: linkA, DecisionDigest: linkD}}
 	res, err = r.s.Send(context.Background(), c)
 	require.NoError(t, err)
 	assert.Equal(t, 200, res.Status)
@@ -299,4 +300,22 @@ func TestControllerThroughTheEngine(t *testing.T) {
 	assert.Equal(t, 1, len(r3.d.seen), "the request was handed to the transport")
 	_ = approval.KindDecision
 	_ = approvalid.CodeTargetBusy
+}
+
+var (
+	linkA = "sha256:" + strings.Repeat("ab", 32)
+	linkD = "sha256:" + strings.Repeat("12", 32)
+)
+
+func TestAWriteWithoutItsLinkIsRefusedBeforeTheTransport(t *testing.T) {
+	r := newRig(t, 200)
+	q := updateReq()
+	q.Intent.ApprovalDigest, q.Intent.DecisionDigest = "", ""
+	_, err := r.s.Send(context.Background(), q)
+	var se *hostsender.Error
+	require.ErrorAs(t, err, &se)
+	code, _, ok := se.NotSent()
+	assert.True(t, ok)
+	assert.Equal(t, hostsign.CodeWriteLinkRequired, code)
+	assert.Empty(t, r.d.seen)
 }

@@ -46,6 +46,9 @@ const (
 	CodeRealizationRequired = "REALIZATION_REQUIRED"
 	// CodeEvidenceUnavailable: the operator requires the raw response as evidence and it could not be collected: nothing is sent.
 	CodeEvidenceUnavailable = "EVIDENCE_UNAVAILABLE"
+	// CodeWriteLinkRequired: the pinned policy records the write link and the request is a write without the Approval and Decision
+	// digests it was authorised by, or carries them although it is not a write: nothing is sent.
+	CodeWriteLinkRequired = "WRITE_LINK_REQUIRED"
 )
 
 // Failure codes: the call was admitted but did not complete.

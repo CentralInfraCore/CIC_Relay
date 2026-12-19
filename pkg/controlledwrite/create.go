@@ -188,7 +188,8 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 	}
 	res, sendErr := c.send(ctx, SendRequest{
 		Method: ct.Method, Path: ct.Path, Body: sendable.Bytes, Headers: map[string]string{"content-type": "application/json"},
-		Intent: SendIntent{Operation: ct.Operation, ResourceID: dec.LogicalTarget, BindingDigest: ct.BindingDigest},
+		Intent: SendIntent{Operation: ct.Operation, ResourceID: dec.LogicalTarget, BindingDigest: ct.BindingDigest,
+			ApprovalDigest: ref.ApprovalDigest, DecisionDigest: ref.DecisionDigest},
 	})
 	if rl, code, digest, ok := refusedBeforeSend(cl, sendErr); ok {
 		if err := rl.MarkRefused(ref, code, digest); err != nil {

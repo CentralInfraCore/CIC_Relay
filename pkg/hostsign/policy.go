@@ -87,6 +87,10 @@ type Policy struct {
 	// record_version and the digest of the request's canonical query to every record. No other value is a policy. Omitted when 0,
 	// so the digest of a policy without it, and the bytes of the records it produces, are unchanged.
 	RecordVersion int `json:"record_version,omitempty"`
+	// RecordWriteLink makes the host require, for every write (any method but GET), the digests of the Approval and the Decision
+	// that authorised it, and record them in the intent of the interaction record; a GET carries none. It needs record_version 2 or
+	// 3. A policy without it, and the records it produces, are unchanged.
+	RecordWriteLink bool `json:"record_write_link,omitempty"`
 	// RecordResponseHeaders names the response headers whose presence or value carries meaning for a verifier (a paging
 	// marker, say). Under record_version 3 the host writes, for every record, the digest of a headers document that says for each
 	// name whether it was present (with its values), absent (the response was observed and does not have it) or unobservable
@@ -113,6 +117,9 @@ const resourcePlaceholder = "{resource_id}"
 func (p Policy) Validate() error {
 	if p.RecordVersion != 0 && p.RecordVersion != RecordFormQuery && p.RecordVersion != RecordFormHeaders {
 		return fmt.Errorf("policy: record_version %d is not a record form", p.RecordVersion)
+	}
+	if p.RecordWriteLink && p.RecordVersion == 0 {
+		return errors.New("policy: record_write_link needs record_version 2 or 3")
 	}
 	if (p.RecordVersion == RecordFormHeaders) != (len(p.RecordResponseHeaders) != 0) {
 		return errors.New("policy: record_response_headers belong to record_version 3, and record_version 3 needs at least one")

@@ -408,6 +408,21 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 			}
 			b.WriteString("intent." + f + "=" + sv + "\n")
 		}
+		// the write link: both digests or neither, written only for a write under a policy that records it
+		av, hasApproval := walk(r, "intent.approval_digest")
+		dv, hasDecision := walk(r, "intent.decision_digest")
+		if hasApproval != hasDecision {
+			return "", fmt.Errorf("record %d: intent.approval_digest and intent.decision_digest go together", want)
+		}
+		if hasApproval {
+			for _, f := range [][2]any{{"approval_digest", av}, {"decision_digest", dv}} {
+				sv, err := scalar(f[1], true)
+				if err != nil || !digestRE.MatchString(sv) {
+					return "", fmt.Errorf("record %d: intent.%s is not sha256:<64 lowercase hex>", want, f[0])
+				}
+				b.WriteString("intent." + f[0].(string) + "=" + sv + "\n")
+			}
+		}
 		// written only by a policy that records it; a record without the member digests as before
 		if v, ok := walk(r, "signed_at"); ok {
 			sv, err := scalar(v, ok)

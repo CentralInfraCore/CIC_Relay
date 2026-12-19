@@ -132,8 +132,9 @@ func TestCreateHappyPath(t *testing.T) {
 	assert.Equal(t, map[string]string{"content-type": "application/json"}, s.Headers, "a create has no If-Match")
 	assert.Contains(t, string(s.Body), `"name":"vcn-main"`)
 	assert.Equal(t, 201, out.Record.Status)
-	assert.Equal(t, controlledwrite.SendIntent{Operation: "create-synthetic", ResourceID: "vcn-main", BindingDigest: cw.ct.BindingDigest}, s.Intent,
-		"the intent the send policy checks is the pinned operation, the logical target and the pinned binding")
+	assert.Equal(t, controlledwrite.SendIntent{Operation: "create-synthetic", ResourceID: "vcn-main", BindingDigest: cw.ct.BindingDigest,
+		ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest}, s.Intent,
+		"the intent the send policy checks is the pinned operation, the logical target and the pinned binding, and the Approval and Decision of the write")
 	assert.Equal(t, "", out.Record.IfMatch)
 	st, _ := cw.led.State(out.Record.ApprovalDigest)
 	assert.Equal(t, approvalledger.StateCompleted, st)

@@ -2,6 +2,7 @@ package o1verify
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -142,5 +143,31 @@ func TestTheVerifierAndTheHostDigestAFormTwoRecordAlike(t *testing.T) {
 		got, err := InteractionsDigest([]map[string]any{doc})
 		require.NoError(t, err, name)
 		assert.Equal(t, want, got, name)
+	}
+}
+
+func TestTheWriteLinkIsPartOfTheRecordDigestWhenItIsThere(t *testing.T) {
+	rec := func(mut func(intent map[string]any)) (string, error) {
+		r := map[string]any{"seq": json.Number("0"), "intent": map[string]any{"operation": "o", "resource_id": "r", "binding_digest": "sha256:"}}
+		mut(r["intent"].(map[string]any))
+		return InteractionsDigest([]map[string]any{r})
+	}
+	a, d := "sha256:"+strings.Repeat("ab", 32), "sha256:"+strings.Repeat("12", 32)
+	plain, err := rec(func(map[string]any) {})
+	require.NoError(t, err)
+	linked, err := rec(func(i map[string]any) { i["approval_digest"], i["decision_digest"] = a, d })
+	require.NoError(t, err)
+	assert.NotEqual(t, plain, linked)
+	other, _ := rec(func(i map[string]any) { i["approval_digest"], i["decision_digest"] = d, d })
+	assert.NotEqual(t, linked, other, "the digest covers the Approval digest")
+	other, _ = rec(func(i map[string]any) { i["approval_digest"], i["decision_digest"] = a, a })
+	assert.NotEqual(t, linked, other, "and the Decision digest")
+	for name, mut := range map[string]func(map[string]any){
+		"approval only": func(i map[string]any) { i["approval_digest"] = a },
+		"decision only": func(i map[string]any) { i["decision_digest"] = d },
+		"not a digest":  func(i map[string]any) { i["approval_digest"], i["decision_digest"] = "x", d },
+	} {
+		_, err := rec(mut)
+		assert.Error(t, err, name)
 	}
 }

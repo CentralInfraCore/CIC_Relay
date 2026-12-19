@@ -17,6 +17,11 @@ type RecordIntent struct {
 	Operation     string `json:"operation"`
 	ResourceID    string `json:"resource_id"`
 	BindingDigest string `json:"binding_digest"`
+	// ApprovalDigest and DecisionDigest name the Approval and the Decision a write was authorised by. They are written only by a
+	// policy that records the write link (record_write_link), only for a write, and always together; a record without them
+	// digests as before.
+	ApprovalDigest *string `json:"approval_digest,omitempty"`
+	DecisionDigest *string `json:"decision_digest,omitempty"`
 }
 
 // Record is one host-interaction record (wire: host-interaction-record.schema.json, contract SS-04).
@@ -102,6 +107,11 @@ func RecordBytes(r Record) ([]byte, error) {
 		{"profile_digest", r.ProfileDigest}, {"signing_profile_digest", r.SigningProfileDigest},
 		{"intent.operation", r.Intent.Operation}, {"intent.resource_id", r.Intent.ResourceID},
 		{"intent.binding_digest", r.Intent.BindingDigest},
+	}
+	if r.Intent.ApprovalDigest != nil && r.Intent.DecisionDigest != nil {
+		pairs = append(pairs, [2]string{"intent.approval_digest", *r.Intent.ApprovalDigest}, [2]string{"intent.decision_digest", *r.Intent.DecisionDigest})
+	} else if r.Intent.ApprovalDigest != nil || r.Intent.DecisionDigest != nil {
+		return nil, ErrBadValue
 	}
 	if r.SignedAt != nil {
 		pairs = append(pairs, [2]string{"signed_at", *r.SignedAt})

@@ -273,6 +273,14 @@ func parse(raw []byte) (*wireRequest, []byte, error) {
 	if !sha256Re.MatchString(w.Intent.BindingDigest) {
 		return nil, nil, errors.New("intent.binding_digest is required and must be sha256:<hex>")
 	}
+	if (w.Intent.ApprovalDigest == nil) != (w.Intent.DecisionDigest == nil) {
+		return nil, nil, errors.New("intent.approval_digest and intent.decision_digest go together")
+	}
+	for _, d := range []*string{w.Intent.ApprovalDigest, w.Intent.DecisionDigest} {
+		if d != nil && !sha256Re.MatchString(*d) {
+			return nil, nil, errors.New("intent.approval_digest and intent.decision_digest must be sha256:<hex>")
+		}
+	}
 	if len(w.TraceID) > 128 {
 		return nil, nil, errors.New("trace_id too long")
 	}
@@ -408,6 +416,12 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	ti := TargetIntent{Operation: w.Intent.Operation, ResourceID: w.Intent.ResourceID, BindingDigest: w.Intent.BindingDigest}
 	if code := e.cfg.Policy.ValidateTargetIn(e.scope(), ti, method, rq.Host, rq.Path, rq.Query); code != "" {
 		return deny(code, "")
+	}
+	// 2a. the write link: under a policy that records it a write names its Approval and Decision and a read names none; under
+	// any other policy nothing is recorded, so a link is refused rather than silently dropped.
+	linked := w.Intent.ApprovalDigest != nil
+	if linked != (e.cfg.Policy.RecordWriteLink && method != "GET") {
+		return deny(CodeWriteLinkRequired, "the write link of the request does not match what the pinned policy records")
 	}
 	// 2b. the module manifest egress (manifest ∩ policy).
 	if e.cfg.Egress == nil || !e.cfg.Egress(method, rq.Host, 443, rq.Path) {

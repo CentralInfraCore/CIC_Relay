@@ -73,6 +73,9 @@ type SendIntent struct {
 	ResourceID string
 	// BindingDigest is the pinned binding digest of that resource.
 	BindingDigest string
+	// ApprovalDigest and DecisionDigest are the Approval that authorises this send and the Decision it rests on. A host whose send
+	// policy records the write link writes them into the interaction record; the controller always sets them.
+	ApprovalDigest, DecisionDigest string
 }
 
 // SendResult is the provider's answer to a sent request.
@@ -337,7 +340,8 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 	res, sendErr := c.send(ctx, SendRequest{
 		Method: c.cfg.Target.Method, Path: path, Body: sendable.Bytes,
 		Headers: map[string]string{"if-match": dec.ETag, "content-type": "application/json"},
-		Intent:  SendIntent{Operation: c.cfg.Target.Operation, ResourceID: dec.Target.ResourceID, BindingDigest: c.cfg.Target.BindingDigest},
+		Intent: SendIntent{Operation: c.cfg.Target.Operation, ResourceID: dec.Target.ResourceID, BindingDigest: c.cfg.Target.BindingDigest,
+			ApprovalDigest: ref.ApprovalDigest, DecisionDigest: ref.DecisionDigest},
 	})
 	// 7. Proof record. A refusal the sender proves was made before the transport is a refusal, not an unknown outcome; every other
 	// answer that is not a definite provider answer is uncertain, for good.

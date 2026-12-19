@@ -81,6 +81,9 @@ type wire struct {
 		Operation     string `json:"operation"`
 		ResourceID    string `json:"resource_id"`
 		BindingDigest string `json:"binding_digest"`
+		// the write link, always sent: the host refuses it where its policy records none, which is the safe direction
+		ApprovalDigest string `json:"approval_digest,omitempty"`
+		DecisionDigest string `json:"decision_digest,omitempty"`
 	} `json:"intent"`
 }
 
@@ -96,6 +99,7 @@ func (s *Sender) Send(ctx context.Context, req controlledwrite.SendRequest) (con
 		w.Request.Body = &wireBody{Base64: base64.StdEncoding.EncodeToString(req.Body)}
 	}
 	w.Intent.Operation, w.Intent.ResourceID, w.Intent.BindingDigest = req.Intent.Operation, req.Intent.ResourceID, req.Intent.BindingDigest
+	w.Intent.ApprovalDigest, w.Intent.DecisionDigest = req.Intent.ApprovalDigest, req.Intent.DecisionDigest
 	raw, err := json.Marshal(w)
 	if err != nil {
 		return controlledwrite.SendResult{}, err
