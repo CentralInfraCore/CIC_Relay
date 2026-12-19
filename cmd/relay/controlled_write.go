@@ -181,7 +181,7 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 		View: func() (approval.View, error) {
 			return trust.view(verifier, writerKey), nil
 		},
-		Sender: sender, Now: now, CreateTarget: ct, Judge: judge,
+		Sender: sender, Now: now, CreateTarget: ct, Judge: judge, DeleteTarget: deleteTargetOf(controlledWriteDelete), AbsenceJudge: absenceJudgeOf(controlledWriteDelete),
 	})
 	if err != nil {
 		_ = led.Close()
@@ -312,5 +312,5 @@ func closeControlledWrite() {
 		_ = controlledWriteLedger.Close()
 		controlledWriteLedger, controlledWriter = nil, nil
 	}
-	controlledWriteFiles, controlledWriteObserver, controlledWriteReadPins, controlledWriteUpdateOperation = nil, nil, nil, ""
+	controlledWriteFiles, controlledWriteObserver, controlledWriteReadPins, controlledWriteUpdateOperation, controlledWriteDelete = nil, nil, nil, "", nil
 }

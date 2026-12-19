@@ -135,6 +135,8 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		ct = &controlledwrite.CreateTarget{Operation: d.Operation, Method: d.Method, Path: d.Path, BindingDigest: d.BindingDigest, Scopes: d.Scopes, ScopePath: d.ScopePath, NamePath: d.NamePath, CorrelationPath: d.CorrelationPath}
 	}
 	var judge controlledwrite.EvidenceJudge
+	var judgeCfg *judgeDoc
+	controlledWriteDelete = nil
 	if p := strings.TrimSpace(os.Getenv(controlledWriteJudgeEnv)); p != "" {
 		raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
 		if err != nil {
@@ -144,10 +146,16 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		if err := decodeAllMembers(raw, &d); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
 		}
+		judgeCfg = &d
 		controlledWriteReadPins = &readPins{operation: d.ReadOperation, path: d.ReadPath, scopeKey: d.ScopeQueryKey, nameKey: d.NameQueryKey, bindingDigest: d.ReadBindingDigest}
 		judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
 			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}}
 	}
+	dc, err := loadDeleteConfig(judgeCfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	controlledWriteDelete = dc
 	wf := &writeFiles{scopes: scopes, createOperation: createOp, contract: contractRaw, keys: keys, ledgerDir: ledgerDir, now: now}
 	dir, polPath := strings.TrimSpace(os.Getenv(controlledWritePackageDirEnv)), strings.TrimSpace(os.Getenv(controlledWritePackagePolicyEnv))
 	if (dir == "") != (polPath == "") {

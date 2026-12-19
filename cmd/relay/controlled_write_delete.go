@@ -1,0 +1,430 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"centralrelay/core/cabinet"
+	"centralrelay/pkg/approval"
+	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/controlledwrite/hostsender"
+	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/resolutionjudge"
+	"centralrelay/pkg/strictjson"
+)
+
+// The delete of an object the controller bound, and the closing of that delete on a verified absence. The provider's acceptance of a
+// delete is REQUESTED: the object may still exist, and the logical target stays occupied. Only evidence the host itself made, after the
+// request, that shows the object gone under the provider's own life-cycle states, together with a signed closing Approval, releases it.
+
+// controlledWriteDeleteTargetEnv is the path of the pinned delete target document. Without it the delete routes answer 422.
+const controlledWriteDeleteTargetEnv = "CIC_CONTROLLED_WRITE_DELETE_TARGET"
+
+// deleteTargetDoc is the wire form of the pinned delete target document.
+type deleteTargetDoc struct {
+	Operation        string            `json:"operation"`
+	PathTemplate     string            `json:"path_template"`
+	BindingDigest    string            `json:"binding_digest"`
+	Effects          []string          `json:"effects"`
+	AbsenceOperation string            `json:"absence_operation"`
+	MinObservations  uint64            `json:"min_observations"`
+	DependentsPath   string            `json:"dependents_path"`
+	Adopted          map[string]string `json:"adopted"`
+	IDField          string            `json:"id_field"`
+	StateField       string            `json:"state_field"`
+	TerminalStates   []string          `json:"terminal_states"`
+	ProgressStates   []string          `json:"progress_states"`
+}
+
+// deleteConfig is what the start-up reads of the delete target document.
+type deleteConfig struct {
+	target *controlledwrite.DeleteTarget
+	judge  controlledwrite.AbsenceJudge
+	op     string
+}
+
+// controlledWriteDelete is the configuration of the delete routes; nil without a delete target document.
+var controlledWriteDelete *deleteConfig
+
+// loadDeleteConfig reads the optional delete target document. The absence judge shares the list read with the resolution judge, so it
+// needs that judge's document too.
+func loadDeleteConfig(jd *judgeDoc) (*deleteConfig, error) {
+	p := strings.TrimSpace(os.Getenv(controlledWriteDeleteTargetEnv))
+	if p == "" {
+		return nil, nil
+	}
+	if jd == nil {
+		return nil, fmt.Errorf("%s needs %s: the absence of an object is read with the pinned list read", controlledWriteDeleteTargetEnv, controlledWriteJudgeEnv)
+	}
+	raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", controlledWriteDeleteTargetEnv, err)
+	}
+	var d deleteTargetDoc
+	if err := decodeAllMembers(raw, &d); err != nil {
+		return nil, fmt.Errorf("%s: %w", controlledWriteDeleteTargetEnv, err)
+	}
+	if d.AbsenceOperation != jd.ReadOperation {
+		return nil, fmt.Errorf("%s: absence_operation %q is not the pinned list read %q", controlledWriteDeleteTargetEnv, d.AbsenceOperation, jd.ReadOperation)
+	}
+	cfg := &deleteConfig{op: d.Operation}
+	cfg.target = &controlledwrite.DeleteTarget{Operation: d.Operation, Method: "DELETE", PathTemplate: d.PathTemplate, BindingDigest: d.BindingDigest, Effects: d.Effects,
+		AbsenceOperation: d.AbsenceOperation, MinObservations: d.MinObservations, DependentsPath: d.DependentsPath, Adopted: d.Adopted}
+	cfg.judge = resolutionjudge.AbsenceJudge{
+		Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField, ReadOperation: jd.ReadOperation,
+			ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
+		IDField: d.IDField, StateField: d.StateField, TerminalStates: d.TerminalStates, ProgressStates: d.ProgressStates,
+		Known: knownHostRead, RequestOf: hostRequestOf, SeqOf: hostSeqOf,
+	}
+	return cfg, nil
+}
+
+// hostRequestOf returns the digest of the host's own record of the write the Approval authorised: the record in the engine's log that
+// carries the Approval's digest as its write link.
+func hostRequestOf(approvalDigest string) (string, bool) {
+	obs := controlledWriteObserver
+	if obs == nil || obs.Engine == nil {
+		return "", false
+	}
+	found := ""
+	for _, r := range obs.Engine.Log().Records() {
+		if r.Intent.ApprovalDigest == nil || *r.Intent.ApprovalDigest != approvalDigest || r.Decision != "allowed" {
+			continue
+		}
+		if found != "" {
+			return "", false
+		}
+		d, err := hostsign.RecordDigest(r)
+		if err != nil {
+			return "", false
+		}
+		found = d
+	}
+	return found, found != ""
+}
+
+// hostSeqOf returns the position of a record in the engine's log.
+func hostSeqOf(digest string) (int, bool) {
+	obs := controlledWriteObserver
+	if obs == nil || obs.Engine == nil {
+		return 0, false
+	}
+	for _, r := range obs.Engine.Log().Records() {
+		if d, err := hostsign.RecordDigest(r); err == nil && d == digest {
+			return r.Seq, true
+		}
+	}
+	return 0, false
+}
+
+const (
+	// deleteAttemptKind is the kind of the attempt record of a delete.
+	deleteAttemptKind = "CICM5DeleteAttemptV0"
+	// deleteAttemptPrefix names the attempt record directory of a delete.
+	deleteAttemptPrefix = "delete-attempt-"
+)
+
+// deleteAttemptDoc is the attempt record of a delete.
+type deleteAttemptDoc struct {
+	Kind           string                  `json:"kind"`
+	State          string                  `json:"state"`
+	Reason         string                  `json:"reason"`
+	ApprovalDigest string                  `json:"approval_digest"`
+	DecisionDigest string                  `json:"decision_digest"`
+	AuthorizedAt   string                  `json:"authorized_at"`
+	Record         controlledwrite.Record  `json:"record"`
+	Files          map[string]string       `json:"files"`
+	Module         *cabinet.OperationGrant `json:"module,omitempty"`
+}
+
+// writeDeleteAttempt keeps the attempt record of a delete beside the packages. nil when no package directory is configured.
+func (wf *writeFiles) writeDeleteAttempt(out *controlledwrite.Outcome, in controlledwrite.DeleteInput, grant *cabinet.OperationGrant) *attemptReport {
+	if wf == nil || wf.packageDir == "" {
+		return nil
+	}
+	if out == nil {
+		return &attemptReport{Error: "the attempt is not complete"}
+	}
+	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "observed.json": in.ObservedRaw, "contract.json": wf.contract}
+	doc := deleteAttemptDoc{Kind: deleteAttemptKind, State: string(out.State), Reason: out.Reason, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest,
+		AuthorizedAt: wf.now().UTC().Format(time.RFC3339), Record: out.Record, Files: map[string]string{}, Module: grant}
+	for n, b := range files {
+		doc.Files[n] = fileDigest(b)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return &attemptReport{Error: err.Error()}
+	}
+	files["attempt.json"] = raw
+	return wf.commitAttemptDir(filepath.Join(wf.packageDir, deleteAttemptPrefix+strings.TrimPrefix(out.Record.ApprovalDigest, "sha256:")), files, raw)
+}
+
+// loadDeleteAttempt reads the attempt record of the delete of an Approval and checks every file against the record's digests.
+func (wf *writeFiles) loadDeleteAttempt(approvalDigest string) (*deleteAttemptDoc, map[string][]byte, error) {
+	if wf == nil || wf.packageDir == "" {
+		return nil, nil, fmt.Errorf("no package directory is configured")
+	}
+	if !digestFormRE.MatchString(approvalDigest) {
+		return nil, nil, fmt.Errorf("approval_digest is not a digest")
+	}
+	dir := filepath.Join(wf.packageDir, deleteAttemptPrefix+strings.TrimPrefix(approvalDigest, "sha256:"))
+	raw, err := os.ReadFile(filepath.Join(dir, "attempt.json")) // #nosec G304 -- the operator's directory and a validated digest
+	if err != nil {
+		return nil, nil, fmt.Errorf("no attempt record of a delete under this Approval: %w", err)
+	}
+	var doc deleteAttemptDoc
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Kind != deleteAttemptKind {
+		return nil, nil, fmt.Errorf("attempt.json is not a %s", deleteAttemptKind)
+	}
+	if doc.ApprovalDigest != approvalDigest || doc.Record.ApprovalDigest != approvalDigest {
+		return nil, nil, fmt.Errorf("the attempt record is of another Approval")
+	}
+	files := map[string][]byte{}
+	for n, d := range doc.Files {
+		b, err := os.ReadFile(filepath.Join(dir, n)) // #nosec G304 -- a name the record lists, in the attempt directory
+		if err != nil {
+			return nil, nil, fmt.Errorf("the attempt's %s: %w", n, err)
+		}
+		if fileDigest(b) != d {
+			return nil, nil, fmt.Errorf("the attempt's %s is not what the record digests", n)
+		}
+		files[n] = b
+	}
+	return &doc, files, nil
+}
+
+// controlledWriteDeleteRequest is the wire form of POST /v1/controlled-write/delete.
+type controlledWriteDeleteRequest struct {
+	ModuleID string          `json:"module_id"`
+	Decision json.RawMessage `json:"decision"`
+	Approval json.RawMessage `json:"approval"`
+	Observed json.RawMessage `json:"observed"`
+	// ModuleInput is the request of the module's delete operation; the module builds the proposal from it.
+	ModuleInput json.RawMessage `json:"module_input"`
+	// Request is not accepted: a request of the caller's own is refused rather than ignored.
+	Request json.RawMessage `json:"request"`
+}
+
+// controlledWriteDeleteHandler handles POST /v1/controlled-write/delete: the delete of an object, through the same controller, ledger,
+// sender and Approval verification as the other writes. The provider's acceptance answers state REQUESTED, never a completed write.
+func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.readBody(w, r)
+	if !ok {
+		return
+	}
+	var req controlledWriteDeleteRequest
+	if err := decodeClientBody(body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
+		return
+	}
+	dc := controlledWriteDelete
+	if dc == nil {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: controlledwrite.CodeDeleteNotConfigured, Detail: "no delete target is pinned"}})
+		return
+	}
+	grant, ok := authorizeModule(w, req.ModuleID, dc.op, cabinet.EffectExternalWrite)
+	if !ok {
+		return
+	}
+	if len(req.Request) != 0 {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: "REQUEST_NOT_ACCEPTED",
+			Detail: "the request of a delete is built by the module: send module_input, not request"}})
+		return
+	}
+	proposal, ok := proposeWrite(w, r.Context(), req.ModuleID, dc.op, req.ModuleInput)
+	if !ok {
+		return
+	}
+	in := controlledwrite.DeleteInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal}
+	out, info, err := controlledWriter.ExecuteDelete(context.WithoutCancel(r.Context()), in)
+	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
+		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
+		return
+	}
+	if out == nil {
+		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the controlled write failed")
+		return
+	}
+	status := http.StatusOK
+	if out.State == controlledwrite.StateUncertain {
+		status = http.StatusAccepted
+	}
+	resp := map[string]any{"state": out.State, "succeeded": out.Succeeded(), "conflict": out.Conflict, "reason": out.Reason, "record": out.Record, "module": grant, "delete": info}
+	if d, ok := err.(*controlledwrite.Denial); ok {
+		resp["error"] = controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}
+		status = http.StatusInternalServerError
+	}
+	if rep := controlledWriteFiles.writeDeleteAttempt(out, in, grant); rep != nil {
+		resp["attempt"] = rep
+	}
+	writeJSONStatus(w, status, resp)
+}
+
+// controlledWriteAbsenceRequest is the wire form of POST /v1/controlled-write/absence.
+type controlledWriteAbsenceRequest struct {
+	// ModuleID is the admitted module whose list operation the observation is.
+	ModuleID string `json:"module_id"`
+	// ApprovalDigest names the delete the observation is of.
+	ApprovalDigest string `json:"approval_digest"`
+	// Previous are the observations of the same delete made earlier, as this route answered them (base64).
+	Previous []string `json:"previous"`
+}
+
+// controlledWriteAbsenceHandler handles POST /v1/controlled-write/absence: one more observation of an accepted delete, made by the host
+// through the engine, bundled with the earlier ones into the evidence a closing takes. It answers the class of the new observation.
+func (s *relayServer) controlledWriteAbsenceHandler(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.readBody(w, r)
+	if !ok {
+		return
+	}
+	var req controlledWriteAbsenceRequest
+	if err := decodeClientBody(body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
+		return
+	}
+	wf, pins, obs, dc := controlledWriteFiles, controlledWriteReadPins, controlledWriteObserver, controlledWriteDelete
+	if wf == nil || wf.packageDir == "" || pins == nil || obs == nil || dc == nil {
+		writeError(w, http.StatusServiceUnavailable, "observation_not_configured", "no engine, read pins, delete target or retention directory: nothing is read")
+		return
+	}
+	att, files, err := wf.loadDeleteAttempt(req.ApprovalDigest)
+	if err != nil {
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: err.Error()}})
+		return
+	}
+	if att.State != string(controlledwrite.StateRequested) {
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "DELETE_NOT_REQUESTED",
+			Detail: fmt.Sprintf("the delete is %s: only a delete the provider accepted has an absence to observe", att.State)}})
+		return
+	}
+	dec, err := approval.ParseDeleteDecision(files["decision.json"])
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the attempt's Decision cannot be read")
+		return
+	}
+	grant, ok := authorizeModule(w, req.ModuleID, pins.operation, cabinet.EffectExternalRead)
+	if !ok {
+		return
+	}
+	o, err := obs.Observe(r.Context(), hostsender.ObserveRequest{Operation: pins.operation, Path: pins.path,
+		Query:      map[string]string{pins.scopeKey: dec.ScopeID, pins.nameKey: dec.LogicalTarget},
+		ResourceID: dec.LogicalTarget, BindingDigest: pins.bindingDigest})
+	if err != nil {
+		code := "observation_failed"
+		if he, ok := err.(*hostsender.Error); ok && he.Code != "" {
+			code = he.Code
+		}
+		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": controlledWriteError{Stage: "observation", Code: code, Detail: err.Error()}})
+		return
+	}
+	if err := wf.keepObservation(o, grant); err != nil {
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "EVIDENCE_NOT_KEPT", Detail: err.Error()}})
+		return
+	}
+	if o.HeadersDoc == nil {
+		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "HEADERS_NOT_OBSERVED", Detail: "the read has no headers document: the listing is not shown to be whole"}})
+		return
+	}
+	ev, err := resolutionjudge.Assemble(dec.ScopeID, dec.LogicalTarget, o.Record, o.HeadersDoc, o.Body)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
+		return
+	}
+	all := make([][]byte, 0, len(req.Previous)+1)
+	for _, p := range req.Previous {
+		b, err := base64.StdEncoding.Strict().DecodeString(p)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_field", "previous is a list of standard base64 observations")
+			return
+		}
+		all = append(all, b)
+	}
+	all = append(all, ev)
+	requestDigest, _ := hostRequestOf(req.ApprovalDigest)
+	class, cerr := dc.judge.(resolutionjudge.AbsenceJudge).Classify(ev, dec.ScopeID, dec.LogicalTarget, dec.Target.ResourceID, requestDigest)
+	bundle, err := resolutionjudge.AssembleAbsence(all...)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
+		return
+	}
+	resp := map[string]any{"class": class, "observation_base64": base64.StdEncoding.EncodeToString(ev), "evidence_base64": base64.StdEncoding.EncodeToString(bundle),
+		"interaction_digest": o.Digest, "module": grant}
+	if cerr != nil {
+		resp["class_detail"] = cerr.Error()
+	}
+	writeJSONStatus(w, http.StatusOK, resp)
+}
+
+// controlledWriteCloseRequest is the wire form of POST /v1/controlled-write/close.
+type controlledWriteCloseRequest struct {
+	Decision json.RawMessage `json:"decision"`
+	Approval json.RawMessage `json:"approval"`
+	// DeleteApprovalDigest names the delete that is closed; the host takes its Decision from the attempt it kept.
+	DeleteApprovalDigest string `json:"delete_approval_digest"`
+	// EvidenceBase64 is the absence evidence as /absence answered it.
+	EvidenceBase64 string `json:"evidence_base64"`
+}
+
+// controlledWriteCloseHandler handles POST /v1/controlled-write/close: the closing of an accepted delete. Nothing is sent. The ledger
+// releases the logical target only when the closing Approval verifies and the judge finds the absence in the host's own evidence.
+func (s *relayServer) controlledWriteCloseHandler(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.readBody(w, r)
+	if !ok {
+		return
+	}
+	var req controlledWriteCloseRequest
+	if err := decodeClientBody(body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
+		return
+	}
+	wf := controlledWriteFiles
+	att, files, err := wf.loadDeleteAttempt(req.DeleteApprovalDigest)
+	if err != nil {
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "close", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: err.Error()}})
+		return
+	}
+	if att.State != string(controlledwrite.StateRequested) {
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "close", Code: "DELETE_NOT_REQUESTED", Detail: fmt.Sprintf("the delete is %s", att.State)}})
+		return
+	}
+	ev, err := base64.StdEncoding.Strict().DecodeString(req.EvidenceBase64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_field", "evidence_base64 is standard base64")
+		return
+	}
+	err = controlledWriter.Close(controlledwrite.CloseInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval),
+		DeleteDecisionRaw: files["decision.json"], Evidence: ev})
+	if d, ok := err.(*controlledwrite.Denial); ok {
+		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}})
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the closing failed")
+		return
+	}
+	writeJSONStatus(w, http.StatusOK, map[string]any{"state": "RELEASED", "delete_approval_digest": req.DeleteApprovalDigest})
+}
+
+// deleteTargetOf hands the controller the delete target the document configured; nil without one.
+func deleteTargetOf(c *deleteConfig) *controlledwrite.DeleteTarget {
+	if c == nil {
+		return nil
+	}
+	return c.target
+}
+
+// absenceJudgeOf hands the controller the judge of an absence the document configured; nil without one.
+func absenceJudgeOf(c *deleteConfig) controlledwrite.AbsenceJudge {
+	if c == nil {
+		return nil
+	}
+	return c.judge
+}

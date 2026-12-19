@@ -34,11 +34,13 @@ const cwHost = "iaas.eu-frankfurt-1.oraclecloud.com"
 // cwDoer is the substituted provider transport: it answers like a provider (or fails like a network) and keeps what it was asked. It
 // never leaves the process.
 type cwDoer struct {
-	mu     sync.Mutex
-	err    error
-	list   string // the body of a GET: the listing the provider answers with
-	seen   []*http.Request
-	bodies []string
+	mu   sync.Mutex
+	err  error
+	list string // the body of a GET: the listing the provider answers with
+	// writeStatus is the status a write is answered with; 0 is 201.
+	writeStatus int
+	seen        []*http.Request
+	bodies      []string
 }
 
 func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
@@ -52,7 +54,11 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 	if r.Method == http.MethodGet {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}, Body: io.NopCloser(strings.NewReader(d.list))}, nil
 	}
-	return &http.Response{StatusCode: 201, Header: http.Header{"Etag": {"etag-c"}, "Opc-Request-Id": {"opc-c"}, "Date": {"Sat, 12 Dec 2026 10:30:00 GMT"}},
+	status := 201
+	if d.writeStatus != 0 {
+		status = d.writeStatus
+	}
+	return &http.Response{StatusCode: status, Header: http.Header{"Etag": {"etag-c"}, "Opc-Request-Id": {"opc-c"}, "Date": {"Sat, 12 Dec 2026 10:30:00 GMT"}},
 		Body: io.NopCloser(strings.NewReader(`{}`))}, nil
 }
 

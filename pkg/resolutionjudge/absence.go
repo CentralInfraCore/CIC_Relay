@@ -59,6 +59,7 @@ func AssembleAbsence(observations ...[]byte) ([]byte, error) {
 	return json.Marshal(d)
 }
 
+// contains reports whether list holds s.
 func contains(list []string, s string) bool {
 	for _, e := range list {
 		if e == s {

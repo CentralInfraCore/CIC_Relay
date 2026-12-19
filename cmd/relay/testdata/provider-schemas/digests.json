@@ -4,8 +4,9 @@
  "observe-request": "sha256:ee1cc266b72a68d3f9a01a9245cf35362c5998bcf00d7ddbb6a270f3448f3e80",
  "observation": "sha256:9a12df3a8f8185ded89e523505caad4789ff13310edad69a52cb413facbe8c9f",
  "create-vcn-request": "sha256:c6a186dcba3b1dad9f6dcb78cc358fdb388b2bd0cc2954cb9256305f732c4e14",
- "proposal": "sha256:a19629aee37bbf3cfcfad61585b1ef80ba2873f76ed773beefc0d77f449dd155",
+ "proposal": "sha256:0fd7a0475d904a52e08771fdbc0ca88b5cafac17f9c95f8b989a398c88c4ceea",
  "plan-request": "sha256:af6642262bc8bc7458c397292e1a9fcb3cfb12288347190187b5901405d7568e",
  "plan-response": "sha256:1c60c609b1f2f3d3193f844e79eb772e7c1e2414f3b2b2dca66074369bcfbfd4",
- "update-vcn-request": "sha256:8d28f08b64665651828a3bdee833670a80bb8a9539a77b0d24482af7aeec9a9d"
+ "update-vcn-request": "sha256:8d28f08b64665651828a3bdee833670a80bb8a9539a77b0d24482af7aeec9a9d",
+ "delete-vcn-request": "sha256:2231a1da78bdfa81a623e71e615ce8f79f95c7756c5d9eac33423e4305e3ef7d"
 }
