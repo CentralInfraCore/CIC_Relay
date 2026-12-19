@@ -37,6 +37,9 @@ type AbsenceJudge struct {
 	TerminalStates, ProgressStates []string
 	// Known reports whether the host holds an interaction record with this digest; nil knows none, and then nothing is observable.
 	Known func(digest string) bool
+	// RequestOf returns the digest of the host's own interaction record of the delete that an Approval authorised (the record that carries
+	// the Approval's write link), so that the request is the host's, not the caller's.
+	RequestOf func(approvalDigest string) (string, bool)
 	// SeqOf returns the position of a record in the host's own log, so that an observation can be shown to come after the request.
 	SeqOf func(digest string) (int, bool)
 }
@@ -134,12 +137,19 @@ func (j AbsenceJudge) Classify(evidence []byte, scope, logical, resourceID, requ
 
 // JudgeAbsence implements the closing's seam: nil only when the evidence holds at least MinObservations observations of the Decision's
 // object, every one ClassAbsent, and the closing names exactly this class and this delete.
-func (j AbsenceJudge) JudgeAbsence(d *approval.DeleteDecision, requestDigest string, c *approval.AbsenceCloseDecision, evidence []byte) error {
+func (j AbsenceJudge) JudgeAbsence(d *approval.DeleteDecision, deleteApproval string, c *approval.AbsenceCloseDecision, evidence []byte) error {
 	if d == nil || c == nil {
 		return refuse("the Decisions are not set")
 	}
 	if c.Class != approval.AbsenceConfirmed {
 		return refuse("only %s closes a delete", approval.AbsenceConfirmed)
+	}
+	if j.RequestOf == nil {
+		return refuse("the host's record of the delete request is not known")
+	}
+	requestDigest, ok := j.RequestOf(deleteApproval)
+	if !ok {
+		return refuse("the host holds no record of a delete request under this Approval")
 	}
 	var doc absenceDoc
 	if err := json.Unmarshal(evidence, &doc); err != nil || doc.Kind != AbsenceKind {

@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	delID  = "ocid1.vcn.oc1..aaaa"
-	reqDig = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	delApproval = "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	delID       = "ocid1.vcn.oc1..aaaa"
+	reqDig      = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 )
 
 // absenceJudge knows the records it is given, in the order they are given, with the request before all of them.
@@ -25,8 +26,9 @@ func absenceJudge(t *testing.T, reads ...*read) AbsenceJudge {
 	}
 	return AbsenceJudge{Judge: Judge{NameField: "display-name", ReadOperation: "list-vcns", ReadPath: "/20160918/vcns", ScopeQueryKey: "compartmentId", NameQueryKey: "displayName", PagingHeader: "opc-next-page"},
 		IDField: "id", StateField: "lifecycle-state", TerminalStates: []string{"TERMINATED"}, ProgressStates: []string{"TERMINATING"},
-		Known: func(d string) bool { _, ok := order[d]; return ok && d != reqDig },
-		SeqOf: func(d string) (int, bool) { s, ok := order[d]; return s, ok }}
+		Known:     func(d string) bool { _, ok := order[d]; return ok && d != reqDig },
+		SeqOf:     func(d string) (int, bool) { s, ok := order[d]; return s, ok },
+		RequestOf: func(a string) (string, bool) { return reqDig, a == delApproval }}
 }
 
 func elem(id, state string) string {
@@ -138,16 +140,20 @@ func TestTheClosingNeedsEveryObservationTheDecisionAsksFor(t *testing.T) {
 		return out
 	}
 	jg := absenceJudge(t, a, b, c)
-	require.NoError(t, jg.JudgeAbsence(deleteDec(1), reqDig, closing, ev(a)))
-	require.NoError(t, jg.JudgeAbsence(deleteDec(2), reqDig, closing, ev(a, b)))
-	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(2), reqDig, closing, ev(a)), "needs 2")
-	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(2), reqDig, closing, ev(a, a)), "repeats")
-	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(2), reqDig, closing, ev(a, c)), ClassInProgress, "one observation still going")
-	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(1), reqDig, &approval.AbsenceCloseDecision{Class: "NOT_OBSERVABLE"}, ev(a)), "only")
+	require.NoError(t, jg.JudgeAbsence(deleteDec(1), delApproval, closing, ev(a)))
+	require.NoError(t, jg.JudgeAbsence(deleteDec(2), delApproval, closing, ev(a, b)))
+	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(2), delApproval, closing, ev(a)), "needs 2")
+	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(2), delApproval, closing, ev(a, a)), "repeats")
+	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(2), delApproval, closing, ev(a, c)), ClassInProgress, "one observation still going")
+	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(1), delApproval, &approval.AbsenceCloseDecision{Class: "NOT_OBSERVABLE"}, ev(a)), "only")
 	other := deleteDec(1)
 	other.AbsenceOperation = "list-subnets"
-	assert.ErrorContains(t, jg.JudgeAbsence(other, reqDig, closing, ev(a)), "pinned")
-	assert.Error(t, jg.JudgeAbsence(deleteDec(1), reqDig, closing, []byte(`{"kind":"x"}`)))
+	assert.ErrorContains(t, jg.JudgeAbsence(other, delApproval, closing, ev(a)), "pinned")
+	assert.Error(t, jg.JudgeAbsence(deleteDec(1), delApproval, closing, []byte(`{"kind":"x"}`)))
+	assert.ErrorContains(t, jg.JudgeAbsence(deleteDec(1), "sha256:4444444444444444444444444444444444444444444444444444444444444444", closing, ev(a)), "no record of a delete request")
+	noReq := jg
+	noReq.RequestOf = nil
+	assert.ErrorContains(t, noReq.JudgeAbsence(deleteDec(1), delApproval, closing, ev(a)), "not known")
 	recs, err := ObservationRecords(ev(a, b))
 	require.NoError(t, err)
 	assert.Len(t, recs, 2)

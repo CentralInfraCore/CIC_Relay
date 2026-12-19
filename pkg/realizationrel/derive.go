@@ -543,6 +543,10 @@ func (m *Member) isVolatile(logical string) bool {
 // mistaken for the update derivation, whose rules differ: there is no observation to start from.
 const DeriveCreateID = "cic-derive-create-v1"
 
+// DeriveDeleteID names the derivation of the request of a delete. A DeleteDecision carries it as derivation_id. There is no body to
+// derive: the request is the pinned DELETE on the named object, conditional on the etag of the checked prior state.
+const DeriveDeleteID = "cic-derive-delete-v1"
+
 // DeriveCreate computes the request body of a create from the SCS alone. Nothing exists yet, so the observation is empty and
 // the update rules do the rest: every change must be an add (an SCS that names a "from" is stale against an empty
 // observation), every changed path must be mutable, and a preserve entry has nothing to be equal to, so none is accepted.

@@ -150,6 +150,11 @@ type Config struct {
 	// CreateTarget is the pinned create target; nil means the controller performs no create. The Ledger must then implement
 	// CreateLedger for ExecuteCreate and Resolve to work.
 	CreateTarget *CreateTarget
+	// DeleteTarget is the pinned delete target; nil means the controller performs no delete. The Ledger must then implement DeleteLedger
+	// and a CreateTarget must be pinned: the logical target a delete releases is the one a create occupies.
+	DeleteTarget *DeleteTarget
+	// AbsenceJudge decides whether the evidence of a closing shows the absence; nil refuses every closing.
+	AbsenceJudge AbsenceJudge
 	// Judge decides whether resolution evidence shows the outcome a ResolutionDecision states; nil refuses every resolution.
 	Judge EvidenceJudge
 }
@@ -181,6 +186,26 @@ func New(cfg Config) (*Controller, error) {
 		}
 		if _, ok := cfg.Ledger.(CreateLedger); !ok {
 			return nil, fmt.Errorf("controlled write: a create target needs a ledger that can reserve a create and resolve")
+		}
+	}
+	if dt := cfg.DeleteTarget; dt != nil {
+		if cfg.CreateTarget == nil {
+			return nil, fmt.Errorf("controlled write: a delete target needs a create target: a delete releases the logical target a create occupies")
+		}
+		if dt.Operation == "" || dt.Method != "DELETE" || !approvalid.ValidDigest(dt.BindingDigest) || !strings.HasPrefix(dt.PathTemplate, "/") ||
+			strings.Count(dt.PathTemplate, ResourcePlaceholder) != 1 || dt.AbsenceOperation == "" || dt.MinObservations < 1 {
+			return nil, fmt.Errorf("controlled write: the delete target needs an operation, the method DELETE, a binding digest, a path template with exactly one %s, an absence read and at least one observation", ResourcePlaceholder)
+		}
+		if dt.Operation == cfg.Target.Operation || dt.Operation == cfg.CreateTarget.Operation {
+			return nil, fmt.Errorf("controlled write: the delete operation must differ from the update and the create operation")
+		}
+		for i, e := range dt.Effects {
+			if i > 0 && dt.Effects[i-1] >= e {
+				return nil, fmt.Errorf("controlled write: the declared effects of the delete target must be sorted and unique")
+			}
+		}
+		if _, ok := cfg.Ledger.(DeleteLedger); !ok {
+			return nil, fmt.Errorf("controlled write: a delete target needs a ledger that can reserve a delete and release it")
 		}
 	}
 	if cfg.Now == nil {
