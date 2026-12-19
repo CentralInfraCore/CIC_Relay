@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -122,6 +123,24 @@ func TestTheKindsDocumentIsClosed(t *testing.T) {
 	assert.ErrorContains(t, load(), "not a kind name")
 	doc(map[string]any{"name": "subnet", "env": map[string]string{}})
 	assert.ErrorContains(t, load(), "needs", "a kind without its own contract and targets is not a kind")
+	doc()
+	assert.ErrorContains(t, load(), "no kind", "an empty document names no kind")
+	t.Setenv(controlledWriteKindNameEnv, "Bad Name")
+	assert.ErrorContains(t, load(), "not a kind name")
+	t.Setenv(controlledWriteKindNameEnv, "")
+	// a kind with its own update target but the default's create target pins the create operation again: each write operation counts
+	raw, err := os.ReadFile(os.Getenv(controlledWriteTargetEnv))
+	require.NoError(t, err)
+	other := bytes.Replace(raw, []byte(`"operation":"`+x.sc.Target.Operation+`"`), []byte(`"operation":"other-update"`), 1)
+	require.NotEqual(t, raw, other, "the update operation is in the document")
+	x.write("other-target.json", other)
+	own := map[string]string{}
+	for _, k := range []string{controlledWriteContractEnv, controlledWritePinsEnv, controlledWriteCreateTargetEnv, controlledWriteJudgeEnv} {
+		own[k] = os.Getenv(k)
+	}
+	own[controlledWriteTargetEnv] = filepath.Join(x.dir, "other-target.json")
+	doc(map[string]any{"name": "subnet", "env": own})
+	assert.ErrorContains(t, load(), `"create-synthetic" is pinned by the kinds`)
 	// a kind with the very documents of the default one pins its operations again
 	same := map[string]string{}
 	for _, k := range []string{controlledWriteContractEnv, controlledWritePinsEnv, controlledWriteTargetEnv, controlledWriteCreateTargetEnv, controlledWriteJudgeEnv} {
