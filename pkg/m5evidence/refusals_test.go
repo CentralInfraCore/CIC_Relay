@@ -567,8 +567,9 @@ func TestTheUpdatePackageOfFormat1(t *testing.T) {
 	v1 := map[string]any{"format": FormatIDv1}
 	s := newSpec()
 	s.manifest, s.recMut = v1, func(r map[string]any) { r["interaction_digest"] = d }
-	b := build(t, s)
-	accept(t, b.check())
+	// the fixture's Decision binds the wrapper document, as a format 0 package does; format 1 binds the observed projection (a
+	// package of a real controller run is accepted in TestARuntimeUpdatePackageVerifiesAndNamesTheInteraction)
+	need(t, build(t, s).check(), approvalid.CodeObserveDigestUnbound)
 	runCases(t, []refusalCase{
 		{"format 0 with the member", func(t *testing.T, s *spec) { s.recMut = func(r map[string]any) { r["interaction_digest"] = d } }, ReasonEvidenceMalformed},
 		{"format 1 without the member", func(t *testing.T, s *spec) { s.manifest = v1 }, ReasonEvidenceMalformed},

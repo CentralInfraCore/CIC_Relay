@@ -612,6 +612,13 @@ func (r *run) stepGates() *refusal {
 	if err != nil {
 		return numberRefusal("observe1.json", err, ReasonEvidenceMalformed)
 	}
+	if r.withInteraction {
+		// format 1: the Decision binds the observed projection, as the controller makes it (realizationrel.ObservedDigest), not the
+		// evidence document that wraps it; format 0 packages keep the wrapper digest they were verified under
+		if obsDigest, err = realizationrel.ObservedDigest(obs); err != nil {
+			return refuse(mapRealization(err), "observe1.json: %v", err)
+		}
+	}
 	if obsDigest != d.ObserveDigest {
 		return refuse(approvalid.CodeObserveDigestUnbound, "the Decision's observe_digest %s is not the digest %s of the retained observation evidence", d.ObserveDigest, obsDigest)
 	}

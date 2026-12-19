@@ -181,3 +181,16 @@ func TestTheLinkClaimIsEstablishedOnlyWithTheChainItReads(t *testing.T) {
 	assert.Equal(t, ReasonEvidenceNotVerified, linkOf(VerdictNotVerified, ok, ok).Reason)
 	assert.Equal(t, ReasonNoWriteEvidence, linkOf(VerdictVerified, writeOutcome{}, writeOutcome{}).Reason)
 }
+
+func TestTheFullAcceptanceDoesNotTakeAWriteBoundByFieldsOnly(t *testing.T) {
+	a, d := dg("1"), dg("2")
+	f := upd(a, d)
+	factsFor(t, map[string]*m5evidence.Facts{"u": f})
+	pkgs, links := []WritePackage{pk(WriteUpdate, "u")}, []writeInteraction{allowed(a, d)}
+	assert.Empty(t, judgeLinkMode(pkgs, links, false).reason, "advisory: the basis says which writes are not bound")
+	strict := judgeLinkMode(pkgs, links, true)
+	assert.Equal(t, ReasonWriteInteractionNotBound, strict.reason)
+	assert.Equal(t, []string{"approval=" + a, "format=0"}, strict.basis)
+	f.InteractionDigest = dg("e")
+	assert.Empty(t, judgeLinkMode(pkgs, links, true).reason, "a package that names the interaction passes")
+}

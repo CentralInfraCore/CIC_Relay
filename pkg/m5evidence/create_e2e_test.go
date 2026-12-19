@@ -49,9 +49,12 @@ func js(t *testing.T, v any) []byte {
 
 type fakeSender struct {
 	answer func() (controlledwrite.SendResult, error)
+	// calls counts the sends that reached the provider.
+	calls int
 }
 
 func (f *fakeSender) Send(_ context.Context, _ controlledwrite.SendRequest) (controlledwrite.SendResult, error) {
+	f.calls++
 	return f.answer()
 }
 
@@ -93,7 +96,7 @@ func newWorld(t *testing.T) *world {
 	p := synthetic.NewProvider()
 	x := &world{t: t, w: w, a: a, raw: raw, led: led, dir: dir, sc: synthetic.NewScenario(w, p, a), judge: &fakeJudge{}}
 	x.snd = &fakeSender{answer: func() (controlledwrite.SendResult, error) {
-		return controlledwrite.SendResult{Status: 201, ETag: "etag-c", OpcRequestID: "opc-c"}, nil
+		return controlledwrite.SendResult{InteractionDigest: hexOf([]byte("the host record of the send")), Date: "Sat, 12 Dec 2026 10:30:00 GMT", Status: 201, ETag: "etag-c", OpcRequestID: "opc-c"}, nil
 	}}
 	ct := controlledwrite.CreateTarget{Operation: "create-synthetic", Method: "POST", Path: "/synthetic/things", BindingDigest: e2eBind,
 		Scopes: []string{e2eScope}, ScopePath: "opts.scope", NamePath: "opts.name"}

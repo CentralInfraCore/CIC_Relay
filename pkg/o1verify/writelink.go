@@ -26,6 +26,9 @@ const (
 	ReasonWritePackageNotInRun = "WRITE_PACKAGE_NOT_IN_RUN"
 	// ReasonWriteApprovalReused: two interactions of the run, or two packages, rest on one Approval.
 	ReasonWriteApprovalReused = "WRITE_APPROVAL_REUSED"
+	// ReasonWriteInteractionNotBound: the full acceptance was asked for and an allowed write is tied to its package by fields only, the
+	// package (format 0) not naming the host's interaction record of the send.
+	ReasonWriteInteractionNotBound = "WRITE_INTERACTION_NOT_BOUND"
 	// ReasonNoWriteInteraction: the artifact records no write link, so there is nothing to tie a package to.
 	ReasonNoWriteInteraction = "NO_WRITE_INTERACTION"
 )
@@ -77,6 +80,11 @@ var writeFacts = m5evidence.VerifyFacts
 
 // judgeLink ties the packages to the writes of the run, in both directions.
 func judgeLink(pkgs []WritePackage, links []writeInteraction) writeOutcome {
+	return judgeLinkMode(pkgs, links, false)
+}
+
+// judgeLinkMode is judgeLink; strict refuses an allowed write that a package ties only by fields (the full acceptance).
+func judgeLinkMode(pkgs []WritePackage, links []writeInteraction, strict bool) writeOutcome {
 	if len(pkgs) == 0 {
 		return writeOutcome{reason: ReasonNoWriteEvidence}
 	}
@@ -177,6 +185,9 @@ func judgeLink(pkgs []WritePackage, links []writeInteraction) writeOutcome {
 		if !ok || (f.Kind == m5evidence.KindResolution && (l.outcome != "failed" || l.decision != f.ResolvesDecision)) {
 			return fail(ReasonWritePackageNotInRun, "kind="+f.Kind, "approval="+a)
 		}
+	}
+	if strict && len(unbound) > 0 {
+		return fail(ReasonWriteInteractionNotBound, "approval="+unbound[0], "format=0")
 	}
 	basis := []string{"ledger_completeness=not_claimed"}
 	// an allowed write is tied by the exact digest of its interaction record only where the package's format carries it

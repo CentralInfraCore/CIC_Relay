@@ -205,7 +205,7 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 		rec.LedgerSeq, rec.LedgerHead = cl.Head()
 		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, info, nil
 	}
-	rec.Status, rec.ETag, rec.OpcRequestID = res.Status, res.ETag, res.OpcRequestID
+	rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest, rec.ResponseDate = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest, res.Date
 	if err := cl.Complete(ref, res.Status, res.ETag, res.OpcRequestID); err != nil {
 		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, info, fromLedger(StageRecord, err)
 	}

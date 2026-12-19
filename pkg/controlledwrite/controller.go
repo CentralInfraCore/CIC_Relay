@@ -82,9 +82,11 @@ type SendIntent struct {
 type SendResult struct {
 	// InteractionDigest is the digest of the host's interaction record of this send, when the sender knows it ("" otherwise).
 	InteractionDigest string
-	Status            int
-	ETag              string
-	OpcRequestID      string
+	// Date is the provider\'s Date response header as the host kept it ("" when the host\'s policy does not keep it).
+	Date         string
+	Status       int
+	ETag         string
+	OpcRequestID string
 }
 
 // NotSentError is implemented by a Sender error that carries the sender's own proof that the request was not handed to the
@@ -225,6 +227,8 @@ type Record struct {
 	OpcRequestID string `json:"opc_request_id"`
 	// InteractionDigest is the digest of the host's interaction record of the send; "" where the sender did not report it.
 	InteractionDigest string `json:"interaction_digest,omitempty"`
+	// ResponseDate is the provider's Date response header, when the host kept it; an evidence package needs it.
+	ResponseDate string `json:"response_date,omitempty"`
 	// LedgerSeq and LedgerHead are the ledger position after the outcome was recorded.
 	LedgerSeq  uint64 `json:"ledger_seq"`
 	LedgerHead string `json:"ledger_head"`
@@ -363,7 +367,7 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 		rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
 		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, nil
 	}
-	rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest
+	rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest, rec.ResponseDate = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest, res.Date
 	if err := c.cfg.Ledger.Complete(ref, res.Status, res.ETag, res.OpcRequestID); err != nil {
 		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, fromLedger(StageRecord, err)
 	}
