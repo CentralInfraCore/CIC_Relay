@@ -45,6 +45,9 @@ type Target struct {
 type Ledger interface {
 	// Reserve durably reserves ref; it returns nil only when the reservation is on stable storage.
 	Reserve(ctx context.Context, ref approvalid.Ref) error
+	// ReserveObject is Reserve for a write on an existing object: it also takes the object lock, so that no other write on the same
+	// object, whatever its operation, runs or is left unresolved beside it.
+	ReserveObject(ctx context.Context, ref approvalid.Ref, object string) error
 	// Complete records the provider's answer for a reserved ref.
 	Complete(ref approvalid.Ref, status int, etag, opcRequestID string) error
 	// MarkUncertain records that the outcome of a reserved ref is unknown.
@@ -52,6 +55,10 @@ type Ledger interface {
 	// Head returns the sequence number and head digest of the ledger.
 	Head() (uint64, string)
 }
+
+// ObjectKey is the lock key of the object a write changes or removes: the resource id the Decision names. It is the same for every
+// operation on the object, which is what makes the lock hold across operations.
+func ObjectKey(resourceID string) string { return "obj|" + resourceID }
 
 // SendRequest is the exact request the host hands to the Sender: the bytes in Body are the host's own serialization.
 type SendRequest struct {
@@ -337,7 +344,7 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 		return nil, denyf(StageReservation, CodeSenderUnavailable, "the runtime has no provider sender; nothing is reserved")
 	}
 	// 5. Reservation: durable before anything is signed or sent.
-	if err := c.cfg.Ledger.Reserve(ctx, ref); err != nil {
+	if err := c.cfg.Ledger.ReserveObject(ctx, ref, ObjectKey(dec.Target.ResourceID)); err != nil {
 		return nil, fromLedger(StageReservation, err)
 	}
 	rec := Record{
