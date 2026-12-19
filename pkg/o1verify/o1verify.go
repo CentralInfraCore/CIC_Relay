@@ -103,6 +103,8 @@ type Result struct {
 	// FullAcceptance is Acceptance with every mandatory claim required. Acceptance alone says nothing about the origin of
 	// the inputs.
 	FullAcceptance string `json:"full_acceptance"`
+	// writeLinks are the interactions of the run that carry a write link, from the lists the artifact's steps reference and that verified.
+	writeLinks []writeInteraction
 	// evaluated are the positions of the successful evaluated steps the evidence was checked for.
 	evaluated []int
 	// origin is the outcome of the observation binding over the evaluated steps
@@ -376,12 +378,20 @@ func evaluationDigest(want int, raw any, members int) (string, error) {
 
 // InteractionsDigest recomputes the CICHOSTINTv1 list digest from the records (sequence contiguous from 0).
 func InteractionsDigest(records []map[string]any) (string, error) {
+	d, _, err := interactionDigests(records)
+	return d, err
+}
+
+// interactionDigests is InteractionsDigest that also returns the digest of every record: "" for an evaluation, the sha256 of the
+// record's fixed-order lines otherwise (the digest the host's interaction record carries elsewhere, REFUSED ledger entries included).
+func interactionDigests(records []map[string]any) (string, []string, error) {
+	per := make([]string, len(records))
 	lines := []string{"CICHOSTINTv1", "count=" + strconv.Itoa(len(records))}
 	for want, r := range records {
 		if raw, sealed := r[evalrecord.Header]; sealed {
 			d, err := evaluationDigest(want, raw, len(r))
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
 			lines = append(lines, fmt.Sprintf("%d:%s", want, d))
 			continue
@@ -389,14 +399,14 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 		seq, _ := walk(r, "seq")
 		s, err := scalar(seq, seq != nil)
 		if err != nil || s != strconv.Itoa(want) {
-			return "", fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
+			return "", nil, fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
 		}
 		var b strings.Builder
 		for _, f := range recordFld {
 			v, ok := walk(r, f)
 			sv, err := scalar(v, ok)
 			if err != nil {
-				return "", fmt.Errorf("record %d: %s: %v", want, f, err)
+				return "", nil, fmt.Errorf("record %d: %s: %v", want, f, err)
 			}
 			b.WriteString(f + "=" + sv + "\n")
 		}
@@ -404,7 +414,7 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 			v, ok := walk(r, "intent."+f)
 			sv, err := scalar(v, ok)
 			if err != nil {
-				return "", fmt.Errorf("record %d: intent.%s: %v", want, f, err)
+				return "", nil, fmt.Errorf("record %d: intent.%s: %v", want, f, err)
 			}
 			b.WriteString("intent." + f + "=" + sv + "\n")
 		}
@@ -412,13 +422,13 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 		av, hasApproval := walk(r, "intent.approval_digest")
 		dv, hasDecision := walk(r, "intent.decision_digest")
 		if hasApproval != hasDecision {
-			return "", fmt.Errorf("record %d: intent.approval_digest and intent.decision_digest go together", want)
+			return "", nil, fmt.Errorf("record %d: intent.approval_digest and intent.decision_digest go together", want)
 		}
 		if hasApproval {
 			for _, f := range [][2]any{{"approval_digest", av}, {"decision_digest", dv}} {
 				sv, err := scalar(f[1], true)
 				if err != nil || !digestRE.MatchString(sv) {
-					return "", fmt.Errorf("record %d: intent.%s is not sha256:<64 lowercase hex>", want, f[0])
+					return "", nil, fmt.Errorf("record %d: intent.%s is not sha256:<64 lowercase hex>", want, f[0])
 				}
 				b.WriteString("intent." + f[0].(string) + "=" + sv + "\n")
 			}
@@ -427,10 +437,10 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 		if v, ok := walk(r, "signed_at"); ok {
 			sv, err := scalar(v, ok)
 			if err != nil {
-				return "", fmt.Errorf("record %d: signed_at: %v", want, err)
+				return "", nil, fmt.Errorf("record %d: signed_at: %v", want, err)
 			}
 			if !validSignedAt(sv) {
-				return "", fmt.Errorf("record %d: signed_at is not RFC 3339 in UTC", want)
+				return "", nil, fmt.Errorf("record %d: signed_at is not RFC 3339 in UTC", want)
 			}
 			b.WriteString("signed_at=" + sv + "\n")
 		}
@@ -440,37 +450,38 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 		qv, hasQuery := walk(r, "query_sha256")
 		hv, hasHeaders := walk(r, "response_headers_sha256")
 		if hasVersion != hasQuery {
-			return "", fmt.Errorf("record %d: record_version and query_sha256 are one form: both or neither", want)
+			return "", nil, fmt.Errorf("record %d: record_version and query_sha256 are one form: both or neither", want)
 		}
 		if hasVersion {
 			vs, err := scalar(rv, true)
 			if err != nil || (vs != "2" && vs != "3") {
-				return "", fmt.Errorf("record %d: record_version is not a record form this verifier reads", want)
+				return "", nil, fmt.Errorf("record %d: record_version is not a record form this verifier reads", want)
 			}
 			if hasHeaders != (vs == "3") {
-				return "", fmt.Errorf("record %d: response_headers_sha256 belongs to record_version 3 and only to it", want)
+				return "", nil, fmt.Errorf("record %d: response_headers_sha256 belongs to record_version 3 and only to it", want)
 			}
 			qs, err := scalar(qv, true)
 			if err != nil {
-				return "", fmt.Errorf("record %d: query_sha256: %v", want, err)
+				return "", nil, fmt.Errorf("record %d: query_sha256: %v", want, err)
 			}
 			if !digestRE.MatchString(qs) {
-				return "", fmt.Errorf("record %d: query_sha256 is not sha256:<64 lowercase hex>", want)
+				return "", nil, fmt.Errorf("record %d: query_sha256 is not sha256:<64 lowercase hex>", want)
 			}
 			b.WriteString("record_version=" + vs + "\nquery_sha256=" + qs + "\n")
 			if hasHeaders {
 				hs, err := scalar(hv, true)
 				if err != nil || !digestRE.MatchString(hs) {
-					return "", fmt.Errorf("record %d: response_headers_sha256 is not sha256:<64 lowercase hex>", want)
+					return "", nil, fmt.Errorf("record %d: response_headers_sha256 is not sha256:<64 lowercase hex>", want)
 				}
 				b.WriteString("response_headers_sha256=" + hs + "\n")
 			}
 		} else if hasHeaders {
-			return "", fmt.Errorf("record %d: response_headers_sha256 without a record_version", want)
+			return "", nil, fmt.Errorf("record %d: response_headers_sha256 without a record_version", want)
 		}
-		lines = append(lines, fmt.Sprintf("%d:%s", want, sha([]byte(b.String()))))
+		per[want] = sha([]byte(b.String()))
+		lines = append(lines, fmt.Sprintf("%d:%s", want, per[want]))
 	}
-	return sha([]byte(strings.Join(lines, "\n") + "\n")), nil
+	return sha([]byte(strings.Join(lines, "\n") + "\n")), per, nil
 }
 
 // Verify checks one artifact document and returns the VerificationResult. It never panics on hostile input: every
@@ -527,7 +538,10 @@ func Verify(doc []byte, opt Options) Result {
 			res.UnresolvedReferences = append(res.UnresolvedReferences, "host_interactions:"+r.digest)
 			continue
 		}
-		got, err := InteractionsDigest(recs)
+		got, per, err := interactionDigests(recs)
+		if err == nil && got == r.digest && len(recs) == r.count {
+			res.writeLinks = appendWriteLinks(res.writeLinks, r.digest, recs, per)
+		}
 		if err != nil {
 			fail("HOST_INTERACTIONS_INVALID: %v", err)
 		} else if got != r.digest {
@@ -671,7 +685,7 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), opt.RequireWriteEvidence)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), judgeLink(opt.WriteEvidence, res.writeLinks), opt.RequireWriteEvidence)
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }

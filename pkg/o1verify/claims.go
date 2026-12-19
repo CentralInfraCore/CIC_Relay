@@ -100,7 +100,7 @@ type Claim struct {
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome, requireEffective bool, write writeOutcome, requireWrite bool) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome, requireEffective bool, write, link writeOutcome, requireWrite bool) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -150,6 +150,18 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		writeClaim.Status, writeClaim.Reason = ClaimEstablished, ""
 	case write.reason == "":
 		writeClaim.Reason = ReasonNoWriteEvidence
+	}
+	// the link is judged on the same supplied packages; it is established only with the chain, which it reads
+	linkClaim := Claim{ID: ClaimWriteLink, Status: ClaimNotEstablished, Mandatory: requireWrite, Reason: link.reason, Basis: link.basis}
+	switch {
+	case !verified:
+		linkClaim.Reason, linkClaim.Basis = ReasonEvidenceNotVerified, nil
+	case link.supplied && link.reason == "" && writeClaim.Status == ClaimEstablished:
+		linkClaim.Status, linkClaim.Reason = ClaimEstablished, ""
+	case link.reason == "" && !link.supplied:
+		linkClaim.Reason = ReasonNoWriteEvidence
+	case link.reason == "":
+		linkClaim.Reason = writeClaim.Reason
 	}
 	admission := fromEvaluation(ClaimSchemaAdmission)
 	if admission.Status == ClaimEstablished && schemas.reason != "" {
@@ -202,6 +214,7 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		open(ClaimProviderAttestation, false, ReasonNeverClaimed),
 		open(ClaimIndependentTime, false, ReasonOwnerDecision),
 		writeClaim,
+		linkClaim,
 	}
 }
 

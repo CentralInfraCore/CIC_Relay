@@ -198,8 +198,14 @@ func VerifyDir(dir string, pol Policy) Result { return Verify(os.DirFS(dir), pol
 
 // Verify verifies the package in fsys under pol. It never panics on package content and never reads outside fsys.
 func Verify(fsys fs.FS, pol Policy) Result {
+	_, res := updateRun(fsys, pol)
+	return res
+}
+
+// updateRun verifies an update package and keeps the run, whose verified facts Facts reads.
+func updateRun(fsys fs.FS, pol Policy) (*run, Result) {
 	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: FormatID, required: required, proof: proofSteps}
-	return r.execute(updateSteps(r))
+	return r, r.execute(updateSteps(r))
 }
 
 // stepList is the ordered checks of one package kind.

@@ -119,8 +119,14 @@ func VerifyCreateDir(dir string, pol Policy) Result { return VerifyCreate(os.Dir
 
 // VerifyCreate verifies a create package in fsys under pol. It never panics on package content and never reads outside fsys.
 func VerifyCreate(fsys fs.FS, pol Policy) Result {
+	_, res := createRun(fsys, pol)
+	return res
+}
+
+// createRun verifies a create package and keeps the run, whose verified facts Facts reads.
+func createRun(fsys fs.FS, pol Policy) (*run, Result) {
 	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: CreateFormatID, required: createRequired, proof: createProof, creates: true}
-	return r.execute(stepList{
+	return r, r.execute(stepList{
 		{"manifest", r.stepManifest},
 		{"retention", r.stepRetention},
 		{"secrets", r.stepSecrets},
@@ -290,8 +296,14 @@ func VerifyResolutionDir(dir string, pol Policy) Result { return VerifyResolutio
 // VerifyResolution verifies a resolution package in fsys under pol. It never panics on package content and never reads
 // outside fsys.
 func VerifyResolution(fsys fs.FS, pol Policy) Result {
+	_, res := resolutionRun(fsys, pol)
+	return res
+}
+
+// resolutionRun verifies a resolution package and keeps the run, whose verified facts Facts reads.
+func resolutionRun(fsys fs.FS, pol Policy) (*run, Result) {
 	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: ResolutionFormatID, required: resolutionRequired, proof: resolutionProof, rdec: &approval.ResolutionDecision{}}
-	return r.execute(stepList{
+	return r, r.execute(stepList{
 		{"manifest", r.stepManifest},
 		{"retention", r.stepRetention},
 		{"secrets", r.stepSecrets},

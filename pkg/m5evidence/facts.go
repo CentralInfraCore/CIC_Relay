@@ -1,0 +1,81 @@
+package m5evidence
+
+import (
+	"io/fs"
+)
+
+// The kinds of package a verifier reads.
+const (
+	// KindUpdate is an update package.
+	KindUpdate = "update"
+	// KindCreate is a create package.
+	KindCreate = "create"
+	// KindResolution is a resolution package.
+	KindResolution = "resolution"
+)
+
+// LedgerFact is one entry of the ledger a verified package retained.
+type LedgerFact struct {
+	// Seq is the position of the entry in the ledger.
+	Seq uint64
+	// State is RESERVED, COMPLETED, UNCERTAIN, REFUSED or RESOLVED.
+	State string
+	// Approval and Decision are the digests the entry names; Target is the ledger target.
+	Approval, Decision, Target string
+	// Evidence is the evidence digest of a REFUSED entry (the digest of the host's interaction record) or of a RESOLVED one.
+	Evidence string
+}
+
+// Facts are what a verified package established, for a verifier that ties the package to a run. They are read from a package the
+// verifier accepted and from nothing else.
+type Facts struct {
+	// Kind is KindUpdate, KindCreate or KindResolution.
+	Kind string
+	// Approval and Decision are the digests of the Approval that authorised the write (for a resolution: the resolver's) and of its Decision.
+	Approval, Decision string
+	// Target is the ledger target of the write.
+	Target string
+	// RequestBodySHA256, Status, ETag and OpcRequestID are the write's request digest and the provider's answer (update and create only).
+	RequestBodySHA256  string
+	Status             int
+	ETag, OpcRequestID string
+	// Resolves names the uncertain write a resolution closed: its Approval and Decision digests.
+	ResolvesApproval, ResolvesDecision string
+	// Ledger is every entry of the retained ledger, in order.
+	Ledger []LedgerFact
+}
+
+// VerifyFacts verifies the package of the kind in fsys under pol and, when it is accepted, returns what it established. A refused
+// package has no facts.
+func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
+	var r *run
+	var res Result
+	switch kind {
+	case KindUpdate:
+		r, res = updateRun(fsys, pol)
+	case KindCreate:
+		r, res = createRun(fsys, pol)
+	case KindResolution:
+		r, res = resolutionRun(fsys, pol)
+	default:
+		return Result{Code: ReasonEvidenceMalformed, Detail: "unknown package kind " + kind}, nil
+	}
+	if !res.Accepted {
+		return res, nil
+	}
+	f := &Facts{Kind: kind, Approval: r.apRef.ApprovalDigest, Decision: r.apRef.DecisionDigest, Target: r.apRef.Target}
+	if kind == KindResolution {
+		f.ResolvesApproval, f.ResolvesDecision = r.rdec.UncertainApprovalDigest, r.rdec.UncertainDecisionDigest
+	} else {
+		f.RequestBodySHA256, _ = r.record["request_body_sha256"].(string)
+		f.Status, f.ETag, f.OpcRequestID = r.execStatus, r.execETag, r.execOPC
+	}
+	entries, rf := r.ledgerBase()
+	if rf != nil { // an accepted package passed this check
+		return Result{Code: rf.code, Detail: rf.detail}, nil
+	}
+	for _, e := range entries {
+		f.Ledger = append(f.Ledger, LedgerFact{Seq: e.seq, State: e.state, Approval: e.approval, Decision: e.decision, Target: e.target, Evidence: e.evidence})
+	}
+	return res, f
+}

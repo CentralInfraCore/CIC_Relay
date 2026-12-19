@@ -66,7 +66,7 @@ func TestTheWriteEvidenceClaim(t *testing.T) {
 		return Claim{}
 	}
 	mk := func(w writeOutcome, require bool) Claim {
-		return find(claims(VerdictVerified, []int{1}, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, w, require))
+		return find(claims(VerdictVerified, []int{1}, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, w, w, require))
 	}
 	c := mk(writeOutcome{reason: ReasonNoWriteEvidence}, false)
 	assert.Equal(t, ClaimNotEstablished, c.Status)
@@ -74,7 +74,7 @@ func TestTheWriteEvidenceClaim(t *testing.T) {
 	assert.Equal(t, ReasonNoWriteEvidence, c.Reason)
 	c = mk(writeOutcome{reason: ReasonNoWriteEvidence}, true)
 	assert.True(t, c.Mandatory, "required: no package is an open mandatory claim")
-	c = find(claims(VerdictNotVerified, []int{1}, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{supplied: true, basis: []string{"write_package=create"}}, true))
+	c = find(claims(VerdictNotVerified, []int{1}, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{supplied: true, basis: []string{"write_package=create"}}, writeOutcome{supplied: true, basis: []string{"write_package=create"}}, true))
 	assert.Equal(t, ClaimNotEstablished, c.Status, "nothing is established from evidence that is not verified")
 	assert.Equal(t, ReasonEvidenceNotVerified, c.Reason)
 	assert.Empty(t, c.Basis)
@@ -83,7 +83,7 @@ func TestTheWriteEvidenceClaim(t *testing.T) {
 	assert.True(t, c.Mandatory)
 	assert.Empty(t, c.Reason)
 	assert.Equal(t, []string{"write_package=create"}, c.Basis)
-	require.Equal(t, ClaimWriteEvidence, claims(VerdictVerified, nil, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, false)[len(claims(VerdictVerified, nil, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, false))-1].ID, "the claim is last: the earlier rows keep their places")
+	require.Equal(t, ClaimWriteEvidence, claims(VerdictVerified, nil, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, writeOutcome{}, false)[len(claims(VerdictVerified, nil, observationOrigin{}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, writeOutcome{}, false))-2].ID, "the claim is second last: the earlier rows keep their places")
 }
 
 func TestTheWriteEvidenceReachesTheResultOfAVerifiedRun(t *testing.T) {
@@ -95,7 +95,7 @@ func TestTheWriteEvidenceReachesTheResultOfAVerifiedRun(t *testing.T) {
 		o.Persistence, o.Attestations, o.PolicyDigest, o.PersistenceRequired = persisted(chain), fakeAtt{}, "sha256:"+strings.Repeat("11", 32), true
 		o.WriteEvidence, o.RequireWriteEvidence = pkgs, mandatory
 		r := Verify(doc, o)
-		c := r.Claims[len(r.Claims)-1]
+		c := r.Claims[len(r.Claims)-2]
 		require.Equal(t, ClaimWriteEvidence, c.ID)
 		return c
 	}

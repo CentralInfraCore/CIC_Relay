@@ -134,7 +134,7 @@ func TestTheEffectiveClaim(t *testing.T) {
 		return Claim{}
 	}
 	bound := func(e effectiveOutcome) []Claim {
-		return claims(VerdictVerified, []int{1}, observationOrigin{basis: []string{"b"}, effective: e}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, false)
+		return claims(VerdictVerified, []int{1}, observationOrigin{basis: []string{"b"}, effective: e}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, writeOutcome{}, false)
 	}
 	open := find(bound(effectiveOutcome{}))
 	assert.Equal(t, ClaimNotEstablished, open.Status)
@@ -147,12 +147,12 @@ func TestTheEffectiveClaim(t *testing.T) {
 	assert.Equal(t, ClaimNotEstablished, bad.Status)
 	assert.Equal(t, ReasonEffectiveConfigMismatch, bad.Reason)
 	// an observation that is not bound has no effective configuration to judge
-	unbound := find(claims(VerdictVerified, []int{1}, observationOrigin{reason: ReasonStateMismatch, effective: effectiveOutcome{checked: true}}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, false))
+	unbound := find(claims(VerdictVerified, []int{1}, observationOrigin{reason: ReasonStateMismatch, effective: effectiveOutcome{checked: true}}, inputComposition{}, schemaAdmission{}, materialOutcome{}, false, writeOutcome{}, writeOutcome{}, false))
 	assert.Equal(t, ClaimNotEstablished, unbound.Status)
 	assert.Equal(t, ReasonNoCheck, unbound.Reason)
 	// required: not checked, mismatched and not-bound are mandatory claims that are open; an established one is mandatory too
 	req := func(o observationOrigin) Claim {
-		for _, c := range claims(VerdictVerified, []int{1}, o, inputComposition{}, schemaAdmission{}, materialOutcome{}, true, writeOutcome{}, false) {
+		for _, c := range claims(VerdictVerified, []int{1}, o, inputComposition{}, schemaAdmission{}, materialOutcome{}, true, writeOutcome{}, writeOutcome{}, false) {
 			if c.ID == ClaimEffectiveConfig {
 				return c
 			}
