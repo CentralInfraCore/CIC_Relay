@@ -19,7 +19,11 @@ import (
 // writer made of it, as files, with the authority of the read.
 func (d *deleteWorld) adoptionFiles(items string, mut func(map[string]any)) map[string][]byte {
 	t := d.t
-	ev := d.read(items, delSeqReq-1)
+	seq := delSeqReq - 1
+	if d.readSeq != 0 {
+		seq = d.readSeq
+	}
+	ev := d.read(items, seq)
 	d.adoptOn(e2eName, delRes, ev, mut)
 	rd, err := resolutionjudge.ReadInteractionDigest(ev)
 	require.NoError(t, err)
@@ -235,4 +239,25 @@ func TestAnAdoptionPackageIsRefusedWhereItDeparts(t *testing.T) {
 	files := copyFiles(good)
 	rechainEntries(t, files, func(string, map[string]any) {})
 	assert.True(t, m5evidence.VerifyAdoption(mapFS(files), d.policy()).Accepted, "a ledger rewritten to the same content is the same ledger")
+}
+
+// The name and the object are free again once the delete that names the adoption is released: a new adoption of the same object under a new
+// Approval has a package that verifies, with the earlier adoption, the delete and its release in the same ledger. The verifier's mirror of the
+// ledger must free the binding on the release, or it would refuse a ledger the controller's own ledger keeps.
+func TestAnAdoptionAfterTheReleaseOfAnEarlierOneIsVerified(t *testing.T) {
+	d := newDeleteWorld(t)
+	d.adoptRun = true
+	first, r := d.good()
+	require.True(t, m5evidence.VerifyDelete(mapFS(first), d.policy()).Accepted)
+	assert.NotEmpty(t, r.out.Record.ApprovalDigest)
+	d.readSeq = delSeqReq - 2
+	second := d.adoptionFiles(adoptedItem, nil)
+	res, f := m5evidence.VerifyFacts(m5evidence.KindAdoption, mapFS(second), d.policy())
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	states := map[string]int{}
+	for _, e := range f.Ledger {
+		states[e.State]++
+	}
+	assert.Equal(t, 2, states["ADOPTED"], "both adoptions are in the ledger")
+	assert.Equal(t, 1, states["RELEASED"])
 }

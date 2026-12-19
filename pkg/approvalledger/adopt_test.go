@@ -85,6 +85,11 @@ func TestNothingRunningOrUnresolvedCanBeAdopted(t *testing.T) {
 	wantCode(t, l.MarkUncertain(cr, "lost"), "")
 	wantCode(t, l.Adopt(mkref("a4", "adopt|4"), Adoption{Object: "obj|ocid3", Logical: "create|n2", EvidenceDigest: dg("ev")}), approvalid.CodeTargetUncertain)
 	wantCode(t, l.Adopt(mkref("a5", "adopt|5"), Adoption{Object: "obj|ocid5", Logical: "create|n5", EvidenceDigest: dg("ev")}), "") // an unrelated binding is free
+	// a create that completed occupies its logical target: the CIC-made object and the adopted one share one occupation model
+	made := mkref("made", "create|n9")
+	wantCode(t, l.ReserveCreate(ctx, made), "")
+	wantCode(t, l.Complete(made, 201, "e", "o"), "")
+	wantCode(t, l.Adopt(mkref("a9", "adopt|9"), Adoption{Object: "obj|ocid9", Logical: "create|n9", EvidenceDigest: dg("ev")}), approvalid.CodeTargetOccupied)
 	// an accepted update whose effect is not closed holds its object: it is not adopted until the closing
 	up := mkref("up", "update|ocid7")
 	wantCode(t, l.ReserveObject(ctx, up, "obj|ocid7"), "")

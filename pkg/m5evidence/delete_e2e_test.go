@@ -62,6 +62,8 @@ type deleteWorld struct {
 	// adoptRun makes the object an adopted one: no create, an authorised adoption instead.
 	adoptRun bool
 	adopted  *adoptKept
+	// readSeq is the position of the adoption read in the host's log when not the default.
+	readSeq int
 }
 
 func newDeleteWorld(t *testing.T) *deleteWorld {

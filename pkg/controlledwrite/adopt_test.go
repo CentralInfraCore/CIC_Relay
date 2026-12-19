@@ -160,3 +160,15 @@ func TestAnAdoptionSaysNothingOfTheObjectsState(t *testing.T) {
 	require.NotNil(t, ref)
 	_ = context.Background
 }
+
+// A logical name that a CIC create occupies is not adopted, and one an adoption occupies is not created: one occupation model for both.
+func TestACreatedNameIsNotAdoptedAndAnAdoptedNameIsNotCreated(t *testing.T) {
+	a := newAdoptWorld(t)
+	out := a.mustCreate(a.markedInput("vcn-made", "1", nil))
+	require.True(t, out.Succeeded(), "%+v", out)
+	a.sent = nil
+	a.refusedAdopt(a.adoptInput("vcn-made", "thing-7", "m", []byte("read"), nil), approvalid.CodeTargetOccupied)
+	_, err := a.c.Adopt(a.adoptInput("vcn-taken", "thing-6", "t", []byte("read"), nil))
+	require.NoError(t, err)
+	a.refusedCreate(a.markedInput("vcn-taken", "2", nil), approvalid.CodeTargetOccupied)
+}
