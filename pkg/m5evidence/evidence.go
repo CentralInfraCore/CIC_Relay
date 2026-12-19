@@ -230,7 +230,12 @@ type run struct {
 	rdec *approval.ResolutionDecision
 	// ddec and cldec are the DeleteDecision and the closing of a delete package, clRef the closing's verified reference; reqRec is the
 	// host's record of the delete request and reqDigest its digest.
-	ddec      *approval.DeleteDecision
+	ddec *approval.DeleteDecision
+	// resolved says that the delete package is of an UNCERTAIN delete the provider's acceptance of which was resolved by evidence of its
+	// request; delResDec and delResRef are that resolution's Decision and verified reference.
+	resolved  bool
+	delResDec *approval.ResolutionDecision
+	delResRef approvalid.Ref
 	cldec     *approval.AbsenceCloseDecision
 	clRef     approvalid.Ref
 	reqRec    hostsign.Record

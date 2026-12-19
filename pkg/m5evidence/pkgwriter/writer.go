@@ -24,6 +24,7 @@ import (
 
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/resolutionjudge"
 )
@@ -99,6 +100,17 @@ type Delete struct {
 	// Close is the closing that released the logical target and ClosedAt the instant its Approval was judged at.
 	Close    controlledwrite.CloseInput
 	ClosedAt time.Time
+	// Resolution is set when the delete was UNCERTAIN and the provider's acceptance was established by a resolution on the host's record
+	// of the request; the outcome is then the controller's UNCERTAIN one and the package rests on this resolution instead of an answer.
+	Resolution *DeleteResolution
+}
+
+// DeleteResolution is the resolution of an UNCERTAIN delete as the package retains it.
+type DeleteResolution struct {
+	// Decision and Approval are the ResolutionDecision and its Approval; Evidence is the evidence of the request the Decision names.
+	Decision, Approval, Evidence []byte
+	// ResolvedAt is the instant the resolution's Approval was judged at.
+	ResolvedAt time.Time
 }
 
 // Error codes of a refusal to write a package.
@@ -283,10 +295,23 @@ func WriteCreate(dir string, out *controlledwrite.Outcome, c Create, m Material,
 
 // WriteDelete writes the package of a delete the provider accepted and whose absence was closed, to dir (which must not exist).
 func WriteDelete(dir string, out *controlledwrite.Outcome, d Delete, m Material, verify Verifier) error {
-	if out == nil || out.State != controlledwrite.StateRequested {
+	resolved := d.Resolution != nil
+	if out == nil || (resolved && out.State != controlledwrite.StateUncertain) || (!resolved && out.State != controlledwrite.StateRequested) {
 		return ErrNotRequested
 	}
 	rec := out.Record
+	if resolved {
+		// the controller never saw the answer: the host's own record of the request is what carries it
+		var hr hostsign.Record
+		if err := json.Unmarshal(d.RequestRecord, &hr); err != nil {
+			return err
+		}
+		dg, err := hostsign.RecordDigest(hr)
+		if err != nil {
+			return err
+		}
+		rec.InteractionDigest = dg
+	}
 	if rec.InteractionDigest == "" {
 		return ErrNoInteraction
 	}
@@ -317,18 +342,49 @@ func WriteDelete(dir string, out *controlledwrite.Outcome, d Delete, m Material,
 	files := map[string][]byte{"decision.json": d.Input.DecisionRaw, "approval.json": d.Input.ApprovalRaw, "observe1.json": observe1, "contract.json": d.Contract,
 		"request_record.json": d.RequestRecord, "absence.bin": d.Absence, "read_authz.json": d.ReadAuthz,
 		"close_decision.json": d.Close.DecisionRaw, "close_approval.json": d.Close.ApprovalRaw}
-	if files["execute_result.json"], err = executeResult(rec); err != nil {
-		return err
+	if !resolved {
+		if files["execute_result.json"], err = executeResult(rec); err != nil {
+			return err
+		}
 	}
 	rev, err := revokesDigest(m.Revoked)
 	if err != nil {
 		return err
 	}
-	if files["record.json"], err = js(map[string]any{"kind": "CICM5DeleteRecordV0", "approval_digest": rec.ApprovalDigest, "decision_digest": rec.DecisionDigest,
+	recMap := map[string]any{"kind": "CICM5DeleteRecordV0", "approval_digest": rec.ApprovalDigest, "decision_digest": rec.DecisionDigest,
 		"authorized_at": timeText(m.AuthorizedAt), "bundle_version": rec.BundleVersion, "bundle_digest": rec.BundleDigest, "revokes_digest": rev,
 		"member_contract_digest": rec.MemberContractDigest, "method": rec.Method, "path": rec.Path, "if_match": rec.IfMatch, "scope_id": dec.ScopeID,
 		"logical_target": dec.LogicalTarget, "resource_id": dec.Target.ResourceID, "signed_at": timeText(m.SignedAt), "interaction_digest": rec.InteractionDigest,
-		"close_approval_digest": closeApproval, "close_decision_digest": closeDecision, "closed_at": timeText(d.ClosedAt), "evidence_digest": hexSum(d.Absence)}); err != nil {
+		"close_approval_digest": closeApproval, "close_decision_digest": closeDecision, "closed_at": timeText(d.ClosedAt), "evidence_digest": hexSum(d.Absence)}
+	steps := [][2]string{{"observe1", "observe1.json"}, {"decision", "decision.json"}, {"approval", "approval.json"},
+		{"request_record", "request_record.json"}, {"record", "record.json"}, {"execute", "execute_result.json"}, {"absence", "absence.bin"},
+		{"read_authz", "read_authz.json"}, {"close_decision", "close_decision.json"}, {"close_approval", "close_approval.json"}}
+	if resolved {
+		rp, err := approval.ParseApproval(d.Resolution.Approval)
+		if err != nil {
+			return err
+		}
+		rpd, err := rp.Payload.Digest()
+		if err != nil {
+			return err
+		}
+		rd, err := approval.ParseResolutionDecision(d.Resolution.Decision)
+		if err != nil {
+			return err
+		}
+		rdd, err := rd.Digest()
+		if err != nil {
+			return err
+		}
+		files["resolution_decision.json"], files["resolution_approval.json"], files["resolution_evidence.json"] = d.Resolution.Decision, d.Resolution.Approval, d.Resolution.Evidence
+		recMap["resolution_approval_digest"], recMap["resolution_decision_digest"], recMap["resolution_evidence_digest"] = rpd, rdd, hexSum(d.Resolution.Evidence)
+		recMap["resolved_at"] = timeText(d.Resolution.ResolvedAt)
+		steps = [][2]string{{"observe1", "observe1.json"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"request_record", "request_record.json"},
+			{"record", "record.json"}, {"resolution_decision", "resolution_decision.json"}, {"resolution_approval", "resolution_approval.json"},
+			{"resolution_evidence", "resolution_evidence.json"}, {"absence", "absence.bin"}, {"read_authz", "read_authz.json"},
+			{"close_decision", "close_decision.json"}, {"close_approval", "close_approval.json"}}
+	}
+	if files["record.json"], err = js(recMap); err != nil {
 		return err
 	}
 	if files["manifest.json"], err = js(map[string]any{"format": m5evidence.DeleteFormatID}); err != nil {
@@ -337,9 +393,7 @@ func WriteDelete(dir string, out *controlledwrite.Outcome, d Delete, m Material,
 	if err := common(files, m); err != nil {
 		return err
 	}
-	if files["proof.json"], err = prove(files, [][2]string{{"observe1", "observe1.json"}, {"decision", "decision.json"}, {"approval", "approval.json"},
-		{"request_record", "request_record.json"}, {"record", "record.json"}, {"execute", "execute_result.json"}, {"absence", "absence.bin"},
-		{"read_authz", "read_authz.json"}, {"close_decision", "close_decision.json"}, {"close_approval", "close_approval.json"}}); err != nil {
+	if files["proof.json"], err = prove(files, steps); err != nil {
 		return err
 	}
 	return publish(dir, files, verify)

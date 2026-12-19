@@ -274,14 +274,18 @@ func (c *Controller) Resolve(in ResolveInput) error {
 	if !c.pinnedTarget(dec.Target) {
 		return denyf(StageBinding, CodeResolutionTargetMismatch, "the target %q is not one the operator pinned", dec.Target)
 	}
-	if c.cfg.Judge == nil {
+	judge := c.cfg.Judge
+	if c.isDeleteTarget(dec.Target) {
+		judge = c.cfg.DeleteJudge
+	}
+	if judge == nil {
 		return denyf(StageResolution, CodeEvidenceUnavailable, "the controller has no judge for resolution evidence")
 	}
 	sum := sha256.Sum256(in.Evidence)
 	if got := "sha256:" + hex.EncodeToString(sum[:]); got != dec.EvidenceDigest {
 		return denyf(StageResolution, CodeEvidenceMismatch, "the Decision names evidence %s, the evidence presented is %s", dec.EvidenceDigest, got)
 	}
-	if err := c.cfg.Judge.Judge(dec, in.Evidence); err != nil {
+	if err := judge.Judge(dec, in.Evidence); err != nil {
 		return denyf(StageResolution, CodeEvidenceRejected, "%v", err)
 	}
 	uncertain := approvalid.Ref{ApprovalDigest: dec.UncertainApprovalDigest, DecisionDigest: dec.UncertainDecisionDigest, Target: dec.Target}
@@ -306,6 +310,15 @@ func (c *Controller) pinnedTarget(target string) bool {
 		if strings.HasPrefix(target, fmt.Sprintf("%s|create@%s/", ct.Operation, s)) {
 			return true
 		}
+		if dt := c.cfg.DeleteTarget; dt != nil && strings.HasPrefix(target, fmt.Sprintf("%s|delete@%s/", dt.Operation, s)) {
+			return true
+		}
 	}
 	return false
+}
+
+// isDeleteTarget reports whether target is the ledger target of a delete of the pinned delete operation.
+func (c *Controller) isDeleteTarget(target string) bool {
+	dt := c.cfg.DeleteTarget
+	return dt != nil && strings.HasPrefix(target, dt.Operation+"|delete@")
 }

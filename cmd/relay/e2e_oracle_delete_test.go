@@ -21,6 +21,7 @@ import (
 	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/realizationrel"
+	"centralrelay/pkg/resolutionjudge"
 )
 
 // These tests run the delete of a VCN the whole way: the real WASM module's proposal through the cabinet, the controller, the ledger,
@@ -353,4 +354,153 @@ func TestADeleteIsNotTakenOnTheCallersRequestOrWithoutATarget(t *testing.T) {
 	code, body = e.deleteVCN(d, e.deleteInput(t, vcnEtagBefore))
 	assert.Equal(t, http.StatusUnprocessableEntity, code, "%v", body)
 	assert.Equal(t, "DELETE_NOT_CONFIGURED", errCode(body))
+}
+
+// resolveDeleteBody builds the resolution of the UNCERTAIN delete d with the outcome, on the evidence document made of rec.
+func (e *engineFlow) resolveDeleteBody(t *testing.T, d deleteDocs, outcome string, rec hostsign.Record, tag string) map[string]any {
+	t.Helper()
+	ev, err := resolutionjudge.AssembleDeleteRequest(rec)
+	require.NoError(t, err)
+	pd, err := approval.ParseDeleteDecision(d.decision)
+	require.NoError(t, err)
+	ddig, err := pd.Digest()
+	require.NoError(t, err)
+	raw := synthetic.Bytes(t, map[string]any{"kind": approval.KindResolutionDecision, "uncertain_approval_digest": d.approvalDigest, "uncertain_decision_digest": ddig,
+		"target": pd.TargetString(), "outcome": outcome, "evidence_digest": "sha256:" + sha(ev),
+		"not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": e.w.Current.Version})
+	rd, err := approval.ParseResolutionDecision(raw)
+	require.NoError(t, err)
+	rdd, err := rd.Digest()
+	require.NoError(t, err)
+	e.sc.ApprovalNonce = "nonce-vcn-resolve-" + tag + "-0123456789"
+	return map[string]any{"decision": json.RawMessage(raw), "approval": json.RawMessage(e.sc.ApprovalFor(rdd, e.w.Approver, e.w.Approver.ID)),
+		"evidence_base64": base64.StdEncoding.EncodeToString(ev)}
+}
+
+// uncertainDeleteOf makes a delete the provider answered with the status and the controller took as UNCERTAIN, and returns the host's
+// record of its request.
+func (e *engineFlow) uncertainDeleteOf(t *testing.T, status int) (deleteDocs, hostsign.Record, string) {
+	t.Helper()
+	marker := e.created(t)
+	e.d.writeStatus = status
+	d := e.deleteDocuments(t, marker, nil)
+	code, body := e.deleteVCN(d, e.deleteInput(t, vcnEtagBefore))
+	require.Equal(t, http.StatusAccepted, code, "%v", body)
+	require.Equal(t, "UNCERTAIN", body["state"])
+	recs := engineRecords(t)
+	return d, recs[len(recs)-1], marker
+}
+
+// With no answer the host's record shows, nothing is decided: a request the provider answered 503 is neither accepted nor refused, and
+// the absence of the object is no evidence of what the request did. The delete stays blocked, no absence is observed for it and no
+// closing releases the name.
+func TestAnUncertainDeleteTheRecordDoesNotDecideStaysBlocked(t *testing.T) {
+	e := newEngineDeleteFlow(t)
+	d, rec, marker := e.uncertainDeleteOf(t, 503)
+	require.NotNil(t, rec.Status)
+	require.Equal(t, 503, *rec.Status)
+	for i, outcome := range []string{"EFFECTED", "NOT_EFFECTED"} {
+		code, out := e.post("/v1/controlled-write/resolve", e.resolveDeleteBody(t, d, outcome, rec, string(rune('a'+i))))
+		assert.NotEqual(t, http.StatusOK, code, "%v", out)
+		assert.Equal(t, "RESOLUTION_EVIDENCE_REJECTED", errCode(out), "%v", out)
+	}
+	// a listing that shows the object gone is not what the Decision rests on: the judge reads no listing at all
+	e.d.list = vcnListing("TERMINATED")
+	code, out := e.absence(d.approvalDigest)
+	assert.Equal(t, http.StatusConflict, code, "%v", out)
+	assert.Equal(t, "DELETE_NOT_REQUESTED", errCode(out))
+	st, _ := controlledWriteLedger.State(d.approvalDigest)
+	assert.Equal(t, approvalledger.StateUncertain, st)
+	sent := len(e.d.seen)
+	d2 := e.deleteDocuments(t, marker, nil)
+	code, _ = e.deleteVCN(d2, e.deleteInput(t, vcnEtagBefore))
+	assert.NotEqual(t, http.StatusOK, code)
+	assert.Len(t, e.d.seen, sent, "nothing more was sent")
+}
+
+// A restart loses the engine's log: no record of the request is the host's own any more, so no resolution is accepted and the delete
+// stays blocked until the host can show what became of the request.
+func TestAnUncertainDeleteAfterARestartHasNoRecordToRestOn(t *testing.T) {
+	e := newEngineDeleteFlow(t)
+	d, rec, _ := e.uncertainDeleteOf(t, 503)
+	e.restart(t)
+	// the same record, presented as evidence, is not the host's own after the restart
+	rec2 := rec
+	st := 202
+	rec2.Status = &st
+	code, out := e.post("/v1/controlled-write/resolve", e.resolveDeleteBody(t, d, "EFFECTED", rec2, "r"))
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	st2, _ := controlledWriteLedger.State(d.approvalDigest)
+	assert.Equal(t, approvalledger.StateUncertain, st2)
+}
+
+// The Resolution mechanism resolves an UNCERTAIN delete the host's record of the request shows the provider accepted. That is one
+// statement; the object's absence and the release of the name are two more, each by its own evidence and Approval, and the package of
+// the three verifies offline. (The host's log is stood in for: the doer answered 503, the record the log hands out says 202.)
+func TestAnUncertainDeleteResolvedAsAcceptedIsClosedAndVerified(t *testing.T) {
+	e := newEngineDeleteFlow(t)
+	d, rec, _ := e.uncertainDeleteOf(t, 503)
+	acc := rec
+	st := 202
+	acc.Status = &st
+	accDigest, err := hostsign.RecordDigest(acc)
+	require.NoError(t, err)
+	hostWriteRecord = func(digest string) (hostsign.Record, bool) {
+		if digest == accDigest {
+			return acc, true
+		}
+		return hostsign.Record{}, false
+	}
+	t.Cleanup(func() {
+		hostWriteRecord = func(digest string) (hostsign.Record, bool) { return hostsign.Record{}, false }
+	})
+	// the evidence of another request, and the record of this one with another outcome stated, resolve nothing
+	other := acc
+	other.Intent.ResourceID = "ocid1.vcn.other"
+	code, out := e.post("/v1/controlled-write/resolve", e.resolveDeleteBody(t, d, "EFFECTED", other, "o"))
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	code, out = e.post("/v1/controlled-write/resolve", e.resolveDeleteBody(t, d, "NOT_EFFECTED", acc, "n"))
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	stl, _ := controlledWriteLedger.State(d.approvalDigest)
+	require.Equal(t, approvalledger.StateUncertain, stl)
+	// before the resolution there is no absence to observe
+	code, out = e.absence(d.approvalDigest)
+	assert.Equal(t, http.StatusConflict, code, "%v", out)
+
+	code, out = e.post("/v1/controlled-write/resolve", e.resolveDeleteBody(t, d, "EFFECTED", acc, "e"))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	assert.Equal(t, true, out["resolved"])
+	assert.Nil(t, out["resolution_record_error"])
+	stl, _ = controlledWriteLedger.State(d.approvalDigest)
+	assert.Equal(t, approvalledger.StateResolved, stl)
+	// accepted is not gone: the name is held, and the object still blocks every operation
+	e.documents()
+	code, _ = e.create(t, e.moduleInput(t, e.approval))
+	assert.NotEqual(t, http.StatusOK, code)
+	// a closing on a listing that still shows it, and then on the host's own read of its absence
+	e.d.list = vcnListing("AVAILABLE")
+	code, o1 := e.absence(d.approvalDigest)
+	require.Equal(t, http.StatusOK, code, "%v", o1)
+	assert.Equal(t, "PRESENT", o1["class"])
+	ev1, err := base64.StdEncoding.DecodeString(o1["evidence_base64"].(string))
+	require.NoError(t, err)
+	code, out = e.post("/v1/controlled-write/close", e.closing(t, d, ev1, o1["evidence_base64"].(string), nil))
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	e.d.list = vcnListing("TERMINATED")
+	code, o3 := e.absence(d.approvalDigest)
+	require.Equal(t, http.StatusOK, code, "%v", o3)
+	assert.Equal(t, "ABSENT_CONFIRMED", o3["class"])
+	ev, err := base64.StdEncoding.DecodeString(o3["evidence_base64"].(string))
+	require.NoError(t, err)
+	code, out = e.post("/v1/controlled-write/close", e.closing(t, d, ev, o3["evidence_base64"].(string), nil))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	pkg := out["package"].(map[string]any)
+	require.Equal(t, true, pkg["written"], "%v", pkg)
+	res, facts := m5evidence.VerifyFacts(m5evidence.KindDelete, os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.Contains(t, res.Checks, "resolution")
+	assert.NotEmpty(t, facts.ResolveApproval)
+	assert.NotEqual(t, facts.ResolveApproval, facts.ReleaseApproval)
+	stl, _ = controlledWriteLedger.State(d.approvalDigest)
+	assert.Equal(t, approvalledger.StateReleased, stl)
 }

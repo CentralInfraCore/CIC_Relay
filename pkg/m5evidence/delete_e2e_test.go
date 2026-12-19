@@ -7,6 +7,7 @@ package m5evidence_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -52,7 +53,12 @@ type deleteWorld struct {
 	approvalOf    string
 	// mutRecord and mutClose let a test make the host's record of the request, or the closing Decision, depart from the rules.
 	mutRecord func(*hostsign.Record)
-	mutClose  func(map[string]any)
+	// uncertain makes the provider's answer never reach the controller: the delete is UNCERTAIN and is resolved on the host's record of
+	// the request; resolveMut changes the ResolutionDecision, and evidenceOf the evidence it names.
+	uncertain  bool
+	resolveMut func(map[string]any)
+	evidenceOf func([]byte) []byte
+	mutClose   func(map[string]any)
 }
 
 func newDeleteWorld(t *testing.T) *deleteWorld {
@@ -88,6 +94,8 @@ func (d *deleteWorld) rebuild() {
 		aj = laxAbsence{}
 	}
 	c, err := controlledwrite.New(controlledwrite.Config{Contract: d.a, Ledger: d.led, Target: d.sc.Target, CreateTarget: &ct, DeleteTarget: &dt, AbsenceJudge: aj,
+		DeleteJudge: resolutionjudge.DeleteRequestJudge{Operation: d.pins.Operation, PathTemplate: d.pins.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder, BindingDigest: d.pins.BindingDigest,
+			Known: func(x string) bool { return d.known[x] }},
 		Judge: d.judge, Sender: d.snd, View: d.w.View, Now: func() time.Time { return d.w.Now }})
 	require.NoError(t, err)
 	d.c = c
@@ -179,13 +187,22 @@ func (d *deleteWorld) run(items []string, seqs []int, closeIt bool, mut func(dec
 	require.NoError(t, err)
 	d.known[d.requestDigest], d.seq[d.requestDigest] = true, delSeqReq
 	d.snd.answer = func() (controlledwrite.SendResult, error) {
+		if d.uncertain {
+			return controlledwrite.SendResult{}, errors.New("connection reset")
+		}
 		return controlledwrite.SendResult{InteractionDigest: d.requestDigest, Date: "Sat, 12 Dec 2026 10:31:00 GMT", Status: 202, OpcRequestID: "opc-d"}, nil
 	}
 	d.rebuild()
 	out, _, err := d.c.ExecuteDelete(context.Background(), controlledwrite.DeleteInput{DecisionRaw: decRaw, ApprovalRaw: apRaw, ObservedRaw: obsRaw,
 		Module: controlledwrite.ModuleRequest{Method: "DELETE", Path: "/synthetic/things/" + delRes, Headers: map[string]string{"if-match": "etag-del"}}})
 	require.NoError(t, err)
-	require.Equal(t, controlledwrite.StateRequested, out.State)
+	var resolution *pkgwriter.DeleteResolution
+	if d.uncertain {
+		require.Equal(t, controlledwrite.StateUncertain, out.State)
+		resolution = d.resolve(out, rec)
+	} else {
+		require.Equal(t, controlledwrite.StateRequested, out.State)
+	}
 
 	var reads [][]byte
 	grants := map[string]any{}
@@ -214,9 +231,36 @@ func (d *deleteWorld) run(items []string, seqs []int, closeIt bool, mut func(dec
 	if closeIt {
 		require.NoError(t, d.c.Close(cl))
 	}
-	return &deleted{out: out, close: cl, reqRaw: reqRaw, closed: closeIt, closeAt: d.w.Now,
+	r := &deleted{out: out, close: cl, reqRaw: reqRaw, closed: closeIt, closeAt: d.w.Now,
 		del: pkgwriter.Delete{Input: controlledwrite.DeleteInput{DecisionRaw: decRaw, ApprovalRaw: apRaw, ObservedRaw: obsRaw}, Contract: d.raw, RequestRecord: reqRaw,
-			Absence: absence, ReadAuthz: synthetic.Bytes(t, grants), Close: cl, ClosedAt: d.w.Now}}
+			Absence: absence, ReadAuthz: synthetic.Bytes(t, grants), Close: cl, ClosedAt: d.w.Now, Resolution: resolution}}
+	return r
+}
+
+// resolve resolves the UNCERTAIN delete as accepted, on the host's record of the request, through the controller's Resolution mechanism.
+func (d *deleteWorld) resolve(out *controlledwrite.Outcome, rec hostsign.Record) *pkgwriter.DeleteResolution {
+	t := d.t
+	ev, err := resolutionjudge.AssembleDeleteRequest(rec)
+	require.NoError(t, err)
+	named := ev
+	if d.evidenceOf != nil {
+		ev = d.evidenceOf(ev)
+	}
+	rd := map[string]any{"kind": approval.KindResolutionDecision, "uncertain_approval_digest": out.Record.ApprovalDigest, "uncertain_decision_digest": out.Record.DecisionDigest,
+		"target": delOp + "|delete@" + e2eScope + "/" + e2eName + "/" + delRes, "outcome": "EFFECTED", "evidence_digest": hexOf(named),
+		"not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": d.w.Current.Version}
+	if d.resolveMut != nil {
+		d.resolveMut(rd)
+	}
+	raw := synthetic.Bytes(t, rd)
+	pd, err := approval.ParseResolutionDecision(raw)
+	require.NoError(t, err)
+	dg, err := pd.Digest()
+	require.NoError(t, err)
+	d.sc.ApprovalNonce = "nonce-resolve-0123456789"
+	apRaw := d.sc.ApprovalFor(dg, d.w.Approver, d.w.Approver.ID)
+	require.NoError(t, d.c.Resolve(controlledwrite.ResolveInput{DecisionRaw: raw, ApprovalRaw: apRaw, Evidence: named}))
+	return &pkgwriter.DeleteResolution{Decision: raw, Approval: apRaw, Evidence: ev, ResolvedAt: d.w.Now}
 }
 
 // files writes the package of a run and reads it back as files.
@@ -592,7 +636,7 @@ func TestTheLedgerIsHeldToTheDelete(t *testing.T) {
 // lastCheckAfter names the check that refused: the one after the last that passed.
 func lastCheckAfter(r m5evidence.Result) string {
 	names := []string{"manifest", "retention", "secrets", "record", "approval-chain", "revocation-monotone", "digests", "delete-gates", "record-claims", "request",
-		"execution", "closing", "absence", "ledger", "proof-chain"}
+		"execution", "resolution", "closing", "absence", "ledger", "proof-chain"}
 	if len(r.Checks) >= len(names) {
 		return ""
 	}
@@ -635,3 +679,150 @@ func TestTheRecordsClaimsAreComparedWithTheEvidence(t *testing.T) {
 }
 
 var _ = fstest.MapFS{}
+
+// An UNCERTAIN delete the provider accepted, resolved through the Resolution mechanism on the host's record of the request, and then
+// closed on a verified absence, verifies offline as three statements: the request's acceptance, the object's absence, the release.
+func TestAnUncertainDeleteResolvedAndClosedIsVerifiedOffline(t *testing.T) {
+	d := newDeleteWorld(t)
+	d.uncertain = true
+	r := d.run([]string{`[]`}, []int{delSeqReq + 1}, true, nil)
+	files := d.files(r)
+	for _, n := range []string{"resolution_decision.json", "resolution_approval.json", "resolution_evidence.json"} {
+		assert.Contains(t, files, n)
+	}
+	assert.NotContains(t, files, "execute_result.json", "the controller kept no answer: none is claimed")
+	res, f := m5evidence.VerifyFacts(m5evidence.KindDelete, mapFS(files), d.policy())
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.Contains(t, res.Checks, "resolution")
+	assert.NotEmpty(t, f.ResolveApproval)
+	assert.NotEqual(t, f.ResolveApproval, f.ReleaseApproval, "the acceptance and the release are statements of their own")
+	assert.Equal(t, d.requestDigest, f.InteractionDigest)
+	states := map[string]bool{}
+	for _, e := range f.Ledger {
+		if e.Approval == f.Approval {
+			states[e.State] = true
+		}
+	}
+	assert.True(t, states["RESERVED"] && states["UNCERTAIN"] && states["RESOLVED"] && states["RELEASED"] && !states["REQUESTED"], "%v", states)
+}
+
+// An accepted request is not a released name, and a refused one is not a delete at all: a resolved but unclosed delete has no package,
+// and the writer does not make one of a delete the provider refused or of one with no statement.
+func TestAResolvedDeleteWithoutClosingOrResolutionIsNoPackage(t *testing.T) {
+	d := newDeleteWorld(t)
+	d.uncertain = true
+	r := d.run([]string{`[]`}, []int{delSeqReq + 1}, false, nil)
+	refused(t, m5evidence.VerifyDelete(mapFS(d.files(r)), d.policy()), m5evidence.ReasonDeleteNotReleased)
+	// an UNCERTAIN outcome with no resolution is not a delete the provider accepted
+	r.del.Resolution = nil
+	assert.ErrorIs(t, pkgwriter.WriteDelete(filepath.Join(t.TempDir(), "x"), r.out, r.del, d.material(), nil), pkgwriter.ErrNotRequested)
+}
+
+// The package of a resolved delete is held to every statement it rests on.
+func TestAResolvedDeletePackageIsRefusedWhereItDeparts(t *testing.T) {
+	d := newDeleteWorld(t)
+	d.uncertain = true
+	good, _ := d.good()
+	setJSON := func(files map[string][]byte, name string, f func(map[string]any)) {
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(files[name], &m))
+		f(m)
+		files[name] = js(t, m)
+	}
+	run := func(f func(map[string][]byte)) m5evidence.Result {
+		files := map[string][]byte{}
+		for k, v := range good {
+			files[k] = append([]byte(nil), v...)
+		}
+		f(files)
+		return m5evidence.VerifyDelete(mapFS(files), d.policy())
+	}
+	require.True(t, run(func(map[string][]byte) {}).Accepted)
+	// the evidence is not the host's record of THIS request
+	res := run(func(f map[string][]byte) {
+		setJSON(f, "resolution_evidence.json", func(m map[string]any) { m["interaction"].(map[string]any)["interaction_id"] = "i-other" })
+	})
+	require.False(t, res.Accepted)
+	assert.Contains(t, []string{m5evidence.ReasonRequestMismatch, m5evidence.ReasonClosingMismatch, m5evidence.ReasonChainGap}, res.Code, res.Detail)
+	// a listing is not the evidence of a request
+	res = run(func(f map[string][]byte) { f["resolution_evidence.json"] = f["absence.bin"] })
+	require.False(t, res.Accepted)
+	// the resolution is for another delete, outcome or evidence
+	for name, mut := range map[string]func(map[string]any){
+		"another uncertain Approval": func(m map[string]any) { m["uncertain_approval_digest"] = hexOf([]byte("x")) },
+		"another target":             func(m map[string]any) { m["target"] = delOp + "|delete@" + e2eScope + "/" + e2eName + "/thing-9" },
+		"the other outcome":          func(m map[string]any) { m["outcome"] = "NOT_EFFECTED" },
+		"other evidence":             func(m map[string]any) { m["evidence_digest"] = hexOf([]byte("x")) },
+	} {
+		res = run(func(f map[string][]byte) { setJSON(f, "resolution_decision.json", mut) })
+		require.False(t, res.Accepted, name)
+		assert.NotEmpty(t, res.Code, name)
+	}
+	// the resolution's Approval is the closing's, or the delete's own
+	res = run(func(f map[string][]byte) {
+		f["resolution_approval.json"], f["resolution_decision.json"] = f["close_approval.json"], f["close_decision.json"]
+	})
+	require.False(t, res.Accepted)
+	res = run(func(f map[string][]byte) {
+		f["resolution_approval.json"], f["resolution_decision.json"] = f["approval.json"], f["decision.json"]
+	})
+	require.False(t, res.Accepted)
+	// the record's claims
+	for _, key := range []string{"resolution_approval_digest", "resolution_decision_digest", "resolution_evidence_digest", "resolved_at"} {
+		res = run(func(f map[string][]byte) {
+			setJSON(f, "record.json", func(m map[string]any) { m[key] = hexOf([]byte("x")) })
+			reprove(t, f)
+		})
+		require.False(t, res.Accepted, key)
+	}
+	// a package of the other form that carries a resolution it does not need is refused, and so is a resolved one without it
+	for _, name := range []string{"resolution_decision.json", "resolution_approval.json", "resolution_evidence.json"} {
+		res = run(func(f map[string][]byte) { delete(f, name) })
+		require.False(t, res.Accepted, name)
+	}
+	// ledger: the acceptance is the resolution's, in its place and on its evidence
+	files := map[string][]byte{}
+	for k, v := range good {
+		files[k] = append([]byte(nil), v...)
+	}
+	var ap string
+	{
+		var m map[string]any
+		require.NoError(t, json.Unmarshal(good["record.json"], &m))
+		ap = m["approval_digest"].(string)
+	}
+	for name, tc := range map[string]struct {
+		state string
+		mut   func(map[string]any)
+	}{
+		"another outcome":  {"RESOLVED", func(m map[string]any) { m["outcome"] = "NOT_EFFECTED" }},
+		"other evidence":   {"RESOLVED", func(m map[string]any) { m["evidence_digest"] = hexOf([]byte("x")) }},
+		"another resolver": {"RESOLVED", func(m map[string]any) { m["resolver_approval_digest"] = hexOf([]byte("x")) }},
+	} {
+		f := map[string][]byte{}
+		for k, v := range good {
+			f[k] = append([]byte(nil), v...)
+		}
+		rechainEntries(t, f, func(state string, m map[string]any) {
+			if m["approval_digest"] == ap && state == tc.state {
+				tc.mut(m)
+			}
+		})
+		rr := m5evidence.VerifyDelete(mapFS(f), d.policy())
+		require.False(t, rr.Accepted, name)
+		assert.Equal(t, "ledger", lastCheckAfter(rr), "%s: %s %s", name, rr.Code, rr.Detail)
+	}
+	_ = files
+}
+
+// The evidence the package retains is the evidence the resolution names, byte for byte: the same record with a changed encoding is
+// other evidence.
+func TestTheRetainedEvidenceIsTheEvidenceTheResolutionNames(t *testing.T) {
+	d := newDeleteWorld(t)
+	d.uncertain = true
+	d.evidenceOf = func(ev []byte) []byte { return append(append([]byte{}, ev...), '\n') }
+	r := d.run([]string{`[]`}, []int{delSeqReq + 1}, true, nil)
+	res := m5evidence.VerifyDelete(mapFS(d.files(r)), d.policy())
+	require.False(t, res.Accepted)
+	assert.Equal(t, m5evidence.ReasonClosingMismatch, res.Code, res.Detail)
+}

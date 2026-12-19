@@ -181,7 +181,7 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 		View: func() (approval.View, error) {
 			return trust.view(verifier, writerKey), nil
 		},
-		Sender: sender, Now: now, CreateTarget: ct, Judge: judge, DeleteTarget: deleteTargetOf(controlledWriteDelete), AbsenceJudge: absenceJudgeOf(controlledWriteDelete),
+		Sender: sender, Now: now, CreateTarget: ct, Judge: judge, DeleteTarget: deleteTargetOf(controlledWriteDelete), AbsenceJudge: absenceJudgeOf(controlledWriteDelete), DeleteJudge: deleteJudgeOf(controlledWriteDelete),
 	})
 	if err != nil {
 		_ = led.Close()

@@ -55,6 +55,9 @@ type Facts struct {
 	// ReleaseApproval, ReleaseDecision and AbsenceEvidence are, for a delete package, the closing that released the logical target and the
 	// digest of the evidence of the absence it rests on.
 	ReleaseApproval, ReleaseDecision, AbsenceEvidence string
+	// ResolveApproval is, for a delete that was UNCERTAIN, the Approval of the resolution that stated the provider accepted it ("" when the
+	// provider's answer was recorded directly).
+	ResolveApproval string
 	// Ledger is every entry of the retained ledger, in order.
 	Ledger []LedgerFact
 }
@@ -87,6 +90,9 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 	} else if kind == KindDelete {
 		f.Status, f.ETag, f.OpcRequestID, f.InteractionDigest = r.execStatus, r.execETag, r.execOPC, r.reqDigest
 		f.ReleaseApproval, f.ReleaseDecision, f.AbsenceEvidence = r.clRef.ApprovalDigest, r.clRef.DecisionDigest, r.cldec.EvidenceDigest
+		if r.resolved {
+			f.ResolveApproval = r.delResRef.ApprovalDigest
+		}
 	} else {
 		f.RequestBodySHA256, _ = r.record["request_body_sha256"].(string)
 		f.Status, f.ETag, f.OpcRequestID, f.InteractionDigest = r.execStatus, r.execETag, r.execOPC, r.interaction

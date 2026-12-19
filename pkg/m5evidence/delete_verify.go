@@ -174,6 +174,24 @@ var deleteProof = []proofStep{
 	{"close_decision", "close_decision.json"}, {"close_approval", "close_approval.json"},
 }
 
+// resolvedRequired is the files of a delete package whose acceptance was an UNCERTAIN delete resolved by evidence of its request: there
+// is no answer the controller kept (execute_result.json), and the resolution takes its place.
+var resolvedRequired = []string{
+	"record.json", "decision.json", "approval.json", "observe1.json", "contract.json", "request_record.json", "resolution_decision.json", "resolution_approval.json",
+	"resolution_evidence.json", "absence.bin", "read_authz.json", "close_decision.json", "close_approval.json", "ledger.log", "ledger.highwater", "history.json", "keys.json", "proof.json",
+}
+
+// resolvedProof is the proof chain of such a package.
+var resolvedProof = []proofStep{
+	{"observe1", "observe1.json"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"request_record", "request_record.json"},
+	{"record", "record.json"}, {"resolution_decision", "resolution_decision.json"}, {"resolution_approval", "resolution_approval.json"},
+	{"resolution_evidence", "resolution_evidence.json"}, {"absence", "absence.bin"}, {"read_authz", "read_authz.json"},
+	{"close_decision", "close_decision.json"}, {"close_approval", "close_approval.json"},
+}
+
+// resolvedRecordKeys are the members only the record of such a package carries.
+var resolvedRecordKeys = map[string]bool{"resolution_approval_digest": true, "resolution_decision_digest": true, "resolution_evidence_digest": true, "resolved_at": true}
+
 // deleteRecordKeys is the members a delete record may carry.
 var deleteRecordKeys = map[string]bool{
 	"kind": true, "approval_digest": true, "decision_digest": true, "authorized_at": true, "bundle_version": true, "bundle_digest": true, "revokes_digest": true,
@@ -194,6 +212,9 @@ func VerifyDelete(fsys fs.FS, pol Policy) Result {
 func deleteRun(fsys fs.FS, pol Policy) (*run, Result) {
 	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: DeleteFormatID, required: deleteRequired, proof: deleteProof,
 		ddec: &approval.DeleteDecision{}}
+	if _, err := fs.Stat(fsys, "resolution_decision.json"); err == nil {
+		r.resolved, r.required, r.proof = true, resolvedRequired, resolvedProof
+	}
 	return r, r.execute(stepList{
 		{"manifest", r.stepManifest},
 		{"retention", r.stepRetention},
@@ -206,6 +227,7 @@ func deleteRun(fsys fs.FS, pol Policy) (*run, Result) {
 		{"record-claims", r.stepDeleteClaims},
 		{"request", r.stepDeleteRequest},
 		{"execution", r.stepDeleteExecution},
+		{"resolution", r.stepDeleteResolution},
 		{"closing", r.stepDeleteClosing},
 		{"absence", r.stepDeleteAbsence},
 		{"ledger", r.stepDeleteLedger},
@@ -220,14 +242,23 @@ func (r *run) stepDeleteRecord() *refusal {
 		return numberRefusal("record.json", err, ReasonEvidenceMalformed)
 	}
 	for k := range m {
-		if !deleteRecordKeys[k] {
+		if !deleteRecordKeys[k] && !(r.resolved && resolvedRecordKeys[k]) {
 			return refuse(ReasonEvidenceMalformed, "record.json: unknown member %q", k)
 		}
 	}
 	if k, _ := m["kind"].(string); k != "CICM5DeleteRecordV0" {
 		return refuse(ReasonEvidenceMalformed, "record.json: kind must be CICM5DeleteRecordV0")
 	}
+	keys := map[string]bool{}
 	for k := range deleteRecordKeys {
+		keys[k] = true
+	}
+	if r.resolved {
+		for k := range resolvedRecordKeys {
+			keys[k] = true
+		}
+	}
+	for k := range keys {
 		if k == "kind" || k == "bundle_version" {
 			continue
 		}
@@ -365,6 +396,15 @@ func (r *run) stepDeleteRequest() *refusal {
 
 // stepDeleteExecution reads the provider's answer to the delete: accepted (2xx). A delete's answer need not carry an etag.
 func (r *run) stepDeleteExecution() *refusal {
+	if r.resolved {
+		// no answer was kept by the controller: the host's own record of the request carries the provider's status, and the resolution
+		// that rests on it is verified in its own step
+		if r.reqRec.Status == nil || *r.reqRec.Status < 200 || *r.reqRec.Status > 299 {
+			return refuse(ReasonExecutionNotSuccessful, "the host's record of the request shows no accepted answer")
+		}
+		r.execStatus, r.execETag, r.execOPC = *r.reqRec.Status, "", ""
+		return nil
+	}
 	m, err := decodeObject(r.files["execute_result.json"])
 	if err != nil {
 		return numberRefusal("execute_result.json", err, ReasonEvidenceMalformed)
@@ -396,6 +436,71 @@ func (r *run) stepDeleteExecution() *refusal {
 	return nil
 }
 
+// stepDeleteResolution verifies, for a delete that was UNCERTAIN, the resolution that says the provider accepted the request: an
+// Approval of its own, for a Decision that names this delete, its target and the retained evidence; and evidence that is the host's own
+// record of THIS request, which the judge reads without any listing. Absence is not the evidence of it. Nothing in a package without
+// a resolution is read here.
+func (r *run) stepDeleteResolution() *refusal {
+	if !r.resolved {
+		for _, k := range []string{"resolution_decision.json", "resolution_approval.json", "resolution_evidence.json"} {
+			if _, ok := r.read(k); ok {
+				return refuse(ReasonEvidenceMalformed, "%s is retained but the package is not of a resolved delete", k)
+			}
+		}
+		return nil
+	}
+	at, ok := recordTime(r.record, "resolved_at")
+	if !ok {
+		return refuse(ReasonEvidenceMalformed, "record.json: resolved_at is not an RFC 3339 UTC time with whole seconds")
+	}
+	ref, err := approval.VerifyResolution(r.files["resolution_approval.json"], r.files["resolution_decision.json"], r.view, at)
+	if err != nil {
+		code := approval.CodeOf(err)
+		if code == "" {
+			code = ReasonEvidenceMalformed
+		}
+		return refuse(code, "the resolution: %v", err)
+	}
+	rd, err := approval.ParseResolutionDecision(r.files["resolution_decision.json"])
+	if err != nil {
+		return refuse(approvalid.CodeDecisionMalformed, "resolution_decision.json: %v", err)
+	}
+	if ref.ApprovalDigest == r.apRef.ApprovalDigest || ref.DecisionDigest == r.apRef.DecisionDigest {
+		return refuse(ReasonClosingMismatch, "the resolution is the delete's own Approval or Decision")
+	}
+	if rd.UncertainApprovalDigest != r.apRef.ApprovalDigest || rd.UncertainDecisionDigest != r.apRef.DecisionDigest || rd.Target != r.ddec.TargetString() {
+		return refuse(ReasonClosingMismatch, "the resolution does not name this delete, its Decision and its target")
+	}
+	if rd.Outcome != "EFFECTED" {
+		return refuse(ReasonClosingMismatch, "the resolution's outcome is %s: only an accepted delete has an absence to close", rd.Outcome)
+	}
+	ev := r.files["resolution_evidence.json"]
+	if rd.EvidenceDigest != sha256Hex(ev) {
+		return refuse(ReasonClosingMismatch, "the resolution names evidence %s, the retained evidence is %s", rd.EvidenceDigest, sha256Hex(ev))
+	}
+	pins := r.pol.Delete
+	if dg, err := resolutionjudge.DeleteRequestDigest(ev); err != nil || dg != r.reqDigest {
+		return refuse(ReasonRequestMismatch, "the resolution's evidence is not the retained host record of the request")
+	}
+	judge := resolutionjudge.DeleteRequestJudge{Operation: pins.Operation, PathTemplate: pins.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder,
+		BindingDigest: pins.BindingDigest, Known: func(d string) bool { return d == r.reqDigest }}
+	if err := judge.Judge(rd, ev); err != nil {
+		return refuse(ReasonRequestMismatch, "%v", err)
+	}
+	if cat, ok := recordTime(r.record, "closed_at"); ok && cat.Before(at) {
+		return refuse(ReasonChainGap, "the closing is dated before the resolution it rests on")
+	}
+	for _, c := range []struct{ key, want string }{
+		{"resolution_approval_digest", ref.ApprovalDigest}, {"resolution_decision_digest", ref.DecisionDigest}, {"resolution_evidence_digest", rd.EvidenceDigest},
+	} {
+		if got, _ := r.record[c.key].(string); got != c.want {
+			return refuse(ReasonChainGap, "the record claims %s %q, the verified resolution gives %q", c.key, got, c.want)
+		}
+	}
+	r.delResDec, r.delResRef = rd, ref
+	return nil
+}
+
 // stepDeleteClosing verifies the closing Approval as a closing of this delete, on this evidence.
 func (r *run) stepDeleteClosing() *refusal {
 	at, ok := recordTime(r.record, "closed_at")
@@ -416,6 +521,9 @@ func (r *run) stepDeleteClosing() *refusal {
 	}
 	if ref.ApprovalDigest == r.apRef.ApprovalDigest || ref.DecisionDigest == r.apRef.DecisionDigest {
 		return refuse(ReasonClosingMismatch, "the closing is the delete's own Approval or Decision: a release needs an Approval of its own")
+	}
+	if r.resolved && (ref.ApprovalDigest == r.delResRef.ApprovalDigest || ref.DecisionDigest == r.delResRef.DecisionDigest) {
+		return refuse(ReasonClosingMismatch, "the closing is the resolution's own Approval or Decision: each statement has an Approval of its own")
 	}
 	if cd.DeleteApprovalDigest != r.apRef.ApprovalDigest || cd.DeleteDecisionDigest != r.apRef.DecisionDigest || cd.Target != r.ddec.TargetString() {
 		return refuse(ReasonClosingMismatch, "the closing does not name this delete, its Decision and its target")
@@ -492,22 +600,39 @@ func (r *run) stepDeleteLedger() *refusal {
 		return rf
 	}
 	d := r.ddec
-	var res, req, rel *ledgerEntry
+	var res, req, rel, unc, rsv *ledgerEntry
 	for i := range entries {
 		e := &entries[i]
 		if e.approval != r.apRef.ApprovalDigest {
 			continue
 		}
-		switch e.state {
-		case "RESERVED":
+		switch {
+		case e.state == "RESERVED":
 			res = e
-		case "REQUESTED":
+		case e.state == "REQUESTED" && !r.resolved:
 			req = e
-		case "RELEASED":
+		case e.state == "UNCERTAIN" && r.resolved:
+			unc = e
+		case e.state == "RESOLVED" && r.resolved:
+			rsv = e
+		case e.state == "RELEASED":
 			rel = e
 		default:
 			return refuse(ReasonChainGap, "the ledger records the delete as %s", e.state)
 		}
+	}
+	if r.resolved {
+		// the provider's acceptance was not answered to the controller: it is the resolution's statement, on the host's record of the request
+		if res == nil || unc == nil || rsv == nil {
+			return refuse(ReasonChainGap, "the ledger does not hold the reserved, uncertain and resolved entries of this delete")
+		}
+		if rsv.outcome != "EFFECTED" || rsv.evidence != r.delResDec.EvidenceDigest || rsv.resolution != r.delResRef.DecisionDigest || rsv.resolver != r.delResRef.ApprovalDigest {
+			return refuse(ReasonChainGap, "the ledger resolved the delete on another outcome, evidence or resolution than the ones verified")
+		}
+		if !(res.seq < unc.seq && unc.seq < rsv.seq) {
+			return refuse(ReasonChainGap, "the ledger entries of the delete are not in the order reserve, uncertain, resolved")
+		}
+		req = &ledgerEntry{seq: rsv.seq, status: r.execStatus, etag: r.execETag, opc: r.execOPC}
 	}
 	if res == nil || req == nil {
 		return refuse(ReasonChainGap, "the ledger does not hold the reserved and the accepted entries of this delete")

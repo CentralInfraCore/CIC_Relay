@@ -47,6 +47,22 @@ func newDeleteWorld(t *testing.T) *deleteWorld {
 	return d
 }
 
+// withDeleteJudge gives the controller the judge of an UNCERTAIN delete (nil takes it away).
+func (d *deleteWorld) withDeleteJudge(j controlledwrite.EvidenceJudge) {
+	d.t.Helper()
+	dt := d.dt
+	c, err := controlledwrite.New(controlledwrite.Config{
+		Contract: d.a, Ledger: d.led, Target: d.sc.Target, CreateTarget: &d.ct, DeleteTarget: &dt, Judge: d.judge, DeleteJudge: j, AbsenceJudge: d.absence,
+		Sender: senderFunc(func(r controlledwrite.SendRequest) (controlledwrite.SendResult, error) {
+			d.sent = append(d.sent, r)
+			return d.answer()
+		}),
+		View: d.w.View, Now: func() time.Time { return d.env.now },
+	})
+	require.NoError(d.t, err)
+	d.c = c
+}
+
 func (d *deleteWorld) rebuildDelete() {
 	d.t.Helper()
 	dt := d.dt
@@ -394,4 +410,106 @@ func TestADecisionAsksForNoFewerObservationsThanTheOperatorPinned(t *testing.T) 
 	out, _, err := d.del(more)
 	require.NoError(t, err)
 	assert.Equal(t, controlledwrite.StateRequested, out.State)
+}
+
+// uncertainDelete leaves an UNCERTAIN delete of thing-1 and returns its input and outcome.
+func (d *deleteWorld) uncertainDelete(marker string) (controlledwrite.DeleteInput, *controlledwrite.Outcome) {
+	d.t.Helper()
+	d.answer = func() (controlledwrite.SendResult, error) {
+		return controlledwrite.SendResult{}, errors.New("connection reset")
+	}
+	in := d.deleteInput("vcn-main", "thing-1", "1", approval.OriginCreate, marker, nil, nil, nil)
+	out, _, err := d.del(in)
+	require.NoError(d.t, err)
+	require.Equal(d.t, controlledwrite.StateUncertain, out.State)
+	d.sent = nil
+	return in, out
+}
+
+const deleteTargetString = "delete-synthetic|delete@scope-a/vcn-main/thing-1"
+
+// An UNCERTAIN delete is resolved through the Resolution mechanism, by evidence of what became of the request, and that is its own
+// statement: accepted does not mean gone, and the logical target stays held until a signed closing on verified absence frees it.
+func TestAnUncertainDeleteResolvedAsAcceptedIsNotYetGone(t *testing.T) {
+	d := newDeleteWorld(t)
+	marker := d.createdVCN("vcn-main", "1")
+	in, out := d.uncertainDelete(marker)
+	j := &scriptedJudge{}
+	d.withDeleteJudge(j)
+	ev := []byte("the host's record of the DELETE: 202")
+	require.NoError(t, d.c.Resolve(d.resolutionInput(out, deleteTargetString, "EFFECTED", ev, "d1", d.w.Approver)))
+	assert.Equal(t, 1, j.asked, "the delete judge, not the create judge, was asked")
+	assert.Equal(t, 0, d.judge.asked)
+	st, _ := d.led.State(out.Record.ApprovalDigest)
+	assert.Equal(t, approvalledger.StateResolved, st)
+	// accepted is not gone: the object is held for every operation and the name is still taken
+	d.refusedDelete(d.deleteInput("vcn-main", "thing-1", "2", approval.OriginCreate, marker, nil, nil, nil), approvalid.CodeTargetOccupied)
+	_, err := d.exec()
+	assert.Error(t, err)
+	d.refusedCreate(d.markedInput("vcn-main", "5", nil), approvalid.CodeTargetOccupied)
+	// only a verified absence under a signed closing frees the name, as for a delete that was never uncertain
+	require.NoError(t, d.c.Close(d.closeInput(in, "a", []byte("absence"), nil)))
+	st, _ = d.led.State(out.Record.ApprovalDigest)
+	assert.Equal(t, approvalledger.StateReleased, st)
+	d.answer = func() (controlledwrite.SendResult, error) {
+		return controlledwrite.SendResult{Status: 201, ETag: "etag-c", OpcRequestID: "opc-c"}, nil
+	}
+	require.True(t, d.mustCreate(d.markedInput("vcn-main", "6", nil)).Succeeded())
+}
+
+// The judge's refusal, a missing judge and a target that is not the pinned delete's leave the delete blocked: with no evidence of what
+// became of the request, nothing is decided, and the absence of the object is not that evidence.
+func TestAnUncertainDeleteStaysBlockedWithoutEvidenceOfTheRequest(t *testing.T) {
+	d := newDeleteWorld(t)
+	marker := d.createdVCN("vcn-main", "1")
+	_, out := d.uncertainDelete(marker)
+	ev := []byte("absent now")
+	blocked := func(label string) {
+		st, _ := d.led.State(out.Record.ApprovalDigest)
+		assert.Equal(t, approvalledger.StateUncertain, st, label)
+		d.refusedDelete(d.deleteInput("vcn-main", "thing-1", label, approval.OriginCreate, marker, nil, nil, nil), approvalid.CodeTargetUncertain)
+	}
+	// no judge for deletes: the create judge, which a listing may satisfy, is never asked
+	d.judge.err = nil
+	err := d.c.Resolve(d.resolutionInput(out, deleteTargetString, "EFFECTED", ev, "x1", d.w.Approver))
+	assert.Equal(t, controlledwrite.CodeEvidenceUnavailable, controlledwrite.CodeOf(err), "%v", err)
+	assert.Equal(t, 0, d.judge.asked)
+	blocked("a")
+	// a judge that finds the evidence does not show it
+	d.withDeleteJudge(&scriptedJudge{err: errors.New("no record of the request")})
+	err = d.c.Resolve(d.resolutionInput(out, deleteTargetString, "EFFECTED", ev, "x2", d.w.Approver))
+	assert.Equal(t, controlledwrite.CodeEvidenceRejected, controlledwrite.CodeOf(err), "%v", err)
+	blocked("b")
+	// evidence that is not the evidence the Decision names
+	d.withDeleteJudge(&scriptedJudge{})
+	rin := d.resolutionInput(out, deleteTargetString, "EFFECTED", ev, "x3", d.w.Approver)
+	rin.Evidence = []byte("other")
+	assert.Equal(t, controlledwrite.CodeEvidenceMismatch, controlledwrite.CodeOf(d.c.Resolve(rin)))
+	blocked("c")
+	// a delete of a scope or operation the operator did not pin
+	for _, tg := range []string{"delete-synthetic|delete@scope-z/vcn-main/thing-1", "other-op|delete@scope-a/vcn-main/thing-1"} {
+		err = d.c.Resolve(d.resolutionInput(out, tg, "EFFECTED", ev, "x4", d.w.Approver))
+		assert.Equal(t, controlledwrite.CodeResolutionTargetMismatch, controlledwrite.CodeOf(err), tg)
+	}
+	blocked("d")
+	// an Approval of the wrong role
+	assert.Error(t, d.c.Resolve(d.resolutionInput(out, deleteTargetString, "EFFECTED", ev, "x5", d.w.Writer)))
+	blocked("e")
+}
+
+// A request the provider definitely refused frees the object for a new Approval, and only that: the logical target stays taken, because
+// nothing was removed.
+func TestAnUncertainDeleteResolvedAsRefusedFreesTheObjectNotTheName(t *testing.T) {
+	d := newDeleteWorld(t)
+	marker := d.createdVCN("vcn-main", "1")
+	_, out := d.uncertainDelete(marker)
+	d.withDeleteJudge(&scriptedJudge{})
+	require.NoError(t, d.c.Resolve(d.resolutionInput(out, deleteTargetString, "NOT_EFFECTED", []byte("412"), "n1", d.w.Approver)))
+	st, _ := d.led.State(out.Record.ApprovalDigest)
+	assert.Equal(t, approvalledger.StateResolved, st)
+	d.refusedCreate(d.markedInput("vcn-main", "5", nil), approvalid.CodeTargetOccupied)
+	d.answer = func() (controlledwrite.SendResult, error) { return controlledwrite.SendResult{Status: 202}, nil }
+	nout, _, err := d.del(d.deleteInput("vcn-main", "thing-1", "2", approval.OriginCreate, marker, nil, nil, nil))
+	require.NoError(t, err)
+	assert.Equal(t, controlledwrite.StateRequested, nout.State)
 }

@@ -50,7 +50,9 @@ type deleteTargetDoc struct {
 type deleteConfig struct {
 	target *controlledwrite.DeleteTarget
 	judge  controlledwrite.AbsenceJudge
-	op     string
+	// requestJudge decides an UNCERTAIN delete from the host's record of the request, never from an absence.
+	requestJudge controlledwrite.EvidenceJudge
+	op           string
 }
 
 // controlledWriteDelete is the configuration of the delete routes; nil without a delete target document.
@@ -86,7 +88,31 @@ func loadDeleteConfig(jd *judgeDoc) (*deleteConfig, error) {
 		IDField: d.IDField, StateField: d.StateField, TerminalStates: d.TerminalStates, ProgressStates: d.ProgressStates,
 		Known: knownHostRead, RequestOf: hostRequestOf, SeqOf: hostSeqOf,
 	}
+	cfg.requestJudge = resolutionjudge.DeleteRequestJudge{Operation: d.Operation, PathTemplate: d.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder,
+		BindingDigest: d.BindingDigest, Known: knownHostWrite}
 	return cfg, nil
+}
+
+// hostWriteRecord returns the host's own record of a write by its digest: the record in the engine's log, which carries the digest of its
+// own content. The engine's log is held in memory, so after a restart no write is known and no resolution of a delete is accepted: the
+// delete stays blocked. It is a variable so that a test can stand in for the log; nothing else assigns it.
+var hostWriteRecord = func(digest string) (hostsign.Record, bool) {
+	obs := controlledWriteObserver
+	if obs == nil || obs.Engine == nil {
+		return hostsign.Record{}, false
+	}
+	for _, r := range obs.Engine.Log().Records() {
+		if d, err := hostsign.RecordDigest(r); err == nil && d == digest {
+			return r, true
+		}
+	}
+	return hostsign.Record{}, false
+}
+
+// knownHostWrite says whether the host itself made the request with this record digest.
+func knownHostWrite(digest string) bool {
+	_, ok := hostWriteRecord(digest)
+	return ok
 }
 
 // hostRequestOf returns the digest of the host's own record of the write the Approval authorised: the record in the engine's log that
@@ -203,6 +229,96 @@ func (wf *writeFiles) loadDeleteAttempt(approvalDigest string) (*deleteAttemptDo
 	return &doc, files, nil
 }
 
+const (
+	// deleteResolutionKind is the kind of the record of the resolution of an UNCERTAIN delete.
+	deleteResolutionKind = "CICM5DeleteResolutionV0"
+	// deleteResolutionPrefix names the directory of that record.
+	deleteResolutionPrefix = "delete-resolution-"
+)
+
+// deleteResolutionDoc is the record of the resolution of an UNCERTAIN delete: what the Resolution mechanism decided and the files it rests on.
+type deleteResolutionDoc struct {
+	Kind           string            `json:"kind"`
+	ApprovalDigest string            `json:"approval_digest"`
+	Outcome        string            `json:"outcome"`
+	RequestDigest  string            `json:"request_digest"`
+	ResolvedAt     string            `json:"resolved_at"`
+	Files          map[string]string `json:"files"`
+}
+
+// writeDeleteResolution keeps the resolution of an UNCERTAIN delete beside its attempt. Never over an existing record.
+func (wf *writeFiles) writeDeleteResolution(rd *approval.ResolutionDecision, in controlledwrite.ResolveInput) error {
+	if wf == nil || wf.packageDir == "" {
+		return nil
+	}
+	reqDigest, err := resolutionjudge.DeleteRequestDigest(in.Evidence)
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{"resolution_decision.json": in.DecisionRaw, "resolution_approval.json": in.ApprovalRaw, "resolution_evidence.json": in.Evidence}
+	doc := deleteResolutionDoc{Kind: deleteResolutionKind, ApprovalDigest: rd.UncertainApprovalDigest, Outcome: rd.Outcome, RequestDigest: reqDigest,
+		ResolvedAt: wf.now().UTC().Format(time.RFC3339), Files: map[string]string{}}
+	for n, b := range files {
+		doc.Files[n] = fileDigest(b)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	files["resolution.json"] = raw
+	if rep := wf.commitAttemptDir(filepath.Join(wf.packageDir, deleteResolutionPrefix+strings.TrimPrefix(rd.UncertainApprovalDigest, "sha256:")), files, raw); !rep.Written {
+		return fmt.Errorf("%s", rep.Error)
+	}
+	return nil
+}
+
+// loadDeleteResolution reads the resolution record of a delete and checks every file against it; nil, nil, nil when there is none.
+func (wf *writeFiles) loadDeleteResolution(approvalDigest string) (*deleteResolutionDoc, map[string][]byte, error) {
+	if wf == nil || wf.packageDir == "" || !digestFormRE.MatchString(approvalDigest) {
+		return nil, nil, nil
+	}
+	dir := filepath.Join(wf.packageDir, deleteResolutionPrefix+strings.TrimPrefix(approvalDigest, "sha256:"))
+	raw, err := os.ReadFile(filepath.Join(dir, "resolution.json")) // #nosec G304 -- the operator's directory and a validated digest
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+	var doc deleteResolutionDoc
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Kind != deleteResolutionKind || doc.ApprovalDigest != approvalDigest {
+		return nil, nil, fmt.Errorf("resolution.json is not the record of a resolution of this delete")
+	}
+	files := map[string][]byte{}
+	for n, d := range doc.Files {
+		b, err := os.ReadFile(filepath.Join(dir, n)) // #nosec G304 -- a name the record lists, in the resolution directory
+		if err != nil {
+			return nil, nil, fmt.Errorf("the resolution's %s: %w", n, err)
+		}
+		if fileDigest(b) != d {
+			return nil, nil, fmt.Errorf("the resolution's %s is not what the record digests", n)
+		}
+		files[n] = b
+	}
+	return &doc, files, nil
+}
+
+// acceptedDelete says whether the provider accepted the delete of an attempt, and by which statement: its own 2xx answer (REQUESTED), or
+// an UNCERTAIN delete a resolution established as accepted on the host's record of the request. Absence is neither.
+func (wf *writeFiles) acceptedDelete(att *deleteAttemptDoc) (*deleteResolutionDoc, map[string][]byte, bool) {
+	if att.State == string(controlledwrite.StateRequested) {
+		return nil, nil, true
+	}
+	if att.State != string(controlledwrite.StateUncertain) {
+		return nil, nil, false
+	}
+	doc, files, err := wf.loadDeleteResolution(att.ApprovalDigest)
+	if err != nil || doc == nil || doc.Outcome != "EFFECTED" {
+		return nil, nil, false
+	}
+	return doc, files, true
+}
+
 // controlledWriteDeleteRequest is the wire form of POST /v1/controlled-write/delete.
 type controlledWriteDeleteRequest struct {
 	ModuleID string          `json:"module_id"`
@@ -302,7 +418,7 @@ func (s *relayServer) controlledWriteAbsenceHandler(w http.ResponseWriter, r *ht
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: err.Error()}})
 		return
 	}
-	if att.State != string(controlledwrite.StateRequested) {
+	if _, _, accepted := wf.acceptedDelete(att); !accepted {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "DELETE_NOT_REQUESTED",
 			Detail: fmt.Sprintf("the delete is %s: only a delete the provider accepted has an absence to observe", att.State)}})
 		return
@@ -393,7 +509,8 @@ func (s *relayServer) controlledWriteCloseHandler(w http.ResponseWriter, r *http
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "close", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: err.Error()}})
 		return
 	}
-	if att.State != string(controlledwrite.StateRequested) {
+	resolution, resFiles, accepted := wf.acceptedDelete(att)
+	if !accepted {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "close", Code: "DELETE_NOT_REQUESTED", Detail: fmt.Sprintf("the delete is %s", att.State)}})
 		return
 	}
@@ -413,7 +530,7 @@ func (s *relayServer) controlledWriteCloseHandler(w http.ResponseWriter, r *http
 		return
 	}
 	resp := map[string]any{"state": "RELEASED", "delete_approval_digest": req.DeleteApprovalDigest}
-	if rep := wf.writeDeletePackage(att, files, controlledwrite.CloseInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval)}, ev); rep != nil {
+	if rep := wf.writeDeletePackage(att, files, resolution, resFiles, controlledwrite.CloseInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval)}, ev); rep != nil {
 		resp["package"] = rep
 	}
 	writeJSONStatus(w, http.StatusOK, resp)
@@ -422,7 +539,7 @@ func (s *relayServer) controlledWriteCloseHandler(w http.ResponseWriter, r *http
 // writeDeletePackage writes the evidence package of a released delete from what the host kept: the attempt, the engine's record of the
 // request and the authority of each observation. The release is final in the ledger whether or not this succeeds, and nothing here
 // touches the ledger or the sender. nil without a package directory.
-func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string][]byte, cl controlledwrite.CloseInput, evidence []byte) *packageReport {
+func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string][]byte, res *deleteResolutionDoc, resFiles map[string][]byte, cl controlledwrite.CloseInput, evidence []byte) *packageReport {
 	if wf == nil || wf.packageDir == "" || wf.policy == nil {
 		return nil
 	}
@@ -430,9 +547,30 @@ func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string
 	if err != nil {
 		return &packageReport{Error: "the attempt record has no authorization time"}
 	}
-	reqRaw, err := engineRecordJSON(att.Record.InteractionDigest)
-	if err != nil {
-		return &packageReport{Error: err.Error()}
+	var reqRaw []byte
+	var resolution *pkgwriter.DeleteResolution
+	if res != nil {
+		// the controller never saw the answer: the record of the request is the one the resolution's evidence carries, and it is held to
+		// the host's own log
+		ev := resFiles["resolution_evidence.json"]
+		if dg, derr := resolutionjudge.DeleteRequestDigest(ev); derr != nil || dg != res.RequestDigest || !knownHostWrite(dg) {
+			return &packageReport{Error: "the resolution's record of the request is not in the host's log"}
+		}
+		raw, derr := engineRecordJSON(res.RequestDigest)
+		if derr != nil {
+			return &packageReport{Error: derr.Error()}
+		}
+		reqRaw = raw
+		rat, perr := time.Parse(time.RFC3339, res.ResolvedAt)
+		if perr != nil {
+			return &packageReport{Error: "the resolution record has no time"}
+		}
+		resolution = &pkgwriter.DeleteResolution{Decision: resFiles["resolution_decision.json"], Approval: resFiles["resolution_approval.json"], Evidence: ev, ResolvedAt: rat}
+	} else {
+		var rerr error
+		if reqRaw, rerr = engineRecordJSON(att.Record.InteractionDigest); rerr != nil {
+			return &packageReport{Error: rerr.Error()}
+		}
 	}
 	obs, err := resolutionjudge.ObservationRecords(evidence)
 	if err != nil {
@@ -454,29 +592,28 @@ func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string
 	if err != nil {
 		return &packageReport{Error: err.Error()}
 	}
-	out := &controlledwrite.Outcome{State: controlledwrite.StateRequested, Record: att.Record}
+	state := controlledwrite.StateRequested
+	if res != nil {
+		state = controlledwrite.StateUncertain
+	}
+	out := &controlledwrite.Outcome{State: state, Record: att.Record}
 	closedAt := wf.now()
 	return wf.publishPackage(m5evidence.KindDelete, att.ApprovalDigest, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
 		m.AuthorizedAt, m.SignedAt = at, at
 		return pkgwriter.WriteDelete(dir, out, pkgwriter.Delete{
 			Input:    controlledwrite.DeleteInput{DecisionRaw: files["decision.json"], ApprovalRaw: files["approval.json"], ObservedRaw: files["observed.json"]},
-			Contract: files["contract.json"], RequestRecord: reqRaw, Absence: evidence, ReadAuthz: authz, Close: cl, ClosedAt: closedAt.UTC(),
+			Contract: files["contract.json"], RequestRecord: reqRaw, Absence: evidence, ReadAuthz: authz, Close: cl, ClosedAt: closedAt.UTC(), Resolution: resolution,
 		}, m, v)
 	})
 }
 
-// engineRecordJSON returns the engine's interaction record with the digest, as JSON.
+// engineRecordJSON returns the host's record with the digest, as JSON.
 func engineRecordJSON(digest string) ([]byte, error) {
-	obs := controlledWriteObserver
-	if obs == nil || obs.Engine == nil {
-		return nil, fmt.Errorf("the relay has no engine to take the request record from")
+	r, ok := hostWriteRecord(digest)
+	if !ok {
+		return nil, fmt.Errorf("the host holds no record %s", digest)
 	}
-	for _, r := range obs.Engine.Log().Records() {
-		if d, err := hostsign.RecordDigest(r); err == nil && d == digest {
-			return json.Marshal(r)
-		}
-	}
-	return nil, fmt.Errorf("the engine holds no record %s", digest)
+	return json.Marshal(r)
 }
 
 // deleteTargetOf hands the controller the delete target the document configured; nil without one.
@@ -485,6 +622,14 @@ func deleteTargetOf(c *deleteConfig) *controlledwrite.DeleteTarget {
 		return nil
 	}
 	return c.target
+}
+
+// deleteJudgeOf hands the controller the judge of an uncertain delete the document configured; nil without one.
+func deleteJudgeOf(c *deleteConfig) controlledwrite.EvidenceJudge {
+	if c == nil {
+		return nil
+	}
+	return c.requestJudge
 }
 
 // absenceJudgeOf hands the controller the judge of an absence the document configured; nil without one.

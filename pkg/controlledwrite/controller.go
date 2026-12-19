@@ -157,6 +157,9 @@ type Config struct {
 	AbsenceJudge AbsenceJudge
 	// Judge decides whether resolution evidence shows the outcome a ResolutionDecision states; nil refuses every resolution.
 	Judge EvidenceJudge
+	// DeleteJudge decides the same for an UNCERTAIN delete, from the host's record of the request and never from an absence; nil
+	// refuses the resolution of a delete, which then stays blocked.
+	DeleteJudge EvidenceJudge
 }
 
 // Controller runs the fixed sequence of the controlled write. It is safe for concurrent use.

@@ -382,6 +382,10 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 	}
 	in := controlledwrite.ResolveInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), Evidence: evidence}
 	resp := map[string]any{}
+	if rd, perr := approval.ParseResolutionDecision(in.DecisionRaw); perr == nil && controlledWriteDelete != nil && strings.HasPrefix(rd.Target, controlledWriteDelete.op+"|delete@") {
+		s.resolveDeleteHandler(w, in, rd)
+		return
+	}
 	var attempt *pkgwriter.Attempt
 	// With a package directory the original attempt must be on hand and must be the one this Decision names, before the judge or
 	// the ledger is touched: a resolution that cannot be tied to its attempt is not accepted.
@@ -420,6 +424,37 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 				resp["package"] = rep
 			}
 		}
+	}
+	writeJSONStatus(w, http.StatusOK, resp)
+}
+
+// resolveDeleteHandler resolves an UNCERTAIN delete: whether the provider accepted the request, by the host's own record of the request. It
+// is one statement; that the object is gone, and that the logical target is free, are two more, each by its own evidence and Approval
+// (/absence and /close). The resolution is tied to the delete's own attempt before the judge or the ledger is touched.
+func (s *relayServer) resolveDeleteHandler(w http.ResponseWriter, in controlledwrite.ResolveInput, rd *approval.ResolutionDecision) {
+	wf := controlledWriteFiles
+	if wf != nil && wf.packageDir != "" {
+		att, _, err := wf.loadDeleteAttempt(rd.UncertainApprovalDigest)
+		if err == nil && (att.State != string(controlledwrite.StateUncertain) || att.DecisionDigest != rd.UncertainDecisionDigest) {
+			err = fmt.Errorf("the attempt record is of a delete that is %s, or of another Decision", att.State)
+		}
+		if err != nil {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "resolution", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: err.Error()}})
+			return
+		}
+	}
+	if err := controlledWriter.Resolve(in); err != nil {
+		if d, ok := err.(*controlledwrite.Denial); ok {
+			writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the resolution failed")
+		return
+	}
+	resp := map[string]any{"resolved": true, "outcome": rd.Outcome, "delete_approval_digest": rd.UncertainApprovalDigest}
+	if err := wf.writeDeleteResolution(rd, in); err != nil {
+		// the ledger is final; without the record the delete cannot be closed into a package, and /absence and /close refuse it
+		resp["resolution_record_error"] = err.Error()
 	}
 	writeJSONStatus(w, http.StatusOK, resp)
 }
