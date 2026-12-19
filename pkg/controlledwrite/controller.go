@@ -243,6 +243,8 @@ type Outcome struct {
 	// Reason says why the outcome is uncertain; empty for a completed one.
 	Reason string
 	Record Record
+	// Sent is the exact bytes handed to the sender (the host's serialization) of a completed write; an evidence package retains them.
+	Sent []byte `json:"-"`
 }
 
 // Succeeded reports whether the provider confirmed the write: a completed outcome with a 2xx status.
@@ -372,7 +374,7 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, fromLedger(StageRecord, err)
 	}
 	rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
-	return &Outcome{State: StateCompleted, Conflict: res.Status == http.StatusPreconditionFailed, Record: rec}, nil
+	return &Outcome{State: StateCompleted, Conflict: res.Status == http.StatusPreconditionFailed, Record: rec, Sent: sendable.Bytes}, nil
 }
 
 // checkEnvelope compares the module's method, path and headers with the pinned target and the Decision's etag.

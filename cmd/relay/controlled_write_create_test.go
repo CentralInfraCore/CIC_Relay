@@ -1,0 +1,286 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/sirupsen/logrus"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"centralrelay/pkg/approval"
+	"centralrelay/pkg/approvalledger"
+	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/controlledwrite/synthetic"
+	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/realizationrel"
+	"centralrelay/pkg/resolutionjudge"
+)
+
+const (
+	cwScope = "scope-a"
+	cwName  = "vcn-main"
+	cwBind  = "sha256:8888888888888888888888888888888888888888888888888888888888888888"
+)
+
+func cwHex(b []byte) string { s := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(s[:]) }
+
+// createSender is the provider seam of the create tests: it answers like a provider that created the object, or fails like a transport
+// that dropped the answer, and counts the sends that reached it.
+type createSender struct {
+	calls int
+	fail  bool
+}
+
+func (s *createSender) Send(context.Context, controlledwrite.SendRequest) (controlledwrite.SendResult, error) {
+	s.calls++
+	if s.fail {
+		return controlledwrite.SendResult{}, errors.New("connection reset")
+	}
+	return controlledwrite.SendResult{InteractionDigest: cwHex([]byte("the host record of the send")), Date: "Sat, 12 Dec 2026 10:30:00 GMT", Status: 201, ETag: "etag-c", OpcRequestID: "opc-c"}, nil
+}
+
+// createDoc is the operator's judge: the pinned list read and the marker of the create.
+var createJudge = map[string]string{"operation": "create-synthetic", "name_field": "display-name", "correlation_field": "cic-approval", "read_operation": "list-things",
+	"read_path": "/synthetic/things", "scope_query_key": "compartmentId", "name_query_key": "displayName", "paging_header": "opc-next-page"}
+
+// cwCreate is a relay configured for creates, with a package directory and the policy every package verifies under.
+type cwCreate struct {
+	*cwRelay
+	snd     *createSender
+	pkgDir  string
+	scsRaw  []byte
+	absence []byte
+	decRaw  []byte
+	apRaw   []byte
+	body    []byte
+	tag     int
+}
+
+func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
+	t.Helper()
+	r := newCWRelay(t)
+	x := &cwCreate{cwRelay: r, snd: &createSender{}, pkgDir: filepath.Join(r.dir, "packages")}
+	r.write("create-target.json", synthetic.Bytes(t, map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
+		"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name"}))
+	r.write("judge.json", synthetic.Bytes(t, createJudge))
+	t.Setenv(controlledWriteCreateTargetEnv, filepath.Join(r.dir, "create-target.json"))
+	t.Setenv(controlledWriteJudgeEnv, filepath.Join(r.dir, "judge.json"))
+	t.Setenv(controlledWritePackageDirEnv, "")
+	t.Setenv(controlledWritePackagePolicyEnv, "")
+	if withPackages {
+		pol := map[string]any{"pinned_current_bundle_digest": r.w.Current.Digest, "writer_key_id": r.w.Writer.ID, "pinned_contract_digests": []string{r.contract.Digest()},
+			"create_target": map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
+				"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name"}, "resolution_judge": createJudge}
+		r.write("package-policy.json", synthetic.Bytes(t, pol))
+		t.Setenv(controlledWritePackageDirEnv, x.pkgDir)
+		t.Setenv(controlledWritePackagePolicyEnv, filepath.Join(r.dir, "package-policy.json"))
+	}
+	require.NoError(t, r.startTrust(r.w.BundleJSON(5, nil, -1)))
+	closeControlledWrite()
+	controlledWriteSender = x.snd
+	require.NoError(t, loadControlledWrite(logrus.New(), func() time.Time { return r.w.Now }))
+	r.srv = &relayServer{config: &config{MaxJSONInputSize: 1 << 20}, logger: logrus.New(), apiToken: cwToken}
+	r.mux = newMux(r.srv)
+	return x
+}
+
+// documents builds the CreateDecision, its Approval and the desired state for the name, as the operator would.
+func (x *cwCreate) documents(name string) {
+	t := x.t
+	x.tag++
+	x.scsRaw = synthetic.Bytes(t, map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": map[string]any{
+		"opts.scope": map[string]any{"to": cwScope}, "opts.name": map[string]any{"to": name}, "capacity": map[string]any{"to": 10}}})
+	scs, err := realizationrel.ParseSCS(x.scsRaw)
+	require.NoError(t, err)
+	scsDigest, err := scs.Digest()
+	require.NoError(t, err)
+	exp, err := realizationrel.DeriveCreate(x.contract, scs)
+	require.NoError(t, err)
+	x.absence = synthetic.Bytes(t, map[string]any{"kind": "CICAbsenceEvidenceV0", "scope_id": cwScope, "logical_target": name})
+	x.body = exp.CanonicalBytes
+	x.decRaw = synthetic.Bytes(t, map[string]any{"kind": approval.KindCreateDecision, "scope_id": cwScope, "logical_target": name, "operation": "create-synthetic",
+		"binding_digest": cwBind, "absence_digest": cwHex(x.absence), "scs_digest": scsDigest, "member_contract_digest": x.contract.Digest(),
+		"derivation_id": realizationrel.DeriveCreateID, "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": x.w.Current.Version})
+	cd, err := approval.ParseCreateDecision(x.decRaw)
+	require.NoError(t, err)
+	dd, err := cd.Digest()
+	require.NoError(t, err)
+	x.sc.ApprovalNonce = "nonce-create-" + string(rune('a'+x.tag)) + "-0123456789"
+	x.apRaw = x.sc.ApprovalFor(dd, x.w.Approver, x.w.Approver.ID)
+}
+
+// post sends a JSON body to a route and returns the status and the decoded answer.
+func (x *cwCreate) post(path string, body any) (int, map[string]any) {
+	x.t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(synthetic.Bytes(x.t, body)))
+	req.Header.Set("Authorization", "Bearer "+cwToken)
+	rec := httptest.NewRecorder()
+	x.mux.ServeHTTP(rec, req)
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	return rec.Code, out
+}
+
+func (x *cwCreate) create() (int, map[string]any) {
+	return x.post("/v1/controlled-write/create", map[string]any{"decision": json.RawMessage(x.decRaw), "approval": json.RawMessage(x.apRaw), "scs": json.RawMessage(x.scsRaw),
+		"absence": json.RawMessage(x.absence), "request": map[string]any{"method": "POST", "path": "/synthetic/things", "headers": map[string]string{"content-type": "application/json"},
+			"body_base64": base64.StdEncoding.EncodeToString(x.body)}})
+}
+
+// listing is the evidence of one list read of the scope: the host's record, the headers document it digests and the body.
+func listing(items string) []byte {
+	body := []byte(items)
+	bd := cwHex(body)
+	hdoc := hostsign.ResponseHeadersDocument([]string{"opc-next-page"}, nil, true, &bd)
+	q, hd, status := cwHex([]byte(hostsign.CanonicalQuery(map[string]string{"compartmentId": cwScope, "displayName": cwName}))), cwHex(hdoc), 200
+	rec := hostsign.Record{InteractionID: "i-read", Decision: "allowed", Method: "GET", Host: "h", PathSHA256: cwHex([]byte("/synthetic/things")), Status: &status,
+		ResponseBodySHA256: &bd, PolicyDigest: cwHex([]byte("p")), ProfileDigest: cwHex([]byte("q")), SigningProfileDigest: cwHex([]byte("s")),
+		RecordVersion: hostsign.RecordFormHeaders, QuerySHA256: &q, ResponseHeadersSHA256: &hd,
+		Intent: hostsign.RecordIntent{Operation: "list-things", ResourceID: "r", BindingDigest: cwHex([]byte("b"))}}
+	b, err := resolutionjudge.Assemble(cwScope, cwName, rec, hdoc, body)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// resolve posts a resolution of the uncertain create for the outcome with the evidence.
+func (x *cwCreate) resolve(uncertain map[string]any, outcome string, evidence []byte) (int, map[string]any) {
+	rec := uncertain["record"].(map[string]any)
+	raw := synthetic.Bytes(x.t, map[string]any{"kind": approval.KindResolutionDecision, "uncertain_approval_digest": rec["approval_digest"], "uncertain_decision_digest": rec["decision_digest"],
+		"target": "create-synthetic|create@" + cwScope + "/" + cwName, "outcome": outcome, "evidence_digest": cwHex(evidence), "not_before": "2026-12-12T10:00:00Z",
+		"not_after": "2026-12-12T12:00:00Z", "bundle_version": x.w.Current.Version})
+	d, err := approval.ParseResolutionDecision(raw)
+	require.NoError(x.t, err)
+	dd, err := d.Digest()
+	require.NoError(x.t, err)
+	x.sc.ApprovalNonce = "nonce-resolve-" + outcome + "-0123"
+	return x.post("/v1/controlled-write/resolve", map[string]any{"decision": json.RawMessage(raw), "approval": json.RawMessage(x.sc.ApprovalFor(dd, x.w.Approver, x.w.Approver.ID)),
+		"evidence_base64": base64.StdEncoding.EncodeToString(evidence)})
+}
+
+func TestACreateThroughTheRouteWritesAPackageThatVerifies(t *testing.T) {
+	x := newCWCreate(t, true)
+	x.documents(cwName)
+	code, body := x.create()
+	require.Equal(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, "COMPLETED", body["state"])
+	pkg := body["package"].(map[string]any)
+	require.Equal(t, true, pkg["written"], "%v", pkg)
+	res, f := m5evidence.VerifyFacts(m5evidence.KindCreate, os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	assert.Equal(t, cwHex([]byte("the host record of the send")), f.InteractionDigest)
+	// the consumed Approval is refused and no second send reaches the provider
+	code, body = x.create()
+	assert.NotEqual(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, 1, x.snd.calls)
+}
+
+func TestAFailedPackageDoesNotChangeTheWrite(t *testing.T) {
+	x := newCWCreate(t, true)
+	require.NoError(t, os.WriteFile(x.pkgDir, []byte("a file where the directory should be"), 0o600))
+	x.documents(cwName)
+	code, body := x.create()
+	require.Equal(t, http.StatusOK, code, "the write is what it was: %v", body)
+	assert.Equal(t, "COMPLETED", body["state"])
+	pkg := body["package"].(map[string]any)
+	assert.Equal(t, false, pkg["written"])
+	assert.NotEmpty(t, pkg["error"])
+	st, _ := controlledWriteLedger.State(body["record"].(map[string]any)["approval_digest"].(string))
+	assert.Equal(t, approvalledger.StateCompleted, st)
+	code, _ = x.create()
+	assert.NotEqual(t, http.StatusOK, code, "the Approval is consumed whatever happened to the package")
+	assert.Equal(t, 1, x.snd.calls)
+}
+
+func TestWithoutAPackageDirectoryNoPackageIsReported(t *testing.T) {
+	x := newCWCreate(t, false)
+	x.documents(cwName)
+	code, body := x.create()
+	require.Equal(t, http.StatusOK, code, "%v", body)
+	assert.NotContains(t, body, "package")
+}
+
+func TestAnUncertainCreateStaysUncertainUntilTheCauseIsShown(t *testing.T) {
+	x := newCWCreate(t, true)
+	x.snd.fail = true
+	x.documents(cwName)
+	code, body := x.create()
+	require.Equal(t, http.StatusAccepted, code, "%v", body)
+	assert.Equal(t, "UNCERTAIN", body["state"])
+	assert.NotContains(t, body, "package", "an uncertain write has no write evidence to package")
+	approvalDigest := body["record"].(map[string]any)["approval_digest"].(string)
+	state := func() string { st, _ := controlledWriteLedger.State(approvalDigest); return string(st) }
+
+	// present, but without this create's marker: not shown to be its result
+	code, _ = x.resolve(body, "EFFECTED", listing(`[{"display-name":"vcn-main"}]`))
+	assert.NotEqual(t, http.StatusOK, code)
+	assert.Equal(t, string(approvalledger.StateUncertain), state())
+	// absent: the present is not the closure of the request
+	code, _ = x.resolve(body, "NOT_EFFECTED", listing(`[]`))
+	assert.NotEqual(t, http.StatusOK, code)
+	assert.Equal(t, string(approvalledger.StateUncertain), state())
+	// the object that carries the marker of this create
+	code, out := x.resolve(body, "EFFECTED", listing(`[{"display-name":"vcn-main","cic-approval":"`+approvalDigest+`"}]`))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	assert.Equal(t, true, out["resolved"])
+	pkg := out["package"].(map[string]any)
+	require.Equal(t, true, pkg["written"], "%v", pkg)
+	res := m5evidence.VerifyResolution(os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
+	assert.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	assert.Equal(t, string(approvalledger.StateResolved), state())
+}
+
+func TestTheCreateAndResolveRoutesAreClosedWhereUnconfigured(t *testing.T) {
+	r := newCWRelay(t)
+	r.startAll(r.w.BundleJSON(5, nil, -1))
+	for _, route := range []string{"/v1/controlled-write/create", "/v1/controlled-write/resolve"} {
+		unauth := httptest.NewRecorder()
+		r.mux.ServeHTTP(unauth, httptest.NewRequest(http.MethodPost, route, strings.NewReader("{}")))
+		assert.Equal(t, http.StatusUnauthorized, unauth.Code, route)
+		get := httptest.NewRequest(http.MethodGet, route, nil)
+		get.Header.Set("Authorization", "Bearer "+cwToken)
+		rec := httptest.NewRecorder()
+		r.mux.ServeHTTP(rec, get)
+		assert.Equal(t, http.StatusMethodNotAllowed, rec.Code, route)
+	}
+	x := &cwCreate{cwRelay: r}
+	code, body := x.post("/v1/controlled-write/create", map[string]any{"decision": map[string]any{}, "approval": nil, "scs": map[string]any{}, "absence": map[string]any{}, "request": map[string]any{}})
+	assert.NotEqual(t, http.StatusOK, code)
+	assert.NotEmpty(t, errCode(body), "no create target is pinned: a refusal with a closed code, nothing sent")
+	code, body = x.post("/v1/controlled-write/resolve", map[string]any{"decision": map[string]any{}, "approval": nil, "evidence_base64": base64.StdEncoding.EncodeToString([]byte("x"))})
+	assert.NotEqual(t, http.StatusOK, code)
+	assert.NotEmpty(t, errCode(body))
+	// a package directory without its policy stops the start-up, and so does a judge file that is not a judge
+	t.Setenv(controlledWritePackageDirEnv, filepath.Join(r.dir, "p"))
+	t.Setenv(controlledWritePackagePolicyEnv, "")
+	closeControlledWrite()
+	assert.ErrorContains(t, loadControlledWrite(logrus.New(), func() time.Time { return r.w.Now }), "go together")
+	t.Setenv(controlledWritePackageDirEnv, "")
+	r.write("bad-judge.json", []byte(`{"operation":"x"}`))
+	t.Setenv(controlledWriteJudgeEnv, filepath.Join(r.dir, "bad-judge.json"))
+	assert.Error(t, loadControlledWrite(logrus.New(), func() time.Time { return r.w.Now }))
+	// a judge document with a member the operator invented is a start-up error, not a silently ignored pin
+	extra := map[string]string{"extra": "x"}
+	for k, v := range createJudge {
+		extra[k] = v
+	}
+	r.write("extra-judge.json", synthetic.Bytes(t, extra))
+	t.Setenv(controlledWriteJudgeEnv, filepath.Join(r.dir, "extra-judge.json"))
+	assert.ErrorContains(t, loadControlledWrite(logrus.New(), func() time.Time { return r.w.Now }), "unknown field")
+}

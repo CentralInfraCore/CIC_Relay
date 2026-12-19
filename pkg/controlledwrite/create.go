@@ -210,7 +210,7 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, info, fromLedger(StageRecord, err)
 	}
 	rec.LedgerSeq, rec.LedgerHead = cl.Head()
-	return &Outcome{State: StateCompleted, Conflict: res.Status == http.StatusPreconditionFailed, Record: rec}, info, nil
+	return &Outcome{State: StateCompleted, Conflict: res.Status == http.StatusPreconditionFailed, Record: rec, Sent: sendable.Bytes}, info, nil
 }
 
 // checkCreateEnvelope compares the module's method, path and headers with the pinned create target. A create has no

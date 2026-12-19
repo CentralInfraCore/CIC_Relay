@@ -158,6 +158,10 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 	if err != nil {
 		return err
 	}
+	ct, judge, err := loadControlledWriteExtras(contractRaw, verifier.SPKI, dir, now)
+	if err != nil {
+		return err
+	}
 	led, err := approvalledger.Open(dir)
 	if err != nil {
 		return fmt.Errorf("approval ledger: %w", err)
@@ -169,7 +173,7 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 		View: func() (approval.View, error) {
 			return trust.view(verifier, writerKey), nil
 		},
-		Sender: controlledWriteSender, Now: now,
+		Sender: controlledWriteSender, Now: now, CreateTarget: ct, Judge: judge,
 	})
 	if err != nil {
 		_ = led.Close()
@@ -289,4 +293,5 @@ func closeControlledWrite() {
 		_ = controlledWriteLedger.Close()
 		controlledWriteLedger, controlledWriter = nil, nil
 	}
+	controlledWriteFiles = nil
 }
