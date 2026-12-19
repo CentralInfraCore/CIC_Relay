@@ -195,3 +195,28 @@ func ParseObserved(raw []byte) (map[string]any, error) {
 	}
 	return normalizeObserved(m)
 }
+
+// WithCorrelation returns the desired state the host derives a create from when the create carries a correlation marker: the SCS the
+// caller presented plus one more addition, the marker at its logical path. The marker (the digest of the Approval) is not known when
+// the desired state is written and digested, so the host puts it in; a desired state that already says anything about that path is
+// refused, so that no caller can choose or hide the marker. The SCS the Decision digests is never changed.
+func (s *SCS) WithCorrelation(path, value string) (*SCS, error) {
+	if path == "" {
+		return s, nil
+	}
+	if value == "" {
+		return nil, badSCS("the correlation marker at %q has no value", path)
+	}
+	if _, has := s.Changes[path]; has {
+		return nil, badSCS("the desired state already sets %q, the path of the correlation marker the host adds", path)
+	}
+	if _, has := s.Preserve[path]; has {
+		return nil, badSCS("the desired state already names %q, the path of the correlation marker the host adds", path)
+	}
+	out := &SCS{Changes: make(map[string]Change, len(s.Changes)+1), Preserve: s.Preserve}
+	for k, v := range s.Changes {
+		out.Changes[k] = v
+	}
+	out.Changes[path] = Change{To: value, HasTo: true}
+	return out, nil
+}

@@ -23,7 +23,7 @@ func resolvedPackage(t *testing.T) (*cwCreate, string, string) {
 	code, body := x.create()
 	require.Equal(t, http.StatusAccepted, code, "%v", body)
 	ad := body["record"].(map[string]any)["approval_digest"].(string)
-	ours := listing(`[{"display-name":"vcn-main","cic-approval":"` + ad + `"}]`)
+	ours := listing(`[{"display-name":"vcn-main","options":{"marker":"` + ad + `"}}]`)
 	x.holdRead(ours)
 	code, out := x.resolve(body, "EFFECTED", ours)
 	require.Equal(t, http.StatusOK, code, "%v", out)

@@ -220,7 +220,7 @@ func TestAnUncertainCreateIsResolvedFromAnObservationTheEngineMade(t *testing.T)
 	assert.NotEqual(t, http.StatusOK, code, "%v", out)
 
 	// a listing that carries it
-	d.list = `[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`
+	d.list = `[{"display-name":"vcn-main","options":{"marker":"` + approvalDigest + `"}}]`
 	code, obs = x.post("/v1/controlled-write/observe", map[string]any{"module_id": cwModule, "scope_id": cwScope, "logical_target": cwName})
 	require.Equal(t, http.StatusOK, code, "%v", obs)
 	ev, err = base64.StdEncoding.DecodeString(obs["evidence_base64"].(string))

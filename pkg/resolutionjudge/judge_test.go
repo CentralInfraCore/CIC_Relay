@@ -249,3 +249,26 @@ func TestTheCarriedRecordCanBeReadBack(t *testing.T) {
 	_, err = ReadRecord([]byte("x"))
 	assert.Error(t, err)
 }
+
+// The marker may sit inside an object member of the element (as a provider's tag map does): the correlation field is then a dotted
+// path, and only a string at exactly that path is the marker.
+func TestTheCorrelationMayBeAMemberOfANestedObject(t *testing.T) {
+	jn := j
+	jn.CorrelationField = "freeform-tags.cic-approval"
+	run := func(items string) error {
+		return jn.Judge(decision("EFFECTED"), newRead(items).evidence(t))
+	}
+	require.NoError(t, run(`[{"display-name":"vcn-main","freeform-tags":{"cic-approval":"`+approvalDigest+`"}}]`))
+	other := "sha256:" + strings.Repeat("cd", 32)
+	for name, items := range map[string]string{
+		"another digest in the tags":  `[{"display-name":"vcn-main","freeform-tags":{"cic-approval":"` + other + `"}}]`,
+		"the marker one level up":     `[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`,
+		"the marker beside the tags":  `[{"display-name":"vcn-main","freeform-tags":{"x":{"cic-approval":"` + approvalDigest + `"}}}]`,
+		"the tags are not an object":  `[{"display-name":"vcn-main","freeform-tags":"` + approvalDigest + `"}]`,
+		"no tags at all":              `[{"display-name":"vcn-main"}]`,
+		"a dotted member of the name": `[{"display-name":"vcn-main","freeform-tags.cic-approval":"` + approvalDigest + `"}]`,
+	} {
+		assert.Error(t, run(items), name)
+	}
+	assert.Error(t, run(`[{"display-name":"vcn-main","freeform-tags":{"cic-approval":7}}]`), "a marker that is not a string is unreadable, not a match")
+}

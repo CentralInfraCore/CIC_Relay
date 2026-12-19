@@ -106,8 +106,8 @@ func newWorldJudging(t *testing.T, judge judgeBoth) *world {
 		return controlledwrite.SendResult{InteractionDigest: hexOf([]byte("the host record of the send")), Date: "Sat, 12 Dec 2026 10:30:00 GMT", Status: 201, ETag: "etag-c", OpcRequestID: "opc-c"}, nil
 	}}
 	ct := controlledwrite.CreateTarget{Operation: "create-synthetic", Method: "POST", Path: "/synthetic/things", BindingDigest: e2eBind,
-		Scopes: []string{e2eScope}, ScopePath: "opts.scope", NamePath: "opts.name"}
-	x.pins = m5evidence.CreatePins{Operation: ct.Operation, Method: ct.Method, Path: ct.Path, BindingDigest: ct.BindingDigest, Scopes: ct.Scopes, ScopePath: ct.ScopePath, NamePath: ct.NamePath}
+		Scopes: []string{e2eScope}, ScopePath: "opts.scope", NamePath: "opts.name", CorrelationPath: "opts.marker"}
+	x.pins = m5evidence.CreatePins{Operation: ct.Operation, Method: ct.Method, Path: ct.Path, BindingDigest: ct.BindingDigest, Scopes: ct.Scopes, ScopePath: ct.ScopePath, NamePath: ct.NamePath, CorrelationPath: ct.CorrelationPath}
 	c, err := controlledwrite.New(controlledwrite.Config{Contract: a, Ledger: led, Target: x.sc.Target, CreateTarget: &ct, Judge: x.judge, Sender: x.snd,
 		View: w.View, Now: func() time.Time { return w.Now }})
 	require.NoError(t, err)
@@ -131,10 +131,7 @@ func (x *world) create(name string) *controlledwrite.Outcome {
 	require.NoError(t, err)
 	scsDigest, err := scs.Digest()
 	require.NoError(t, err)
-	exp, err := realizationrel.DeriveCreate(x.a, scs)
-	require.NoError(t, err)
 	x.absence = js(t, map[string]any{"kind": "CICAbsenceEvidenceV0", "scope_id": e2eScope, "logical_target": name})
-	x.body = exp.CanonicalBytes
 	dec := map[string]any{"kind": approval.KindCreateDecision, "scope_id": e2eScope, "logical_target": name, "operation": "create-synthetic",
 		"binding_digest": e2eBind, "absence_digest": hexOf(x.absence), "scs_digest": scsDigest, "member_contract_digest": x.a.Digest(),
 		"derivation_id": realizationrel.DeriveCreateID, "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": x.w.Current.Version}
@@ -145,6 +142,16 @@ func (x *world) create(name string) *controlledwrite.Outcome {
 	require.NoError(t, err)
 	x.sc.ApprovalNonce = "nonce-create-" + string(rune('a'+x.tag)) + "-0123456789"
 	x.apRaw = x.sc.ApprovalFor(dd, x.w.Approver, x.w.Approver.ID)
+	// the body the host derives: the desired state and the digest of this Approval at the pinned marker path
+	pa, err := approval.ParseApproval(x.apRaw)
+	require.NoError(t, err)
+	ad, err := pa.Payload.Digest()
+	require.NoError(t, err)
+	marked, err := scs.WithCorrelation(x.pins.CorrelationPath, ad)
+	require.NoError(t, err)
+	exp, err := realizationrel.DeriveCreate(x.a, marked)
+	require.NoError(t, err)
+	x.body = exp.CanonicalBytes
 	out, info, err := x.c.ExecuteCreate(context.Background(), controlledwrite.CreateInput{DecisionRaw: x.decRaw, ApprovalRaw: x.apRaw, SCSRaw: x.scsRaw,
 		Module: controlledwrite.ModuleRequest{Method: "POST", Path: "/synthetic/things", Headers: map[string]string{"content-type": "application/json"}, Body: x.body}})
 	require.NoError(t, err)
@@ -613,5 +620,23 @@ func TestAResolutionTheLedgerHoldsDifferently(t *testing.T) {
 		r := m5evidence.VerifyResolution(mapFS(rechain(t, good, edit)), pol)
 		require.False(t, r.Accepted, name)
 		assert.Equal(t, m5evidence.ReasonChainGap, r.Code, name)
+	}
+}
+
+// The verifier derives the body with the marker the operator pinned: a package whose body was made for another marker path, or for
+// none, is not the create the policy pins, whatever else is intact. (A resolution of format 1 re-derives the same way; its test is
+// the one of the package writer.)
+func TestTheMarkerPathIsThePolicysNotThePackages(t *testing.T) {
+	x := newWorld(t)
+	out := x.create(e2eName)
+	files := x.createPackage(out)
+	require.True(t, m5evidence.VerifyCreate(mapFS(files), x.policy()).Accepted)
+	for name, path := range map[string]string{"no marker pinned": "", "another path": "opts.other"} {
+		pol := x.policy()
+		c := *pol.Create
+		c.CorrelationPath = path
+		pol.Create = &c
+		r := m5evidence.VerifyCreate(mapFS(files), pol)
+		assert.False(t, r.Accepted, name)
 	}
 }

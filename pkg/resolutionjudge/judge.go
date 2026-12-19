@@ -9,8 +9,8 @@
 // the present from the causal outcome of the execution:
 //
 //   - EFFECTED is decided only when the unique element of the name carries the correlation the create put into the object: the member
-//     CorrelationField equal to the digest of the uncertain Approval. The marker is the host's own, derived into the request body by
-//     the contract; an element that has the name but not the marker is an object of unproven origin, and the write stays uncertain.
+//     CorrelationField equal to the digest of the uncertain Approval. The marker is the host's own: the controller adds it, at the
+//     create target's pinned correlation path, to the desired state it derives the request body from (the caller cannot set it); an element that has the name but not the marker is an object of unproven origin, and the write stays uncertain.
 //   - NOT_EFFECTED is never decided from a listing. Absence now is not a closure of the request. The Decision is refused and the write
 //     stays UNCERTAIN until a form of evidence that closes the request (not only observes the present) is defined and judged.
 //
@@ -58,7 +58,7 @@ type Judge struct {
 	// NameField is the member of a listed element that holds the logical name.
 	NameField string
 	// CorrelationField is the member of a listed element that holds the marker the create put into the object: the digest of the
-	// Approval that authorised it.
+	// Approval that authorised it. A dotted path ("freeformTags.cic_approval") names a member of an object member.
 	CorrelationField string
 	// ReadOperation and ReadPath are the pinned list read: the operation of the send policy and the path it is made at.
 	ReadOperation, ReadPath string
@@ -112,6 +112,32 @@ func decode(evidence []byte) (*document, []byte, []byte, error) {
 		return nil, nil, nil, refuse("headers_doc_b64 is not standard base64")
 	}
 	return &doc, body, hdoc, nil
+}
+
+// elementValue is the string at the dotted path of an element: "a.b" is the member b of the object member a. A path that leads
+// nowhere has no value; a value that is not a string is an error.
+func elementValue(el map[string]json.RawMessage, path string) (string, bool, error) {
+	cur := el
+	parts := strings.Split(path, ".")
+	for i, p := range parts {
+		raw, has := cur[p]
+		if !has {
+			return "", false, nil
+		}
+		if i == len(parts)-1 {
+			var s string
+			if err := json.Unmarshal(raw, &s); err != nil {
+				return "", false, err
+			}
+			return s, true, nil
+		}
+		var next map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &next); err != nil {
+			return "", false, nil
+		}
+		cur = next
+	}
+	return "", false, nil
 }
 
 // ReadInteractionDigest returns the digest of the host's interaction record the evidence carries: the digest to look for in the
@@ -224,11 +250,9 @@ func (j Judge) Judge(d *approval.ResolutionDecision, evidence []byte) error {
 			continue
 		}
 		named++
-		var mark string
-		if raw, has := el[j.CorrelationField]; has {
-			if err := json.Unmarshal(raw, &mark); err != nil {
-				return refuse("element %d: %q is not a string", i, j.CorrelationField)
-			}
+		mark, _, merr := elementValue(el, j.CorrelationField)
+		if merr != nil {
+			return refuse("element %d: %q is not a string", i, j.CorrelationField)
 		}
 		if mark == d.UncertainApprovalDigest {
 			marked++

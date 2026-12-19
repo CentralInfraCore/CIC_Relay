@@ -110,7 +110,13 @@ func newOracleProposer(t *testing.T, effects ...string) *oracleProposer {
 // proposalInput is the request of the create_vcn operation: a plan, desired state and target the module's own derivation produced.
 func proposalInput(t *testing.T, mutate func(map[string]any)) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/create-vcn-proposal-input.json")
+	return proposalInputFrom(t, "testdata/create-vcn-proposal-input.json", mutate)
+}
+
+// proposalInputFrom is proposalInput for another fixture.
+func proposalInputFrom(t *testing.T, file string, mutate func(map[string]any)) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(file)
 	require.NoError(t, err)
 	var m map[string]any
 	require.NoError(t, json.Unmarshal(raw, &m))

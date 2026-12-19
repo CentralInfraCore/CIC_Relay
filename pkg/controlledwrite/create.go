@@ -54,6 +54,10 @@ type CreateTarget struct {
 	ScopePath string
 	// NamePath is the logical path of the desired state whose value must equal the Decision's logical_target.
 	NamePath string
+	// CorrelationPath is the logical path of the desired state at which the host puts the correlation marker, the digest of the Approval, into
+	// the body of the create; "" puts none (a create without a marker can never be resolved as taken effect). The path is the host's pin:
+	// the desired state may not set it.
+	CorrelationPath string
 }
 
 // CreateLedger is the part of the ledger the create and resolution paths need on top of Ledger.
@@ -150,6 +154,9 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 		if v, isStr := ch.To.(string); !has || !ch.HasTo || ch.HasFrom || !isStr || v != chk.want {
 			return nil, nil, denyf(StageBinding, chk.code, "the desired state does not add %s with the %s %q the Decision names", chk.path, chk.what, chk.want)
 		}
+	}
+	if scs, err = scs.WithCorrelation(ct.CorrelationPath, ref.ApprovalDigest); err != nil {
+		return nil, nil, fromRealization(StageBinding, err)
 	}
 	expected, err := realizationrel.DeriveCreate(c.cfg.Contract, scs)
 	if err != nil {

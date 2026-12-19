@@ -58,6 +58,8 @@ type CreatePins struct {
 	Scopes []string
 	// ScopePath and NamePath are the logical paths of the desired state that carry the scope and the logical target.
 	ScopePath, NamePath string
+	// CorrelationPath is the logical path at which the host put the correlation marker (the Approval's digest) into the body; "" means none.
+	CorrelationPath string
 }
 
 // EvidenceJudge decides whether the evidence of a resolution shows the outcome and the target its Decision states. It is the
@@ -89,6 +91,8 @@ func parseCreatePins(v any) (*CreatePins, error) {
 			c.ScopePath, _ = x.(string)
 		case "name_path":
 			c.NamePath, _ = x.(string)
+		case "correlation_path":
+			c.CorrelationPath, _ = x.(string)
 		default:
 			return nil, fmt.Errorf("policy: create_target: unknown member %q", k)
 		}
@@ -276,7 +280,11 @@ func (r *run) stepCreateClaims() *refusal {
 
 // stepCreateDerive re-runs the create derivation from the retained desired state and contract and compares the sent bytes with it.
 func (r *run) stepCreateDerive() *refusal {
-	exp, err := realizationrel.DeriveCreate(r.adm, r.scs)
+	scs, err := r.scs.WithCorrelation(r.pol.Create.CorrelationPath, r.apRef.ApprovalDigest)
+	if err != nil {
+		return refuse(mapRealization(err), "derivation: %v", err)
+	}
+	exp, err := realizationrel.DeriveCreate(r.adm, scs)
 	if err != nil {
 		return refuse(mapRealization(err), "derivation: %v", err)
 	}

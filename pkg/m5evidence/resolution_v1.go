@@ -145,7 +145,11 @@ func (r *run) stepOriginalAttempt() *refusal {
 	if want := fmt.Sprintf("%s|create@%s/%s", cd.Operation, cd.ScopeID, cd.LogicalTarget); r.rdec.Target != want {
 		return refuse(ReasonResolutionTargetMismatch, "the resolution's target is %q, the original Decision's is %q", r.rdec.Target, want)
 	}
-	exp, err := realizationrel.DeriveCreate(r.adm, r.scs)
+	scs, err := r.scs.WithCorrelation(r.pol.Create.CorrelationPath, r.rdec.UncertainApprovalDigest)
+	if err != nil {
+		return refuse(mapRealization(err), "derivation: %v", err)
+	}
+	exp, err := realizationrel.DeriveCreate(r.adm, scs)
 	if err != nil {
 		return refuse(mapRealization(err), "derivation: %v", err)
 	}

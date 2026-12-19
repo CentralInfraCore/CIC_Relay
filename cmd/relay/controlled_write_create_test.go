@@ -57,20 +57,21 @@ func (s *createSender) Send(context.Context, controlledwrite.SendRequest) (contr
 }
 
 // createDoc is the operator's judge: the pinned list read and the marker of the create.
-var createJudge = map[string]string{"operation": "create-synthetic", "name_field": "display-name", "correlation_field": "cic-approval", "read_operation": "list-things",
+var createJudge = map[string]string{"operation": "create-synthetic", "name_field": "display-name", "correlation_field": "options.marker", "read_operation": "list-things",
 	"read_path": "/synthetic/things", "scope_query_key": "compartmentId", "name_query_key": "displayName", "paging_header": "opc-next-page"}
 
 // cwCreate is a relay configured for creates, with a package directory and the policy every package verifies under.
 type cwCreate struct {
 	*cwRelay
-	snd     *createSender
-	pkgDir  string
-	scsRaw  []byte
-	absence []byte
-	decRaw  []byte
-	apRaw   []byte
-	body    []byte
-	tag     int
+	snd            *createSender
+	pkgDir         string
+	scsRaw         []byte
+	absence        []byte
+	decRaw         []byte
+	apRaw          []byte
+	body           []byte
+	approvalDigest string
+	tag            int
 }
 
 func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
@@ -78,7 +79,7 @@ func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
 	r := newCWRelay(t)
 	x := &cwCreate{cwRelay: r, snd: &createSender{}, pkgDir: filepath.Join(r.dir, "packages")}
 	r.write("create-target.json", synthetic.Bytes(t, map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
-		"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name"}))
+		"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name", "correlation_path": "opts.marker"}))
 	operatorJudge := map[string]string{"read_binding_digest": cwBind}
 	for k, v := range createJudge {
 		operatorJudge[k] = v
@@ -92,7 +93,7 @@ func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
 	if withPackages {
 		pol := map[string]any{"pinned_current_bundle_digest": r.w.Current.Digest, "writer_key_id": r.w.Writer.ID, "pinned_contract_digests": []string{r.contract.Digest()},
 			"create_target": map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
-				"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name"}, "resolution_judge": createJudge}
+				"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name", "correlation_path": "opts.marker"}, "resolution_judge": createJudge}
 		r.write("package-policy.json", synthetic.Bytes(t, pol))
 		r.write("log.key", bytes.Repeat([]byte{0x5a}, 32))
 		t.Setenv(controlledWriteLogKeyEnv, filepath.Join(r.dir, "log.key"))
@@ -118,10 +119,7 @@ func (x *cwCreate) documents(name string) {
 	require.NoError(t, err)
 	scsDigest, err := scs.Digest()
 	require.NoError(t, err)
-	exp, err := realizationrel.DeriveCreate(x.contract, scs)
-	require.NoError(t, err)
 	x.absence = synthetic.Bytes(t, map[string]any{"kind": "CICAbsenceEvidenceV0", "scope_id": cwScope, "logical_target": name})
-	x.body = exp.CanonicalBytes
 	x.decRaw = synthetic.Bytes(t, map[string]any{"kind": approval.KindCreateDecision, "scope_id": cwScope, "logical_target": name, "operation": "create-synthetic",
 		"binding_digest": cwBind, "absence_digest": cwHex(x.absence), "scs_digest": scsDigest, "member_contract_digest": x.contract.Digest(),
 		"derivation_id": realizationrel.DeriveCreateID, "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": x.w.Current.Version})
@@ -131,6 +129,16 @@ func (x *cwCreate) documents(name string) {
 	require.NoError(t, err)
 	x.sc.ApprovalNonce = "nonce-create-" + string(rune('a'+x.tag)) + "-0123456789"
 	x.apRaw = x.sc.ApprovalFor(dd, x.w.Approver, x.w.Approver.ID)
+	// the body is what the host derives: the desired state plus the correlation marker, the digest of this Approval
+	pa, err := approval.ParseApproval(x.apRaw)
+	require.NoError(t, err)
+	x.approvalDigest, err = pa.Payload.Digest()
+	require.NoError(t, err)
+	marked, err := scs.WithCorrelation("opts.marker", x.approvalDigest)
+	require.NoError(t, err)
+	exp, err := realizationrel.DeriveCreate(x.contract, marked)
+	require.NoError(t, err)
+	x.body = exp.CanonicalBytes
 }
 
 // post sends a JSON body to a route and returns the status and the decoded answer.
@@ -239,7 +247,7 @@ func TestAnUncertainCreateStaysUncertainUntilTheCauseIsShown(t *testing.T) {
 	state := func() string { st, _ := controlledWriteLedger.State(approvalDigest); return string(st) }
 
 	// the host holds no record of the read the evidence carries: nothing is decided, whatever the evidence says
-	ours := listing(`[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`)
+	ours := listing(`[{"display-name":"vcn-main","options":{"marker":"` + approvalDigest + `"}}]`)
 	code, out := x.resolve(body, "EFFECTED", ours)
 	assert.NotEqual(t, http.StatusOK, code, "%v", out)
 	assert.Equal(t, string(approvalledger.StateUncertain), state())
@@ -317,7 +325,7 @@ func TestAResolutionNeedsTheOriginalAttempt(t *testing.T) {
 	att := body["attempt"].(map[string]any)
 	require.Equal(t, true, att["written"], "%v", att)
 	dir := att["path"].(string)
-	ours := listing(`[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`)
+	ours := listing(`[{"display-name":"vcn-main","options":{"marker":"` + approvalDigest + `"}}]`)
 	x.holdRead(ours)
 	attempt := func() string { b, _ := os.ReadFile(filepath.Join(dir, "attempt.json")); return string(b) }
 	original := attempt()

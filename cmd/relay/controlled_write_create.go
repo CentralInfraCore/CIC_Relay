@@ -49,6 +49,8 @@ type createTargetDoc struct {
 	Scopes        []string `json:"scopes"`
 	ScopePath     string   `json:"scope_path"`
 	NamePath      string   `json:"name_path"`
+	// CorrelationPath is where the host puts the marker of the create (the Approval's digest); the judge looks for it in the listing.
+	CorrelationPath string `json:"correlation_path"`
 }
 
 // decodeAllMembers decodes an operator document that must name every member of v and no other: an unknown member is a mistake the
@@ -130,7 +132,7 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 			return nil, nil, fmt.Errorf("%s: %w", controlledWriteCreateTargetEnv, err)
 		}
 		scopes, createOp = d.Scopes, d.Operation
-		ct = &controlledwrite.CreateTarget{Operation: d.Operation, Method: d.Method, Path: d.Path, BindingDigest: d.BindingDigest, Scopes: d.Scopes, ScopePath: d.ScopePath, NamePath: d.NamePath}
+		ct = &controlledwrite.CreateTarget{Operation: d.Operation, Method: d.Method, Path: d.Path, BindingDigest: d.BindingDigest, Scopes: d.Scopes, ScopePath: d.ScopePath, NamePath: d.NamePath, CorrelationPath: d.CorrelationPath}
 	}
 	var judge controlledwrite.EvidenceJudge
 	if p := strings.TrimSpace(os.Getenv(controlledWriteJudgeEnv)); p != "" {
