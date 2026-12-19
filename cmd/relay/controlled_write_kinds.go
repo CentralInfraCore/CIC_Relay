@@ -23,9 +23,12 @@ import (
 // provider resource; every kind runs on the same controller, ledger, sender and retention directory, and a provider object has one binding
 // across all of them.
 const (
+	// controlledWriteKindNameEnv renames the default kind.
 	controlledWriteKindNameEnv = "CIC_CONTROLLED_WRITE_KIND"
-	controlledWriteKindsEnv    = "CIC_CONTROLLED_WRITE_KINDS"
-	defaultKindName            = "default"
+	// controlledWriteKindsEnv names the document of the further kinds.
+	controlledWriteKindsEnv = "CIC_CONTROLLED_WRITE_KINDS"
+	// defaultKindName is the name of the kind the environment configures, unless renamed.
+	defaultKindName = "default"
 )
 
 // kindEnvKeys are the settings a kind owns: its member contract and the pinned targets. Everything else (the ledger, the approver keys,
@@ -35,6 +38,7 @@ var kindEnvKeys = map[string]bool{
 	controlledWriteCreateTargetEnv: true, controlledWriteJudgeEnv: true, controlledWriteDeleteTargetEnv: true, controlledWriteRequestPinsEnv: true,
 }
 
+// kindNameRE is the closed form of a kind name.
 var kindNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
 // kindSource is where the settings of one kind come from.
@@ -43,6 +47,7 @@ type kindSource struct {
 	vals map[string]string // nil: the process environment
 }
 
+// get reads one setting of the kind: from its own document, or from the environment for the default kind.
 func (s kindSource) get(key string) string {
 	if s.vals == nil {
 		return os.Getenv(key)
@@ -240,6 +245,7 @@ func opsOfDecision(raw []byte) []string {
 // kindError is a refusal to select a target.
 type kindError struct{ code, detail string }
 
+// Error is the code and the detail.
 func (e *kindError) Error() string { return e.code + ": " + e.detail }
 
 // pick selects the one kind a request is for. The kind the request names (empty: not named), and every operation the request's Decisions
