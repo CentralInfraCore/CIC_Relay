@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/controlledwrite/synthetic"
+	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/m5evidence/pkgwriter"
 	"centralrelay/pkg/realizationrel"
@@ -63,7 +65,7 @@ func TestARuntimeCreatePackageVerifiesAndNamesTheInteraction(t *testing.T) {
 }
 
 func TestARuntimeResolutionPackageVerifies(t *testing.T) {
-	x := newWorld(t)
+	x := newWorld(t) // a lax judge: this test is about the package, the judge has its own
 	out := x.uncertain(e2eName)
 	_, in := x.resolve(out, "EFFECTED", []byte("the provider says: EFFECTED"))
 	dir := filepath.Join(t.TempDir(), "res")
@@ -160,38 +162,68 @@ func TestARuntimeUpdatePackageVerifiesAndNamesTheInteraction(t *testing.T) {
 	assert.Equal(t, out.Record.InteractionDigest, f.InteractionDigest)
 }
 
-// observation is the evidence a resolution of the world's create rests on: one listing of the scope.
+// theJudge is the judge of the world's create: the pinned list read and the marker the create puts into the object.
+var theJudge = resolutionjudge.Judge{Operation: "create-synthetic", NameField: "display-name", CorrelationField: "cic-approval", ReadOperation: "list-things",
+	ReadPath: "/synthetic/things", ScopeQueryKey: "compartmentId", NameQueryKey: "displayName", PagingHeader: "opc-next-page"}
+
+// observation is the evidence a resolution of the world's create rests on: the host's record of one list read of the scope, the headers
+// document it digests (the paging header observed and absent) and the response body.
 func observation(items string) []byte {
-	return []byte(`{"kind":"CICResolutionObservationV0","scope_id":"` + e2eScope + `","logical_target":"` + e2eName + `","has_more":false,"items":` + items + `}`)
+	body := []byte(items)
+	bd := hexOf(body)
+	hdoc := hostsign.ResponseHeadersDocument([]string{"opc-next-page"}, nil, true, &bd)
+	q, hd, status := hexOf([]byte(hostsign.CanonicalQuery(map[string]string{"compartmentId": e2eScope, "displayName": e2eName}))), hexOf(hdoc), 200
+	rec := hostsign.Record{InteractionID: "i-read", Decision: "allowed", Method: "GET", Host: "h", PathSHA256: hexOf([]byte("/synthetic/things")), Status: &status,
+		ResponseBodySHA256: &bd, PolicyDigest: hexOf([]byte("p")), ProfileDigest: hexOf([]byte("q")), SigningProfileDigest: hexOf([]byte("s")),
+		RecordVersion: hostsign.RecordFormHeaders, QuerySHA256: &q, ResponseHeadersSHA256: &hd,
+		Intent: hostsign.RecordIntent{Operation: "list-things", ResourceID: "r", BindingDigest: hexOf([]byte("b"))}}
+	b, err := resolutionjudge.Assemble(e2eScope, e2eName, rec, hdoc, body)
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
 
-// TestTheRealJudgeDecidesInTheRunAndInTheAudit: the same judge is the controller's and the verifier's, so the run and the audit
-// cannot disagree about evidence, and a listing that does not show the Decision's outcome closes nothing.
-func TestTheRealJudgeDecidesInTheRunAndInTheAudit(t *testing.T) {
-	j := resolutionjudge.Judge{Operation: "create-synthetic", NameField: "display-name"}
-	for outcome, items := range map[string]string{"EFFECTED": `[{"display-name":"vcn-main"}]`, "NOT_EFFECTED": `[{"display-name":"other"}]`} {
-		t.Run(outcome, func(t *testing.T) {
-			x := newWorldJudging(t, j)
-			out := x.uncertain(e2eName)
-			files, in := x.resolve(out, outcome, observation(items))
-			res := m5evidence.VerifyResolution(mapFS(files), x.policy())
-			require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
-			_ = in
-		})
-	}
-	// evidence that shows the other outcome is refused by the controller, and the write stays uncertain
+// tryResolve presents evidence for the outcome to the controller and returns its answer, without requiring success.
+func (x *world) tryResolve(out *controlledwrite.Outcome, outcome string, evidence []byte) error {
+	rd := map[string]any{"kind": approval.KindResolutionDecision, "uncertain_approval_digest": out.Record.ApprovalDigest, "uncertain_decision_digest": out.Record.DecisionDigest,
+		"target": e2eTarget, "outcome": outcome, "evidence_digest": hexOf(evidence), "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": x.w.Current.Version}
+	raw := synthetic.Bytes(x.t, rd)
+	d, err := approval.ParseResolutionDecision(raw)
+	require.NoError(x.t, err)
+	dd, err := d.Digest()
+	require.NoError(x.t, err)
+	x.sc.ApprovalNonce = "nonce-resolve-" + outcome + "-0123"
+	return x.c.Resolve(controlledwrite.ResolveInput{DecisionRaw: raw, ApprovalRaw: x.sc.ApprovalFor(dd, x.w.Approver, x.w.Approver.ID), Evidence: evidence})
+}
+
+// TestTheJudgeSeparatesThePresentFromTheCause: the same judge is the controller's and the verifier's. A listing shows what is there now;
+// only an object that carries the marker of the uncertain create is its effect, and absence never closes the request.
+func TestTheJudgeSeparatesThePresentFromTheCause(t *testing.T) {
+	j := theJudge
 	x := newWorldJudging(t, j)
 	out := x.uncertain(e2eName)
-	rd := map[string]any{"kind": approval.KindResolutionDecision, "uncertain_approval_digest": out.Record.ApprovalDigest, "uncertain_decision_digest": out.Record.DecisionDigest,
-		"target": e2eTarget, "outcome": "EFFECTED", "evidence_digest": hexOf(observation(`[]`)), "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": x.w.Current.Version}
-	raw := synthetic.Bytes(t, rd)
-	d, err := approval.ParseResolutionDecision(raw)
-	require.NoError(t, err)
-	dd, err := d.Digest()
-	require.NoError(t, err)
-	x.sc.ApprovalNonce = "nonce-resolve-0123456789ab"
-	err = x.c.Resolve(controlledwrite.ResolveInput{DecisionRaw: raw, ApprovalRaw: x.sc.ApprovalFor(dd, x.w.Approver, x.w.Approver.ID), Evidence: observation(`[]`)})
-	require.Error(t, err)
-	st, _ := x.led.State(out.Record.ApprovalDigest)
-	assert.Equal(t, approvalledger.StateUncertain, st)
+	uncertain := func() {
+		st, _ := x.led.State(out.Record.ApprovalDigest)
+		assert.Equal(t, approvalledger.StateUncertain, st, "the write stays uncertain")
+	}
+	// an object of the name without the marker, or with another's: present, not shown to be this create's
+	require.Error(t, x.tryResolve(out, "EFFECTED", observation(`[{"display-name":"vcn-main"}]`)))
+	uncertain()
+	require.Error(t, x.tryResolve(out, "EFFECTED", observation(`[{"display-name":"vcn-main","cic-approval":"sha256:`+strings.Repeat("cd", 32)+`"}]`)))
+	uncertain()
+	// absence is the present too: it does not close the request
+	require.Error(t, x.tryResolve(out, "NOT_EFFECTED", observation(`[]`)))
+	uncertain()
+	// the object that carries this create's marker is its effect, in the run and in the audit
+	files, _ := x.resolve(out, "EFFECTED", observation(`[{"display-name":"vcn-main","cic-approval":"`+out.Record.ApprovalDigest+`"}]`))
+	res := m5evidence.VerifyResolution(mapFS(files), x.policy())
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	// the audit refuses, on its own, what the run would have refused: a package a lax controller resolved on unmarked evidence
+	lax := newWorld(t)
+	laxOut := lax.uncertain(e2eName)
+	laxFiles, _ := lax.resolve(laxOut, "EFFECTED", observation(`[{"display-name":"vcn-main"}]`))
+	strict := lax.policy()
+	strict.Judge = j
+	refused(t, m5evidence.VerifyResolution(mapFS(laxFiles), strict), m5evidence.ReasonEvidenceRejected)
 }

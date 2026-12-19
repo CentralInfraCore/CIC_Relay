@@ -112,12 +112,15 @@ func ParsePolicy(raw []byte) (Policy, error) {
 			p.Create = ct
 		case "resolution_judge":
 			jm, ok := v.(map[string]any)
-			op, _ := jm["operation"].(string)
-			nf, _ := jm["name_field"].(string)
-			if !ok || len(jm) != 2 || op == "" || nf == "" {
-				return Policy{}, fmt.Errorf("policy: resolution_judge must be {operation, name_field}, both non-empty")
+			str := func(k string) string { x, _ := jm[k].(string); return x }
+			jd := resolutionjudge.Judge{Operation: str("operation"), NameField: str("name_field"), CorrelationField: str("correlation_field"),
+				ReadOperation: str("read_operation"), ReadPath: str("read_path"), ScopeQueryKey: str("scope_query_key"), NameQueryKey: str("name_query_key"),
+				PagingHeader: str("paging_header")}
+			if !ok || len(jm) != 8 || jd.Operation == "" || jd.NameField == "" || jd.CorrelationField == "" || jd.ReadOperation == "" || jd.ReadPath == "" ||
+				jd.ScopeQueryKey == "" || jd.NameQueryKey == "" || jd.PagingHeader == "" {
+				return Policy{}, fmt.Errorf("policy: resolution_judge must be {operation, name_field, correlation_field, read_operation, read_path, scope_query_key, name_query_key, paging_header}, all non-empty")
 			}
-			p.Judge = resolutionjudge.Judge{Operation: op, NameField: nf}
+			p.Judge = jd
 		default:
 			return Policy{}, fmt.Errorf("policy: unknown member %q", k)
 		}

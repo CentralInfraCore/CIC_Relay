@@ -1,6 +1,7 @@
 package m5evidence
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -583,12 +584,37 @@ func TestTheUpdatePackageOfFormat1(t *testing.T) {
 
 // TestThePolicyFileNamesTheResolutionJudge: a policy file may set the one judge the repository ships, and only completely.
 func TestThePolicyFileNamesTheResolutionJudge(t *testing.T) {
-	p, err := ParsePolicy([]byte(`{"resolution_judge":{"operation":"create-vcn","name_field":"display-name"}}`))
-	require.NoError(t, err)
-	require.Equal(t, resolutionjudge.Judge{Operation: "create-vcn", NameField: "display-name"}, p.Judge)
-	for _, bad := range []string{`{"resolution_judge":{"operation":"create-vcn"}}`, `{"resolution_judge":{"operation":"","name_field":"n"}}`,
-		`{"resolution_judge":{"operation":"o","name_field":"n","x":1}}`, `{"resolution_judge":"yes"}`} {
-		_, err = ParsePolicy([]byte(bad))
-		require.Error(t, err, bad)
+	full := map[string]string{"operation": "create-vcn", "name_field": "display-name", "correlation_field": "cic-approval", "read_operation": "list-vcns",
+		"read_path": "/20160918/vcns", "scope_query_key": "compartmentId", "name_query_key": "displayName", "paging_header": "opc-next-page"}
+	enc := func(m map[string]any) []byte { b, _ := json.Marshal(map[string]any{"resolution_judge": m}); return b }
+	as := map[string]any{}
+	for k, v := range full {
+		as[k] = v
 	}
+	p, err := ParsePolicy(enc(as))
+	require.NoError(t, err)
+	require.Equal(t, resolutionjudge.Judge{Operation: "create-vcn", NameField: "display-name", CorrelationField: "cic-approval", ReadOperation: "list-vcns",
+		ReadPath: "/20160918/vcns", ScopeQueryKey: "compartmentId", NameQueryKey: "displayName", PagingHeader: "opc-next-page"}, p.Judge)
+	for k := range full {
+		cut := map[string]any{}
+		for kk, vv := range full {
+			if kk != k {
+				cut[kk] = vv
+			}
+		}
+		_, err = ParsePolicy(enc(cut))
+		require.Error(t, err, "without "+k)
+		empty := map[string]any{}
+		for kk, vv := range full {
+			empty[kk] = vv
+		}
+		empty[k] = ""
+		_, err = ParsePolicy(enc(empty))
+		require.Error(t, err, "empty "+k)
+	}
+	as["extra"] = 1
+	_, err = ParsePolicy(enc(as))
+	require.Error(t, err)
+	_, err = ParsePolicy([]byte(`{"resolution_judge":"yes"}`))
+	require.Error(t, err)
 }
