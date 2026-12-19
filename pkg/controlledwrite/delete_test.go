@@ -380,3 +380,18 @@ func TestTheDeleteTargetIsPinnedBeforeTheControllerStarts(t *testing.T) {
 	assert.Equal(t, controlledwrite.CodeDeleteNotConfigured, controlledwrite.CodeOf(err))
 	_ = strings.TrimSpace
 }
+
+// A Decision may ask for more observations of the absence than the operator pinned, never fewer.
+func TestADecisionAsksForNoFewerObservationsThanTheOperatorPinned(t *testing.T) {
+	d := newDeleteWorld(t)
+	marker := d.createdVCN("vcn-main", "1")
+	d.sent = nil
+	d.dt.MinObservations = 2
+	d.rebuildDelete()
+	d.refusedDelete(d.deleteInput("vcn-main", "thing-1", "1", approval.OriginCreate, marker, nil, nil, nil), controlledwrite.CodeTargetMismatch)
+	d.answer = func() (controlledwrite.SendResult, error) { return controlledwrite.SendResult{Status: 202}, nil }
+	more := d.deleteInput("vcn-main", "thing-1", "2", approval.OriginCreate, marker, func(m map[string]any) { m["min_observations"] = 3 }, nil, nil)
+	out, _, err := d.del(more)
+	require.NoError(t, err)
+	assert.Equal(t, controlledwrite.StateRequested, out.State)
+}
