@@ -22,6 +22,7 @@ import (
 	"fmt"
 
 	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
 )
 
@@ -74,6 +75,7 @@ type wire struct {
 		Method  string            `json:"method"`
 		Host    string            `json:"host"`
 		Path    string            `json:"path"`
+		Query   map[string]string `json:"query,omitempty"`
 		Headers map[string]string `json:"headers,omitempty"`
 		Body    *wireBody         `json:"body,omitempty"`
 	} `json:"request"`
@@ -85,6 +87,83 @@ type wire struct {
 		ApprovalDigest string `json:"approval_digest,omitempty"`
 		DecisionDigest string `json:"decision_digest,omitempty"`
 	} `json:"intent"`
+}
+
+// ObserveRequest is one read of the provider the controlled write makes to observe the present state of a scope.
+type ObserveRequest struct {
+	// Operation is the policy operation of the read; it must be a GET the operator's policy retains.
+	Operation string
+	// Path is the collection path; Query its parameters.
+	Path  string
+	Query map[string]string
+	// ResourceID and BindingDigest are the target the policy binds the read to.
+	ResourceID, BindingDigest string
+}
+
+// Observation is what a read leaves: the host's own interaction record and the exact objects the engine's retention kept beside it.
+type Observation struct {
+	// Record is the host's interaction record of the read and Digest its digest.
+	Record hostsign.Record
+	Digest string
+	// Body is the exact response body and HeadersDoc the response-headers document the record digests.
+	Body, HeadersDoc []byte
+	// Objects are everything the step's retention collected (the policy, the realization context, the body, the headers document).
+	Objects [][]byte
+}
+
+// Observe reads through the same engine, with the same checks and the same retention as every other read of the relay: an external
+// read authority, the operator's policy, the realization context, egress and the signing profile. It is not an observer of its own;
+// it only translates the request and collects what the engine kept. An answer other than a completed one is an error.
+func (s *Sender) Observe(ctx context.Context, req ObserveRequest) (*Observation, error) {
+	if s == nil || s.Engine == nil {
+		return nil, errors.New("hostsender: no engine")
+	}
+	var w wire
+	w.V, w.SigningProfile, w.KeyRef = 1, s.SigningProfile, s.KeyRef
+	w.Request.Method, w.Request.Host, w.Request.Path, w.Request.Query = "GET", s.Host, req.Path, req.Query
+	w.Intent.Operation, w.Intent.ResourceID, w.Intent.BindingDigest = req.Operation, req.ResourceID, req.BindingDigest
+	raw, err := json.Marshal(w)
+	if err != nil {
+		return nil, err
+	}
+	bag := evidencestore.NewBag()
+	ctx = evidencestore.WithBag(hostsign.WithStepAuthority(ctx, hostsign.StepAuthority{
+		Operation: req.Operation, Effect: hostsign.EffectExternalRead, HostBoundary: hostsign.BoundarySignSend}), bag)
+	out, _ := s.Engine.HandleWithPhase(ctx, raw)
+	var resp hostsign.Response
+	if err := json.Unmarshal(out, &resp); err != nil || resp.Outcome == "" {
+		var inv hostsign.InvalidResponse
+		_ = json.Unmarshal(out, &inv)
+		return nil, &Error{Outcome: "invalid", Code: inv.Code}
+	}
+	switch {
+	case resp.Denial != nil:
+		return nil, &Error{Outcome: "denied", Code: resp.Denial.Code, Interaction: resp.InteractionDigest}
+	case resp.Failure != nil:
+		return nil, &Error{Outcome: "failed", Code: resp.Failure.Code, Interaction: resp.InteractionDigest}
+	case resp.Outcome != "completed" || resp.HTTP == nil:
+		return nil, &Error{Outcome: resp.Outcome}
+	}
+	body, err := base64.StdEncoding.Strict().DecodeString(resp.HTTP.BodyBase64)
+	if err != nil {
+		return nil, &Error{Outcome: "invalid", Code: "BODY_ENCODING"}
+	}
+	for _, r := range s.Engine.Log().Records() {
+		d, derr := hostsign.RecordDigest(r)
+		if derr != nil || d != resp.InteractionDigest {
+			continue
+		}
+		o := &Observation{Record: r, Digest: d, Body: body, Objects: bag.Objects()}
+		if r.ResponseHeadersSHA256 != nil {
+			for _, ob := range o.Objects {
+				if evidencestore.Digest(ob) == *r.ResponseHeadersSHA256 {
+					o.HeadersDoc = ob
+				}
+			}
+		}
+		return o, nil
+	}
+	return nil, &Error{Outcome: "invalid", Code: "NO_RECORD"}
 }
 
 // Send implements controlledwrite.Sender.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"os"
@@ -30,6 +31,7 @@ const cwHost = "iaas.eu-frankfurt-1.oraclecloud.com"
 type cwDoer struct {
 	mu     sync.Mutex
 	err    error
+	list   string // the body of a GET: the listing the provider answers with
 	seen   []*http.Request
 	bodies []string
 }
@@ -41,6 +43,9 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 	d.seen, d.bodies = append(d.seen, r), append(d.bodies, string(b))
 	if d.err != nil {
 		return nil, d.err
+	}
+	if r.Method == http.MethodGet {
+		return &http.Response{StatusCode: 200, Header: http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}, Body: io.NopCloser(strings.NewReader(d.list))}, nil
 	}
 	return &http.Response{StatusCode: 201, Header: http.Header{"Etag": {"etag-c"}, "Opc-Request-Id": {"opc-c"}, "Date": {"Sat, 12 Dec 2026 10:30:00 GMT"}},
 		Body: io.NopCloser(strings.NewReader(`{}`))}, nil
@@ -58,6 +63,7 @@ func (x *cwCreate) useTheEngine(d *cwDoer, sg *cwSigner, keyRef string, withReal
 		Hosts: []string{cwHost},
 		Operations: map[string]hostsign.OperationPolicy{
 			"create-synthetic": {Methods: []string{"POST"}, PathTemplate: "/synthetic/things", Collection: true},
+			"list-things":      {Methods: []string{"GET"}, PathTemplate: "/synthetic/things", Collection: true, QueryKeys: []string{"compartmentId", "displayName"}, QueryBind: map[string]string{"compartmentId": "scope", "displayName": "resource_id"}, RetainResponse: true},
 		},
 		Bindings:                map[string]string{cwName: cwBind},
 		ResponseHeaderAllowlist: []string{"date", "etag", "opc-request-id"},
@@ -167,7 +173,7 @@ func TestAHalfConfiguredSendStopsTheStartUp(t *testing.T) {
 		assert.ErrorContains(t, err, c.want, name)
 	}
 	// no signing key at all
-	x := newCWCreate(t, false)
+	x := newCWCreate(t, true)
 	require.NoError(t, x.useTheEngine(&cwDoer{}, &cwSigner{}, "oci/controlled-write", true))
 	controlledWriteKeyResolver = nil
 	t.Setenv("CIC_OCI_SIGN_MOUNT", "")
@@ -185,4 +191,90 @@ func TestTheEgressOfTheControlledWriteIsTheRealizationsAlone(t *testing.T) {
 	assert.False(t, ok(cwHost, 8443, "/20160918/vcns"), "another port")
 	assert.False(t, ok(cwHost, 443, "/20160919/vcns"), "another base path")
 	assert.False(t, ok(cwHost, 443, "/20160918x/vcns"), "a prefix that is not a path segment")
+}
+
+// TestAnUncertainCreateIsResolvedFromAnObservationTheEngineMade: the whole way through the relay's API with the substituted
+// transport: the create is lost, the present state is read through the same engine, kept durably, and the resolution rests on it,
+// also when the process has forgotten its own log.
+func TestAnUncertainCreateIsResolvedFromAnObservationTheEngineMade(t *testing.T) {
+	x := newCWCreate(t, true)
+	d, sg := &cwDoer{err: io.ErrUnexpectedEOF}, &cwSigner{}
+	require.NoError(t, x.useTheEngine(d, sg, "oci/controlled-write", true))
+	x.documents(cwName)
+	code, body := x.create()
+	require.Equal(t, http.StatusAccepted, code, "%v", body)
+	approvalDigest := body["record"].(map[string]any)["approval_digest"].(string)
+
+	// a listing without the marker of this create: read, kept, and not enough to resolve
+	d.err, d.list = nil, `[{"display-name":"vcn-main"}]`
+	code, obs := x.post("/v1/controlled-write/observe", map[string]any{"scope_id": cwScope, "logical_target": cwName})
+	require.Equal(t, http.StatusOK, code, "%v", obs)
+	ev, err := base64.StdEncoding.DecodeString(obs["evidence_base64"].(string))
+	require.NoError(t, err)
+	code, out := x.resolve(body, "EFFECTED", ev)
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+
+	// a listing that carries it
+	d.list = `[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`
+	code, obs = x.post("/v1/controlled-write/observe", map[string]any{"scope_id": cwScope, "logical_target": cwName})
+	require.Equal(t, http.StatusOK, code, "%v", obs)
+	ev, err = base64.StdEncoding.DecodeString(obs["evidence_base64"].(string))
+	require.NoError(t, err)
+	digest := obs["interaction_digest"].(string)
+	assert.True(t, persistedHostRecord(controlledWriteFiles.packageDir, digest), "the record outlives the process")
+	// the process forgets its own log (a restart): the kept record still stands for it
+	controlledWriteHoldsRecord = func(string) bool { return false }
+	code, out = x.resolve(body, "EFFECTED", ev)
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	assert.Equal(t, true, out["resolved"])
+	assert.NotEmpty(t, out["attempt_digest"])
+	// three requests reached the transport: the lost create and the two reads
+	assert.Len(t, d.seen, 3)
+	assert.Equal(t, "GET", d.seen[1].Method)
+	assert.Equal(t, cwScope, d.seen[1].URL.Query().Get("compartmentId"))
+	assert.Equal(t, cwName, d.seen[1].URL.Query().Get("displayName"))
+}
+
+func TestAnObservationNeedsRetentionAScopeAndAnEngine(t *testing.T) {
+	x := newCWCreate(t, true)
+	d, sg := &cwDoer{list: `[]`}, &cwSigner{}
+	require.NoError(t, x.useTheEngine(d, sg, "oci/controlled-write", true))
+	obsReq := func(scope, name string) (int, map[string]any) {
+		return x.post("/v1/controlled-write/observe", map[string]any{"scope_id": scope, "logical_target": name})
+	}
+	code, _ := obsReq("scope-other", cwName)
+	assert.Equal(t, http.StatusForbidden, code, "a scope the create does not pin")
+	code, _ = obsReq(cwScope, "a/b")
+	assert.Equal(t, http.StatusBadRequest, code)
+	code, _ = obsReq("", "")
+	assert.Equal(t, http.StatusBadRequest, code)
+	assert.Empty(t, d.seen)
+	// a record that is not the host's: a forged file, a wrong digest, a path trick
+	dir := controlledWriteFiles.packageDir
+	assert.False(t, persistedHostRecord(dir, cwHex([]byte("nothing"))))
+	assert.False(t, persistedHostRecord(dir, "sha256:../../etc/passwd"))
+	assert.False(t, persistedHostRecord("", cwHex([]byte("x"))))
+	forged := cwHex([]byte("forged"))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, hostRecordsDir), 0o700))
+	require.NoError(t, os.WriteFile(persistedRecordPath(dir, forged), []byte(`{"interaction_id":"i-1"}`), 0o600))
+	assert.False(t, persistedHostRecord(dir, forged), "a file that does not hash to its name is not a record")
+	// without an engine nothing is read
+	unconfigured := newCWCreate(t, true)
+	code, _ = unconfigured.post("/v1/controlled-write/observe", map[string]any{"scope_id": cwScope, "logical_target": cwName})
+	assert.Equal(t, http.StatusServiceUnavailable, code)
+}
+
+func TestAProductionSenderNeedsRetention(t *testing.T) {
+	x := newCWCreate(t, false)
+	err := x.useTheEngine(&cwDoer{}, &cwSigner{}, "oci/controlled-write", true)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, controlledWritePackageDirEnv)
+}
+
+func TestAProductionSenderNeedsTheRetentionPolicyToo(t *testing.T) {
+	x := newCWCreate(t, true)
+	t.Setenv(controlledWritePackagePolicyEnv, "")
+	err := x.useTheEngine(&cwDoer{}, &cwSigner{}, "oci/controlled-write", true)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, controlledWritePackagePolicyEnv)
 }

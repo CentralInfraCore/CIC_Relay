@@ -77,7 +77,11 @@ func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
 	x := &cwCreate{cwRelay: r, snd: &createSender{}, pkgDir: filepath.Join(r.dir, "packages")}
 	r.write("create-target.json", synthetic.Bytes(t, map[string]any{"operation": "create-synthetic", "method": "POST", "path": "/synthetic/things", "binding_digest": cwBind,
 		"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name"}))
-	r.write("judge.json", synthetic.Bytes(t, createJudge))
+	operatorJudge := map[string]string{"read_binding_digest": cwBind}
+	for k, v := range createJudge {
+		operatorJudge[k] = v
+	}
+	r.write("judge.json", synthetic.Bytes(t, operatorJudge))
 	t.Setenv(controlledWriteCreateTargetEnv, filepath.Join(r.dir, "create-target.json"))
 	t.Setenv(controlledWriteJudgeEnv, filepath.Join(r.dir, "judge.json"))
 	t.Setenv(controlledWritePackageDirEnv, "")

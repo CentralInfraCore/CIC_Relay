@@ -299,5 +299,5 @@ func closeControlledWrite() {
 		_ = controlledWriteLedger.Close()
 		controlledWriteLedger, controlledWriter = nil, nil
 	}
-	controlledWriteFiles, controlledWriteHoldsRecord = nil, nil
+	controlledWriteFiles, controlledWriteHoldsRecord, controlledWriteObserver, controlledWriteReadPins = nil, nil, nil, nil
 }

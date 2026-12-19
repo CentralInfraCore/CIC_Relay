@@ -75,14 +75,16 @@ func decodeAllMembers(raw []byte, v any) error {
 
 // judgeDoc is the wire form of the resolution judge document.
 type judgeDoc struct {
-	Operation        string `json:"operation"`
-	NameField        string `json:"name_field"`
-	CorrelationField string `json:"correlation_field"`
-	ReadOperation    string `json:"read_operation"`
-	ReadPath         string `json:"read_path"`
-	ScopeQueryKey    string `json:"scope_query_key"`
-	NameQueryKey     string `json:"name_query_key"`
-	PagingHeader     string `json:"paging_header"`
+	// ReadBindingDigest is the binding the send policy has for the list read; the judge does not need it, the observation does.
+	ReadBindingDigest string `json:"read_binding_digest"`
+	Operation         string `json:"operation"`
+	NameField         string `json:"name_field"`
+	CorrelationField  string `json:"correlation_field"`
+	ReadOperation     string `json:"read_operation"`
+	ReadPath          string `json:"read_path"`
+	ScopeQueryKey     string `json:"scope_query_key"`
+	NameQueryKey      string `json:"name_query_key"`
+	PagingHeader      string `json:"paging_header"`
 }
 
 // writeFiles is what the routes keep of the start-up for writing evidence packages.
@@ -93,6 +95,8 @@ type writeFiles struct {
 	keys map[string][]byte
 	// ledgerDir is the ledger directory.
 	ledgerDir string
+	// scopes are the scopes the create target pins; an observation is made for these only.
+	scopes []string
 	// packageDir and policy are set together or not at all.
 	packageDir string
 	policy     *m5evidence.Policy
@@ -106,6 +110,8 @@ var controlledWriteFiles *writeFiles
 // controller's configuration; any failure stops the start-up.
 func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledgerDir string, now func() time.Time) (*controlledwrite.CreateTarget, controlledwrite.EvidenceJudge, error) {
 	var ct *controlledwrite.CreateTarget
+	var scopes []string
+	controlledWriteReadPins = nil
 	if p := strings.TrimSpace(os.Getenv(controlledWriteCreateTargetEnv)); p != "" {
 		raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
 		if err != nil {
@@ -115,6 +121,7 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		if err := decodeAllMembers(raw, &d); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", controlledWriteCreateTargetEnv, err)
 		}
+		scopes = d.Scopes
 		ct = &controlledwrite.CreateTarget{Operation: d.Operation, Method: d.Method, Path: d.Path, BindingDigest: d.BindingDigest, Scopes: d.Scopes, ScopePath: d.ScopePath, NamePath: d.NamePath}
 	}
 	var judge controlledwrite.EvidenceJudge
@@ -127,10 +134,11 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		if err := decodeAllMembers(raw, &d); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
 		}
+		controlledWriteReadPins = &readPins{operation: d.ReadOperation, path: d.ReadPath, scopeKey: d.ScopeQueryKey, nameKey: d.NameQueryKey, bindingDigest: d.ReadBindingDigest}
 		judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
 			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}}
 	}
-	wf := &writeFiles{contract: contractRaw, keys: keys, ledgerDir: ledgerDir, now: now}
+	wf := &writeFiles{scopes: scopes, contract: contractRaw, keys: keys, ledgerDir: ledgerDir, now: now}
 	dir, polPath := strings.TrimSpace(os.Getenv(controlledWritePackageDirEnv)), strings.TrimSpace(os.Getenv(controlledWritePackagePolicyEnv))
 	if (dir == "") != (polPath == "") {
 		return nil, nil, fmt.Errorf("%s and %s go together: a package is published only after it verifies under the operator's policy", controlledWritePackageDirEnv, controlledWritePackagePolicyEnv)

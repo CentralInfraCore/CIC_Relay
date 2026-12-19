@@ -30,7 +30,11 @@ var controlledWriteHoldsRecord func(digest string) bool
 // knownHostRead says whether the host holds an interaction record with this digest. Without an engine it knows none, so no
 // resolution evidence is accepted: the records live only in the process that made them.
 func knownHostRead(digest string) bool {
-	return controlledWriteHoldsRecord != nil && controlledWriteHoldsRecord(digest)
+	if controlledWriteHoldsRecord != nil && controlledWriteHoldsRecord(digest) {
+		return true
+	}
+	// the host's own record kept on disk by an observation survives a restart
+	return controlledWriteFiles != nil && persistedHostRecord(controlledWriteFiles.packageDir, digest)
 }
 
 // controlledWriteKeyResolver resolves the key handle to a signer; nil means the operator's Vault OCI signer (buildOCIKeyResolver).
@@ -65,6 +69,9 @@ func buildControlledWriteSender() (controlledwrite.Sender, error) {
 		return nil, fmt.Errorf("the controlled write's sender needs an admitted realization context: it fixes the host and the API base path")
 	}
 	resolve := controlledWriteKeyResolver
+	if strings.TrimSpace(os.Getenv(controlledWritePackageDirEnv)) == "" || strings.TrimSpace(os.Getenv(controlledWritePackagePolicyEnv)) == "" {
+		return nil, errNoRetention
+	}
 	if resolve == nil {
 		resolve = buildOCIKeyResolver()
 	}
@@ -96,6 +103,8 @@ func buildControlledWriteSender() (controlledwrite.Sender, error) {
 		Doer:        doer,
 		Realization: engineRealization(),
 		Log:         hostsign.NewLog(),
+		// the raw response of a retained read goes into the step's own evidence collection, as for every other read
+		Evidence: stepEvidence,
 		// the digest of the realization context stands for the profile of this fixed path until an ABI profile exists for it
 		ProfileDigest: admittedRealization.Digest,
 	})
@@ -110,5 +119,7 @@ func buildControlledWriteSender() (controlledwrite.Sender, error) {
 		}
 		return false
 	}
-	return &hostsender.Sender{Engine: eng, Host: rc.Host, SigningProfile: ociprofile.ProfileID, KeyRef: ref}, nil
+	snd := &hostsender.Sender{Engine: eng, Host: rc.Host, SigningProfile: ociprofile.ProfileID, KeyRef: ref}
+	controlledWriteObserver = snd
+	return snd, nil
 }
