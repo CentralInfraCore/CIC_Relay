@@ -1,0 +1,156 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"centralrelay/pkg/approval"
+	"centralrelay/pkg/controlledwrite"
+)
+
+// An uncertain write has no write-evidence package: the outcome is unknown and nothing is proven of the provider's side. What the
+// host does hold is the original attempt: the Decision, the Approval, the desired state, the exact bytes it handed to the sender and
+// its own record of the attempt. That is kept beside the packages as an attempt record, so a later resolution can be tied to the
+// attempt it resolves instead of resting on the ledger entry alone.
+
+// attemptKind is the kind of the attempt record.
+const attemptKind = "CICM5AttemptV0"
+
+// attemptDirPrefix names the attempt record directory of an Approval.
+const attemptDirPrefix = "attempt-"
+
+// attemptDoc is the attempt record: the digests of the files kept beside it, and the host's own account of the attempt.
+type attemptDoc struct {
+	Kind           string            `json:"kind"`
+	ApprovalDigest string            `json:"approval_digest"`
+	DecisionDigest string            `json:"decision_digest"`
+	Reason         string            `json:"reason"`
+	Method         string            `json:"method"`
+	Path           string            `json:"path"`
+	RequestBody    string            `json:"request_body_sha256"`
+	ScopeID        string            `json:"scope_id"`
+	LogicalTarget  string            `json:"logical_target"`
+	Files          map[string]string `json:"files"`
+}
+
+// attemptReport is what the answer says about the attempt record.
+type attemptReport struct {
+	// Written is true when the record is kept at Path; Digest is the digest of attempt.json.
+	Written bool   `json:"written"`
+	Path    string `json:"path,omitempty"`
+	Digest  string `json:"digest,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// fileDigest is the sha256: digest of the bytes.
+func fileDigest(b []byte) string { s := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(s[:]) }
+
+// writeAttempt keeps the attempt record of an uncertain create beside the packages. Like a package it is written beside and renamed,
+// and never overwrites; unlike a package it claims nothing about the provider. nil when no package directory is configured.
+func (wf *writeFiles) writeAttempt(out *controlledwrite.Outcome, in controlledwrite.CreateInput, info *controlledwrite.CreateInfo, absence []byte) *attemptReport {
+	if wf == nil || wf.packageDir == "" {
+		return nil
+	}
+	if out == nil || info == nil || out.Sent == nil {
+		return &attemptReport{Error: "the attempt is not complete: nothing was handed to the sender, or its bytes are unknown"}
+	}
+	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "scs.json": in.SCSRaw, "absence.json": absence, "sent_body.bin": out.Sent}
+	doc := attemptDoc{Kind: attemptKind, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest, Reason: out.Reason, Method: out.Record.Method,
+		Path: out.Record.Path, RequestBody: out.Record.RequestBodySHA256, ScopeID: info.ScopeID, LogicalTarget: info.LogicalTarget, Files: map[string]string{}}
+	for n, b := range files {
+		doc.Files[n] = fileDigest(b)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return &attemptReport{Error: err.Error()}
+	}
+	files["attempt.json"] = raw
+	final := filepath.Join(wf.packageDir, attemptDirPrefix+strings.TrimPrefix(out.Record.ApprovalDigest, "sha256:"))
+	if err := os.MkdirAll(wf.packageDir, 0o700); err != nil {
+		return &attemptReport{Error: err.Error()}
+	}
+	tmp, err := os.MkdirTemp(wf.packageDir, ".attempt-")
+	if err != nil {
+		return &attemptReport{Error: err.Error()}
+	}
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(tmp, n), files[n], 0o600); err != nil {
+			_ = os.RemoveAll(tmp)
+			return &attemptReport{Error: err.Error()}
+		}
+	}
+	if _, err := os.Lstat(final); err == nil {
+		_ = os.RemoveAll(tmp)
+		return &attemptReport{Error: "an attempt record of this Approval exists: it is never overwritten"}
+	}
+	if err := os.Rename(tmp, final); err != nil {
+		_ = os.RemoveAll(tmp)
+		return &attemptReport{Error: err.Error()}
+	}
+	return &attemptReport{Written: true, Path: final, Digest: fileDigest(raw)}
+}
+
+// errNoAttempt is wrapped by every refusal of a resolution for want of the original attempt.
+var errNoAttempt = errors.New("no attempt record binds this resolution to the original attempt")
+
+// checkAttempt verifies that the attempt a resolution names is the one that was kept: the record exists, every file is what the
+// record digests, it is of this very Approval and Decision, and the Approval and Decision files are the ones those digests name.
+// It is required before the ledger is touched whenever a package directory is configured.
+func (wf *writeFiles) checkAttempt(d *approval.ResolutionDecision) (string, error) {
+	dir := filepath.Join(wf.packageDir, attemptDirPrefix+strings.TrimPrefix(d.UncertainApprovalDigest, "sha256:"))
+	raw, err := os.ReadFile(filepath.Join(dir, "attempt.json")) // #nosec G304 -- the operator's package directory plus a digest
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errNoAttempt, err)
+	}
+	var doc attemptDoc
+	if err := json.Unmarshal(raw, &doc); err != nil || doc.Kind != attemptKind {
+		return "", fmt.Errorf("%w: attempt.json is not a %s", errNoAttempt, attemptKind)
+	}
+	if doc.ApprovalDigest != d.UncertainApprovalDigest || doc.DecisionDigest != d.UncertainDecisionDigest {
+		return "", fmt.Errorf("%w: the attempt is of another Approval or Decision", errNoAttempt)
+	}
+	for _, n := range []string{"decision.json", "approval.json", "scs.json", "absence.json", "sent_body.bin"} {
+		b, err := os.ReadFile(filepath.Join(dir, n)) // #nosec G304 -- fixed names under the attempt directory
+		if err != nil || fileDigest(b) != doc.Files[n] {
+			return "", fmt.Errorf("%w: %s is not what the attempt record digests", errNoAttempt, n)
+		}
+		if n == "sent_body.bin" && fileDigest(b) != doc.RequestBody {
+			return "", fmt.Errorf("%w: the sent bytes are not the request body the host recorded", errNoAttempt)
+		}
+	}
+	dec, err := os.ReadFile(filepath.Join(dir, "decision.json")) // #nosec G304
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errNoAttempt, err)
+	}
+	cd, err := approval.ParseCreateDecision(dec)
+	if err != nil {
+		return "", fmt.Errorf("%w: decision.json: %v", errNoAttempt, err)
+	}
+	if dg, err := cd.Digest(); err != nil || dg != d.UncertainDecisionDigest {
+		return "", fmt.Errorf("%w: decision.json is not the Decision the resolution names", errNoAttempt)
+	}
+	ap, err := os.ReadFile(filepath.Join(dir, "approval.json")) // #nosec G304
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", errNoAttempt, err)
+	}
+	pa, err := approval.ParseApproval(ap)
+	if err != nil {
+		return "", fmt.Errorf("%w: approval.json: %v", errNoAttempt, err)
+	}
+	if dg, err := pa.Payload.Digest(); err != nil || dg != d.UncertainApprovalDigest {
+		return "", fmt.Errorf("%w: approval.json is not the Approval the resolution names", errNoAttempt)
+	}
+	return fileDigest(raw), nil
+}

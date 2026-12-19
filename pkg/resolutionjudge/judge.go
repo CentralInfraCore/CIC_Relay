@@ -242,3 +242,30 @@ func Assemble(scope, name string, rec hostsign.Record, headersDoc, body []byte) 
 	return json.Marshal(document{Kind: Kind, ScopeID: scope, LogicalTarget: name, Interaction: rec,
 		HeadersB64: base64.StdEncoding.EncodeToString(headersDoc), BodyB64: base64.StdEncoding.EncodeToString(body)})
 }
+
+// Origin makes a judge accept evidence only of a read the host itself made. The evidence names the digest of the host's
+// interaction record of its list read; Known says whether the host holds a record of that digest. Without Known, or when the host
+// does not hold it, nothing is decided: a record the document carries proves nothing about who wrote it.
+type Origin struct {
+	// Inner is the judge of the evidence's content.
+	Inner interface {
+		Judge(d *approval.ResolutionDecision, evidence []byte) error
+	}
+	// Known reports whether the host holds an interaction record with this digest; nil knows none.
+	Known func(digest string) bool
+}
+
+// Judge implements the seam: the origin first, then the content.
+func (o Origin) Judge(d *approval.ResolutionDecision, evidence []byte) error {
+	digest, err := ReadInteractionDigest(evidence)
+	if err != nil {
+		return err
+	}
+	if o.Known == nil || !o.Known(digest) {
+		return refuse("the host holds no interaction record %s: the read is not shown to be its own", digest)
+	}
+	if o.Inner == nil {
+		return refuse("no judge of the content is set")
+	}
+	return o.Inner.Judge(d, evidence)
+}

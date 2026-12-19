@@ -225,8 +225,22 @@ func TestAnUncertainCreateStaysUncertainUntilTheCauseIsShown(t *testing.T) {
 	assert.Equal(t, "UNCERTAIN", body["state"])
 	assert.NotContains(t, body, "package", "an uncertain write has no write evidence to package")
 	approvalDigest := body["record"].(map[string]any)["approval_digest"].(string)
+	att := body["attempt"].(map[string]any)
+	require.Equal(t, true, att["written"], "%v", att)
 	state := func() string { st, _ := controlledWriteLedger.State(approvalDigest); return string(st) }
 
+	// the host holds no record of the read the evidence carries: nothing is decided, whatever the evidence says
+	ours := listing(`[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`)
+	code, out := x.resolve(body, "EFFECTED", ours)
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	assert.Equal(t, string(approvalledger.StateUncertain), state())
+	held := map[string]bool{}
+	for _, ev := range [][]byte{ours, listing(`[{"display-name":"vcn-main"}]`), listing(`[]`)} {
+		d, err := resolutionjudge.ReadInteractionDigest(ev)
+		require.NoError(t, err)
+		held[d] = true
+	}
+	controlledWriteHoldsRecord = func(d string) bool { return held[d] }
 	// present, but without this create's marker: not shown to be its result
 	code, _ = x.resolve(body, "EFFECTED", listing(`[{"display-name":"vcn-main"}]`))
 	assert.NotEqual(t, http.StatusOK, code)
@@ -236,9 +250,10 @@ func TestAnUncertainCreateStaysUncertainUntilTheCauseIsShown(t *testing.T) {
 	assert.NotEqual(t, http.StatusOK, code)
 	assert.Equal(t, string(approvalledger.StateUncertain), state())
 	// the object that carries the marker of this create
-	code, out := x.resolve(body, "EFFECTED", listing(`[{"display-name":"vcn-main","cic-approval":"`+approvalDigest+`"}]`))
+	code, out = x.resolve(body, "EFFECTED", ours)
 	require.Equal(t, http.StatusOK, code, "%v", out)
 	assert.Equal(t, true, out["resolved"])
+	assert.Equal(t, att["digest"], out["attempt_digest"], "the resolution names the attempt it resolves")
 	pkg := out["package"].(map[string]any)
 	require.Equal(t, true, pkg["written"], "%v", pkg)
 	res := m5evidence.VerifyResolution(os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
@@ -283,4 +298,75 @@ func TestTheCreateAndResolveRoutesAreClosedWhereUnconfigured(t *testing.T) {
 	r.write("extra-judge.json", synthetic.Bytes(t, extra))
 	t.Setenv(controlledWriteJudgeEnv, filepath.Join(r.dir, "extra-judge.json"))
 	assert.ErrorContains(t, loadControlledWrite(logrus.New(), func() time.Time { return r.w.Now }), "unknown field")
+}
+
+// TestAResolutionNeedsTheOriginalAttempt: with a package directory, a resolution whose attempt record is missing, altered or of another
+// Approval is refused before the judge and the ledger; the write stays uncertain.
+func TestAResolutionNeedsTheOriginalAttempt(t *testing.T) {
+	x := newCWCreate(t, true)
+	x.snd.fail = true
+	x.documents(cwName)
+	code, body := x.create()
+	require.Equal(t, http.StatusAccepted, code, "%v", body)
+	approvalDigest := body["record"].(map[string]any)["approval_digest"].(string)
+	att := body["attempt"].(map[string]any)
+	require.Equal(t, true, att["written"], "%v", att)
+	dir := att["path"].(string)
+	ours := listing(`[{"display-name":"vcn-main","cic-approval":"` + approvalDigest + `"}]`)
+	d, err := resolutionjudge.ReadInteractionDigest(ours)
+	require.NoError(t, err)
+	controlledWriteHoldsRecord = func(x string) bool { return x == d }
+	attempt := func() string { b, _ := os.ReadFile(filepath.Join(dir, "attempt.json")); return string(b) }
+	original := attempt()
+	refused := func(why string) {
+		c, out := x.resolve(body, "EFFECTED", ours)
+		assert.Equal(t, http.StatusConflict, c, why+": %v", out)
+		assert.Equal(t, "ATTEMPT_EVIDENCE_MISSING", errCode(out), why)
+		st, _ := controlledWriteLedger.State(approvalDigest)
+		assert.Equal(t, approvalledger.StateUncertain, st, why)
+	}
+	// the sent bytes altered
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sent_body.bin"), []byte("other"), 0o600))
+	refused("altered sent bytes")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sent_body.bin"), x.body, 0o600))
+	// every other kept file is digested too
+	for _, n := range []string{"scs.json", "absence.json", "decision.json", "approval.json"} {
+		kept, _ := os.ReadFile(filepath.Join(dir, n))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, n), append(append([]byte{}, kept...), ' '), 0o600))
+		refused("altered " + n)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, n), kept, 0o600))
+	}
+	// the sent bytes and the record digest both rewritten to agree with each other, but not with the request body the host recorded
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal([]byte(original), &doc))
+	doc["files"].(map[string]any)["sent_body.bin"] = cwHex([]byte("other"))
+	rewritten, _ := json.Marshal(doc)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sent_body.bin"), []byte("other"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "attempt.json"), rewritten, 0o600))
+	refused("sent bytes that are not the recorded request body")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "sent_body.bin"), x.body, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "attempt.json"), []byte(original), 0o600))
+	// the attempt record of another Approval
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "attempt.json"), []byte(strings.Replace(original, approvalDigest, cwHex([]byte("x")), 1)), 0o600))
+	refused("another approval")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "attempt.json"), []byte(`{"kind":"X"}`), 0o600))
+	refused("another kind")
+	// the attempt directory gone
+	require.NoError(t, os.RemoveAll(dir))
+	refused("no attempt")
+}
+
+func TestAnAttemptIsKeptOnceAndOnlyWhenItWasSent(t *testing.T) {
+	dir := t.TempDir()
+	wf := &writeFiles{packageDir: dir}
+	out := &controlledwrite.Outcome{State: controlledwrite.StateUncertain, Reason: "r", Sent: []byte("body"),
+		Record: controlledwrite.Record{ApprovalDigest: cwHex([]byte("a")), DecisionDigest: cwHex([]byte("d")), RequestBodySHA256: cwHex([]byte("body"))}}
+	info := &controlledwrite.CreateInfo{ScopeID: cwScope, LogicalTarget: cwName}
+	assert.True(t, wf.writeAttempt(out, controlledwrite.CreateInput{}, info, []byte("{}")).Written)
+	rep := wf.writeAttempt(out, controlledwrite.CreateInput{}, info, []byte("{}"))
+	assert.False(t, rep.Written)
+	assert.Contains(t, rep.Error, "never overwritten")
+	out.Sent = nil
+	assert.Contains(t, wf.writeAttempt(out, controlledwrite.CreateInput{}, info, nil).Error, "not complete")
+	assert.Nil(t, (&writeFiles{}).writeAttempt(out, controlledwrite.CreateInput{}, info, nil), "no package directory: no attempt record")
 }

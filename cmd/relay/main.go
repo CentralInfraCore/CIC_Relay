@@ -817,6 +817,11 @@ func main() {
 	if err := loadTrustBundle(pkiAssets, logger, time.Now()); err != nil {
 		logger.WithError(err).Fatal("FATAL: trust bundle admission failed")
 	}
+	// G-3: the operator's pinned realization context (absent: the records say none). Before the controlled write, whose sender is
+	// bound to the host and base path it names.
+	if err := loadRealizationContext(); err != nil {
+		logger.WithError(err).Fatal("FATAL: realization context admission failed")
+	}
 	// M5 WP5: the controlled write, when configured, verifies Approvals against the bundle admitted just above.
 	if err := loadControlledWrite(logger, time.Now); err != nil {
 		logger.WithError(err).Fatal("FATAL: controlled write configuration failed")
@@ -827,10 +832,6 @@ func main() {
 		logger.WithError(err).Fatal("FATAL: evaluator policy admission failed")
 	} else if p != nil {
 		logger.WithField("digest", p.Digest()).Info("evaluator policy admitted")
-	}
-	// G-3: the operator's pinned realization context (absent: the records say none).
-	if err := loadRealizationContext(); err != nil {
-		logger.WithError(err).Fatal("FATAL: realization context admission failed")
 	}
 	// INT-05: the operator's schema registry and limit caps for ABI-profile admission (absent: profile admission fails closed).
 	if err := loadProfileOperatorConfig(); err != nil {

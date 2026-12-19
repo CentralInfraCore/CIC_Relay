@@ -243,7 +243,8 @@ type Outcome struct {
 	// Reason says why the outcome is uncertain; empty for a completed one.
 	Reason string
 	Record Record
-	// Sent is the exact bytes handed to the sender (the host's serialization) of a completed write; an evidence package retains them.
+	// Sent is the exact bytes handed to the sender (the host's serialization) of a write that reached the sender: completed or
+	// uncertain. An evidence package, or the record of an uncertain attempt, retains them. Absent for a refusal.
 	Sent []byte `json:"-"`
 }
 
@@ -364,14 +365,14 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 	}
 	if reason := uncertainReason(res, sendErr); reason != "" {
 		if err := c.cfg.Ledger.MarkUncertain(ref, reason); err != nil {
-			return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, fromLedger(StageRecord, err)
+			return &Outcome{State: StateUncertain, Reason: reason, Record: rec, Sent: sendable.Bytes}, fromLedger(StageRecord, err)
 		}
 		rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
-		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, nil
+		return &Outcome{State: StateUncertain, Reason: reason, Record: rec, Sent: sendable.Bytes}, nil
 	}
 	rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest, rec.ResponseDate = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest, res.Date
 	if err := c.cfg.Ledger.Complete(ref, res.Status, res.ETag, res.OpcRequestID); err != nil {
-		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, fromLedger(StageRecord, err)
+		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec, Sent: sendable.Bytes}, fromLedger(StageRecord, err)
 	}
 	rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
 	return &Outcome{State: StateCompleted, Conflict: res.Status == http.StatusPreconditionFailed, Record: rec, Sent: sendable.Bytes}, nil

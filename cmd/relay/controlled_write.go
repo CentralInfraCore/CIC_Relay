@@ -162,6 +162,12 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 	if err != nil {
 		return err
 	}
+	sender := controlledWriteSender
+	if sender == nil {
+		if sender, err = buildControlledWriteSender(); err != nil {
+			return err
+		}
+	}
 	led, err := approvalledger.Open(dir)
 	if err != nil {
 		return fmt.Errorf("approval ledger: %w", err)
@@ -173,14 +179,14 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 		View: func() (approval.View, error) {
 			return trust.view(verifier, writerKey), nil
 		},
-		Sender: controlledWriteSender, Now: now, CreateTarget: ct, Judge: judge,
+		Sender: sender, Now: now, CreateTarget: ct, Judge: judge,
 	})
 	if err != nil {
 		_ = led.Close()
 		return err
 	}
 	controlledWriter, controlledWriteLedger = c, led
-	logger.WithFields(logrus.Fields{"contract": contract.ID(), "measured": contract.Measured(), "sender_configured": controlledWriteSender != nil}).
+	logger.WithFields(logrus.Fields{"contract": contract.ID(), "measured": contract.Measured(), "sender_configured": sender != nil}).
 		Info("controlled write configured (Approval verified against the admitted trust bundle)")
 	return nil
 }
@@ -293,5 +299,5 @@ func closeControlledWrite() {
 		_ = controlledWriteLedger.Close()
 		controlledWriteLedger, controlledWriter = nil, nil
 	}
-	controlledWriteFiles = nil
+	controlledWriteFiles, controlledWriteHoldsRecord = nil, nil
 }

@@ -127,8 +127,8 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		if err := decodeAllMembers(raw, &d); err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", controlledWriteJudgeEnv, err)
 		}
-		judge = resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
-			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}
+		judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
+			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}}
 	}
 	wf := &writeFiles{contract: contractRaw, keys: keys, ledgerDir: ledgerDir, now: now}
 	dir, polPath := strings.TrimSpace(os.Getenv(controlledWritePackageDirEnv)), strings.TrimSpace(os.Getenv(controlledWritePackagePolicyEnv))
@@ -289,6 +289,11 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 		resp["error"] = controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}
 		status = http.StatusInternalServerError
 	}
+	if out.State == controlledwrite.StateUncertain && info != nil {
+		if rep := controlledWriteFiles.writeAttempt(out, in, info, bytes.Clone(req.Absence)); rep != nil {
+			resp["attempt"] = rep
+		}
+	}
 	if out.State == controlledwrite.StateCompleted && info != nil {
 		rep := controlledWriteFiles.publishPackage(m5evidence.KindCreate, out.Record.ApprovalDigest, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
 			return pkgwriter.WriteCreate(dir, out, pkgwriter.Create{Input: in, Info: info, Contract: controlledWriteFiles.contract, Absence: bytes.Clone(req.Absence), Sent: out.Sent}, m, v)
@@ -326,6 +331,22 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 		return
 	}
 	in := controlledwrite.ResolveInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), Evidence: evidence}
+	resp := map[string]any{}
+	// With a package directory the original attempt must be on hand and must be the one this Decision names, before the judge or
+	// the ledger is touched: a resolution that cannot be tied to its attempt is not accepted.
+	if controlledWriteFiles != nil && controlledWriteFiles.packageDir != "" {
+		rd, perr := approval.ParseResolutionDecision(in.DecisionRaw)
+		if perr != nil {
+			writeError(w, http.StatusBadRequest, "invalid_field", "decision is not a resolution decision")
+			return
+		}
+		ad, aerr := controlledWriteFiles.checkAttempt(rd)
+		if aerr != nil {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{"error": controlledWriteError{Stage: "resolution", Code: "ATTEMPT_EVIDENCE_MISSING", Detail: aerr.Error()}})
+			return
+		}
+		resp["attempt_digest"] = ad
+	}
 	if err := controlledWriter.Resolve(in); err != nil {
 		if d, ok := err.(*controlledwrite.Denial); ok {
 			writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
@@ -334,7 +355,7 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the resolution failed")
 		return
 	}
-	resp := map[string]any{"resolved": true}
+	resp["resolved"] = true
 	ap, perr := approval.ParseApproval(in.ApprovalRaw)
 	if perr == nil {
 		if dg, derr := ap.Payload.Digest(); derr == nil {

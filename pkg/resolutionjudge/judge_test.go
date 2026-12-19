@@ -213,3 +213,26 @@ func TestTheJudgeRefusesWhatItCannotRead(t *testing.T) {
 	_, err = ReadInteractionDigest(badRec.evidence(t))
 	assert.Error(t, err)
 }
+
+func TestTheOriginOfTheReadIsTheHostsOwnOrNothingIsDecided(t *testing.T) {
+	r := newRead(`[` + ours() + `]`)
+	ev := r.evidence(t)
+	digest, err := ReadInteractionDigest(ev)
+	require.NoError(t, err)
+	held := func(d string) bool { return d == digest }
+	require.NoError(t, Origin{Inner: j, Known: held}.Judge(decision("EFFECTED"), ev))
+	for name, o := range map[string]Origin{
+		"the host holds no such record": {Inner: j, Known: func(string) bool { return false }},
+		"no log at all":                 {Inner: j},
+		"no judge of the content":       {Known: held},
+	} {
+		require.Error(t, o.Judge(decision("EFFECTED"), ev), name)
+	}
+	assert.ErrorContains(t, Origin{Inner: j, Known: func(string) bool { return false }}.Judge(decision("EFFECTED"), ev), "not shown to be its own")
+	assert.Error(t, Origin{Inner: j, Known: held}.Judge(decision("EFFECTED"), []byte("x")), "unreadable evidence")
+	// the content is still judged: a held record of an unmarked listing decides nothing
+	bad := newRead(`[{"display-name":"vcn-main"}]`)
+	bd, err := ReadInteractionDigest(bad.evidence(t))
+	require.NoError(t, err)
+	assert.Error(t, Origin{Inner: j, Known: func(d string) bool { return d == bd }}.Judge(decision("EFFECTED"), bad.evidence(t)))
+}

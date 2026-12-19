@@ -200,14 +200,14 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 	}
 	if reason := uncertainReason(res, sendErr); reason != "" {
 		if err := cl.MarkUncertain(ref, reason); err != nil {
-			return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, info, fromLedger(StageRecord, err)
+			return &Outcome{State: StateUncertain, Reason: reason, Record: rec, Sent: sendable.Bytes}, info, fromLedger(StageRecord, err)
 		}
 		rec.LedgerSeq, rec.LedgerHead = cl.Head()
-		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, info, nil
+		return &Outcome{State: StateUncertain, Reason: reason, Record: rec, Sent: sendable.Bytes}, info, nil
 	}
 	rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest, rec.ResponseDate = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest, res.Date
 	if err := cl.Complete(ref, res.Status, res.ETag, res.OpcRequestID); err != nil {
-		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, info, fromLedger(StageRecord, err)
+		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec, Sent: sendable.Bytes}, info, fromLedger(StageRecord, err)
 	}
 	rec.LedgerSeq, rec.LedgerHead = cl.Head()
 	return &Outcome{State: StateCompleted, Conflict: res.Status == http.StatusPreconditionFailed, Record: rec, Sent: sendable.Bytes}, info, nil
