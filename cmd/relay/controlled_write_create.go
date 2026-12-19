@@ -152,7 +152,7 @@ func loadControlledWriteExtras(contractRaw []byte, keys map[string][]byte, ledge
 		judge = resolutionjudge.Origin{Known: knownHostRead, Inner: resolutionjudge.Judge{Operation: d.Operation, NameField: d.NameField, CorrelationField: d.CorrelationField, ReadOperation: d.ReadOperation,
 			ReadPath: d.ReadPath, ScopeQueryKey: d.ScopeQueryKey, NameQueryKey: d.NameQueryKey, PagingHeader: d.PagingHeader}}
 	}
-	dc, err := loadDeleteConfig(judgeCfg)
+	dc, err := loadDeleteConfig(judgeCfg, scopes)
 	if err != nil {
 		return nil, nil, err
 	}

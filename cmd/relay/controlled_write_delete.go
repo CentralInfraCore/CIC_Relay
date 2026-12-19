@@ -55,7 +55,9 @@ type deleteConfig struct {
 	judge  controlledwrite.AbsenceJudge
 	// requestJudge decides an UNCERTAIN delete from the host's record of the request, never from an absence.
 	requestJudge controlledwrite.EvidenceJudge
-	op           string
+	// adoptJudge decides an adoption from the host's own list read of the object under its logical name.
+	adoptJudge controlledwrite.AdoptJudge
+	op         string
 }
 
 // controlledWriteDelete is the configuration of the delete routes; nil without a delete target document.
@@ -63,7 +65,7 @@ var controlledWriteDelete *deleteConfig
 
 // loadDeleteConfig reads the optional delete target document. The absence judge shares the list read with the resolution judge, so it
 // needs that judge's document too.
-func loadDeleteConfig(jd *judgeDoc) (*deleteConfig, error) {
+func loadDeleteConfig(jd *judgeDoc, scopes []string) (*deleteConfig, error) {
 	p := strings.TrimSpace(os.Getenv(controlledWriteDeleteTargetEnv))
 	if p == "" {
 		return nil, nil
@@ -82,15 +84,23 @@ func loadDeleteConfig(jd *judgeDoc) (*deleteConfig, error) {
 	if d.AbsenceOperation != jd.ReadOperation {
 		return nil, fmt.Errorf("%s: absence_operation %q is not the pinned list read %q", controlledWriteDeleteTargetEnv, d.AbsenceOperation, jd.ReadOperation)
 	}
+	if len(d.Adopted) != 0 {
+		return nil, fmt.Errorf("%s: adopted must be empty: an adopted binding is an ADOPTED entry of the ledger, not an operator table", controlledWriteDeleteTargetEnv)
+	}
 	cfg := &deleteConfig{op: d.Operation}
 	cfg.target = &controlledwrite.DeleteTarget{Operation: d.Operation, Method: "DELETE", PathTemplate: d.PathTemplate, BindingDigest: d.BindingDigest, Effects: d.Effects,
-		AbsenceOperation: d.AbsenceOperation, MinObservations: d.MinObservations, DependentsPath: d.DependentsPath, Adopted: d.Adopted,
+		AbsenceOperation: d.AbsenceOperation, MinObservations: d.MinObservations, DependentsPath: d.DependentsPath,
 		AcceptedStatuses: d.AcceptedStatuses, RefusedStatuses: d.RefusedStatuses}
 	cfg.judge = resolutionjudge.AbsenceJudge{
 		Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField, ReadOperation: jd.ReadOperation,
 			ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
 		IDField: d.IDField, StateField: d.StateField, TerminalStates: d.TerminalStates, ProgressStates: d.ProgressStates,
 		Known: knownHostRead, RequestOf: hostRequestOf, SeqOf: hostSeqOf,
+	}
+	cfg.adoptJudge = resolutionjudge.AdoptJudge{
+		Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField, ReadOperation: jd.ReadOperation,
+			ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
+		IDField: d.IDField, Known: knownHostRead, Scopes: scopes,
 	}
 	cfg.requestJudge = resolutionjudge.DeleteRequestJudge{Operation: d.Operation, PathTemplate: d.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder,
 		BindingDigest: d.BindingDigest, AcceptedStatuses: d.AcceptedStatuses, RefusedStatuses: d.RefusedStatuses, Known: knownHostWrite}
@@ -703,6 +713,14 @@ func deleteJudgeOf(c *deleteConfig) controlledwrite.EvidenceJudge {
 		return nil
 	}
 	return c.requestJudge
+}
+
+// adoptJudgeOf hands the controller the judge of an adoption; nil without a delete target document.
+func adoptJudgeOf(c *deleteConfig) controlledwrite.AdoptJudge {
+	if c == nil {
+		return nil
+	}
+	return c.adoptJudge
 }
 
 // absenceJudgeOf hands the controller the judge of an absence the document configured; nil without one.

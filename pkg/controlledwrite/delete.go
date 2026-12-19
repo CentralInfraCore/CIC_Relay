@@ -52,9 +52,6 @@ type DeleteTarget struct {
 	// DependentsPath is the logical path of the observed state that lists the objects that depend on this one; a non-empty value there
 	// refuses the delete (no cascade over objects that are managed on their own). "" pins none.
 	DependentsPath string
-	// Adopted is the operator's table of bindings made by taking existing objects into management: "<scope>/<logical>/<resource id>" to the
-	// digest of the adoption record. A binding of origin "adopted" needs its entry.
-	Adopted map[string]string
 }
 
 // Accepts reports whether status is one the operator pinned as the provider's acceptance of the delete.
@@ -214,9 +211,15 @@ func (c *Controller) ExecuteDelete(ctx context.Context, in DeleteInput) (*Outcom
 		}
 		creator = dec.BindingEvidence
 	case approval.OriginAdopted:
-		if want, has := dt.Adopted[dec.ScopeID+"/"+dec.LogicalTarget+"/"+dec.Target.ResourceID]; !has || want != dec.BindingEvidence {
-			return nil, nil, denyf(StageBinding, CodeBindingNotProven, "the operator's adoption table does not hold this binding with this evidence")
+		// the binding is the ADOPTED entry of the ledger the evidence names: it occupies this logical target and binds this very object
+		al, ok := c.cfg.Ledger.(AdoptionLedger)
+		if !ok {
+			return nil, nil, denyf(StageBinding, CodeBindingNotProven, "the ledger holds no adoptions: the binding is not proven")
 		}
+		if obj, logical, found := al.Binding(dec.BindingEvidence); !found || obj != ObjectKey(dec.Target.ResourceID) || logical != c.logicalKey(dec.ScopeID, dec.LogicalTarget) {
+			return nil, nil, denyf(StageBinding, CodeBindingNotProven, "the ledger holds no adoption %s of this object under this logical target", dec.BindingEvidence)
+		}
+		creator = dec.BindingEvidence
 	}
 	if dt.DependentsPath != "" {
 		if v, has := lookup(observed, dt.DependentsPath); has && v != nil {

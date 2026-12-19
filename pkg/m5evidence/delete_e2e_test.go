@@ -59,12 +59,14 @@ type deleteWorld struct {
 	resolveMut func(map[string]any)
 	evidenceOf func([]byte) []byte
 	mutClose   func(map[string]any)
+	// adoptRun makes the object an adopted one: no create, an authorised adoption instead.
+	adoptRun bool
 }
 
 func newDeleteWorld(t *testing.T) *deleteWorld {
 	d := &deleteWorld{world: newWorld(t), known: map[string]bool{}, seq: map[string]int{}, dependentsPin: "dependents"}
 	d.pins = m5evidence.DeletePins{Operation: delOp, PathTemplate: "/synthetic/things/" + controlledwrite.ResourcePlaceholder, BindingDigest: delBind,
-		AbsenceOperation: delRead, MinObservations: 1, DependentsPath: "dependents", Adopted: map[string]string{},
+		AbsenceOperation: delRead, MinObservations: 1, DependentsPath: "dependents",
 		AcceptedStatuses: []int{202, 204}, RefusedStatuses: []int{409, 412}}
 	d.absence = m5evidence.AbsencePins{IDField: "id", StateField: "state", TerminalStates: []string{"TERMINATED"}, ProgressStates: []string{"TERMINATING"}}
 	return d
@@ -75,6 +77,34 @@ func (d *deleteWorld) absenceJudge() resolutionjudge.AbsenceJudge {
 	return resolutionjudge.AbsenceJudge{Judge: theJudge, IDField: d.absence.IDField, StateField: d.absence.StateField, TerminalStates: d.absence.TerminalStates,
 		ProgressStates: d.absence.ProgressStates, Known: func(x string) bool { return d.known[x] },
 		RequestOf: func(a string) (string, bool) { return d.requestDigest, a == d.approvalOf }, SeqOf: func(x string) (int, bool) { s, ok := d.seq[x]; return s, ok }}
+}
+
+// laxAdopt shows every adoption: the judge of what a read shows has its own tests, here the ledger and the verifier are under test.
+type laxAdopt struct{}
+
+func (laxAdopt) JudgeAdopt(*approval.AdoptDecision, []byte) error { return nil }
+
+// adopt binds the object resource to the logical name by an authorised adoption and returns the digest of its Approval.
+func (d *deleteWorld) adopt(name, resource string) string {
+	t := d.t
+	ev := []byte("the host's read of the name")
+	m := map[string]any{"kind": approval.KindAdoptDecision, "operation": "create-synthetic", "binding_digest": e2eBind, "scope_id": e2eScope, "logical_target": name,
+		"resource_id": resource, "evidence_digest": hexOf(ev), "not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": d.w.Current.Version}
+	raw := synthetic.Bytes(t, m)
+	ad, err := approval.ParseAdopt(raw)
+	require.NoError(t, err)
+	dg, err := ad.Digest()
+	require.NoError(t, err)
+	d.sc.ApprovalNonce = "nonce-adopt-0123456789"
+	ap := d.sc.ApprovalFor(dg, d.w.Approver, d.w.Approver.ID)
+	pa, err := approval.ParseApproval(ap)
+	require.NoError(t, err)
+	apd, err := pa.Payload.Digest()
+	require.NoError(t, err)
+	d.rebuild()
+	_, err = d.c.Adopt(controlledwrite.AdoptInput{DecisionRaw: raw, ApprovalRaw: ap, Evidence: ev})
+	require.NoError(t, err)
+	return apd
 }
 
 type laxAbsence struct{}
@@ -89,7 +119,7 @@ func (d *deleteWorld) rebuild() {
 	ct := controlledwrite.CreateTarget{Operation: "create-synthetic", Method: "POST", Path: "/synthetic/things", BindingDigest: e2eBind,
 		Scopes: []string{e2eScope}, ScopePath: "opts.scope", NamePath: "opts.name", CorrelationPath: "opts.marker"}
 	dt := controlledwrite.DeleteTarget{Operation: d.pins.Operation, Method: "DELETE", PathTemplate: d.pins.PathTemplate, BindingDigest: d.pins.BindingDigest,
-		AbsenceOperation: d.pins.AbsenceOperation, MinObservations: d.pins.MinObservations, DependentsPath: d.dependentsPin, Adopted: d.pins.Adopted,
+		AbsenceOperation: d.pins.AbsenceOperation, MinObservations: d.pins.MinObservations, DependentsPath: d.dependentsPin,
 		AcceptedStatuses: d.pins.AcceptedStatuses, RefusedStatuses: d.pins.RefusedStatuses}
 	var aj controlledwrite.AbsenceJudge = d.absenceJudge()
 	if d.lax {
@@ -98,7 +128,7 @@ func (d *deleteWorld) rebuild() {
 	c, err := controlledwrite.New(controlledwrite.Config{Contract: d.a, Ledger: d.led, Target: d.sc.Target, CreateTarget: &ct, DeleteTarget: &dt, AbsenceJudge: aj,
 		DeleteJudge: resolutionjudge.DeleteRequestJudge{Operation: d.pins.Operation, PathTemplate: d.pins.PathTemplate, Placeholder: controlledwrite.ResourcePlaceholder, BindingDigest: d.pins.BindingDigest, AcceptedStatuses: d.pins.AcceptedStatuses, RefusedStatuses: d.pins.RefusedStatuses,
 			Known: func(x string) bool { return d.known[x] }},
-		Judge: d.judge, Sender: d.snd, View: d.w.View, Now: func() time.Time { return d.w.Now }})
+		Judge: d.judge, AdoptJudge: laxAdopt{}, Sender: d.snd, View: d.w.View, Now: func() time.Time { return d.w.Now }})
 	require.NoError(t, err)
 	d.c = c
 }
@@ -150,13 +180,19 @@ type deleted struct {
 // host's log), and the closing on them; closeIt says whether the controller is asked to release the logical target.
 func (d *deleteWorld) run(items []string, seqs []int, closeIt bool, mut func(dec map[string]any, obs map[string]any)) *deleted {
 	t := d.t
-	created := d.create(e2eName)
-	require.Equal(t, controlledwrite.StateCompleted, created.State)
-	d.marker = created.Record.ApprovalDigest
-	obs := map[string]any{"opts.scope": e2eScope, "opts.name": e2eName, "opts.marker": d.marker, "dependents": []any{}}
+	origin := approval.OriginCreate
+	obs := map[string]any{"opts.scope": e2eScope, "opts.name": e2eName, "dependents": []any{}}
+	if d.adoptRun {
+		d.marker, origin = d.adopt(e2eName, delRes), approval.OriginAdopted
+	} else {
+		created := d.create(e2eName)
+		require.Equal(t, controlledwrite.StateCompleted, created.State)
+		d.marker = created.Record.ApprovalDigest
+		obs["opts.marker"] = d.marker
+	}
 	dec := map[string]any{"kind": approval.KindDeleteDecision, "scope_id": e2eScope, "logical_target": e2eName, "operation": delOp, "resource_id": delRes,
 		"binding_digest": delBind, "etag": "etag-del", "member_contract_digest": d.a.Digest(), "derivation_id": realizationrel.DeriveDeleteID,
-		"binding_origin": approval.OriginCreate, "binding_evidence": d.marker, "declared_effects": []any{}, "absence_operation": delRead, "min_observations": 1,
+		"binding_origin": origin, "binding_evidence": d.marker, "declared_effects": []any{}, "absence_operation": delRead, "min_observations": 1,
 		"not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": d.w.Current.Version}
 	if mut != nil {
 		mut(dec, obs)
@@ -639,6 +675,71 @@ func TestTheLedgerIsHeldToTheDelete(t *testing.T) {
 	}
 	rechainEntries(t, files, func(string, map[string]any) {})
 	assert.True(t, m5evidence.VerifyDelete(mapFS(files), d.policy()).Accepted)
+}
+
+// An object that was adopted is deleted on the ledger's ADOPTED entry: the package verifies, and the ledger is held to the adoption in each
+// member the verifier knows, also when the chain is consistent.
+func TestADeleteOfAnAdoptedObjectIsVerifiedOnTheLedgersAdoption(t *testing.T) {
+	d := newDeleteWorld(t)
+	d.adoptRun = true
+	good, r := d.good()
+	res, f := m5evidence.VerifyFacts(m5evidence.KindDelete, mapFS(good), d.policy())
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.Equal(t, r.out.Record.ApprovalDigest, f.Approval)
+	ap, adopt := r.out.Record.ApprovalDigest, d.marker
+	other := hexOf([]byte("other"))
+	var adoptState bool
+	for _, e := range f.Ledger {
+		if e.Approval == adopt && e.State == "ADOPTED" {
+			adoptState = true
+		}
+	}
+	assert.True(t, adoptState, "the ledger of the package holds the adoption")
+	rewrite := func(tc func(state string, m map[string]any)) m5evidence.Result {
+		files := map[string][]byte{}
+		for k, v := range good {
+			files[k] = append([]byte(nil), v...)
+		}
+		rechainEntries(t, files, tc)
+		return m5evidence.VerifyDelete(mapFS(files), d.policy())
+	}
+	for name, tc := range map[string]func(string, map[string]any){
+		"the adoption of another object": func(st string, m map[string]any) {
+			if m["approval_digest"] == adopt {
+				m["object"] = "obj|thing-9"
+			}
+		},
+		"the adoption of another logical": func(st string, m map[string]any) {
+			if m["approval_digest"] == adopt {
+				m["logical"] = "create-synthetic|create@scope-a/other"
+			}
+		},
+		"the delete under no adoption": func(st string, m map[string]any) {
+			if m["approval_digest"] == ap && st == "RESERVED" {
+				delete(m, "creator")
+			}
+		},
+		"the delete under another adoption": func(st string, m map[string]any) {
+			if m["approval_digest"] == ap && st == "RESERVED" {
+				m["creator"] = other
+			}
+		},
+		"an adoption that is not one": func(st string, m map[string]any) {
+			if m["approval_digest"] == adopt {
+				m["state"] = "COMPLETED"
+			}
+		},
+		"an adoption that carries a write mark": func(st string, m map[string]any) {
+			if m["approval_digest"] == adopt {
+				m["creates"] = true
+			}
+		},
+	} {
+		res := rewrite(tc)
+		assert.False(t, res.Accepted, name)
+	}
+	// positive control: a ledger rewritten to the same content is the same ledger
+	assert.True(t, rewrite(func(string, map[string]any) {}).Accepted)
 }
 
 // lastCheckAfter names the check that refused: the one after the last that passed.

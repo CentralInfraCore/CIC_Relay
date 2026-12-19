@@ -156,6 +156,8 @@ type Config struct {
 	CreateRequestJudge, UpdateRequestJudge EvidenceJudge
 	// UpdateStateJudge decides whether the evidence of a closing shows the state after an accepted update; nil refuses every closing of one.
 	UpdateStateJudge UpdateStateJudge
+	// AdoptJudge decides whether the evidence of an adoption shows the object under the logical name; nil refuses every adoption.
+	AdoptJudge AdoptJudge
 	// DeleteTarget is the pinned delete target; nil means the controller performs no delete. The Ledger must then implement DeleteLedger
 	// and a CreateTarget must be pinned: the logical target a delete releases is the one a create occupies.
 	DeleteTarget *DeleteTarget

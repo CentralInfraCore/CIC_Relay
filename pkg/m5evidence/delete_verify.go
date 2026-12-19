@@ -76,8 +76,6 @@ type DeletePins struct {
 	DependentsPath string
 	// AcceptedStatuses and RefusedStatuses are the answers the provider operation is pinned to take and to refuse the delete with.
 	AcceptedStatuses, RefusedStatuses []int
-	// Adopted is the operator's table of adopted bindings: "<scope>/<logical>/<resource id>" to the digest of the adoption record.
-	Adopted map[string]string
 }
 
 // AbsencePins are the provider's life-cycle semantics the operator pinned for reading an absence.
@@ -135,9 +133,8 @@ func parseDeletePins(v any) (*DeletePins, error) {
 			if !ok {
 				return nil, fmt.Errorf("policy: delete_target: adopted must be an object")
 			}
-			d.Adopted = map[string]string{}
-			for ak, av := range am {
-				d.Adopted[ak], _ = av.(string)
+			if len(am) != 0 {
+				return nil, fmt.Errorf("policy: delete_target: adopted must be empty: an adopted binding is an ADOPTED entry of the ledger, not an operator table")
 			}
 		default:
 			return nil, fmt.Errorf("policy: delete_target: unknown member %q", k)
@@ -367,9 +364,7 @@ func (r *run) stepDeleteGates() *refusal {
 			return refuse(ReasonBindingNotProven, "the observed object does not carry the marker of the create %s the Decision names", d.BindingEvidence)
 		}
 	case approval.OriginAdopted:
-		if want, has := pins.Adopted[d.ScopeID+"/"+d.LogicalTarget+"/"+d.Target.ResourceID]; !has || want != d.BindingEvidence {
-			return refuse(ReasonBindingNotProven, "the operator's adoption table does not hold this binding with this evidence")
-		}
+		// the binding itself is proven against the ledger (an ADOPTED entry the Decision names), checked with the ledger entries
 	}
 	if pins.DependentsPath != "" {
 		if v, has := obs[pins.DependentsPath]; has && v != nil {
@@ -690,8 +685,8 @@ func (r *run) stepDeleteLedger() *refusal {
 	if d.BindingOrigin == approval.OriginCreate && res.creator != d.BindingEvidence {
 		return refuse(ReasonBindingNotProven, "the ledger reserved the delete under another creator than the create the Decision names")
 	}
-	if d.BindingOrigin == approval.OriginAdopted && res.creator != "" {
-		return refuse(ReasonBindingNotProven, "an adopted binding has no creator in the ledger")
+	if d.BindingOrigin == approval.OriginAdopted && res.creator != d.BindingEvidence {
+		return refuse(ReasonBindingNotProven, "the ledger reserved the delete under another adoption than the one the Decision names")
 	}
 	if req.status != r.execStatus || req.etag != r.execETag || req.opc != r.execOPC {
 		return refuse(ReasonChainGap, "the ledger's REQUESTED answer differs from the retained execution result")
@@ -712,6 +707,18 @@ func (r *run) stepDeleteLedger() *refusal {
 		}
 		if !created {
 			return refuse(ReasonBindingNotProven, "the ledger holds no create of the logical target under the Approval the Decision names")
+		}
+	}
+	if d.BindingOrigin == approval.OriginAdopted {
+		var adopted bool
+		for i := range entries {
+			e := &entries[i]
+			if e.approval == d.BindingEvidence && e.state == "ADOPTED" && e.object == "obj|"+d.Target.ResourceID && e.logical == logical && e.seq < res.seq {
+				adopted = true
+			}
+		}
+		if !adopted {
+			return refuse(ReasonBindingNotProven, "the ledger holds no adoption of this object under this logical target, before the delete, under the Approval the Decision names")
 		}
 	}
 	r.completed = rel.seq

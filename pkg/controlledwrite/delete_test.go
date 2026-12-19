@@ -34,15 +34,14 @@ type deleteWorld struct {
 	*createWorld
 	dt      controlledwrite.DeleteTarget
 	absence *scriptedAbsence
-	adopted map[string]string
 }
 
 func newDeleteWorld(t *testing.T) *deleteWorld {
 	cw := newCreateWorld(t)
 	cw.ct.CorrelationPath = "opts.marker"
-	d := &deleteWorld{createWorld: cw, absence: &scriptedAbsence{}, adopted: map[string]string{}}
+	d := &deleteWorld{createWorld: cw, absence: &scriptedAbsence{}}
 	d.dt = controlledwrite.DeleteTarget{Operation: "delete-synthetic", Method: "DELETE", PathTemplate: "/synthetic/things/" + controlledwrite.ResourcePlaceholder,
-		BindingDigest: sha([]byte("delete-binding")), AbsenceOperation: "list-things", MinObservations: 1, DependentsPath: "dependents", Adopted: d.adopted,
+		BindingDigest: sha([]byte("delete-binding")), AbsenceOperation: "list-things", MinObservations: 1, DependentsPath: "dependents",
 		AcceptedStatuses: []int{202, 204}, RefusedStatuses: []int{409, 412}}
 	d.rebuildDelete()
 	return d
@@ -292,25 +291,6 @@ func TestADeleteIsRefusedBeforeAnythingIsReservedOrSent(t *testing.T) {
 	out, _, err := d.del(good("z", nil, nil, nil))
 	require.NoError(t, err, "positive control")
 	assert.Equal(t, controlledwrite.StateRequested, out.State)
-}
-
-// An object that was taken into management without a CIC create is deleted on the operator's adoption record, not on a marker.
-func TestAnAdoptedObjectIsDeletedOnTheOperatorsRecord(t *testing.T) {
-	d := newDeleteWorld(t)
-	record := sha([]byte("adoption-record"))
-	d.answer = func() (controlledwrite.SendResult, error) { return controlledwrite.SendResult{Status: 202}, nil }
-	obs := func(o map[string]any) { delete(o, "opts.marker") }
-	d.refusedDelete(d.deleteInput("vcn-ext", "thing-9", "1", approval.OriginAdopted, record, nil, obs, nil), controlledwrite.CodeBindingNotProven)
-	d.adopted["scope-a/vcn-ext/thing-9"] = sha([]byte("another-record"))
-	d.refusedDelete(d.deleteInput("vcn-ext", "thing-9", "2", approval.OriginAdopted, record, nil, obs, nil), controlledwrite.CodeBindingNotProven)
-	d.adopted["scope-a/vcn-ext/thing-9"] = record
-	in := d.deleteInput("vcn-ext", "thing-9", "3", approval.OriginAdopted, record, nil, obs, nil)
-	out, _, err := d.del(in)
-	require.NoError(t, err)
-	assert.Equal(t, controlledwrite.StateRequested, out.State)
-	require.NoError(t, d.c.Close(d.closeInput(in, "a", []byte("e"), nil)))
-	st, _ := d.led.State(out.Record.ApprovalDigest)
-	assert.Equal(t, approvalledger.StateReleased, st)
 }
 
 // An unknown outcome of a delete blocks the object for every operation, across a restart of the ledger, and nothing resolves it by

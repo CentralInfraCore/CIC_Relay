@@ -50,6 +50,10 @@ const (
 	StateRequested = "REQUESTED"
 	// StateReleased marks a delete whose absence was verified and closed by a signed approval: the logical target is free again.
 	StateReleased = "RELEASED"
+	// StateAdopted marks an authorised binding of an existing object to a logical target. It is one entry, not a write: nothing was sent to
+	// the provider. It occupies the logical target (as the create of an object does) and binds the object, until a delete of the object
+	// that names it is released.
+	StateAdopted = "ADOPTED"
 	// StateResolverUsed is the state of an approval that authorised a resolution. It is consumed by that resolution and
 	// is never reserved or used as a resolver again.
 	StateResolverUsed = "RESOLVER_USED"
@@ -170,6 +174,8 @@ type rec struct {
 	deletes bool
 	logical string
 	creator string
+	// adopted marks the record of an ADOPTED binding; its object and logical are the binding.
+	adopted bool
 	// effected is set for a delete whose acceptance is known (REQUESTED, or RESOLVED as effected): only then can it be released.
 	effected bool
 }
@@ -186,12 +192,15 @@ type view struct {
 	// busyObj, blockedObj and pendingObj are the object locks: an object reserved by a running write, held by an unresolved UNCERTAIN
 	// write, and held by a delete the provider accepted whose absence is not yet closed.
 	busyObj, blockedObj, pendingObj map[string]string
+	// boundObj is the object lock of an adopted binding: object -> approval_digest of the ADOPTED entry that binds it.
+	boundObj map[string]string
 }
 
 // newMaps allocates the maps of a view.
 func (v *view) newMaps() {
 	v.byApproval, v.busy, v.blocked, v.occupied = map[string]*rec{}, map[string]string{}, map[string]string{}, map[string]string{}
 	v.busyObj, v.blockedObj, v.pendingObj = map[string]string{}, map[string]string{}, map[string]string{}
+	v.boundObj = map[string]string{}
 }
 
 // lineDigest returns the "sha256:<hex>" digest of one ledger line as stored, the value the next entry chains to.
@@ -254,17 +263,21 @@ func verify(raw []byte) (*view, error) {
 // apply checks the entry against the state machine and updates the indexes.
 func (v *view) apply(e entry, ref approvalid.Ref) error {
 	cur := v.byApproval[e.ApprovalDigest]
-	if e.State != StateResolved && e.State != StateRefused && e.State != StateReleased && e.EvidenceDigest != "" {
+	if e.State != StateResolved && e.State != StateRefused && e.State != StateReleased && e.State != StateAdopted && e.EvidenceDigest != "" {
 		return errors.New("only a RESOLVED, RELEASED or REFUSED entry carries an evidence digest")
 	}
 	if e.State != StateResolved && e.State != StateReleased && (e.Outcome != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
 		return errors.New("only a RESOLVED or RELEASED entry carries resolution fields")
 	}
-	if e.State != StateReserved && (e.Creates || e.Object != "" || e.Deletes || e.Logical != "" || e.Creator != "") {
+	if e.State != StateReserved && e.State != StateAdopted && (e.Creates || e.Object != "" || e.Deletes || e.Logical != "" || e.Creator != "") {
 		return errors.New("only a RESERVED entry carries the creates, object and delete marks")
 	}
 	if e.State == StateReserved && (e.Deletes && (e.Object == "" || e.Logical == "" || e.Creates) || !e.Deletes && (e.Logical != "" || e.Creator != "") || e.Creates && e.Object != "") {
 		return errors.New("a RESERVED entry's object and delete marks are inconsistent")
+	}
+	if e.State == StateAdopted && (e.Creates || e.Deletes || e.Creator != "" || e.Object == "" || e.Logical == "" || !approvalid.ValidDigest(e.EvidenceDigest) ||
+		e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason != "") {
+		return errors.New("an ADOPTED entry names exactly its object, its logical target and the digest of its evidence")
 	}
 	if len(e.Object) > maxField || len(e.Logical) > maxField || e.Creator != "" && !approvalid.ValidDigest(e.Creator) {
 		return errors.New("an oversized or malformed object, logical or creator field")
@@ -307,12 +320,37 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 			if e.Creator != "" && v.occupied[e.Logical] != e.Creator {
 				return errors.New("the logical target is not occupied by the create the delete names")
 			}
+			if bound, ok := v.boundObj[e.Object]; ok && bound != e.Creator {
+				return fmt.Errorf("the object is bound by the adoption %s, which the delete does not name", bound)
+			}
+			if a := v.byApproval[e.Creator]; e.Creator != "" && a != nil && a.adopted && (a.object != e.Object || a.logical != e.Logical) {
+				return errors.New("the adoption the delete names binds another object or logical target")
+			}
 		}
 		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateReserved, creates: e.Creates, object: e.Object, deletes: e.Deletes, logical: e.Logical, creator: e.Creator}
 		v.busy[e.Target] = e.ApprovalDigest
 		if e.Object != "" {
 			v.busyObj[e.Object] = e.ApprovalDigest
 		}
+	case StateAdopted:
+		if cur != nil {
+			return fmt.Errorf("approval already present as %s (backward or duplicate state)", cur.state)
+		}
+		for _, held := range []struct {
+			m   map[string]string
+			key string
+			why string
+		}{{v.busy, e.Target, "target reserved"}, {v.blocked, e.Target, "target blocked"}, {v.occupied, e.Target, "target occupied"},
+			{v.busy, e.Logical, "logical target reserved"}, {v.blocked, e.Logical, "logical target blocked by an UNCERTAIN write"}, {v.occupied, e.Logical, "logical target occupied"},
+			{v.busyObj, e.Object, "object reserved"}, {v.blockedObj, e.Object, "object blocked by an UNCERTAIN write"}, {v.pendingObj, e.Object, "object held by an accepted write"},
+			{v.boundObj, e.Object, "object already bound"}} {
+			if other, ok := held.m[held.key]; ok {
+				return fmt.Errorf("%s by %s", held.why, other)
+			}
+		}
+		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateAdopted, adopted: true, object: e.Object, logical: e.Logical}
+		v.occupied[e.Logical] = e.ApprovalDigest
+		v.boundObj[e.Object] = e.ApprovalDigest
 	case StateCompleted, StateUncertain, StateRequested:
 		if e.State == StateRequested {
 			if cur == nil || !cur.deletes || e.Status < 200 || e.Status > 299 || e.Reason != "" {
@@ -438,6 +476,9 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		cur.state = StateReleased
 		delete(v.pendingObj, cur.object)
 		delete(v.occupied, cur.logical)
+		if a := v.byApproval[cur.creator]; cur.deletes && a != nil && a.adopted {
+			delete(v.boundObj, a.object)
+		}
 		v.byApproval[e.ResolverApprovalDigest] = &rec{ref: approvalid.Ref{ApprovalDigest: e.ResolverApprovalDigest, DecisionDigest: e.ResolutionDigest, Target: e.Target}, state: StateResolverUsed}
 	default:
 		return fmt.Errorf("unknown state %q", clip(e.State))
@@ -758,6 +799,55 @@ func (l *Ledger) ReserveDelete(ctx context.Context, ref approvalid.Ref, d Deleti
 	return l.reserveEntry(ctx, ref, entry{Object: d.Object, Deletes: true, Logical: d.Logical, Creator: d.Creator})
 }
 
+// Adoption is the binding an ADOPTED entry records.
+type Adoption struct {
+	// Object is the lock key of the adopted object and Logical the create-target key of the logical target it is bound to.
+	Object, Logical string
+	// EvidenceDigest is the digest of the evidence of the binding (the host's own read that shows the object under the logical name).
+	EvidenceDigest string
+}
+
+// Adopt records the authorised binding of an existing object to a logical target, exactly once for the approval. Nothing runs at the
+// provider. The logical target becomes occupied as by a create, and the object is bound: a create of the same logical target, a second
+// adoption of either, and a delete of the object that does not name this adoption are refused until a delete naming it is released. An
+// object or logical target with a write running or unresolved cannot be adopted. The ledger does not judge the evidence.
+func (l *Ledger) Adopt(ref approvalid.Ref, a Adoption) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.guard(); err != nil {
+		return err
+	}
+	if !ref.Valid() || a.Object == "" || a.Logical == "" || !approvalid.ValidDigest(a.EvidenceDigest) {
+		return refuse(approvalid.CodeBadRef, "the adoption is malformed")
+	}
+	if cur, ok := l.v.byApproval[ref.ApprovalDigest]; ok {
+		return refuse(approvalid.CodeAlreadyConsumed, "the approval is already %s", cur.state)
+	}
+	for _, h := range []struct {
+		m    map[string]string
+		key  string
+		code string
+		why  string
+	}{
+		{l.v.blocked, ref.Target, approvalid.CodeTargetUncertain, "the target is blocked by an unresolved write"},
+		{l.v.occupied, ref.Target, approvalid.CodeTargetOccupied, "the target is occupied"},
+		{l.v.busy, ref.Target, approvalid.CodeTargetBusy, "the target is reserved"},
+		{l.v.blocked, a.Logical, approvalid.CodeTargetUncertain, "the logical target is blocked by an unresolved UNCERTAIN write"},
+		{l.v.occupied, a.Logical, approvalid.CodeTargetOccupied, "the logical target is occupied by the create or adoption"},
+		{l.v.busy, a.Logical, approvalid.CodeTargetBusy, "the logical target is reserved by a running write"},
+		{l.v.blockedObj, a.Object, approvalid.CodeTargetUncertain, "the object is blocked by an unresolved UNCERTAIN write"},
+		{l.v.pendingObj, a.Object, approvalid.CodeTargetOccupied, "the object is held by an accepted write whose effect is not closed"},
+		{l.v.busyObj, a.Object, approvalid.CodeTargetBusy, "the object is reserved by a running write"},
+		{l.v.boundObj, a.Object, approvalid.CodeTargetOccupied, "the object is already bound by an adoption"},
+	} {
+		if other, ok := h.m[h.key]; ok {
+			return refuse(h.code, "%s (approval %s)", h.why, other)
+		}
+	}
+	return l.appendLocked(entry{State: StateAdopted, ApprovalDigest: ref.ApprovalDigest, DecisionDigest: ref.DecisionDigest, Target: ref.Target,
+		Object: a.Object, Logical: a.Logical, EvidenceDigest: a.EvidenceDigest})
+}
+
 // reserveEntry reserves ref with the marks of tmpl.
 func (l *Ledger) reserveEntry(ctx context.Context, ref approvalid.Ref, tmpl entry) error {
 	l.mu.Lock()
@@ -806,6 +896,12 @@ func (l *Ledger) reserveEntry(ctx context.Context, ref approvalid.Ref, tmpl entr
 		}
 		if tmpl.Creator != "" && l.v.occupied[tmpl.Logical] != tmpl.Creator {
 			return refuse(approvalid.CodeBadRef, "the logical target is not occupied by the create the delete names")
+		}
+		if bound, ok := l.v.boundObj[tmpl.Object]; ok && bound != tmpl.Creator {
+			return refuse(approvalid.CodeTargetOccupied, "the object is bound by the adoption %s, which the delete does not name", bound)
+		}
+		if a := l.v.byApproval[tmpl.Creator]; tmpl.Creator != "" && a != nil && a.adopted && (a.object != tmpl.Object || a.logical != tmpl.Logical) {
+			return refuse(approvalid.CodeBadRef, "the adoption the delete names binds another object or logical target")
 		}
 	}
 	tmpl.State, tmpl.ApprovalDigest, tmpl.DecisionDigest, tmpl.Target = StateReserved, ref.ApprovalDigest, ref.DecisionDigest, ref.Target
@@ -992,4 +1088,15 @@ func (l *Ledger) State(approvalDigest string) (string, bool) {
 		return "", false
 	}
 	return r.state, true
+}
+
+// Binding returns the object and logical-target keys an ADOPTED approval binds. false when the approval is not an adoption on the ledger.
+func (l *Ledger) Binding(approvalDigest string) (object, logical string, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r, found := l.v.byApproval[approvalDigest]
+	if !found || !r.adopted {
+		return "", "", false
+	}
+	return r.object, r.logical, true
 }
