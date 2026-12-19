@@ -23,6 +23,9 @@ type ledgerEntry struct {
 	reason   string
 	// creates marks a RESERVED entry of a create.
 	creates bool
+	// object, deletes, logical and creator are the marks of the RESERVED entry of an update or a delete (see the ledger).
+	object, logical, creator string
+	deletes                  bool
 	// outcome, evidence, resolution and resolver belong to a RESOLVED entry only.
 	outcome, evidence, resolution, resolver string
 }
@@ -31,7 +34,7 @@ type ledgerEntry struct {
 var ledgerKeys = map[string]bool{
 	"seq": true, "state": true, "approval_digest": true, "decision_digest": true, "target": true, "status": true,
 	"etag": true, "opc_request_id": true, "reason": true, "prev_digest": true,
-	"creates": true, "outcome": true, "evidence_digest": true, "resolution_digest": true, "resolver_approval_digest": true,
+	"creates": true, "object": true, "deletes": true, "logical": true, "creator": true, "outcome": true, "evidence_digest": true, "resolution_digest": true, "resolver_approval_digest": true,
 }
 
 // ledgerInt reads a non-negative integer member of a decoded ledger line.
@@ -58,6 +61,10 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 	blocked := map[string]string{}  // target -> UNCERTAIN approval_digest that no resolution has closed
 	occupied := map[string]string{} // target -> approval_digest of the create that realised it
 	creates := map[string]bool{}    // approval_digest -> the entry was a create
+	// the object locks and the delete marks of an approval, as the ledger keeps them
+	busyObj, blockedObj, pendingObj := map[string]string{}, map[string]string{}, map[string]string{}
+	marks := map[string]ledgerEntry{} // approval_digest -> its RESERVED entry
+	effected := map[string]bool{}     // approval_digest -> the delete was accepted by the provider
 	for i, line := range bytes.Split(raw[:len(raw)-1], []byte{'\n'}) {
 		n := uint64(i + 1)
 		m, err := decodeObject(line)
@@ -79,6 +86,13 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		e.opc, _ = m["opc_request_id"].(string)
 		e.reason, _ = m["reason"].(string)
 		e.creates, _ = m["creates"].(bool)
+		e.object, _ = m["object"].(string)
+		e.logical, _ = m["logical"].(string)
+		e.creator, _ = m["creator"].(string)
+		e.deletes, _ = m["deletes"].(bool)
+		if _, has := m["deletes"]; has && !e.deletes {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: deletes is present but not true", n)
+		}
 		e.outcome, _ = m["outcome"].(string)
 		e.evidence, _ = m["evidence_digest"].(string)
 		e.resolution, _ = m["resolution_digest"].(string)
@@ -86,11 +100,14 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		if _, has := m["creates"]; has && !e.creates {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: creates is present but not true", n)
 		}
-		if st != "RESOLVED" && (e.outcome != "" || e.resolution != "" || e.resolver != "") || st != "RESOLVED" && st != "REFUSED" && e.evidence != "" {
+		if st != "RESOLVED" && st != "RELEASED" && (e.outcome != "" || e.resolution != "" || e.resolver != "") || st != "RESOLVED" && st != "REFUSED" && st != "RELEASED" && e.evidence != "" {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: resolution members on a state that is not RESOLVED", n)
 		}
-		if st != "RESERVED" && e.creates {
-			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the creates mark is only for RESERVED", n)
+		if st != "RESERVED" && (e.creates || e.object != "" || e.deletes || e.logical != "" || e.creator != "") {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the creates, object and delete marks are only for RESERVED", n)
+		}
+		if st == "RESERVED" && (e.deletes && (e.object == "" || e.logical == "" || e.creates) || !e.deletes && (e.logical != "" || e.creator != "") || e.creates && e.object != "") {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the object and delete marks are inconsistent", n)
 		}
 		if s, ok := ledgerInt(m, "status"); ok {
 			e.status = int(s)
@@ -115,17 +132,52 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			if _, held := occupied[e.target]; held {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the target is reserved while an earlier create occupies it", n)
 			}
+			if e.object != "" {
+				for _, held := range []map[string]string{busyObj, blockedObj, pendingObj} {
+					if _, ok := held[e.object]; ok {
+						return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the object is reserved while another write holds it", n)
+					}
+				}
+			}
+			if e.deletes {
+				if _, ok := busy[e.logical]; ok {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the logical target is reserved", n)
+				}
+				if _, ok := blocked[e.logical]; ok {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the logical target is blocked by an UNCERTAIN write", n)
+				}
+				if e.creator != "" && occupied[e.logical] != e.creator {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the logical target is not occupied by the create the delete names", n)
+				}
+			}
 			state[e.approval] = st
 			busy[e.target] = e.approval
 			creates[e.approval] = e.creates
-		case "COMPLETED", "UNCERTAIN":
+			marks[e.approval] = e
+			if e.object != "" {
+				busyObj[e.object] = e.approval
+			}
+		case "COMPLETED", "UNCERTAIN", "REQUESTED":
 			if state[e.approval] != "RESERVED" {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a transition for an approval that is not reserved", n)
 			}
+			mk := marks[e.approval]
+			if st == "REQUESTED" && (!mk.deletes || e.status < 200 || e.status > 299) {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: REQUESTED is a 2xx answer to a delete", n)
+			}
 			state[e.approval] = st
 			delete(busy, e.target)
+			if mk.object != "" {
+				delete(busyObj, mk.object)
+			}
 			if st == "UNCERTAIN" {
 				blocked[e.target] = e.approval
+				if mk.object != "" {
+					blockedObj[mk.object] = e.approval
+				}
+			} else if st == "REQUESTED" {
+				effected[e.approval] = true
+				pendingObj[mk.object] = e.approval
 			} else if creates[e.approval] && e.status >= 200 && e.status < 300 {
 				occupied[e.target] = e.approval
 			}
@@ -138,6 +190,24 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			}
 			state[e.approval] = st
 			delete(busy, e.target)
+			if mk := marks[e.approval]; mk.object != "" {
+				delete(busyObj, mk.object)
+			}
+		case "RELEASED":
+			mk := marks[e.approval]
+			if !mk.deletes || !effected[e.approval] || pendingObj[mk.object] != e.approval || e.status != 0 || e.etag != "" || e.reason != "" || e.outcome != "" {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a release of a delete that is not accepted and held", n)
+			}
+			if !approvalid.ValidDigest(e.evidence) || !approvalid.ValidDigest(e.resolution) || !approvalid.ValidDigest(e.resolver) || e.resolver == e.approval {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a release needs the digests of its evidence, closing and closing approval", n)
+			}
+			if _, seen := state[e.resolver]; seen {
+				return nil, nil, refuse(ReasonApprovalReused, "entry %d: the closing approval was already used", n)
+			}
+			state[e.approval] = st
+			state[e.resolver] = "RESOLVER_USED"
+			delete(pendingObj, mk.object)
+			delete(occupied, mk.logical)
 		case "RESOLVED":
 			if state[e.approval] != "UNCERTAIN" || blocked[e.target] != e.approval {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a resolution for an approval that is not UNCERTAIN", n)
@@ -154,6 +224,13 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			state[e.approval] = st
 			state[e.resolver] = "RESOLVER_USED"
 			delete(blocked, e.target)
+			if mk := marks[e.approval]; mk.object != "" {
+				delete(blockedObj, mk.object)
+				if mk.deletes && e.outcome == "EFFECTED" {
+					effected[e.approval] = true
+					pendingObj[mk.object] = e.approval
+				}
+			}
 			if e.outcome == "EFFECTED" && creates[e.approval] {
 				occupied[e.target] = e.approval
 			}

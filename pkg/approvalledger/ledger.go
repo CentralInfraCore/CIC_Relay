@@ -45,6 +45,11 @@ const (
 	// StateResolved is the state of an UNCERTAIN approval after a resolution entry. The approval stays consumed: it is
 	// never reserved again. Only the target is affected, according to the outcome.
 	StateResolved = "RESOLVED"
+	// StateRequested marks a delete that the provider accepted (a 2xx answer). It is not the end of the object: the logical target
+	// stays occupied and the object stays locked until a RELEASED entry, which rests on verified evidence of the object's absence.
+	StateRequested = "REQUESTED"
+	// StateReleased marks a delete whose absence was verified and closed by a signed approval: the logical target is free again.
+	StateReleased = "RELEASED"
 	// StateResolverUsed is the state of an approval that authorised a resolution. It is consumed by that resolution and
 	// is never reserved or used as a resolver again.
 	StateResolverUsed = "RESOLVER_USED"
@@ -124,6 +129,16 @@ type entry struct {
 	ResolutionDigest string `json:"resolution_digest,omitempty"`
 	// ResolverApprovalDigest is the approval that authorised the resolution; it is consumed by it.
 	ResolverApprovalDigest string `json:"resolver_approval_digest,omitempty"`
+
+	// Object is the lock key of the object a write changes or removes (the resource id under its realization), carried by the RESERVED
+	// entry of an update or a delete. It makes the lock independent of the operation: an uncertain update blocks a delete of the same
+	// object and the other way round.
+	Object string `json:"object,omitempty"`
+	// Deletes marks the RESERVED entry of a delete. Logical is the create-target key the delete releases when its absence is closed;
+	// Creator is the approval of the create that occupies it, empty for an object that was taken into management without a CIC create.
+	Deletes bool   `json:"deletes,omitempty"`
+	Logical string `json:"logical,omitempty"`
+	Creator string `json:"creator,omitempty"`
 }
 
 // highWater is the content of the high-water file: the sequence number and head digest the ledger must still contain.
@@ -136,7 +151,7 @@ type highWater struct {
 var entryShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{"seq": nil, "state": nil, "approval_digest": nil, "decision_digest": nil,
 		"target": nil, "status": nil, "etag": nil, "opc_request_id": nil, "reason": nil, "prev_digest": nil,
-		"creates": nil, "outcome": nil, "evidence_digest": nil, "resolution_digest": nil, "resolver_approval_digest": nil},
+		"creates": nil, "object": nil, "deletes": nil, "logical": nil, "creator": nil, "outcome": nil, "evidence_digest": nil, "resolution_digest": nil, "resolver_approval_digest": nil},
 	Required: []string{"seq", "state", "approval_digest", "decision_digest", "target", "prev_digest"},
 }
 
@@ -151,6 +166,12 @@ type rec struct {
 	ref     approvalid.Ref
 	state   string
 	creates bool
+	object  string
+	deletes bool
+	logical string
+	creator string
+	// effected is set for a delete whose acceptance is known (REQUESTED, or RESOLVED as effected): only then can it be released.
+	effected bool
 }
 
 // view is the verified in-memory image of the ledger file.
@@ -162,6 +183,15 @@ type view struct {
 	busy       map[string]string // target -> approval_digest of the RESERVED entry
 	blocked    map[string]string // target -> approval_digest of an UNCERTAIN entry that no resolution has closed
 	occupied   map[string]string // target -> approval_digest of the create that realised the target
+	// busyObj, blockedObj and pendingObj are the object locks: an object reserved by a running write, held by an unresolved UNCERTAIN
+	// write, and held by a delete the provider accepted whose absence is not yet closed.
+	busyObj, blockedObj, pendingObj map[string]string
+}
+
+// newMaps allocates the maps of a view.
+func (v *view) newMaps() {
+	v.byApproval, v.busy, v.blocked, v.occupied = map[string]*rec{}, map[string]string{}, map[string]string{}, map[string]string{}
+	v.busyObj, v.blockedObj, v.pendingObj = map[string]string{}, map[string]string{}, map[string]string{}
 }
 
 // lineDigest returns the "sha256:<hex>" digest of one ledger line as stored, the value the next entry chains to.
@@ -172,7 +202,9 @@ func lineDigest(line []byte) string {
 
 // newView returns the view of an empty ledger: its head is GenesisDigest and nothing is reserved.
 func newView() *view {
-	return &view{head: GenesisDigest, byApproval: map[string]*rec{}, busy: map[string]string{}, blocked: map[string]string{}, occupied: map[string]string{}}
+	v := &view{head: GenesisDigest}
+	v.newMaps()
+	return v
 }
 
 // verify parses and fully verifies the ledger bytes: framing, strict shape, canonical form, dense seq, hash chain,
@@ -222,14 +254,20 @@ func verify(raw []byte) (*view, error) {
 // apply checks the entry against the state machine and updates the indexes.
 func (v *view) apply(e entry, ref approvalid.Ref) error {
 	cur := v.byApproval[e.ApprovalDigest]
-	if e.State != StateResolved && e.State != StateRefused && e.EvidenceDigest != "" {
-		return errors.New("only a RESOLVED or REFUSED entry carries an evidence digest")
+	if e.State != StateResolved && e.State != StateRefused && e.State != StateReleased && e.EvidenceDigest != "" {
+		return errors.New("only a RESOLVED, RELEASED or REFUSED entry carries an evidence digest")
 	}
-	if e.State != StateResolved && (e.Outcome != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
-		return errors.New("only a RESOLVED entry carries resolution fields")
+	if e.State != StateResolved && e.State != StateReleased && (e.Outcome != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
+		return errors.New("only a RESOLVED or RELEASED entry carries resolution fields")
 	}
-	if e.State != StateReserved && e.Creates {
-		return errors.New("only a RESERVED entry carries the creates mark")
+	if e.State != StateReserved && (e.Creates || e.Object != "" || e.Deletes || e.Logical != "" || e.Creator != "") {
+		return errors.New("only a RESERVED entry carries the creates, object and delete marks")
+	}
+	if e.State == StateReserved && (e.Deletes && (e.Object == "" || e.Logical == "" || e.Creates) || !e.Deletes && (e.Logical != "" || e.Creator != "") || e.Creates && e.Object != "") {
+		return errors.New("a RESERVED entry's object and delete marks are inconsistent")
+	}
+	if len(e.Object) > maxField || len(e.Logical) > maxField || e.Creator != "" && !approvalid.ValidDigest(e.Creator) {
+		return errors.New("an oversized or malformed object, logical or creator field")
 	}
 	switch e.State {
 	case StateReserved:
@@ -248,10 +286,40 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		if other, ok := v.occupied[e.Target]; ok {
 			return fmt.Errorf("target is occupied by the create of approval %s", other)
 		}
-		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateReserved, creates: e.Creates}
+		if e.Object != "" {
+			if other, ok := v.busyObj[e.Object]; ok {
+				return fmt.Errorf("object already reserved by %s", other)
+			}
+			if other, ok := v.blockedObj[e.Object]; ok {
+				return fmt.Errorf("object is blocked by the unresolved UNCERTAIN approval %s", other)
+			}
+			if other, ok := v.pendingObj[e.Object]; ok {
+				return fmt.Errorf("object is held by the accepted delete %s whose absence is not closed", other)
+			}
+		}
+		if e.Deletes {
+			if other, ok := v.busy[e.Logical]; ok {
+				return fmt.Errorf("logical target reserved by %s", other)
+			}
+			if other, ok := v.blocked[e.Logical]; ok {
+				return fmt.Errorf("logical target is blocked by the unresolved UNCERTAIN approval %s", other)
+			}
+			if e.Creator != "" && v.occupied[e.Logical] != e.Creator {
+				return errors.New("the logical target is not occupied by the create the delete names")
+			}
+		}
+		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateReserved, creates: e.Creates, object: e.Object, deletes: e.Deletes, logical: e.Logical, creator: e.Creator}
 		v.busy[e.Target] = e.ApprovalDigest
-	case StateCompleted, StateUncertain:
-		if e.State == StateCompleted {
+		if e.Object != "" {
+			v.busyObj[e.Object] = e.ApprovalDigest
+		}
+	case StateCompleted, StateUncertain, StateRequested:
+		if e.State == StateRequested {
+			if cur == nil || !cur.deletes || e.Status < 200 || e.Status > 299 || e.Reason != "" {
+				return errors.New("a REQUESTED entry is a 2xx answer to a delete")
+			}
+		}
+		if e.State == StateCompleted || e.State == StateRequested {
 			if e.Status < 100 || e.Status > 599 || e.Reason != "" {
 				return errors.New("a COMPLETED entry needs a status 100..599 and no reason")
 			}
@@ -269,9 +337,18 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		}
 		cur.state = e.State
 		delete(v.busy, e.Target)
+		if cur.object != "" {
+			delete(v.busyObj, cur.object)
+		}
 		if e.State == StateUncertain {
 			// the target stays closed: nothing is in flight, but what the write did is not known
 			v.blocked[e.Target] = e.ApprovalDigest
+			if cur.object != "" {
+				v.blockedObj[cur.object] = e.ApprovalDigest
+			}
+		} else if e.State == StateRequested {
+			cur.effected = true
+			v.pendingObj[cur.object] = e.ApprovalDigest
 		} else if cur.creates && e.Status >= 200 && e.Status < 300 {
 			v.occupied[e.Target] = e.ApprovalDigest
 		}
@@ -288,6 +365,9 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		}
 		cur.state = StateRefused
 		delete(v.busy, e.Target)
+		if cur.object != "" {
+			delete(v.busyObj, cur.object)
+		}
 	case StateResolved:
 		if e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason != "" {
 			return errors.New("a RESOLVED entry carries outcome fields of another state")
@@ -317,6 +397,14 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		}
 		cur.state = StateResolved
 		delete(v.blocked, e.Target)
+		if cur.object != "" {
+			delete(v.blockedObj, cur.object)
+			if cur.deletes && e.Outcome == OutcomeEffected {
+				// the provider took the delete: the object is gone or going, and the logical target stays held until its absence is closed
+				cur.effected = true
+				v.pendingObj[cur.object] = e.ApprovalDigest
+			}
+		}
 		v.byApproval[e.ResolverApprovalDigest] = &rec{
 			ref:   approvalid.Ref{ApprovalDigest: e.ResolverApprovalDigest, DecisionDigest: e.ResolutionDigest, Target: e.Target},
 			state: StateResolverUsed,
@@ -324,6 +412,31 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		if e.Outcome == OutcomeEffected && cur.creates {
 			v.occupied[e.Target] = e.ApprovalDigest
 		}
+	case StateReleased:
+		if e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason != "" || e.Outcome != "" {
+			return errors.New("a RELEASED entry carries outcome fields of another state")
+		}
+		for name, d := range map[string]string{"evidence_digest": e.EvidenceDigest, "resolution_digest": e.ResolutionDigest, "resolver_approval_digest": e.ResolverApprovalDigest} {
+			if !approvalid.ValidDigest(d) {
+				return fmt.Errorf("a RELEASED entry needs a digest in %s", name)
+			}
+		}
+		if cur == nil || !cur.deletes || !cur.effected || v.pendingObj[cur.object] != e.ApprovalDigest {
+			return errors.New("release of a delete that is not accepted and held")
+		}
+		if cur.ref != ref {
+			return errors.New("release does not match the delete ref")
+		}
+		if e.ResolverApprovalDigest == e.ApprovalDigest {
+			return errors.New("an approval cannot close its own delete")
+		}
+		if _, ok := v.byApproval[e.ResolverApprovalDigest]; ok {
+			return errors.New("the closing approval is already present")
+		}
+		cur.state = StateReleased
+		delete(v.pendingObj, cur.object)
+		delete(v.occupied, cur.logical)
+		v.byApproval[e.ResolverApprovalDigest] = &rec{ref: approvalid.Ref{ApprovalDigest: e.ResolverApprovalDigest, DecisionDigest: e.ResolutionDigest, Target: e.Target}, state: StateResolverUsed}
 	default:
 		return fmt.Errorf("unknown state %q", clip(e.State))
 	}
@@ -522,7 +635,13 @@ func (l *Ledger) writeHighWater(v *view) error {
 // and only then adopts the new in-memory view. On any failure the ledger is marked broken: the disk may or may not hold
 // the new entries, so nothing more is accepted until a restart re-reads the disk (where RESERVED becomes UNCERTAIN).
 func (l *Ledger) appendLocked(es ...entry) error {
-	nv := &view{seq: l.v.seq, head: l.v.head, byApproval: map[string]*rec{}, busy: map[string]string{}, blocked: map[string]string{}, occupied: map[string]string{}}
+	nv := &view{seq: l.v.seq, head: l.v.head}
+	nv.newMaps()
+	for _, m := range [][2]map[string]string{{nv.busyObj, l.v.busyObj}, {nv.blockedObj, l.v.blockedObj}, {nv.pendingObj, l.v.pendingObj}} {
+		for k, a := range m[1] {
+			m[0][k] = a
+		}
+	}
 	for k, r := range l.v.byApproval {
 		c := *r
 		nv.byApproval[k] = &c
@@ -611,6 +730,34 @@ func (l *Ledger) ReserveCreate(ctx context.Context, ref approvalid.Ref) error {
 
 // reserve is the common part of Reserve and ReserveCreate.
 func (l *Ledger) reserve(ctx context.Context, ref approvalid.Ref, creates bool) error {
+	return l.reserveEntry(ctx, ref, entry{Creates: creates})
+}
+
+// ReserveObject is Reserve for an update of an existing object: besides the target it takes the object lock, so that an update, a
+// delete or an unresolved UNCERTAIN write on the same object, whatever its operation, refuses it.
+func (l *Ledger) ReserveObject(ctx context.Context, ref approvalid.Ref, object string) error {
+	return l.reserveEntry(ctx, ref, entry{Object: object})
+}
+
+// Deletion is what a delete reserves besides its target.
+type Deletion struct {
+	// Object is the lock key of the object the delete removes.
+	Object string
+	// Logical is the create-target key of the logical target the delete releases once the absence is closed.
+	Logical string
+	// Creator is the approval digest of the CIC create that occupies the logical target; empty for an object taken into
+	// management without one (the controller then holds the proof of the binding).
+	Creator string
+}
+
+// ReserveDelete is Reserve for a delete. It takes the object lock and checks the logical target: nothing may be running or
+// unresolved on it, and when a create is named, that create must be the one that occupies it.
+func (l *Ledger) ReserveDelete(ctx context.Context, ref approvalid.Ref, d Deletion) error {
+	return l.reserveEntry(ctx, ref, entry{Object: d.Object, Deletes: true, Logical: d.Logical, Creator: d.Creator})
+}
+
+// reserveEntry reserves ref with the marks of tmpl.
+func (l *Ledger) reserveEntry(ctx context.Context, ref approvalid.Ref, tmpl entry) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -621,6 +768,9 @@ func (l *Ledger) reserve(ctx context.Context, ref approvalid.Ref, creates bool) 
 	}
 	if !ref.Valid() {
 		return refuse(approvalid.CodeBadRef, "the ref is malformed")
+	}
+	if tmpl.Deletes && (tmpl.Object == "" || tmpl.Logical == "") || tmpl.Object != "" && tmpl.Creates {
+		return refuse(approvalid.CodeBadRef, "a delete names its object and its logical target")
 	}
 	if cur, ok := l.v.byApproval[ref.ApprovalDigest]; ok {
 		return refuse(approvalid.CodeAlreadyConsumed, "the approval is already %s", cur.state)
@@ -634,8 +784,30 @@ func (l *Ledger) reserve(ctx context.Context, ref approvalid.Ref, creates bool) 
 	if other, ok := l.v.busy[ref.Target]; ok {
 		return refuse(approvalid.CodeTargetBusy, "the target is reserved by approval %s", other)
 	}
-	return l.appendLocked(entry{State: StateReserved, ApprovalDigest: ref.ApprovalDigest,
-		DecisionDigest: ref.DecisionDigest, Target: ref.Target, Creates: creates})
+	if tmpl.Object != "" {
+		if other, ok := l.v.blockedObj[tmpl.Object]; ok {
+			return refuse(approvalid.CodeTargetUncertain, "an earlier write on the object ended UNCERTAIN (approval %s) and is not resolved", other)
+		}
+		if other, ok := l.v.pendingObj[tmpl.Object]; ok {
+			return refuse(approvalid.CodeTargetOccupied, "the object is held by the accepted delete %s whose absence is not closed", other)
+		}
+		if other, ok := l.v.busyObj[tmpl.Object]; ok {
+			return refuse(approvalid.CodeTargetBusy, "the object is reserved by approval %s", other)
+		}
+	}
+	if tmpl.Deletes {
+		if other, ok := l.v.blocked[tmpl.Logical]; ok {
+			return refuse(approvalid.CodeTargetUncertain, "the logical target is blocked by the UNCERTAIN approval %s", other)
+		}
+		if other, ok := l.v.busy[tmpl.Logical]; ok {
+			return refuse(approvalid.CodeTargetBusy, "the logical target is reserved by approval %s", other)
+		}
+		if tmpl.Creator != "" && l.v.occupied[tmpl.Logical] != tmpl.Creator {
+			return refuse(approvalid.CodeBadRef, "the logical target is not occupied by the create the delete names")
+		}
+	}
+	tmpl.State, tmpl.ApprovalDigest, tmpl.DecisionDigest, tmpl.Target = StateReserved, ref.ApprovalDigest, ref.DecisionDigest, ref.Target
+	return l.appendLocked(tmpl)
 }
 
 // Resolution is what authorises the closing of an UNCERTAIN write. The ledger records it and does not judge it: whether
@@ -717,6 +889,56 @@ func (l *Ledger) Complete(ref approvalid.Ref, status int, etag, opcRequestID str
 		return refuse(approvalid.CodeBadRef, "the outcome is malformed")
 	}
 	return l.transition(ref, entry{State: StateCompleted, Status: status, ETag: etag, OPCRequestID: opcRequestID})
+}
+
+// Request records that the provider accepted the delete of a RESERVED approval (a 2xx answer), exactly once. The object stays
+// locked and the logical target occupied: the provider's acceptance is not the end of the object.
+func (l *Ledger) Request(ref approvalid.Ref, status int, etag, opcRequestID string) error {
+	if status < 200 || status > 299 || len(etag) > maxField || len(opcRequestID) > maxField || !utf8.ValidString(etag+opcRequestID) {
+		return refuse(approvalid.CodeBadRef, "the outcome is malformed")
+	}
+	return l.transition(ref, entry{State: StateRequested, Status: status, ETag: etag, OPCRequestID: opcRequestID})
+}
+
+// Closing is what authorises the release of an accepted delete. The ledger records it and does not judge it: whether the evidence
+// shows the absence and whether the closing approval is valid is the controller's and the verifier's work.
+type Closing struct {
+	// EvidenceDigest is the digest of the retained evidence of the absence.
+	EvidenceDigest string
+	// ClosingDigest is the digest of the closing decision the approval was given for.
+	ClosingDigest string
+	// ClosingApprovalDigest is the approval that authorised the release; it is consumed by it.
+	ClosingApprovalDigest string
+}
+
+// Release closes the delete of ref, exactly once, when the provider accepted it (REQUESTED, or an uncertain delete resolved as
+// effected): the object lock ends and the logical target it occupied is free again. Nothing else frees it.
+func (l *Ledger) Release(ref approvalid.Ref, c Closing) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if err := l.guard(); err != nil {
+		return err
+	}
+	if !ref.Valid() {
+		return refuse(approvalid.CodeBadRef, "the ref is malformed")
+	}
+	for _, d := range []string{c.EvidenceDigest, c.ClosingDigest, c.ClosingApprovalDigest} {
+		if !approvalid.ValidDigest(d) {
+			return refuse(approvalid.CodeBadRef, "the closing holds a digest that is malformed")
+		}
+	}
+	cur, ok := l.v.byApproval[ref.ApprovalDigest]
+	if !ok || cur.ref != ref || !cur.deletes {
+		return refuse(approvalid.CodeBadRef, "no delete matches the ref")
+	}
+	if !cur.effected || l.v.pendingObj[cur.object] != ref.ApprovalDigest {
+		return refuse(approvalid.CodeNotUncertain, "the delete is %s: only an accepted delete can be released", cur.state)
+	}
+	if other, ok := l.v.byApproval[c.ClosingApprovalDigest]; ok {
+		return refuse(approvalid.CodeAlreadyConsumed, "the closing approval is already %s", other.state)
+	}
+	return l.appendLocked(entry{State: StateReleased, ApprovalDigest: ref.ApprovalDigest, DecisionDigest: ref.DecisionDigest, Target: ref.Target,
+		EvidenceDigest: c.EvidenceDigest, ResolutionDigest: c.ClosingDigest, ResolverApprovalDigest: c.ClosingApprovalDigest})
 }
 
 // MarkRefused records that the host refused the write of a RESERVED approval before anything was handed to the transport,
