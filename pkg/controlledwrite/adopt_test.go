@@ -28,15 +28,28 @@ func (j *scriptedAdopt) JudgeAdopt(*approval.AdoptDecision, []byte) error {
 	return j.err
 }
 
-// adoptWorld is the delete world with an adoption judge.
+// scriptedBind is a judge of a create's object that answers a scripted id or error.
+type scriptedBind struct {
+	id    string
+	err   error
+	asked []string
+}
+
+func (j *scriptedBind) JudgeBind(target, approvalDigest string, _ []byte) (string, error) {
+	j.asked = append(j.asked, target+" "+approvalDigest)
+	return j.id, j.err
+}
+
+// adoptWorld is the delete world with an adoption judge and a binding judge.
 type adoptWorld struct {
 	*deleteWorld
 	aj *scriptedAdopt
+	bj *scriptedBind
 }
 
 func newAdoptWorld(t *testing.T) *adoptWorld {
 	d := newDeleteWorld(t)
-	a := &adoptWorld{deleteWorld: d, aj: &scriptedAdopt{}}
+	a := &adoptWorld{deleteWorld: d, aj: &scriptedAdopt{}, bj: &scriptedBind{}}
 	a.rebuildAdopt()
 	return a
 }
@@ -45,12 +58,25 @@ func (a *adoptWorld) rebuildAdopt() {
 	a.t.Helper()
 	dt := a.dt
 	c, err := controlledwrite.New(controlledwrite.Config{
-		Contract: a.a, Ledger: a.led, Target: a.sc.Target, CreateTarget: &a.ct, DeleteTarget: &dt, Judge: a.judge, AbsenceJudge: a.absence, AdoptJudge: a.aj,
+		Contract: a.a, Ledger: a.led, Target: a.sc.Target, CreateTarget: &a.ct, DeleteTarget: &dt, Judge: a.judge, AbsenceJudge: a.absence, AdoptJudge: a.aj, BindJudge: a.bj,
 		Sender: senderFunc(func(r controlledwrite.SendRequest) (controlledwrite.SendResult, error) {
 			a.sent = append(a.sent, r)
 			return a.answer()
 		}),
 		View: a.w.View, Now: func() time.Time { return a.env.now },
+	})
+	require.NoError(a.t, err)
+	a.c = c
+}
+
+// rebuildAdoptWithoutBind is rebuildAdopt without a binding judge.
+func (a *adoptWorld) rebuildAdoptWithoutBind() {
+	a.t.Helper()
+	dt := a.dt
+	c, err := controlledwrite.New(controlledwrite.Config{
+		Contract: a.a, Ledger: a.led, Target: a.sc.Target, CreateTarget: &a.ct, DeleteTarget: &dt, Judge: a.judge, AbsenceJudge: a.absence, AdoptJudge: a.aj,
+		Sender: senderFunc(func(r controlledwrite.SendRequest) (controlledwrite.SendResult, error) { return a.answer() }),
+		View:   a.w.View, Now: func() time.Time { return a.env.now },
 	})
 	require.NoError(a.t, err)
 	a.c = c
@@ -168,7 +194,10 @@ func TestACreatedNameIsNotAdoptedAndAnAdoptedNameIsNotCreated(t *testing.T) {
 	require.True(t, out.Succeeded(), "%+v", out)
 	a.sent = nil
 	a.refusedAdopt(a.adoptInput("vcn-made", "thing-7", "m", []byte("read"), nil), approvalid.CodeTargetOccupied)
-	_, err := a.c.Adopt(a.adoptInput("vcn-taken", "thing-6", "t", []byte("read"), nil))
+	a.bj.id = "thing-made"
+	_, err := a.c.BindCreated(controlledwrite.BindInput{CreateApprovalDigest: out.Record.ApprovalDigest, Evidence: []byte("read")})
+	require.NoError(t, err)
+	_, err = a.c.Adopt(a.adoptInput("vcn-taken", "thing-6", "t", []byte("read"), nil))
 	require.NoError(t, err)
 	a.refusedCreate(a.markedInput("vcn-taken", "2", nil), approvalid.CodeTargetOccupied)
 }

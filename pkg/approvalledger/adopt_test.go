@@ -97,3 +97,15 @@ func TestNothingRunningOrUnresolvedCanBeAdopted(t *testing.T) {
 	wantCode(t, l.Resolve(up, Resolution{Outcome: OutcomeEffected, EvidenceDigest: dg("e"), ResolutionDigest: dg("r"), ResolverApprovalDigest: dg("ra")}), "")
 	wantCode(t, l.Adopt(mkref("a7", "adopt|7"), Adoption{Object: "obj|ocid7", Logical: "create|n7", EvidenceDigest: dg("ev")}), approvalid.CodeTargetOccupied)
 }
+
+// The bindings are carried through every later entry of the running ledger, not only after a restart: an unrelated write must not make an
+// adopted object bindable a second time.
+func TestABindingSurvivesLaterEntriesOfTheRunningLedger(t *testing.T) {
+	ctx := context.Background()
+	l, _ := openDir(t)
+	wantCode(t, l.Adopt(mkref("ad", "adopt|1"), Adoption{Object: "obj|o1", Logical: "create|n1", EvidenceDigest: dg("ev")}), "")
+	other := mkref("w", "update|o2")
+	wantCode(t, l.ReserveObject(ctx, other, "obj|o2"), "")
+	wantCode(t, l.Complete(other, 200, "e", "o"), "")
+	wantCode(t, l.Adopt(mkref("ad2", "adopt|2"), Adoption{Object: "obj|o1", Logical: "create|n2", EvidenceDigest: dg("ev")}), approvalid.CodeTargetOccupied)
+}
