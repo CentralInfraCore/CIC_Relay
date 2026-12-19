@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite/synthetic"
 	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/realizationrel"
 )
 
@@ -41,16 +44,37 @@ func deleteTargetDocument() map[string]any {
 		"id_field": "id", "state_field": "lifecycleState", "terminal_states": []string{"TERMINATED"}, "progress_states": []string{"TERMINATING"}}
 }
 
+// newVCNDeleteFlow is the VCN flow with the update target and the verifier's pins of the delete.
+func newVCNDeleteFlow(t *testing.T) *vcnFlow {
+	t.Helper()
+	d := deleteTargetDocument()
+	v := vcnVariant().withUpdate()
+	v.policyExtra = map[string]any{
+		"delete_target": map[string]any{"operation": d["operation"], "path_template": d["path_template"], "binding_digest": d["binding_digest"], "effects": d["effects"],
+			"absence_operation": d["absence_operation"], "min_observations": d["min_observations"], "dependents_path": d["dependents_path"], "adopted": d["adopted"]},
+		"absence_judge": map[string]any{"id_field": d["id_field"], "state_field": d["state_field"], "terminal_states": d["terminal_states"], "progress_states": d["progress_states"]}}
+	o := newOracleProposer(t, cabinet.EffectLocal, cabinet.EffectExternalRead, cabinet.EffectExternalWrite)
+	x := newCWCreateVariant(t, true, v)
+	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
+		return cabinet.AuthorizeOperation(o.svc, moduleID, operation, effect)
+	}
+	controlledWriteProposer = func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error) {
+		return cabinet.ProposeOperation(ctx, o.svc, moduleID, operation, input)
+	}
+	return &vcnFlow{cwCreate: x, o: o}
+}
+
 // newEngineDeleteFlow is the engine flow with the delete target pinned and the list read admitted for the module.
 func newEngineDeleteFlow(t *testing.T) *engineFlow {
 	t.Helper()
-	f := newVCNUpdateFlow(t)
+	f := newVCNDeleteFlow(t)
 	f.write("delete-target.json", synthetic.Bytes(t, deleteTargetDocument()))
 	t.Setenv(controlledWriteDeleteTargetEnv, filepath.Join(f.dir, "delete-target.json"))
 	prev := controlledWriteAuthorizer
 	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
 		if operation == "list_vcns" {
-			return &cabinet.OperationGrant{Operation: operation, Effect: effect}, nil
+			return &cabinet.OperationGrant{ModuleID: moduleID, EnvelopeDigest: "sha256:" + strings.Repeat("e", 64), ProfileID: "cic:provider@0.1.0",
+				ProfileDigest: "sha256:" + strings.Repeat("f", 64), Operation: operation, HostBoundary: "sign+send", Effect: effect}, nil
 		}
 		return prev(moduleID, operation, effect)
 	}
@@ -230,6 +254,12 @@ func TestAVCNDeleteIsRequestedAndOnlyAVerifiedAbsenceFreesTheName(t *testing.T) 
 	code, out = e.post("/v1/controlled-write/close", e.closing(t, d, ev, o3["evidence_base64"].(string), nil))
 	require.Equal(t, http.StatusOK, code, "%v", out)
 	assert.Equal(t, "RELEASED", out["state"])
+	pkg := out["package"].(map[string]any)
+	require.Equal(t, true, pkg["written"], "%v", pkg)
+	res, facts := m5evidence.VerifyFacts(m5evidence.KindDelete, os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.Equal(t, dg, facts.InteractionDigest, "the package is tied to the host's record of this delete")
+	assert.Equal(t, 202, facts.Status)
 	st, _ = controlledWriteLedger.State(d.approvalDigest)
 	assert.Equal(t, approvalledger.StateReleased, st)
 

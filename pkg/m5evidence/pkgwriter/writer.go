@@ -86,8 +86,25 @@ type Attempt struct {
 	ReadAuthz []byte
 }
 
+// Delete is the raw material of a delete package, besides what the Outcome of the delete records.
+type Delete struct {
+	// Input is the delete as it was made: the Decision, its Approval and the observed projection the Decision binds.
+	Input controlledwrite.DeleteInput
+	// Contract is the member contract; Etag the etag the observed state was read at (the Decision's).
+	Contract []byte
+	// RequestRecord is the host's interaction record of the DELETE, as JSON.
+	RequestRecord []byte
+	// Absence is the evidence of the absence and ReadAuthz the authority of each of its reads (interaction digest to module grant), as JSON.
+	Absence, ReadAuthz []byte
+	// Close is the closing that released the logical target and ClosedAt the instant its Approval was judged at.
+	Close    controlledwrite.CloseInput
+	ClosedAt time.Time
+}
+
 // Error codes of a refusal to write a package.
 var (
+	// ErrNotRequested: only a delete the provider accepted has a delete package, and only once its release is closed.
+	ErrNotRequested = errors.New("pkgwriter: the outcome is not a delete the provider accepted")
 	// ErrNotCompleted: only a completed write has a package of the update or create kind.
 	ErrNotCompleted = errors.New("pkgwriter: the outcome is not a completed write")
 	// ErrNoInteraction: the outcome does not name the host's interaction record, so a format 1 package cannot be written.
@@ -259,6 +276,70 @@ func WriteCreate(dir string, out *controlledwrite.Outcome, c Create, m Material,
 	}
 	if files["proof.json"], err = prove(files, [][2]string{{"absence", "absence.json"}, {"decision", "decision.json"}, {"approval", "approval.json"},
 		{"record", "record.json"}, {"execute", "execute_result.json"}}); err != nil {
+		return err
+	}
+	return publish(dir, files, verify)
+}
+
+// WriteDelete writes the package of a delete the provider accepted and whose absence was closed, to dir (which must not exist).
+func WriteDelete(dir string, out *controlledwrite.Outcome, d Delete, m Material, verify Verifier) error {
+	if out == nil || out.State != controlledwrite.StateRequested {
+		return ErrNotRequested
+	}
+	rec := out.Record
+	if rec.InteractionDigest == "" {
+		return ErrNoInteraction
+	}
+	dec, err := approval.ParseDeleteDecision(d.Input.DecisionRaw)
+	if err != nil {
+		return err
+	}
+	capp, err := approval.ParseApproval(d.Close.ApprovalRaw)
+	if err != nil {
+		return err
+	}
+	closeApproval, err := capp.Payload.Digest()
+	if err != nil {
+		return err
+	}
+	cd, err := approval.ParseAbsenceClose(d.Close.DecisionRaw)
+	if err != nil {
+		return err
+	}
+	closeDecision, err := cd.Digest()
+	if err != nil {
+		return err
+	}
+	observe1, err := js(map[string]any{"kind": "CICObservationEvidenceV0", "etag": dec.ETag, "observed": json.RawMessage(d.Input.ObservedRaw)})
+	if err != nil {
+		return err
+	}
+	files := map[string][]byte{"decision.json": d.Input.DecisionRaw, "approval.json": d.Input.ApprovalRaw, "observe1.json": observe1, "contract.json": d.Contract,
+		"request_record.json": d.RequestRecord, "absence.bin": d.Absence, "read_authz.json": d.ReadAuthz,
+		"close_decision.json": d.Close.DecisionRaw, "close_approval.json": d.Close.ApprovalRaw}
+	if files["execute_result.json"], err = executeResult(rec); err != nil {
+		return err
+	}
+	rev, err := revokesDigest(m.Revoked)
+	if err != nil {
+		return err
+	}
+	if files["record.json"], err = js(map[string]any{"kind": "CICM5DeleteRecordV0", "approval_digest": rec.ApprovalDigest, "decision_digest": rec.DecisionDigest,
+		"authorized_at": timeText(m.AuthorizedAt), "bundle_version": rec.BundleVersion, "bundle_digest": rec.BundleDigest, "revokes_digest": rev,
+		"member_contract_digest": rec.MemberContractDigest, "method": rec.Method, "path": rec.Path, "if_match": rec.IfMatch, "scope_id": dec.ScopeID,
+		"logical_target": dec.LogicalTarget, "resource_id": dec.Target.ResourceID, "signed_at": timeText(m.SignedAt), "interaction_digest": rec.InteractionDigest,
+		"close_approval_digest": closeApproval, "close_decision_digest": closeDecision, "closed_at": timeText(d.ClosedAt), "evidence_digest": hexSum(d.Absence)}); err != nil {
+		return err
+	}
+	if files["manifest.json"], err = js(map[string]any{"format": m5evidence.DeleteFormatID}); err != nil {
+		return err
+	}
+	if err := common(files, m); err != nil {
+		return err
+	}
+	if files["proof.json"], err = prove(files, [][2]string{{"observe1", "observe1.json"}, {"decision", "decision.json"}, {"approval", "approval.json"},
+		{"request_record", "request_record.json"}, {"record", "record.json"}, {"execute", "execute_result.json"}, {"absence", "absence.bin"},
+		{"read_authz", "read_authz.json"}, {"close_decision", "close_decision.json"}, {"close_approval", "close_approval.json"}}); err != nil {
 		return err
 	}
 	return publish(dir, files, verify)

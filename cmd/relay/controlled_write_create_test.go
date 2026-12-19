@@ -82,6 +82,8 @@ type cwVariant struct {
 	judge    map[string]string
 	// update, when set, is the pinned update target document (operation, method, path_template, binding_digest).
 	update map[string]string
+	// policyExtra is added to the package policy: the delete target and the absence judge the verifier pins.
+	policyExtra map[string]any
 }
 
 func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
@@ -115,6 +117,9 @@ func newCWCreateVariant(t *testing.T, withPackages bool, v *cwVariant) *cwCreate
 	if withPackages {
 		pol := map[string]any{"pinned_current_bundle_digest": r.w.Current.Digest, "writer_key_id": r.w.Writer.ID, "pinned_contract_digests": []string{r.contract.Digest()},
 			"create_target": v.target, "resolution_judge": v.judge, "update_operation": updateOp}
+		for k, x := range v.policyExtra {
+			pol[k] = x
+		}
 		r.write("package-policy.json", synthetic.Bytes(t, pol))
 		r.write("log.key", bytes.Repeat([]byte{0x5a}, 32))
 		t.Setenv(controlledWriteLogKeyEnv, filepath.Join(r.dir, "log.key"))

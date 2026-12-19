@@ -17,6 +17,8 @@ import (
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/controlledwrite/hostsender"
 	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/m5evidence/pkgwriter"
 	"centralrelay/pkg/resolutionjudge"
 	"centralrelay/pkg/strictjson"
 )
@@ -410,7 +412,71 @@ func (s *relayServer) controlledWriteCloseHandler(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the closing failed")
 		return
 	}
-	writeJSONStatus(w, http.StatusOK, map[string]any{"state": "RELEASED", "delete_approval_digest": req.DeleteApprovalDigest})
+	resp := map[string]any{"state": "RELEASED", "delete_approval_digest": req.DeleteApprovalDigest}
+	if rep := wf.writeDeletePackage(att, files, controlledwrite.CloseInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval)}, ev); rep != nil {
+		resp["package"] = rep
+	}
+	writeJSONStatus(w, http.StatusOK, resp)
+}
+
+// writeDeletePackage writes the evidence package of a released delete from what the host kept: the attempt, the engine's record of the
+// request and the authority of each observation. The release is final in the ledger whether or not this succeeds, and nothing here
+// touches the ledger or the sender. nil without a package directory.
+func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string][]byte, cl controlledwrite.CloseInput, evidence []byte) *packageReport {
+	if wf == nil || wf.packageDir == "" || wf.policy == nil {
+		return nil
+	}
+	at, err := time.Parse(time.RFC3339, att.AuthorizedAt)
+	if err != nil {
+		return &packageReport{Error: "the attempt record has no authorization time"}
+	}
+	reqRaw, err := engineRecordJSON(att.Record.InteractionDigest)
+	if err != nil {
+		return &packageReport{Error: err.Error()}
+	}
+	obs, err := resolutionjudge.ObservationRecords(evidence)
+	if err != nil {
+		return &packageReport{Error: err.Error()}
+	}
+	grants := map[string]json.RawMessage{}
+	for _, o := range obs {
+		dg, err := hostsign.RecordDigest(o)
+		if err != nil {
+			return &packageReport{Error: err.Error()}
+		}
+		az, err := os.ReadFile(authzFile(wf.packageDir, dg)) // #nosec G304 -- the operator's directory and a digest the host computed
+		if err != nil {
+			return &packageReport{Error: "no authorization is kept for an observation: " + err.Error()}
+		}
+		grants[dg] = az
+	}
+	authz, err := json.Marshal(grants)
+	if err != nil {
+		return &packageReport{Error: err.Error()}
+	}
+	out := &controlledwrite.Outcome{State: controlledwrite.StateRequested, Record: att.Record}
+	closedAt := wf.now()
+	return wf.publishPackage(m5evidence.KindDelete, att.ApprovalDigest, func(dir string, m pkgwriter.Material, v pkgwriter.Verifier) error {
+		m.AuthorizedAt, m.SignedAt = at, at
+		return pkgwriter.WriteDelete(dir, out, pkgwriter.Delete{
+			Input:    controlledwrite.DeleteInput{DecisionRaw: files["decision.json"], ApprovalRaw: files["approval.json"], ObservedRaw: files["observed.json"]},
+			Contract: files["contract.json"], RequestRecord: reqRaw, Absence: evidence, ReadAuthz: authz, Close: cl, ClosedAt: closedAt.UTC(),
+		}, m, v)
+	})
+}
+
+// engineRecordJSON returns the engine's interaction record with the digest, as JSON.
+func engineRecordJSON(digest string) ([]byte, error) {
+	obs := controlledWriteObserver
+	if obs == nil || obs.Engine == nil {
+		return nil, fmt.Errorf("the relay has no engine to take the request record from")
+	}
+	for _, r := range obs.Engine.Log().Records() {
+		if d, err := hostsign.RecordDigest(r); err == nil && d == digest {
+			return json.Marshal(r)
+		}
+	}
+	return nil, fmt.Errorf("the engine holds no record %s", digest)
 }
 
 // deleteTargetOf hands the controller the delete target the document configured; nil without one.

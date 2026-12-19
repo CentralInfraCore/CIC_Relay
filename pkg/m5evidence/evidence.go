@@ -50,6 +50,7 @@ import (
 
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalid"
+	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/realizationrel"
 	"centralrelay/pkg/resolutionjudge"
 	"centralrelay/pkg/trustbundle"
@@ -78,6 +79,10 @@ type Policy struct {
 	Create *CreatePins
 	// UpdateOperation is the update operation the operator pinned; a resolution of a write on a target of it is accepted.
 	UpdateOperation string
+	// Delete is the delete the operator pinned and Absence the provider's life-cycle states for reading an absence; a delete package is
+	// refused without them, and without a Judge (the pinned list read) too.
+	Delete  *DeletePins
+	Absence *AbsencePins
 	// Judge decides whether the evidence of a resolution shows the outcome its Decision states. It is code, not a file: a
 	// resolution package is refused without one (RESOLUTION_EVIDENCE_NOT_JUDGED), because the verifier cannot read a provider.
 	Judge EvidenceJudge
@@ -110,6 +115,18 @@ func ParsePolicy(raw []byte) (Policy, error) {
 				return Policy{}, err
 			}
 			p.Create = ct
+		case "delete_target":
+			dp, err := parseDeletePins(v)
+			if err != nil {
+				return Policy{}, err
+			}
+			p.Delete = dp
+		case "absence_judge":
+			ap, err := parseAbsencePins(v)
+			if err != nil {
+				return Policy{}, err
+			}
+			p.Absence = ap
 		case "resolution_judge":
 			jm, ok := v.(map[string]any)
 			str := func(k string) string { x, _ := jm[k].(string); return x }
@@ -211,6 +228,13 @@ type run struct {
 	// cdec is the CreateDecision of a create package, rdec the ResolutionDecision of a resolution package.
 	cdec *approval.CreateDecision
 	rdec *approval.ResolutionDecision
+	// ddec and cldec are the DeleteDecision and the closing of a delete package, clRef the closing's verified reference; reqRec is the
+	// host's record of the delete request and reqDigest its digest.
+	ddec      *approval.DeleteDecision
+	cldec     *approval.AbsenceCloseDecision
+	clRef     approvalid.Ref
+	reqRec    hostsign.Record
+	reqDigest string
 }
 
 // proofStep is one step of a proof chain: its name and the file it covers.
@@ -467,6 +491,8 @@ func (r *run) stepApproval() *refusal {
 func (r *run) verifyApproval(view approval.View, at time.Time) *refusal {
 	verify, parse := approval.Verify, func(raw []byte) error { d, err := approval.ParseDecision(raw); r.decision = d; return err }
 	switch {
+	case r.ddec != nil:
+		verify, parse = approval.VerifyDelete, func(raw []byte) error { d, err := approval.ParseDeleteDecision(raw); r.ddec = d; return err }
 	case r.cdec != nil || r.creates:
 		verify, parse = approval.VerifyCreate, func(raw []byte) error { d, err := approval.ParseCreateDecision(raw); r.cdec = d; return err }
 	case r.rdec != nil:

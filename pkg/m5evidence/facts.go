@@ -14,6 +14,8 @@ const (
 	KindUpdate = "update"
 	// KindCreate is a create package.
 	KindCreate = "create"
+	// KindDelete is a delete package: a delete the provider accepted, whose absence was shown and closed.
+	KindDelete = "delete"
 	// KindResolution is a resolution package.
 	KindResolution = "resolution"
 )
@@ -50,6 +52,9 @@ type Facts struct {
 	// AttemptDigest and ReadInteractionDigest are, for a resolution of format 1, the digest of the retained original attempt and of the
 	// observation's interaction record ("" otherwise).
 	AttemptDigest, ReadInteractionDigest string
+	// ReleaseApproval, ReleaseDecision and AbsenceEvidence are, for a delete package, the closing that released the logical target and the
+	// digest of the evidence of the absence it rests on.
+	ReleaseApproval, ReleaseDecision, AbsenceEvidence string
 	// Ledger is every entry of the retained ledger, in order.
 	Ledger []LedgerFact
 }
@@ -66,6 +71,8 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		r, res = createRun(fsys, pol)
 	case KindResolution:
 		r, res = resolutionRun(fsys, pol)
+	case KindDelete:
+		r, res = deleteRun(fsys, pol)
 	default:
 		return Result{Code: ReasonEvidenceMalformed, Detail: "unknown package kind " + kind}, nil
 	}
@@ -77,6 +84,9 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		f.ResolvesApproval, f.ResolvesDecision = r.rdec.UncertainApprovalDigest, r.rdec.UncertainDecisionDigest
 		f.AttemptDigest, _ = r.record["attempt_digest"].(string)
 		f.ReadInteractionDigest, _ = r.record["read_interaction_digest"].(string)
+	} else if kind == KindDelete {
+		f.Status, f.ETag, f.OpcRequestID, f.InteractionDigest = r.execStatus, r.execETag, r.execOPC, r.reqDigest
+		f.ReleaseApproval, f.ReleaseDecision, f.AbsenceEvidence = r.clRef.ApprovalDigest, r.clRef.DecisionDigest, r.cldec.EvidenceDigest
 	} else {
 		f.RequestBodySHA256, _ = r.record["request_body_sha256"].(string)
 		f.Status, f.ETag, f.OpcRequestID, f.InteractionDigest = r.execStatus, r.execETag, r.execOPC, r.interaction
