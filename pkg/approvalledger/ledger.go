@@ -294,7 +294,7 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 				return fmt.Errorf("object is blocked by the unresolved UNCERTAIN approval %s", other)
 			}
 			if other, ok := v.pendingObj[e.Object]; ok {
-				return fmt.Errorf("object is held by the accepted delete %s whose absence is not closed", other)
+				return fmt.Errorf("object is held by the accepted write %s whose effect is not closed", other)
 			}
 		}
 		if e.Deletes {
@@ -399,8 +399,10 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		delete(v.blocked, e.Target)
 		if cur.object != "" {
 			delete(v.blockedObj, cur.object)
-			if cur.deletes && e.Outcome == OutcomeEffected {
-				// the provider took the delete: the object is gone or going, and the logical target stays held until its absence is closed
+			if e.Outcome == OutcomeEffected {
+				// the provider took the write. For a delete the object is gone or going, and the logical target stays held until its absence is
+				// closed. For an update the request was accepted, but whether it completed and whether the state after it is the one asked for
+				// are not shown: the object stays held, and only a closing on evidence of its state (not built yet) could end that
 				cur.effected = true
 				v.pendingObj[cur.object] = e.ApprovalDigest
 			}
@@ -789,7 +791,7 @@ func (l *Ledger) reserveEntry(ctx context.Context, ref approvalid.Ref, tmpl entr
 			return refuse(approvalid.CodeTargetUncertain, "an earlier write on the object ended UNCERTAIN (approval %s) and is not resolved", other)
 		}
 		if other, ok := l.v.pendingObj[tmpl.Object]; ok {
-			return refuse(approvalid.CodeTargetOccupied, "the object is held by the accepted delete %s whose absence is not closed", other)
+			return refuse(approvalid.CodeTargetOccupied, "the object is held by the accepted write %s whose effect is not closed", other)
 		}
 		if other, ok := l.v.busyObj[tmpl.Object]; ok {
 			return refuse(approvalid.CodeTargetBusy, "the object is reserved by approval %s", other)

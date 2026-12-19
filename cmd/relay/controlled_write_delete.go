@@ -445,6 +445,9 @@ func (s *relayServer) controlledWriteRequestEvidenceHandler(w http.ResponseWrite
 	}
 	rec, _ := wf.heldHostWrite(digest)
 	resp := map[string]any{"record_digest": digest, "record": rec}
+	if ev, err := resolutionjudge.AssembleWriteRequest(rec); err == nil {
+		resp["write_request_evidence_base64"] = base64.StdEncoding.EncodeToString(ev)
+	}
 	if dc := controlledWriteDelete; dc != nil && rec.Intent.Operation == dc.op {
 		ev, err := resolutionjudge.AssembleDeleteRequest(rec)
 		if err != nil {

@@ -150,6 +150,10 @@ type Config struct {
 	// CreateTarget is the pinned create target; nil means the controller performs no create. The Ledger must then implement
 	// CreateLedger for ExecuteCreate and Resolve to work.
 	CreateTarget *CreateTarget
+	// CreateRequestJudge decides an UNCERTAIN create as NOT_EFFECTED from the host's own record of the request and the operation's pinned
+	// refusals; nil leaves such a create resolvable only as effected, on the marker. UpdateRequestJudge decides an UNCERTAIN update, both
+	// ways, the same way; nil leaves an uncertain update unresolvable.
+	CreateRequestJudge, UpdateRequestJudge EvidenceJudge
 	// DeleteTarget is the pinned delete target; nil means the controller performs no delete. The Ledger must then implement DeleteLedger
 	// and a CreateTarget must be pinned: the logical target a delete releases is the one a create occupies.
 	DeleteTarget *DeleteTarget

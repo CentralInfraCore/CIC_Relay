@@ -141,3 +141,44 @@ func TestADeleteThatWasNotAcceptedReleasesNothing(t *testing.T) {
 	wantCode(t, l.Request(adopted, 200, "", ""), "")
 	wantCode(t, l.Release(adopted, Closing{EvidenceDigest: dg("e"), ClosingDigest: dg("c"), ClosingApprovalDigest: dg("k2")}), "")
 }
+
+// An UNCERTAIN update the provider accepted and a resolution says so is resolved, but its object stays HELD: the request's acceptance is
+// not the update's completion, nor the state after it. No write on the object starts, a restart changes none of it, and no closing of a
+// delete frees it. An update the provider refused frees the object at once.
+func TestAnAcceptedUpdateKeepsItsObjectHeldAfterResolution(t *testing.T) {
+	ctx := context.Background()
+	l, dir := openDir(t)
+	u := mkref("u", "update|ocid1")
+	wantCode(t, l.ReserveObject(ctx, u, "obj|ocid1"), "")
+	wantCode(t, l.MarkUncertain(u, "the answer was lost"), "")
+	wantCode(t, l.ReserveObject(ctx, mkref("x", "update|ocid1"), "obj|ocid1"), approvalid.CodeTargetUncertain)
+	wantCode(t, l.Resolve(u, Resolution{Outcome: OutcomeEffected, EvidenceDigest: dg("ev"), ResolutionDigest: dg("res"), ResolverApprovalDigest: dg("resolver")}), "")
+	if s, _ := l.State(u.ApprovalDigest); s != StateResolved {
+		t.Fatal(s)
+	}
+	round := 0
+	check := func(l *Ledger) {
+		t.Helper()
+		round++
+		n := string(rune('0' + round))
+		wantCode(t, l.ReserveObject(ctx, mkref("u2"+n, "update|ocid1"), "obj|ocid1"), approvalid.CodeTargetOccupied)
+		wantCode(t, l.ReserveDelete(ctx, mkref("d2"+n, "delete|ocid1"), Deletion{Object: "obj|ocid1", Logical: "create|vcn-main"}), approvalid.CodeTargetOccupied)
+		// a closing is the delete's: an accepted update is not released by it
+		wantCode(t, l.Release(u, Closing{EvidenceDigest: dg("a"), ClosingDigest: dg("c"), ClosingApprovalDigest: dg("closer")}), approvalid.CodeBadRef)
+		wantCode(t, l.ReserveObject(ctx, mkref("other"+n, "update|oth"+n), "obj|oth"+n), "") // another object is not held
+	}
+	check(l)
+	l.Close()
+	l2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(l2)
+
+	// refused: the object is free
+	r := mkref("r", "update|ocid3")
+	wantCode(t, l2.ReserveObject(ctx, r, "obj|ocid3"), "")
+	wantCode(t, l2.MarkUncertain(r, "the answer was lost"), "")
+	wantCode(t, l2.Resolve(r, Resolution{Outcome: OutcomeNotEffected, EvidenceDigest: dg("ev2"), ResolutionDigest: dg("res2"), ResolverApprovalDigest: dg("resolver2")}), "")
+	wantCode(t, l2.ReserveObject(ctx, mkref("r2", "update|ocid3"), "obj|ocid3"), "")
+}

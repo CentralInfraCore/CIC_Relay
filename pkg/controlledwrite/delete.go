@@ -74,6 +74,11 @@ func containsInt(list []int, n int) bool {
 }
 
 // validStatusPins reports whether the two lists are non-empty, sorted, unique, within 100..599, and disjoint.
+// ValidStatusPins reports whether the accepted and refused answers of an operation are usable pins: non-empty, sorted, unique statuses
+// in 100..599, and no status in both.
+func ValidStatusPins(accepted, refused []int) bool { return validStatusPins(accepted, refused) }
+
+// validStatusPins is ValidStatusPins.
 func validStatusPins(accepted, refused []int) bool {
 	for _, l := range [][]int{accepted, refused} {
 		if len(l) == 0 {

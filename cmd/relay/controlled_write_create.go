@@ -386,6 +386,12 @@ func (s *relayServer) controlledWriteResolveHandler(w http.ResponseWriter, r *ht
 		s.resolveDeleteHandler(w, in, rd)
 		return
 	}
+	if rd, perr := approval.ParseResolutionDecision(in.DecisionRaw); perr == nil {
+		if handles, isUpdate := requestResolution(rd); handles {
+			s.resolveRequestHandler(w, in, rd, isUpdate)
+			return
+		}
+	}
 	var attempt *pkgwriter.Attempt
 	// With a package directory the original attempt must be on hand and must be the one this Decision names, before the judge or
 	// the ledger is touched: a resolution that cannot be tied to its attempt is not accepted.

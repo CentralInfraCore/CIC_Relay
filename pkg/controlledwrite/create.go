@@ -275,8 +275,16 @@ func (c *Controller) Resolve(in ResolveInput) error {
 		return denyf(StageBinding, CodeResolutionTargetMismatch, "the target %q is not one the operator pinned", dec.Target)
 	}
 	judge := c.cfg.Judge
-	if c.isDeleteTarget(dec.Target) {
+	switch {
+	case c.isDeleteTarget(dec.Target):
 		judge = c.cfg.DeleteJudge
+	case c.isCreateTarget(dec.Target):
+		// an effected create is shown by the marker (Judge); a refused one by the host's own record of the request
+		if dec.Outcome == approvalledger.OutcomeNotEffected && c.cfg.CreateRequestJudge != nil {
+			judge = c.cfg.CreateRequestJudge
+		}
+	default:
+		judge = c.cfg.UpdateRequestJudge
 	}
 	if judge == nil {
 		return denyf(StageResolution, CodeEvidenceUnavailable, "the controller has no judge for resolution evidence")
@@ -315,6 +323,12 @@ func (c *Controller) pinnedTarget(target string) bool {
 		}
 	}
 	return false
+}
+
+// isCreateTarget reports whether target is the ledger target of a create of the pinned create operation.
+func (c *Controller) isCreateTarget(target string) bool {
+	ct := c.cfg.CreateTarget
+	return ct != nil && strings.HasPrefix(target, ct.Operation+"|create@")
 }
 
 // isDeleteTarget reports whether target is the ledger target of a delete of the pinned delete operation.

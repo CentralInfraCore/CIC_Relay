@@ -72,6 +72,10 @@ func newEngineDeleteFlow(t *testing.T) *engineFlow {
 	f := newVCNDeleteFlow(t)
 	f.write("delete-target.json", synthetic.Bytes(t, deleteTargetDocument()))
 	t.Setenv(controlledWriteDeleteTargetEnv, filepath.Join(f.dir, "delete-target.json"))
+	f.write("request-pins.json", synthetic.Bytes(t, map[string]any{
+		"create": map[string]any{"accepted_statuses": []int{200, 201}, "refused_statuses": []int{400, 409}},
+		"update": map[string]any{"accepted_statuses": []int{200}, "refused_statuses": []int{412}}}))
+	t.Setenv(controlledWriteRequestPinsEnv, filepath.Join(f.dir, "request-pins.json"))
 	prev := controlledWriteAuthorizer
 	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
 		if operation == "list_vcns" {
@@ -452,15 +456,14 @@ func TestAnUncertainDeleteResolvedAsAcceptedIsClosedAndVerified(t *testing.T) {
 	acc.Status = &st
 	accDigest, err := hostsign.RecordDigest(acc)
 	require.NoError(t, err)
+	prevHostWriteRecord := hostWriteRecord
 	hostWriteRecord = func(digest string) (hostsign.Record, bool) {
 		if digest == accDigest {
 			return acc, true
 		}
 		return hostsign.Record{}, false
 	}
-	t.Cleanup(func() {
-		hostWriteRecord = func(digest string) (hostsign.Record, bool) { return hostsign.Record{}, false }
-	})
+	t.Cleanup(func() { hostWriteRecord = prevHostWriteRecord })
 	// the evidence of another request, and the record of this one with another outcome stated, resolve nothing
 	other := acc
 	other.Intent.ResourceID = "ocid1.vcn.other"
