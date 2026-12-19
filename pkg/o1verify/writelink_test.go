@@ -71,6 +71,26 @@ func TestEveryWriteOfTheRunIsTiedToItsPackageAndBack(t *testing.T) {
 		assert.Equal(t, c.reason, got.reason, name)
 	}
 	assert.Equal(t, ReasonNoWriteEvidence, judgeLink(nil, links).reason)
+	assert.Contains(t, ok.basis, "interaction_digest=not_bound:"+a1, "a package of format 0 does not name the interaction")
+	assert.Contains(t, ok.basis, "interaction_digest=not_bound:"+a2)
+}
+
+func TestAPackageOfFormat1MustNameTheInteractionOfThisRun(t *testing.T) {
+	a, d := dg("1"), dg("2")
+	f := upd(a, d)
+	f.InteractionDigest = dg("e")
+	factsFor(t, map[string]*m5evidence.Facts{"u": f})
+	pkgs := []WritePackage{pk(WriteUpdate, "u")}
+	got := judgeLink(pkgs, []writeInteraction{allowed(a, d)})
+	assert.Empty(t, got.reason)
+	for _, b := range got.basis {
+		assert.NotContains(t, b, "not_bound")
+	}
+	other := allowed(a, d)
+	other.recordDigest = dg("f")
+	got = judgeLink(pkgs, []writeInteraction{other})
+	assert.Equal(t, ReasonWritePackageMismatch, got.reason, "the package names another send of the same Approval")
+	assert.Contains(t, got.basis, "interaction_digest=differs")
 }
 
 func TestARefusalBeforeSendAndAFailureAreRepresentedAndTiedToTheirLedgerEntries(t *testing.T) {

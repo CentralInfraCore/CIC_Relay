@@ -560,3 +560,21 @@ func TestRefusalIsNeverAcceptedOnGarbage(t *testing.T) {
 		require.False(t, r.Accepted, n)
 	}
 }
+
+// TestTheUpdatePackageOfFormat1 covers the interaction digest of an update record: format 1 requires it, format 0 refuses it.
+func TestTheUpdatePackageOfFormat1(t *testing.T) {
+	d := "sha256:" + strings.Repeat("ab", 32)
+	v1 := map[string]any{"format": FormatIDv1}
+	s := newSpec()
+	s.manifest, s.recMut = v1, func(r map[string]any) { r["interaction_digest"] = d }
+	b := build(t, s)
+	accept(t, b.check())
+	runCases(t, []refusalCase{
+		{"format 0 with the member", func(t *testing.T, s *spec) { s.recMut = func(r map[string]any) { r["interaction_digest"] = d } }, ReasonEvidenceMalformed},
+		{"format 1 without the member", func(t *testing.T, s *spec) { s.manifest = v1 }, ReasonEvidenceMalformed},
+		{"format 1 with a malformed member", func(t *testing.T, s *spec) {
+			s.manifest, s.recMut = v1, func(r map[string]any) { r["interaction_digest"] = "x" }
+		}, ReasonEvidenceMalformed},
+		{"another format", func(t *testing.T, s *spec) { s.manifest = map[string]any{"format": "cic-m5-write-evidence/2"} }, ReasonFormatUnsupported},
+	})
+}

@@ -10,7 +10,8 @@ import (
 // the artifact that carries a write link (the Approval and the Decision it was authorised by) is covered by a package whose Approval,
 // Decision, request digest and answer are the interaction's, or, for a request the host refused before the transport, by a ledger
 // REFUSED entry that holds the digest of that very interaction record; an interaction that failed after the transport is covered by an
-// UNCERTAIN or RESOLVED ledger entry. A package that no interaction of the run names, a second interaction under one Approval and a
+// UNCERTAIN or RESOLVED ledger entry. A package of format 1 also names the digest of the host's interaction record of the send, and
+// it must be the interaction's own; one of format 0 does not, and the basis then says interaction_digest=not_bound. A package that no interaction of the run names, a second interaction under one Approval and a
 // resolution of a write the run did not make are refused. The ledger is read for these entries only: that it is complete, or that no
 // other branch of it exists, is not claimed.
 const ClaimWriteLink = "write_evidence_link"
@@ -136,6 +137,7 @@ func judgeLink(pkgs []WritePackage, links []writeInteraction) writeOutcome {
 		approvals = append(approvals, a)
 	}
 	sort.Strings(approvals)
+	var unbound []string
 	for _, a := range approvals {
 		l := byApproval[a]
 		entries := ledgerOf(a)
@@ -148,6 +150,10 @@ func judgeLink(pkgs []WritePackage, links []writeInteraction) writeOutcome {
 				return fail(ReasonWriteNotCovered, "approval="+a, "interaction=allowed")
 			case f.Decision != l.decision || f.RequestBodySHA256 != l.requestBody || itoa(f.Status) != l.status:
 				return fail(ReasonWritePackageMismatch, "approval="+a)
+			case f.InteractionDigest != "" && f.InteractionDigest != l.recordDigest:
+				return fail(ReasonWritePackageMismatch, "approval="+a, "interaction_digest=differs")
+			case f.InteractionDigest == "":
+				unbound = append(unbound, a)
 			}
 		case "denied":
 			if !has(entries, "REFUSED", func(e m5evidence.LedgerFact) bool { return sameDecision(e) && e.Evidence == l.recordDigest }) {
@@ -173,6 +179,10 @@ func judgeLink(pkgs []WritePackage, links []writeInteraction) writeOutcome {
 		}
 	}
 	basis := []string{"ledger_completeness=not_claimed"}
+	// an allowed write is tied by the exact digest of its interaction record only where the package's format carries it
+	for _, a := range unbound {
+		basis = append(basis, "interaction_digest=not_bound:"+a)
+	}
 	for _, a := range approvals {
 		basis = append(basis, "linked="+byApproval[a].outcome)
 	}

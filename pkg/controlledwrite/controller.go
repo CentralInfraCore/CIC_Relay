@@ -80,9 +80,11 @@ type SendIntent struct {
 
 // SendResult is the provider's answer to a sent request.
 type SendResult struct {
-	Status       int
-	ETag         string
-	OpcRequestID string
+	// InteractionDigest is the digest of the host's interaction record of this send, when the sender knows it ("" otherwise).
+	InteractionDigest string
+	Status            int
+	ETag              string
+	OpcRequestID      string
 }
 
 // NotSentError is implemented by a Sender error that carries the sender's own proof that the request was not handed to the
@@ -221,6 +223,8 @@ type Record struct {
 	Status       int    `json:"status"`
 	ETag         string `json:"etag"`
 	OpcRequestID string `json:"opc_request_id"`
+	// InteractionDigest is the digest of the host's interaction record of the send; "" where the sender did not report it.
+	InteractionDigest string `json:"interaction_digest,omitempty"`
 	// LedgerSeq and LedgerHead are the ledger position after the outcome was recorded.
 	LedgerSeq  uint64 `json:"ledger_seq"`
 	LedgerHead string `json:"ledger_head"`
@@ -359,7 +363,7 @@ func (c *Controller) Execute(ctx context.Context, in Input) (*Outcome, error) {
 		rec.LedgerSeq, rec.LedgerHead = c.cfg.Ledger.Head()
 		return &Outcome{State: StateUncertain, Reason: reason, Record: rec}, nil
 	}
-	rec.Status, rec.ETag, rec.OpcRequestID = res.Status, res.ETag, res.OpcRequestID
+	rec.Status, rec.ETag, rec.OpcRequestID, rec.InteractionDigest = res.Status, res.ETag, res.OpcRequestID, res.InteractionDigest
 	if err := c.cfg.Ledger.Complete(ref, res.Status, res.ETag, res.OpcRequestID); err != nil {
 		return &Outcome{State: StateUncertain, Reason: "the ledger could not record the answer", Record: rec}, fromLedger(StageRecord, err)
 	}

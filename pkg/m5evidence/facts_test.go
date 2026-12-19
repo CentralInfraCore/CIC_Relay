@@ -1,6 +1,8 @@
 package m5evidence_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -52,4 +54,51 @@ func TestTheFactsOfAResolutionNameTheWriteItClosed(t *testing.T) {
 		states = append(states, e.State)
 	}
 	assert.Equal(t, []string{"RESERVED", "UNCERTAIN", "RESOLVED"}, states)
+}
+
+// toV1 turns a create package into one of format 1: the manifest says so and the record names the interaction.
+func toV1(t *testing.T, files map[string][]byte, interaction any) map[string][]byte {
+	out := map[string][]byte{}
+	for k, v := range files {
+		out[k] = v
+	}
+	rec := map[string]any{}
+	require.NoError(t, json.Unmarshal(files["record.json"], &rec))
+	rec["interaction_digest"] = interaction
+	out["record.json"] = js(t, rec)
+	out["manifest.json"] = js(t, map[string]any{"format": m5evidence.CreateFormatIDv1})
+	out["proof.json"] = proof(t, out, [][2]string{{"absence", "absence.json"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"record", "record.json"}, {"execute", "execute_result.json"}})
+	return out
+}
+
+func TestAPackageOfFormat1NamesTheInteractionOfTheSend(t *testing.T) {
+	x := newWorld(t)
+	out := x.create(e2eName)
+	d := "sha256:" + strings.Repeat("ab", 32)
+	res, f := m5evidence.VerifyFacts(m5evidence.KindCreate, mapFS(toV1(t, x.createPackage(out), d)), x.policy())
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	assert.Equal(t, d, f.InteractionDigest)
+	// format 0 is unchanged and carries none
+	_, f0 := m5evidence.VerifyFacts(m5evidence.KindCreate, mapFS(x.createPackage(out)), x.policy())
+	assert.Equal(t, "", f0.InteractionDigest)
+	// the member belongs to format 1 and only to it, and must be a digest
+	f0files := x.createPackage(out)
+	rec := map[string]any{}
+	require.NoError(t, json.Unmarshal(f0files["record.json"], &rec))
+	rec["interaction_digest"] = d
+	f0files["record.json"] = js(t, rec)
+	f0files["proof.json"] = proof(t, f0files, [][2]string{{"absence", "absence.json"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"record", "record.json"}, {"execute", "execute_result.json"}})
+	refused(t, m5evidence.VerifyCreate(mapFS(f0files), x.policy()), m5evidence.ReasonEvidenceMalformed)
+	for name, bad := range map[string]any{"absent": nil, "not a digest": "x", "upper case": "sha256:" + strings.Repeat("AB", 32), "a number": 7} {
+		files := toV1(t, x.createPackage(out), bad)
+		if bad == nil {
+			rec := map[string]any{}
+			require.NoError(t, json.Unmarshal(files["record.json"], &rec))
+			delete(rec, "interaction_digest")
+			files["record.json"] = js(t, rec)
+			files["proof.json"] = proof(t, files, [][2]string{{"absence", "absence.json"}, {"decision", "decision.json"}, {"approval", "approval.json"}, {"record", "record.json"}, {"execute", "execute_result.json"}})
+		}
+		refused(t, m5evidence.VerifyCreate(mapFS(files), x.policy()), m5evidence.ReasonEvidenceMalformed)
+		_ = name
+	}
 }

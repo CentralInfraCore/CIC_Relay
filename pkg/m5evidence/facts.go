@@ -2,7 +2,11 @@ package m5evidence
 
 import (
 	"io/fs"
+	"regexp"
 )
+
+// digestForm is the closed form of a sha256 digest.
+var digestForm = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // The kinds of package a verifier reads.
 const (
@@ -39,6 +43,8 @@ type Facts struct {
 	RequestBodySHA256  string
 	Status             int
 	ETag, OpcRequestID string
+	// InteractionDigest is the digest of the host's interaction record of the send, when the package's format carries it ("" for format 0).
+	InteractionDigest string
 	// Resolves names the uncertain write a resolution closed: its Approval and Decision digests.
 	ResolvesApproval, ResolvesDecision string
 	// Ledger is every entry of the retained ledger, in order.
@@ -68,7 +74,7 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		f.ResolvesApproval, f.ResolvesDecision = r.rdec.UncertainApprovalDigest, r.rdec.UncertainDecisionDigest
 	} else {
 		f.RequestBodySHA256, _ = r.record["request_body_sha256"].(string)
-		f.Status, f.ETag, f.OpcRequestID = r.execStatus, r.execETag, r.execOPC
+		f.Status, f.ETag, f.OpcRequestID, f.InteractionDigest = r.execStatus, r.execETag, r.execOPC, r.interaction
 	}
 	entries, rf := r.ledgerBase()
 	if rf != nil { // an accepted package passed this check
@@ -78,4 +84,19 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		f.Ledger = append(f.Ledger, LedgerFact{Seq: e.seq, State: e.state, Approval: e.approval, Decision: e.decision, Target: e.target, Evidence: e.evidence})
 	}
 	return res, f
+}
+
+// readInteraction reads the interaction digest of a record of format 1: a sha256 digest, present exactly when the manifest says
+// the package is of that format. Format 0 records are not touched.
+func (r *run) readInteraction(m map[string]any) *refusal {
+	v, has := m["interaction_digest"]
+	if !r.withInteraction {
+		return nil
+	}
+	s, _ := v.(string)
+	if !has || !digestForm.MatchString(s) {
+		return refuse(ReasonEvidenceMalformed, "record.json: interaction_digest is missing or not sha256:<64 lowercase hex>")
+	}
+	r.interaction = s
+	return nil
 }

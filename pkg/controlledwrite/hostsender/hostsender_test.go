@@ -106,7 +106,10 @@ func TestUpdateAndCreateGoThroughTheEngine(t *testing.T) {
 	r := newRig(t, 200)
 	res, err := r.s.Send(context.Background(), updateReq())
 	require.NoError(t, err)
-	assert.Equal(t, controlledwrite.SendResult{Status: 200, ETag: "etag-9", OpcRequestID: "opc-9"}, res)
+	hostDigest, derr := hostsign.RecordDigest(r.e.Log().Records()[0])
+	require.NoError(t, derr)
+	assert.Equal(t, controlledwrite.SendResult{InteractionDigest: hostDigest, Status: 200, ETag: "etag-9", OpcRequestID: "opc-9"}, res,
+		"the result names the host's own record of this send")
 	require.Len(t, r.d.seen, 1)
 	got := r.d.seen[0]
 	assert.Equal(t, "PUT", got.Method)
@@ -245,6 +248,14 @@ func TestControllerThroughTheEngine(t *testing.T) {
 	st, _ := led.State(out.Record.ApprovalDigest)
 	assert.Equal(t, approvalledger.StateCompleted, st)
 	require.Len(t, e.Log().Records(), 1)
+	// the controller's record names the host's own record of the send, and that record names the controller's Approval and Decision
+	hostRec := e.Log().Records()[0]
+	hostDigest, derr := hostsign.RecordDigest(hostRec)
+	require.NoError(t, derr)
+	assert.Equal(t, hostDigest, out.Record.InteractionDigest)
+	require.NotNil(t, hostRec.Intent.ApprovalDigest)
+	assert.Equal(t, out.Record.ApprovalDigest, *hostRec.Intent.ApprovalDigest)
+	assert.Equal(t, out.Record.DecisionDigest, *hostRec.Intent.DecisionDigest)
 
 	// a policy that does not list the object: the engine refuses, the controller records UNCERTAIN, never retries
 	sc2 := synthetic.NewScenario(w, p, a)

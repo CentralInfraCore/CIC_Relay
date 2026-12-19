@@ -42,6 +42,9 @@ import (
 // CreateFormatID is the format identifier of a create package.
 const CreateFormatID = "cic-m5-create-evidence/0-scaffold"
 
+// CreateFormatIDv1 is the create package format whose record also names the host's interaction record of the send.
+const CreateFormatIDv1 = "cic-m5-create-evidence/1"
+
 // ResolutionFormatID is the format identifier of a resolution package.
 const ResolutionFormatID = "cic-m5-resolution-evidence/0-scaffold"
 
@@ -125,7 +128,7 @@ func VerifyCreate(fsys fs.FS, pol Policy) Result {
 
 // createRun verifies a create package and keeps the run, whose verified facts Facts reads.
 func createRun(fsys fs.FS, pol Policy) (*run, Result) {
-	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: CreateFormatID, required: createRequired, proof: createProof, creates: true}
+	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: CreateFormatID, formatV1: CreateFormatIDv1, required: createRequired, proof: createProof, creates: true}
 	return r, r.execute(stepList{
 		{"manifest", r.stepManifest},
 		{"retention", r.stepRetention},
@@ -151,9 +154,12 @@ func (r *run) stepCreateRecord() *refusal {
 		return numberRefusal("record.json", err, ReasonEvidenceMalformed)
 	}
 	for k := range m {
-		if !createRecordKeys[k] {
+		if !createRecordKeys[k] && !(k == "interaction_digest" && r.withInteraction) {
 			return refuse(ReasonEvidenceMalformed, "record.json: unknown member %q", k)
 		}
+	}
+	if rf := r.readInteraction(m); rf != nil {
+		return rf
 	}
 	if k, _ := m["kind"].(string); k != "CICM5CreateRecordV0" {
 		return refuse(ReasonEvidenceMalformed, "record.json: kind must be CICM5CreateRecordV0")

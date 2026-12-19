@@ -57,6 +57,10 @@ import (
 // FormatID is the format identifier of the scaffold package layout.
 const FormatID = "cic-m5-write-evidence/0-scaffold"
 
+// FormatIDv1 is the format identifier of an update package whose record also names the host's interaction record of the send
+// (interaction_digest). The members of format 0 are unchanged; a package of either format verifies under its own.
+const FormatIDv1 = "cic-m5-write-evidence/1"
+
 // Policy is what the operator pins; none of it is read from the package.
 type Policy struct {
 	// PinnedCurrentBundleDigest is the digest of the trust bundle the relay used at execution; required.
@@ -181,7 +185,12 @@ type run struct {
 	// format, required and proof are what the package kind fixes: its manifest format, its retained files and its proof steps.
 	format   string
 	required []string
-	proof    []proofStep
+	// formatV1 is the identifier of the kind's format that also carries the interaction digest; withInteraction is set when the
+	// manifest says so, and interaction is that digest, read from the record.
+	formatV1        string
+	withInteraction bool
+	interaction     string
+	proof           []proofStep
 	// wantContract is the member contract digest the Decision names; creates marks a create package.
 	wantContract string
 	creates      bool
@@ -204,7 +213,7 @@ func Verify(fsys fs.FS, pol Policy) Result {
 
 // updateRun verifies an update package and keeps the run, whose verified facts Facts reads.
 func updateRun(fsys fs.FS, pol Policy) (*run, Result) {
-	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: FormatID, required: required, proof: proofSteps}
+	r := &run{fsys: fsys, pol: pol, files: map[string][]byte{}, refs: map[string]bool{}, format: FormatID, formatV1: FormatIDv1, required: required, proof: proofSteps}
 	return r, r.execute(updateSteps(r))
 }
 
@@ -281,7 +290,12 @@ func (r *run) stepManifest() *refusal {
 	if err != nil {
 		return numberRefusal("manifest.json", err, ReasonEvidenceMalformed)
 	}
-	if f, _ := m["format"].(string); f != r.format {
+	f, _ := m["format"].(string)
+	switch {
+	case f == r.format:
+	case r.formatV1 != "" && f == r.formatV1:
+		r.withInteraction = true
+	default:
 		return refuse(ReasonFormatUnsupported, "manifest format %v is not %s", m["format"], r.format)
 	}
 	for k := range m {
@@ -340,9 +354,12 @@ func (r *run) stepRecord() *refusal {
 		return numberRefusal("record.json", err, ReasonEvidenceMalformed)
 	}
 	for k := range m {
-		if !recordKeys[k] {
+		if !recordKeys[k] && !(k == "interaction_digest" && r.withInteraction) {
 			return refuse(ReasonEvidenceMalformed, "record.json: unknown member %q", k)
 		}
+	}
+	if rf := r.readInteraction(m); rf != nil {
+		return rf
 	}
 	if k, _ := m["kind"].(string); k != "CICM5RecordV0" {
 		return refuse(ReasonEvidenceMalformed, "record.json: kind must be CICM5RecordV0")

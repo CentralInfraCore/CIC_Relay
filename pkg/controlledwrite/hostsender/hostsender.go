@@ -115,7 +115,7 @@ func (s *Sender) Send(ctx context.Context, req controlledwrite.SendRequest) (con
 	}
 	switch {
 	case resp.Outcome == "completed" && resp.HTTP != nil:
-		return controlledwrite.SendResult{Status: resp.HTTP.Status, ETag: resp.HTTP.Headers["etag"], OpcRequestID: resp.HTTP.Headers["opc-request-id"]}, nil
+		return controlledwrite.SendResult{InteractionDigest: resp.InteractionDigest, Status: resp.HTTP.Status, ETag: resp.HTTP.Headers["etag"], OpcRequestID: resp.HTTP.Headers["opc-request-id"]}, nil
 	case resp.Denial != nil:
 		return controlledwrite.SendResult{}, &Error{Outcome: "denied", Code: resp.Denial.Code, Interaction: resp.InteractionDigest, BeforeTransport: !reached}
 	case resp.Failure != nil:
