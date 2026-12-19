@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"centralrelay/core/cabinet"
@@ -56,9 +57,20 @@ func authorizeModule(w http.ResponseWriter, moduleID, operation, effect string) 
 // wires the cabinet. The request of a create is never taken from the caller: it is what this returns.
 var controlledWriteProposer func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error)
 
-// proposeCreate obtains the module's proposal for the create and turns it into the request the controller compares. A refusal is
-// answered with its status; the controller never sees a request the module did not build.
-func proposeCreate(w http.ResponseWriter, ctx context.Context, moduleID, operation string, input json.RawMessage) (*controlledwrite.ModuleRequest, bool) {
+// pinnedProviderHost is the host the operator pinned for the provider: the host of the admitted realization context, the same one the
+// send engine binds every request to. "" when none is admitted (nothing can then be sent either).
+func pinnedProviderHost() string {
+	if admittedRealization == nil {
+		return ""
+	}
+	return admittedRealization.Context.Host
+}
+
+// proposeWrite obtains the module's proposal for a write (a create or an update) and turns it into the request the controller
+// compares. A refusal is answered with its status; the controller never sees a request the module did not build. The host the module
+// names is compared with the pinned one here: the sender uses the pinned host whatever the module says, so a module that aims at
+// another host would otherwise go unnoticed.
+func proposeWrite(w http.ResponseWriter, ctx context.Context, moduleID, operation string, input json.RawMessage) (*controlledwrite.ModuleRequest, bool) {
 	refuse := func(status int, code, detail string) (*controlledwrite.ModuleRequest, bool) {
 		writeJSONStatus(w, status, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: code, Detail: detail}})
 		return nil, false
@@ -67,7 +79,7 @@ func proposeCreate(w http.ResponseWriter, ctx context.Context, moduleID, operati
 		return refuse(http.StatusServiceUnavailable, "MODULE_PROPOSER_UNAVAILABLE", "the relay cannot run a module's proposal: nothing is proposed")
 	}
 	if len(input) == 0 {
-		return refuse(http.StatusBadRequest, "MODULE_INPUT_REQUIRED", "the request carries no module_input: the module builds the request of the create")
+		return refuse(http.StatusBadRequest, "MODULE_INPUT_REQUIRED", "the request carries no module_input: the module builds the request of the write")
 	}
 	p, err := controlledWriteProposer(context.WithoutCancel(ctx), moduleID, operation, input)
 	if err != nil {
@@ -80,6 +92,7 @@ func proposeCreate(w http.ResponseWriter, ctx context.Context, moduleID, operati
 	var wire struct {
 		Request struct {
 			Method  string            `json:"method"`
+			Host    string            `json:"host"`
 			Path    string            `json:"path"`
 			Headers map[string]string `json:"headers"`
 			Body    *struct {
@@ -89,6 +102,9 @@ func proposeCreate(w http.ResponseWriter, ctx context.Context, moduleID, operati
 	}
 	if err := json.Unmarshal(p.Request.Raw, &wire); err != nil {
 		return refuse(http.StatusBadGateway, "MODULE_PROPOSAL_MALFORMED", "the module's proposal is not a send request")
+	}
+	if pinned := pinnedProviderHost(); pinned == "" || wire.Request.Host != pinned {
+		return refuse(http.StatusUnprocessableEntity, "PROPOSAL_HOST_MISMATCH", fmt.Sprintf("the module proposes host %q, the pinned provider host is %q: nothing is reserved or sent", wire.Request.Host, pinned))
 	}
 	var body []byte
 	if wire.Request.Body != nil {

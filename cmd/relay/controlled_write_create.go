@@ -306,7 +306,7 @@ func (s *relayServer) controlledWriteCreateHandler(w http.ResponseWriter, r *htt
 			Detail: "the request of a create is built by the module: send module_input, not request"}})
 		return
 	}
-	proposal, ok := proposeCreate(w, r.Context(), req.ModuleID, controlledWriteFiles.createOperation, req.ModuleInput)
+	proposal, ok := proposeWrite(w, r.Context(), req.ModuleID, controlledWriteFiles.createOperation, req.ModuleInput)
 	if !ok {
 		return
 	}

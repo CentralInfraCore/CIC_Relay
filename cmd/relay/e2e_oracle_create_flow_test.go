@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -164,4 +165,177 @@ func TestAModuleThatDoesNotCarryTheHostsMarkerIsNotSent(t *testing.T) {
 	code, body = f.create(t, f.moduleInput(t, f.approval))
 	require.Equal(t, http.StatusOK, code, "%v", body)
 	assert.Equal(t, 1, f.snd.calls)
+}
+
+// ---- the update of a VCN ----
+
+const (
+	vcnID         = sendRes
+	vcnEtagBefore = "etag-observed-before-1"
+	vcnRenamed    = "renamed-vcn"
+)
+
+// withUpdate adds to the VCN variant the pinned update target: the operation of the module's update, PUT on the named VCN.
+func (v *cwVariant) withUpdate() *cwVariant {
+	v.update = map[string]string{"operation": "update_vcn", "method": "PUT", "path_template": "/20160918/vcns/{resource_id}", "binding_digest": cwBind}
+	return v
+}
+
+// vcnBefore is the observed projection of the VCN before the update, the state the operator observed and the Decision binds.
+func vcnBefore() map[string]any {
+	return map[string]any{"compartment": vcnCompartment, "name": vcnName, "cidr": []any{"10.0.0.0/16"}, "tags.cic_approval": "sha256:" + strings.Repeat("c", 64)}
+}
+
+// newVCNUpdateFlow is newVCNFlow with the update target pinned.
+func newVCNUpdateFlow(t *testing.T) *vcnFlow {
+	t.Helper()
+	o := newOracleProposer(t, cabinet.EffectLocal, cabinet.EffectExternalRead, cabinet.EffectExternalWrite)
+	x := newCWCreateVariant(t, true, vcnVariant().withUpdate())
+	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
+		return cabinet.AuthorizeOperation(o.svc, moduleID, operation, effect)
+	}
+	controlledWriteProposer = func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error) {
+		return cabinet.ProposeOperation(ctx, o.svc, moduleID, operation, input)
+	}
+	return &vcnFlow{cwCreate: x, o: o}
+}
+
+// updateDocuments is the operator's side of the update: the observed state, the desired change, the Decision that binds both and the
+// resource, and the Approval.
+type updateDocs struct {
+	scs, observed, decision, approval []byte
+}
+
+func (f *vcnFlow) updateDocuments(t *testing.T, changes map[string]any) updateDocs {
+	t.Helper()
+	f.tag++
+	d := updateDocs{}
+	d.observed = synthetic.Bytes(t, vcnBefore())
+	d.scs = synthetic.Bytes(t, map[string]any{"kind": realizationrel.KindSCS, "changes": changes,
+		"preserve": map[string]any{"compartment": vcnCompartment, "cidr": []any{"10.0.0.0/16"}}})
+	scs, err := realizationrel.ParseSCS(d.scs)
+	require.NoError(t, err)
+	scsDigest, err := scs.Digest()
+	require.NoError(t, err)
+	obs, err := realizationrel.ParseObserved(d.observed)
+	require.NoError(t, err)
+	obsDigest, err := realizationrel.ObservedDigest(obs)
+	require.NoError(t, err)
+	dec := synthetic.Bytes(t, map[string]any{"kind": approval.KindDecision, "scs_digest": scsDigest, "observe_digest": obsDigest, "etag": vcnEtagBefore,
+		"target":                 map[string]any{"operation": "update_vcn", "resource_id": vcnID, "binding_digest": cwBind},
+		"member_contract_digest": f.contract.Digest(), "derivation_id": realizationrel.DerivationID,
+		"not_before": "2026-12-12T10:00:00Z", "not_after": "2026-12-12T12:00:00Z", "bundle_version": f.w.Current.Version})
+	pd, err := approval.ParseDecision(dec)
+	require.NoError(t, err)
+	dd, err := pd.Digest()
+	require.NoError(t, err)
+	f.sc.ApprovalNonce = "nonce-vcn-upd-" + string(rune('a'+f.tag)) + "-0123456789"
+	d.decision, d.approval = dec, f.sc.ApprovalFor(dd, f.w.Approver, f.w.Approver.ID)
+	return d
+}
+
+// updateInput is what the operator hands the module's update: the plan the module derived locally for the desired change against the
+// state the operator observed, on the target that names the resource and the revision.
+func (f *vcnFlow) updateInput(t *testing.T, name string) json.RawMessage {
+	t.Helper()
+	desired := vcnPayload("cic:network:vcn-config", map[string]any{"displayName": name})
+	observed := vcnPayload("cic:network:vcn-state", map[string]any{"displayName": vcnName})
+	target := map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID, "binding_digest": sendBind, "resource_id": vcnID, "revision": vcnEtagBefore}
+	planReq, err := json.Marshal(map[string]any{"kind": "cic:network:vcn", "desired": desired, "observed": observed, "target": target})
+	require.NoError(t, err)
+	res, err := cabinet.RunLocalOperation(context.Background(), f.o.svc, f.o.mod.ID(), "plan", planReq)
+	require.NoError(t, err)
+	var env struct {
+		Status string          `json:"status"`
+		Result json.RawMessage `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(res.Response, &env))
+	require.Equal(t, "ok", env.Status, string(res.Response))
+	in, err := json.Marshal(map[string]any{"kind": "cic:network:vcn", "plan": json.RawMessage(env.Result), "desired": desired, "observed": observed, "config": desired, "binding": target})
+	require.NoError(t, err)
+	return in
+}
+
+func (f *vcnFlow) update(d updateDocs, input json.RawMessage) (int, map[string]any) {
+	return f.post("/v1/controlled-write/execute", map[string]any{"module_id": f.o.mod.ID(), "decision": json.RawMessage(d.decision), "approval": json.RawMessage(d.approval),
+		"scs": json.RawMessage(d.scs), "observed": json.RawMessage(d.observed), "module_input": input})
+}
+
+func renameChange(to string) map[string]any {
+	return map[string]any{"name": map[string]any{"from": vcnName, "to": to}}
+}
+
+// The whole update, from the operator's documents with the observed state to the offline verifier of the package that includes the state after.
+func TestAVCNUpdateRunsFromTheObservedStateToTheOfflineVerifier(t *testing.T) {
+	f := newVCNUpdateFlow(t)
+	d := f.updateDocuments(t, renameChange(vcnRenamed))
+	input := f.updateInput(t, vcnRenamed)
+	assert.Equal(t, 0, f.snd.calls, "the plan and the proposal are made before anything is sent")
+
+	code, body := f.update(d, input)
+	require.Equal(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, "COMPLETED", body["state"])
+	assert.Equal(t, 1, f.snd.calls)
+	assert.Nil(t, f.o.doer.gotReq, "the cabinet that ran the module reached no provider")
+	assert.Nil(t, f.o.signer.gotData)
+	rec := body["record"].(map[string]any)
+	assert.Equal(t, vcnEtagBefore, rec["if_match"], "the update is conditional on the etag the Decision was made on")
+	assert.Equal(t, "/20160918/vcns/"+vcnID, rec["path"])
+	assert.Equal(t, "update_vcn", body["module"].(map[string]any)["Operation"])
+	att := body["attempt"].(map[string]any)
+	require.Equal(t, true, att["written"], "%v", att)
+
+	// the state after the write, as the operator observed it
+	after := vcnBefore()
+	after["name"] = vcnRenamed
+	code, ev := f.evidence(rec["approval_digest"].(string), after, "etag-after-1")
+	require.Equal(t, http.StatusOK, code, "%v", ev)
+	pkg := ev["package"].(map[string]any)
+	res := m5evidence.Verify(os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
+	assert.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	sent, err := os.ReadFile(pkg["path"].(string) + "/sent_body.bin")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"displayName":"renamed-vcn"}`, string(sent), "an update sends the changed field and nothing of the create-only ones")
+}
+
+// What the host derives binds the update: a module whose body is not that, whose revision is not the Decision's etag, or whose
+// request tries a create-only field is not sent.
+func TestAnUpdateTheHostDidNotDeriveIsNotSent(t *testing.T) {
+	f := newVCNUpdateFlow(t)
+	d := f.updateDocuments(t, renameChange(vcnRenamed))
+	enforcement := func(code int, body map[string]any, what string) {
+		t.Helper()
+		assert.NotEqual(t, http.StatusOK, code, "%s: %v", what, body)
+		e, _ := body["error"].(map[string]any)
+		assert.Equal(t, "enforcement", e["stage"], "%s: %v", what, body)
+		assert.Equal(t, 0, f.snd.calls, what)
+	}
+	// the module is asked for another change than the Decision approved
+	code, body := f.update(d, f.updateInput(t, "another-name"))
+	enforcement(code, body, "another change")
+	// the module's revision is not the etag the Decision names
+	in := f.updateInput(t, vcnRenamed)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal(in, &m))
+	m["binding"].(map[string]any)["revision"] = "etag-some-other"
+	// the plan binds the target, so the module itself refuses a changed revision: no proposal at all
+	bad, _ := json.Marshal(m)
+	code, body = f.update(d, bad)
+	assert.NotEqual(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, 0, f.snd.calls)
+	// positive control
+	code, body = f.update(d, f.updateInput(t, vcnRenamed))
+	require.Equal(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, 1, f.snd.calls)
+}
+
+// A create-only field cannot be changed by an update, whatever the module does: the host's derivation refuses the desired state.
+func TestAnUpdateCannotChangeACreateOnlyField(t *testing.T) {
+	f := newVCNUpdateFlow(t)
+	d := f.updateDocuments(t, map[string]any{"cidr": map[string]any{"from": []any{"10.0.0.0/16"}, "to": []any{"10.9.0.0/16"}}})
+	code, body := f.update(d, f.updateInput(t, vcnRenamed))
+	assert.NotEqual(t, http.StatusOK, code, "%v", body)
+	e, _ := body["error"].(map[string]any)
+	assert.Equal(t, "derivation", e["stage"], "%v", body)
+	assert.Equal(t, 0, f.snd.calls)
 }

@@ -80,6 +80,8 @@ type cwVariant struct {
 	contract map[string]any
 	target   map[string]any
 	judge    map[string]string
+	// update, when set, is the pinned update target document (operation, method, path_template, binding_digest).
+	update map[string]string
 }
 
 func newCWCreate(t *testing.T, withPackages bool) *cwCreate {
@@ -93,6 +95,11 @@ func newCWCreateVariant(t *testing.T, withPackages bool, v *cwVariant) *cwCreate
 			"scopes": []string{cwScope}, "scope_path": "opts.scope", "name_path": "opts.name", "correlation_path": "opts.marker"}}
 	}
 	r := newCWRelayWith(t, v.contract)
+	updateOp := r.sc.Target.Operation
+	if v.update != nil {
+		r.write("target.json", synthetic.Bytes(t, v.update))
+		updateOp = v.update["operation"]
+	}
 	x := &cwCreate{cwRelay: r, snd: &createSender{}, pkgDir: filepath.Join(r.dir, "packages")}
 	r.write("create-target.json", synthetic.Bytes(t, v.target))
 	operatorJudge := map[string]string{"read_binding_digest": cwBind}
@@ -107,7 +114,7 @@ func newCWCreateVariant(t *testing.T, withPackages bool, v *cwVariant) *cwCreate
 	t.Setenv(controlledWriteLogKeyEnv, "")
 	if withPackages {
 		pol := map[string]any{"pinned_current_bundle_digest": r.w.Current.Digest, "writer_key_id": r.w.Writer.ID, "pinned_contract_digests": []string{r.contract.Digest()},
-			"create_target": v.target, "resolution_judge": v.judge}
+			"create_target": v.target, "resolution_judge": v.judge, "update_operation": updateOp}
 		r.write("package-policy.json", synthetic.Bytes(t, pol))
 		r.write("log.key", bytes.Repeat([]byte{0x5a}, 32))
 		t.Setenv(controlledWriteLogKeyEnv, filepath.Join(r.dir, "log.key"))
@@ -452,7 +459,7 @@ func TestTheCreateRequestIsTheModulesAndNeverTheCallers(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.Equal(t, "MODULE_PROPOSAL_FAILED", code(body))
 	// the module's proposal is not a send request, or its body is not base64
-	for name, raw := range map[string]string{"not json": `x`, "bad base64": `{"v":1,"request":{"method":"POST","path":"/p","body":{"base64":"!!"}}}`} {
+	for name, raw := range map[string]string{"not json": `x`, "bad base64": `{"v":1,"request":{"method":"POST","host":"iaas.eu-frankfurt-1.oraclecloud.com","path":"/p","body":{"base64":"!!"}}}`} {
 		raw := raw
 		controlledWriteProposer = func(context.Context, string, string, []byte) (*cabinet.Proposal, error) {
 			return &cabinet.Proposal{Request: cabinet.ProposedRequest{Raw: []byte(raw)}}, nil

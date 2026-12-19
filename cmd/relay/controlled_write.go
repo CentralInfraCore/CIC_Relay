@@ -202,12 +202,11 @@ type controlledWriteRequest struct {
 	Approval json.RawMessage `json:"approval"`
 	SCS      json.RawMessage `json:"scs"`
 	Observed json.RawMessage `json:"observed"`
-	Request  struct {
-		Method     string            `json:"method"`
-		Path       string            `json:"path"`
-		Headers    map[string]string `json:"headers"`
-		BodyBase64 string            `json:"body_base64"`
-	} `json:"request"`
+	// ModuleInput is the request of the module's update operation (its plan, desired state, the observed state it is made against and
+	// the target). The module builds the proposal from it.
+	ModuleInput json.RawMessage `json:"module_input"`
+	// Request is not accepted: a provider request of the caller's own is refused rather than ignored.
+	Request json.RawMessage `json:"request"`
 }
 
 // controlledWriteError is the error body of the execute route.
@@ -265,20 +264,21 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
 		return
 	}
-	var modBody []byte
-	if req.Request.BodyBase64 != "" {
-		if modBody, err = base64.StdEncoding.Strict().DecodeString(req.Request.BodyBase64); err != nil {
-			writeError(w, http.StatusBadRequest, "invalid_field", "request.body_base64 is not standard base64")
-			return
-		}
-	}
 	grant, ok := authorizeModule(w, req.ModuleID, controlledWriteUpdateOperation, cabinet.EffectExternalWrite)
 	if !ok {
 		return
 	}
+	if len(req.Request) != 0 {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageAuthorization, Code: "REQUEST_NOT_ACCEPTED",
+			Detail: "the request of an update is built by the module: send module_input, not request"}})
+		return
+	}
+	proposal, ok := proposeWrite(w, r.Context(), req.ModuleID, controlledWriteUpdateOperation, req.ModuleInput)
+	if !ok {
+		return
+	}
 	in := controlledwrite.Input{
-		DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), ObservedRaw: bytes.Clone(req.Observed),
-		Module: controlledwrite.ModuleRequest{Method: req.Request.Method, Path: req.Request.Path, Headers: req.Request.Headers, Body: modBody},
+		DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal,
 	}
 	out, err := controlledWriter.Execute(context.WithoutCancel(r.Context()), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
@@ -297,6 +297,11 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 	if d, ok := err.(*controlledwrite.Denial); ok {
 		resp["error"] = controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}
 		status = http.StatusInternalServerError
+	}
+	if out.State == controlledwrite.StateCompleted || out.State == controlledwrite.StateUncertain {
+		if rep := controlledWriteFiles.writeUpdateAttempt(out, in, grant); rep != nil {
+			resp["attempt"] = rep
+		}
 	}
 	writeJSONStatus(w, status, resp)
 }

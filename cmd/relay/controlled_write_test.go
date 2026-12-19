@@ -79,6 +79,7 @@ func newCWRelayWith(t *testing.T, contractDoc map[string]any) *cwRelay {
 	r.w.MustAdmit(r.w.BundleJSON(5, nil, -1))
 	var raw []byte
 	r.contract, raw, _ = synthetic.PinnedContract(t, contractDoc)
+	admitRealization(t, cwHost, "/20160918")
 	scContract := r.contract
 	if contractDoc["contract_id"] != "synthetic-rr" {
 		scContract, _, _ = synthetic.PinnedContract(t, synthetic.ContractDoc())
@@ -138,7 +139,7 @@ func (r *cwRelay) execute() (int, map[string]any) {
 	in := r.sc.Input
 	body := synthetic.Bytes(r.t, map[string]any{
 		"module_id": cwModule, "decision": json.RawMessage(in.DecisionRaw), "approval": json.RawMessage(nilToNull(in.ApprovalRaw)), "scs": json.RawMessage(in.SCSRaw), "observed": json.RawMessage(in.ObservedRaw),
-		"request": map[string]any{"method": in.Module.Method, "path": in.Module.Path, "headers": in.Module.Headers, "body_base64": base64.StdEncoding.EncodeToString(in.Module.Body)},
+		"module_input": map[string]any{"test_request": map[string]any{"method": in.Module.Method, "path": in.Module.Path, "headers": in.Module.Headers, "body_base64": base64.StdEncoding.EncodeToString(in.Module.Body)}},
 	})
 	req := httptest.NewRequest(http.MethodPost, "/v1/controlled-write/execute", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+cwToken)
@@ -270,7 +271,7 @@ func TestControlledWriteRouteEndToEnd(t *testing.T) {
 	t.Run("a malformed body is a 400 and never reaches the controller", func(t *testing.T) {
 		r := newCWRelay(t)
 		r.startAll(r.w.BundleJSON(5, nil, -1))
-		for _, b := range []string{`not json`, `{"decision":1,"decision":2}`, `{"request":{"body_base64":"!!"}}`} {
+		for _, b := range []string{`not json`, `{"decision":1,"decision":2}`, `{"module_input":"x","module_input":"y"}`} {
 			req := httptest.NewRequest(http.MethodPost, "/v1/controlled-write/execute", strings.NewReader(b))
 			req.Header.Set("Authorization", "Bearer "+cwToken)
 			rec := httptest.NewRecorder()
@@ -478,11 +479,24 @@ func cwProposer(_ context.Context, moduleID, operation string, input []byte) (*c
 	}
 	var in struct {
 		Body string `json:"test_body_base64"`
+		Host string `json:"test_host"`
+		Req  *struct {
+			Method  string            `json:"method"`
+			Path    string            `json:"path"`
+			Headers map[string]string `json:"headers"`
+			Body    string            `json:"body_base64"`
+		} `json:"test_request"`
 	}
 	if err := json.Unmarshal(input, &in); err != nil {
 		return nil, err
 	}
-	raw, _ := json.Marshal(map[string]any{"v": 1, "request": map[string]any{"method": "POST", "path": "/synthetic/things", "headers": map[string]string{"content-type": "application/json"},
-		"body": map[string]string{"base64": in.Body}}, "intent": map[string]string{"operation": "cic.propose"}})
+	req := map[string]any{"method": "POST", "host": cwHost, "path": "/synthetic/things", "headers": map[string]string{"content-type": "application/json"}, "body": map[string]string{"base64": in.Body}}
+	if in.Req != nil {
+		req = map[string]any{"method": in.Req.Method, "host": cwHost, "path": in.Req.Path, "headers": in.Req.Headers, "body": map[string]string{"base64": in.Req.Body}}
+	}
+	if in.Host != "" {
+		req["host"] = in.Host
+	}
+	raw, _ := json.Marshal(map[string]any{"v": 1, "request": req, "intent": map[string]string{"operation": "cic.propose"}})
 	return &cabinet.Proposal{Request: cabinet.ProposedRequest{Raw: raw}, Response: []byte(`{"status":"ok"}`), Grant: *g}, nil
 }

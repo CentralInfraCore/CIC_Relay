@@ -1,7 +1,7 @@
 {
  "$schema": "http://json-schema.org/draft-07/schema#",
  "title": "cic:provider:plan-request",
- "description": "plan derives the execution plan (and the three digests an approval names) of a create of a VCN from desired state, the observed state (empty for a create) and the target it will run on. It is local: nothing is sent.",
+ "description": "plan derives the execution plan (and the three digests an approval names) of a write (a create or an update) of a VCN from desired state, the observed state (empty for a create) and the target it will run on. It is local: nothing is sent.",
  "type": "object",
  "required": [
   "kind",
@@ -50,11 +50,11 @@
     },
     "resource_id": {
      "type": "string",
-     "maxLength": 0
+     "maxLength": 512
     },
     "revision": {
      "type": "string",
-     "maxLength": 0
+     "maxLength": 512
     }
    }
   }

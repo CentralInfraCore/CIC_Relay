@@ -1,7 +1,7 @@
 {
  "$schema": "http://json-schema.org/draft-07/schema#",
  "title": "cic:provider:proposal",
- "description": "The providerResult of create_vcn: status ok with what the module reports of the request it proposed (the digests only; the request itself is held by the host), or status error. status ok requires result (and no error); status error requires error (and no result).",
+ "description": "The providerResult of create_vcn and update_vcn: status ok with what the module reports of the request it proposed (the digests only; the request itself is held by the host), or status error. status ok requires result (and no error); status error requires error (and no result).",
  "type": "object",
  "required": [
   "status"
@@ -35,12 +35,14 @@
      "minLength": 1
     },
     "method": {
-     "type": "string",
-     "const": "POST"
+     "enum": [
+      "POST",
+      "PUT"
+     ]
     },
     "path": {
      "type": "string",
-     "pattern": "^/[0-9]{8}/[a-zA-Z0-9/_-]+$"
+     "pattern": "^/[0-9]{8}/[a-zA-Z0-9/_.-]+$"
     },
     "body_sha256": {
      "type": "string",

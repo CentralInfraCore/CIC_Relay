@@ -79,7 +79,12 @@ func (wf *writeFiles) writeAttempt(out *controlledwrite.Outcome, in controlledwr
 		return &attemptReport{Error: err.Error()}
 	}
 	files["attempt.json"] = raw
-	final := filepath.Join(wf.packageDir, attemptDirPrefix+strings.TrimPrefix(out.Record.ApprovalDigest, "sha256:"))
+	return wf.commitAttemptDir(filepath.Join(wf.packageDir, attemptDirPrefix+strings.TrimPrefix(out.Record.ApprovalDigest, "sha256:")), files, raw)
+}
+
+// commitAttemptDir writes the files of an attempt record beside the packages and renames them into place: never over an existing
+// record, never half written. raw is attempt.json, whose digest the report carries.
+func (wf *writeFiles) commitAttemptDir(final string, files map[string][]byte, raw []byte) *attemptReport {
 	if err := os.MkdirAll(wf.packageDir, 0o700); err != nil {
 		return &attemptReport{Error: err.Error()}
 	}
