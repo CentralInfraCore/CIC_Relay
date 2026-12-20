@@ -94,6 +94,8 @@ type beside struct {
 	vcnIn, subnetIn string
 	// subnetMut, when set, changes the desired state of the next subnet documents before they are signed.
 	subnetMut func(changes map[string]any)
+	// lastAdoptionPkg is the directory of the package of the latest adoption.
+	lastAdoptionPkg string
 }
 
 // parentOr is the value the desired state carries for a parent: its reference when one is set, else the identifier.

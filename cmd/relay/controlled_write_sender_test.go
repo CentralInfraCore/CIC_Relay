@@ -37,6 +37,8 @@ type cwDoer struct {
 	mu   sync.Mutex
 	err  error
 	list string // the body of a GET: the listing the provider answers with
+	// attachments is the body the provider answers a GET of the VNIC attachments with, and attachmentsNext the opc-next-page header of that answer.
+	attachments, attachmentsNext string
 	// writeStatus is the status a write is answered with; 0 is 201.
 	writeStatus int
 	seen        []*http.Request
@@ -50,6 +52,13 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 	d.seen, d.bodies = append(d.seen, r), append(d.bodies, string(b))
 	if d.err != nil {
 		return nil, d.err
+	}
+	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/vnicAttachments") {
+		h := http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}
+		if d.attachmentsNext != "" {
+			h.Set("opc-next-page", d.attachmentsNext)
+		}
+		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(d.attachments))}, nil
 	}
 	if r.Method == http.MethodGet {
 		return &http.Response{StatusCode: 200, Header: http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}, Body: io.NopCloser(strings.NewReader(d.list))}, nil

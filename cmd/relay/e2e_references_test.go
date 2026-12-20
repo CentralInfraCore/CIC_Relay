@@ -14,7 +14,9 @@ import (
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/controlledwrite/synthetic"
+	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/resolutionjudge"
 )
 
 // The objects of one kind that another kind depends on: a subnet is in a VCN, an instance is in a subnet. The desired state the approver signs
@@ -35,7 +37,16 @@ func newChain(t *testing.T) *beside {
 	e := k.engineFlow
 	file := func(n string) string { return filepath.Join(e.dir, n) }
 	e.write("subnet-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "vcn", "parent_kind": "vcn", "listing_field": "vcnId"}}}))
-	e.write("instance-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "subnet", "parent_kind": subnetKind, "listing_field": "subnetId"}}}))
+	// the subnet of an instance is not a member of its listing: OCI keeps it in the VNIC attachment, and the operator's effective-configuration
+	// profile of the instance says how it is derived from the host's own read of the attachments
+	root := os.Getenv(oracleModuleEnv)
+	require.NotEmpty(t, root)
+	profile, err := os.ReadFile(filepath.Join(root, "module", "correspondence", "instance.json"))
+	require.NoError(t, err)
+	e.write("instance-profile.json", profile)
+	relation := map[string]any{"profile_file": file("instance-profile.json"), "field": "subnetId", "read_path": "/20160918/vnicAttachments",
+		"scope_query_key": "compartmentId", "name_query_key": "instanceId", "grant_operation": "list_vnic_attachments"}
+	e.write("instance-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]any{"member": "subnet", "parent_kind": subnetKind, "relation": relation}}}))
 	raw, err := os.ReadFile(os.Getenv(controlledWriteKindsEnv))
 	require.NoError(t, err)
 	var doc struct {
@@ -54,14 +65,30 @@ func newChain(t *testing.T) *beside {
 		}
 	}
 	e.write("kinds.json", synthetic.Bytes(t, doc))
-	for name, parent := range map[string][3]string{"subnet-package-policy.json": {"vcn", "create_vcn", "vcnId"}, "instance-package-policy.json": {"subnet", "create_subnet", "subnetId"}} {
+	// the host's send policy admits the read of the attachments of an instance under the name the profile gives it
+	hs, err := os.ReadFile(file("hostsign.json"))
+	require.NoError(t, err)
+	var hp hostsign.Policy
+	require.NoError(t, json.Unmarshal(hs, &hp))
+	hp.Operations["list_vnic_attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vnicAttachments", Collection: true, RetainResponse: true,
+		QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}}
+	hp.Bindings["ocid1.instance.oc1.eu-frankfurt-1.other"] = cwBind
+	e.write("hostsign.json", synthetic.Bytes(t, hp))
+	for name, parent := range map[string][3]string{"subnet-package-policy.json": {"vcn", "create_vcn", "vcnId"}, "instance-package-policy.json": {"subnet", "create_subnet", ""}} {
 		raw, err := os.ReadFile(file(name))
 		require.NoError(t, err)
 		var pol map[string]any
 		require.NoError(t, json.Unmarshal(raw, &pol))
 		ct := pol["create_target"].(map[string]any)
 		ct["references"] = map[string]string{parent[0]: parent[1]}
-		ct["parent_fields"] = map[string]string{parent[0]: parent[2]}
+		if parent[2] != "" {
+			ct["parent_fields"] = map[string]string{parent[0]: parent[2]}
+		} else {
+			var prof map[string]any
+			require.NoError(t, json.Unmarshal(profile, &prof))
+			ct["parent_relations"] = map[string]any{parent[0]: map[string]any{"profile": prof, "field": "subnetId", "read_path": "/20160918/vnicAttachments",
+				"scope_query_key": "compartmentId", "name_query_key": "instanceId", "grant_operation": "list_vnic_attachments"}}
+		}
 		e.write(name, synthetic.Bytes(t, pol))
 	}
 	e.restart(t)
@@ -444,7 +471,15 @@ func (k *beside) adoptionOf(kind, name, id, listing string) (int, map[string]any
 	}
 	body["kind"] = kind
 	code, out := k.post("/v1/controlled-write/adopt", body)
+	if pk, ok := out["package"].(map[string]any); ok {
+		k.lastAdoptionPkg, _ = pk["path"].(string)
+	}
 	return code, out, ad
+}
+
+// attachmentsOf is the provider's list of the VNIC attachments of an instance whose primary VNIC is in the subnet.
+func attachmentsOf(instance, subnet string) string {
+	return `[{"id":"ocid1.vnicattachment.oc1.eu-frankfurt-1.a1","instanceId":"` + instance + `","lifecycleState":"ATTACHED","nicIndex":0,"subnetId":"` + subnet + `"}]`
 }
 
 // adoptedChain adopts the three objects that were made outside the relay.
@@ -454,7 +489,8 @@ func (k *beside) adoptedChain() (vcnAd, subAd, instAd string) {
 	require.Equal(t, 200, code, "%v", out)
 	code, out, subAd = k.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
 	require.Equal(t, 200, code, "%v", out)
-	code, out, instAd = k.adoptionOf(instanceKind, instanceName, instanceID, existingListing(instanceID, instanceName, "RUNNING", "subnetId", subnetID))
+	k.d.attachments = attachmentsOf(instanceID, subnetID)
+	code, out, instAd = k.adoptionOf(instanceKind, instanceName, instanceID, existingListing(instanceID, instanceName, "RUNNING", "", ""))
 	require.Equal(t, 200, code, "%v", out)
 	return
 }
@@ -566,7 +602,8 @@ func TestAnAdoptionWhoseParentIsNotShownOrNotHeldIsRefused(t *testing.T) {
 	}
 	refused("no parent shown", subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "", ""), "ADOPT_NOT_SHOWN")
 	refused("a parent the ledger does not hold", subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", "ocid1.vcn.oc1.eu-frankfurt-1.nobody"), "REFERENCE_NOT_BOUND")
-	refused("a parent of another kind", instanceKind, instanceName, instanceID, existingListing(instanceID, instanceName, "RUNNING", "subnetId", vcnID), "REFERENCE_NOT_BOUND")
+	k.d.attachments = attachmentsOf(instanceID, "ocid1.subnet.oc1.eu-frankfurt-1.nobody")
+	refused("a subnet the ledger does not hold", instanceKind, instanceName, instanceID, existingListing(instanceID, instanceName, "RUNNING", "", ""), "REFERENCE_NOT_BOUND")
 	// the same object shown correctly is adopted: nothing was consumed by the refusals
 	code, out, _ = k.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
 	require.Equal(t, 200, code, "%v", out)
@@ -593,4 +630,103 @@ func TestAnAdoptedParentHoldsACreatedChildAndACreatedParentAnAdoptedOne(t *testi
 	vd2 := k2.deleteDocuments(t, k2.approval, nil)
 	code, out = k2.deleteVCN(vd2, k2.deleteInput(t, vcnEtagBefore))
 	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out), "%d %v", code, out)
+}
+
+// The subnet of an instance is the one of its primary VNIC attachment, as the operator's profile derives it from the host's own read of the
+// attachments; a paged, incomplete, ambiguous, foreign, detaching or non-primary answer shows no relation, and nothing is adopted for it.
+func TestTheSubnetOfAnAdoptedInstanceIsTheProvenPrimaryAttachmentAndNothingLess(t *testing.T) {
+	k := newChain(t)
+	code, out, _ := k.adoptionOf("vcn", vcnName, vcnID, existingListing(vcnID, vcnName, "AVAILABLE", "", ""))
+	require.Equal(t, 200, code, "%v", out)
+	code, out, _ = k.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
+	require.Equal(t, 200, code, "%v", out)
+	att := func(id, state string, nic int, subnet string) string {
+		return `{"id":"` + id + `","instanceId":"` + instanceID + `","lifecycleState":"` + state + `","nicIndex":` + strings.TrimSpace(string(rune('0'+nic))) + `,"subnetId":"` + subnet + `"}`
+	}
+	list := func(items ...string) string { return "[" + strings.Join(items, ",") + "]" }
+	listing := existingListing(instanceID, instanceName, "RUNNING", "", "")
+	refused := func(what, attachments, next string) {
+		t.Helper()
+		k.d.attachments, k.d.attachmentsNext = attachments, next
+		code, out, _ := k.adoptionOf(instanceKind, instanceName, instanceID, listing)
+		assert.NotEqual(t, 200, code, "%s: %v", what, out)
+		assert.Equal(t, "ADOPT_NOT_SHOWN", errCodeOf(out), what)
+	}
+	refused("a paged answer", list(att("a1", "ATTACHED", 0, subnetID)), "page-2")
+	refused("no attachment", list(), "")
+	refused("two live attachments of the instance", list(att("a1", "ATTACHED", 0, subnetID), att("a2", "ATTACHED", 1, subnetID)), "")
+	refused("the only live attachment is not the primary one", list(att("a1", "ATTACHED", 1, subnetID)), "")
+	refused("the attachment is detaching", list(att("a1", "DETACHING", 0, subnetID)), "")
+	refused("not a subnet identifier", list(att("a1", "ATTACHED", 0, vcnID)), "")
+	refused("an attachment of another instance", strings.ReplaceAll(list(att("a1", "ATTACHED", 0, subnetID)), instanceID, "ocid1.instance.oc1.eu-frankfurt-1.other"), "")
+	refused("an answer that is not a list", `{"items":[]}`, "")
+
+	// a changing attachment beside the live primary one does not block the relation: the live one's subnet is the relation
+	k.d.attachments, k.d.attachmentsNext = list(att("a0", "DETACHING", 1, "ocid1.subnet.oc1.eu-frankfurt-1.gone"), att("a1", "ATTACHED", 0, subnetID)), ""
+	code, out, _ = k.adoptionOf(instanceKind, instanceName, instanceID, listing)
+	require.Equal(t, 200, code, "the refusals consumed nothing: %v", out)
+}
+
+// Both observations are of the same instance: a relation read made for another instance, offered with the read of this one, shows nothing.
+func TestARelationReadOfAnotherInstanceIsNotTheRelationOfThisOne(t *testing.T) {
+	k := newChain(t)
+	code, out, _ := k.adoptionOf("vcn", vcnName, vcnID, existingListing(vcnID, vcnName, "AVAILABLE", "", ""))
+	require.Equal(t, 200, code, "%v", out)
+	code, out, _ = k.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
+	require.Equal(t, 200, code, "%v", out)
+	other := "ocid1.instance.oc1.eu-frankfurt-1.other"
+	// the host reads the attachments of the other instance, in the listing of which this one is shown
+	k.d.list = existingListing(instanceID, instanceName, "RUNNING", "", "")
+	k.d.attachments = strings.ReplaceAll(attachmentsOf(instanceID, subnetID), instanceID, other)
+	code, obs := k.postKind("/v1/controlled-write/adopt-observe", instanceKind, map[string]any{"module_id": k.o.mod.ID(), "scope_id": vcnCompartment, "logical_target": instanceName, "resource_id": other})
+	require.Equal(t, 200, code, "%v", obs)
+	b64 := obs["evidence_base64"].(string)
+	ev, err := base64.StdEncoding.DecodeString(b64)
+	require.NoError(t, err)
+	body, _ := k.instanceAdoptBody(instanceID, ev, b64, instanceName)
+	body["kind"] = instanceKind
+	code, out = k.post("/v1/controlled-write/adopt", body)
+	assert.NotEqual(t, 200, code, "%v", out)
+	assert.Equal(t, "ADOPT_NOT_SHOWN", errCodeOf(out))
+}
+
+// The offline verifier derives the dependency of an adopted instance from the retained evidence alone, under the pinned profile and read; a
+// policy that pins another rule, another read or no relation, or a package whose evidence lacks the relation read, does not verify.
+func TestTheVerifierDerivesTheInstanceDependencyFromTheRetainedReads(t *testing.T) {
+	k := newChain(t)
+	k.adoptedChain()
+	good := instancePolicy()
+	pkg := k.lastAdoptionPkg // the adoption package of the instance, the last one adopted
+	res, _ := m5evidence.VerifyFacts(m5evidence.KindAdoption, os.DirFS(pkg), *good)
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	rel := good.Create.ParentRelations["subnet"]
+	with := func(mut func(p *resolutionjudge.RelationPin, c *m5evidence.CreatePins)) m5evidence.Policy {
+		pol := *good
+		cp := *good.Create
+		pin := rel
+		cp.ParentRelations = map[string]resolutionjudge.RelationPin{"subnet": pin}
+		mut(&pin, &cp)
+		if cp.ParentRelations != nil {
+			cp.ParentRelations = map[string]resolutionjudge.RelationPin{"subnet": pin}
+		}
+		pol.Create = &cp
+		return pol
+	}
+	for name, pol := range map[string]m5evidence.Policy{
+		"another path":            with(func(p *resolutionjudge.RelationPin, c *m5evidence.CreatePins) { p.ReadPath = "/20160918/other" }),
+		"another query key":       with(func(p *resolutionjudge.RelationPin, c *m5evidence.CreatePins) { p.NameQueryKey = "vnicId" }),
+		"another grant operation": with(func(p *resolutionjudge.RelationPin, c *m5evidence.CreatePins) { p.GrantOperation = "list_instances" }),
+		"another field":           with(func(p *resolutionjudge.RelationPin, c *m5evidence.CreatePins) { p.Field = "displayName" }),
+		"no relation":             with(func(p *resolutionjudge.RelationPin, c *m5evidence.CreatePins) { c.ParentRelations = nil }),
+	} {
+		r, _ := m5evidence.VerifyFacts(m5evidence.KindAdoption, os.DirFS(pkg), pol)
+		assert.False(t, r.Accepted, "%s must not verify", name)
+	}
+	// a pin with no relation at all
+	pol := *good
+	cp := *good.Create
+	cp.ParentRelations = nil
+	pol.Create = &cp
+	r, _ := m5evidence.VerifyFacts(m5evidence.KindAdoption, os.DirFS(pkg), pol)
+	assert.False(t, r.Accepted, "a policy without the relation cannot verify an adoption whose parent is shown by one")
 }
