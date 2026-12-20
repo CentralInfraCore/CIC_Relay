@@ -303,7 +303,7 @@ func TestTheSelectUniqueRuleIsParsedStrictly(t *testing.T) {
 // test holds the same two digests: a document changed on one side only fails that side's test.
 const (
 	moduleVCNProfileDigest      = "sha256:81d5c26b320b1d9cb80714a0eaee958d2e2595e1fb91d4f2b2a96592889b5e65"
-	moduleInstanceProfileDigest = "sha256:7ea0b0b5d11f2f472d4c5cfff31d8bc1cacf86715a4d98a8016d3e01e025b859"
+	moduleInstanceProfileDigest = "sha256:bf445bef3b1d82d0722063bebcf16dc003cd6d6438be2c6ef9928608a353da1b"
 )
 
 func moduleProfile(t *testing.T, name string) []byte {
@@ -328,8 +328,21 @@ func TestTheModulesInstanceProfileDerivesTheSubnetFromAProvenSinglePage(t *testi
 	list := `[` + relList(originRes, "ATTACHING", 1, "ocid1.subnet.oc1..new") + `,` + relList(originRes, "ATTACHED", 0, relSubnet) + `]`
 	build := func(headers http.Header, observed bool, subnet string) *originCase {
 		c := relCase(t, list, headers, observed)
+		// the module's profile also derives the boot volume: its two reads are in the same step
+		b := bootCase(t, goodBootList(), goodBootVol(), bootVolPath+bvID)
+		c.policy.ResponseHeaderAllowlist = b.policy.ResponseHeaderAllowlist
+		for _, name := range []string{"observe-boot-attachments", "observe-boot-volume"} {
+			c.policy.Operations[name] = b.policy.Operations[name]
+		}
+		c.more = append(c.more, b.more...)
+		inner := c.after
+		c.after = func(c *originCase, ev originEvidence) {
+			inner(c, ev)
+			b.policy = c.policy
+			b.after(b, ev)
+		}
 		c.profiles = [][]byte{moduleProfile(t, "instance")}
-		c.result = `{"state":` + originBody + `,"effective_config":{"compartmentId":"` + originScope + `","displayName":"prod"` + subnet + `},"provider_metadata":{"resource_id":"x"}}`
+		c.result = `{"state":` + originBody + `,"effective_config":{"compartmentId":"` + originScope + `","displayName":"prod","bootVolume":{"id":"` + bvID + `","sizeInGBs":50}` + subnet + `},"provider_metadata":{"resource_id":"x"}}`
 		return c
 	}
 	with := `,"subnetId":"` + relSubnet + `"`

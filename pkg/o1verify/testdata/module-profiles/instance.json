@@ -1,7 +1,7 @@
 {
-  "kind": "CICEffectiveConfigProfileV1",
+  "kind": "CICEffectiveConfigProfileV2",
   "resource_kind": "cic:compute:instance",
-  "doc": "The compute instance's effective configuration: the contract's fields as the read state has them, plus subnetId, which OCI does not read back from the instance and keeps in the VNIC attachment instead. The subnet is the provider coordinate of the instance's primary VNIC and is derived only from a list read that is proven to be one page (no opc-next-page); the unique live (ATTACHED) attachment of this instance must also be the primary one (nicIndex 0) and name a subnet OCID. It is the provider coordinate, not the model's logical subnet reference.",
+  "doc": "The compute instance's effective configuration: the contract's fields as the read state has them, plus subnetId, which OCI does not read back from the instance and keeps in the VNIC attachment instead. The subnet is the provider coordinate of the instance's primary VNIC and is derived only from a list read that is proven to be one page (no opc-next-page); the unique live (ATTACHED) attachment of this instance must also be the primary one (nicIndex 0) and name a subnet OCID. It is the provider coordinate, not the model's logical subnet reference. The boot volume and its size are not in the instance either: the boot volume attachment names the volume, and the volume holds its size. bootVolume is {id, sizeInGBs}, reported only when the attachment list is proven to be one page, exactly one attachment of this instance is ATTACHED, and the volume read under that very identifier names it as its own.",
   "operations": [
     "observe"
   ],
@@ -58,6 +58,22 @@
       "pattern": "^ocid1\\.subnet\\.",
       "single_page_header": "opc-next-page",
       "doc": "OCI keeps the instance-subnet relation in the VNIC attachment. Without a proven single page the list is not shown to be the whole, and no relation is reported."
+    },
+    {
+      "field": "bootVolume",
+      "rule": "select-related",
+      "read": "observe-boot-attachments",
+      "where": {
+        "instanceId": "$resource_id",
+        "lifecycleState": "ATTACHED"
+      },
+      "pick": "bootVolumeId",
+      "pattern": "^ocid1\\.bootvolume\\.",
+      "single_page_header": "opc-next-page",
+      "then_read": "observe-boot-volume",
+      "then_id": "id",
+      "then_pick": "sizeInGBs",
+      "doc": "The size of the volume the instance boots from, read from the volume itself and not from the launch request."
     }
   ]
 }
