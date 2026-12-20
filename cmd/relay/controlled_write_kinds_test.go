@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -154,4 +155,34 @@ func TestTheKindsDocumentIsClosed(t *testing.T) {
 	require.NoError(t, load())
 	assert.Len(t, writeKinds.byName, 1)
 	assert.Same(t, writeKinds.first.files, controlledWriteFiles, "the default kind's files are the shared ones the helpers read")
+}
+
+// A further kind may carry the policy its packages verify under only where packages are kept at all, and only a readable, parseable policy:
+// a policy that cannot be used stops the start-up, as the shared one does.
+func TestAKindsPackagePolicyNeedsPackagesAndAReadablePolicy(t *testing.T) {
+	x := newCWCreate(t, false)
+	own := map[string]string{}
+	for _, k := range []string{controlledWriteContractEnv, controlledWritePinsEnv, controlledWriteCreateTargetEnv, controlledWriteJudgeEnv} {
+		own[k] = os.Getenv(k)
+	}
+	raw, err := os.ReadFile(os.Getenv(controlledWriteTargetEnv))
+	require.NoError(t, err)
+	other := bytes.Replace(raw, []byte(`"operation":"`+x.sc.Target.Operation+`"`), []byte(`"operation":"other-update"`), 1)
+	x.write("other-target.json", other)
+	own[controlledWriteTargetEnv] = filepath.Join(x.dir, "other-target.json")
+	own[controlledWriteCreateTargetEnv] = filepath.Join(x.dir, "other-create-target.json")
+	var ct map[string]any
+	ctRaw, err := os.ReadFile(os.Getenv(controlledWriteCreateTargetEnv))
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(ctRaw, &ct))
+	ct["operation"] = "other-create"
+	x.write("other-create-target.json", synthetic.Bytes(t, ct))
+	own[controlledWritePackagePolicyEnv] = filepath.Join(x.dir, "missing-policy.json")
+	x.write("kinds.json", synthetic.Bytes(t, map[string]any{"kinds": []any{map[string]any{"name": "other", "env": own}}}))
+	t.Setenv(controlledWriteKindsEnv, filepath.Join(x.dir, "kinds.json"))
+	closeControlledWrite()
+	err = loadControlledWrite(logrus.New(), func() time.Time { return x.w.Now })
+	require.Error(t, err)
+	assert.ErrorContains(t, err, controlledWritePackageDirEnv, "a policy of a kind without a package directory")
+	closeControlledWrite()
 }
