@@ -271,6 +271,12 @@ func (s *relayServer) controlledWriteHandler(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
+	if os.Getenv(controlledWriteHostObservedEnv) == "required" {
+		if code, detail := k.files.requireHostObserved(req.Decision); code != "" {
+			writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageEnforcement, Code: code, Detail: detail}})
+			return
+		}
+	}
 	in := controlledwrite.Input{
 		DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), SCSRaw: bytes.Clone(req.SCS), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal,
 	}

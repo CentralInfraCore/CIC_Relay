@@ -16,6 +16,7 @@ import (
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/realizationrel"
 	"centralrelay/pkg/resolutionjudge"
 	"centralrelay/pkg/strictjson"
 )
@@ -213,6 +214,9 @@ type writeKind struct {
 	ops []string
 	// updateOp is the operation of the pinned update target.
 	updateOp string
+	// contract is the admitted member contract and updateTarget the pinned update target: the projection of an observed object and its read path.
+	contract     *realizationrel.Admitted
+	updateTarget controlledwrite.Target
 	// refKinds pins the references of the kind: member of the desired state -> name of the parent's kind.
 	refKinds map[string]string
 }
@@ -311,7 +315,8 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 	if err := wf.kindPolicy(src); err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
 	}
-	k := &writeKind{name: src.name, contractID: contract.ID(), measured: contract.Measured(), writer: c, files: &wf, pins: x.pins, del: x.del, judges: reqJudges, judgeDoc: x.judgeD, updateOp: td.Operation, refKinds: refKinds}
+	k := &writeKind{name: src.name, contractID: contract.ID(), measured: contract.Measured(), writer: c, files: &wf, pins: x.pins, del: x.del, judges: reqJudges, judgeDoc: x.judgeD, updateOp: td.Operation, refKinds: refKinds,
+		contract: contract, updateTarget: controlledwrite.Target{Operation: td.Operation, Method: td.Method, PathTemplate: td.PathTemplate, BindingDigest: td.BindingDigest}}
 	k.ops = []string{td.Operation}
 	if x.ct != nil {
 		k.ops = append(k.ops, x.ct.Operation)

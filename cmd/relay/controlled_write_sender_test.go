@@ -37,6 +37,8 @@ type cwDoer struct {
 	mu   sync.Mutex
 	err  error
 	list string // the body of a GET: the listing the provider answers with
+	// getETag is the entity tag a GET is answered with; "" answers none.
+	getETag string
 	// attachments is the body the provider answers a GET of the VNIC attachments with, and attachmentsNext the opc-next-page header of that answer.
 	attachments, attachmentsNext string
 	// writeStatus is the status a write is answered with; 0 is 201.
@@ -61,7 +63,11 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(d.attachments))}, nil
 	}
 	if r.Method == http.MethodGet {
-		return &http.Response{StatusCode: 200, Header: http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}, Body: io.NopCloser(strings.NewReader(d.list))}, nil
+		h := http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}
+		if d.getETag != "" {
+			h.Set("Etag", d.getETag)
+		}
+		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(d.list))}, nil
 	}
 	status := 201
 	if d.writeStatus != 0 {
