@@ -116,3 +116,17 @@ Nem állítja: hogy a megfeleltetés a szolgáltatói API szemantikáját helyes
 
 A `network` eset (`pkg/materialization/testdata/make_materialization_vectors.py`) a leképezett dokumentumot és a megfigyelt
 oldalt a Go implementáció nélkül írja.
+
+## `cic-provider-correspondence/4` és `cic-object-request-map/6` (méretek: beágyazott érték, egységváltás, nem-képezhető mező)
+
+A 4-es verzió a 3-as minden műveletét változatlan jelentéssel tartalmazza; a 1–3-as dokumentum a három újat nem használhatja. Nem
+transzformációs nyelv: három rögzített szabály, zárt táblákkal.
+
+| művelet | jelentés |
+|---|---|
+| `nested` | a szolgáltatói attribútum megfigyelt JSON-objektum; a `path` (1–3 sima név, csak objektumtagok, listaindex nincs) a skalárt adja. Hiányzó, `null`, objektum vagy lista érték → `unknown`, soha nem alapérték. |
+| `scaled` | `nested`, amelynek értéke JSON-szám a `from_unit` egységben; a séma mezője ennek `to_unit` egységű, **egész** értéke. A pár a zárt táblában van (`GB→MB` ×1000, `GiB→MiB` ×1024, azonos-egységű párok); a decimális és bináris előtag külön egység, `GB→GiB`, `GB→MiB`, `GiB→MB` és `ocpu→core` nincs a táblában. Nem egész eredmény → `unknown`, kerekítés nincs; a szám pontos tizedes törtként olvasódik (nem float). |
+| `unprovable` | a séma mezője a szolgáltatói válaszból nem képezhető; zárt `reason` (`shape-dependent-ratio`, `not-reported`). Nem olvas attribútumot; a mező minden válaszban `unknown`, ezért semmilyen ítélet nem lehet rá CONFORMANT. |
+
+A `nested` és a `scaled` `read: effective_config` tagja a modul által levezetett (társmegfigyelésből származó) effective config tagot
+olvassa, ahogy a 3-as `reference`. Mért: `pkg/objreqmap/sizing_test.go`, `pkg/boundrecord/sizing_test.go`.

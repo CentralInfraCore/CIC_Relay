@@ -16,7 +16,7 @@ const CodeNotEmpty = "OBJREQ_ATTRIBUTE_NOT_EMPTY"
 // schema's identity, map scalars by direct or first-element and lists by rest-records or map-records, and cover every
 // field the plan names. A plan that compares a first element also has to name the list of the rest.
 func Map3(schemaYAML, projectionJSON []byte, c *Correspondence) (*Mapped, error) {
-	if c.Contract != CorrespondenceContract2 && c.Contract != CorrespondenceContract3 {
+	if c.Contract != CorrespondenceContract2 && c.Contract != CorrespondenceContract3 && c.Contract != CorrespondenceContract4 {
 		return nil, fail(CodeCorrespondenceInvalid, "%s maps under %s, not %s or %s", c.Contract, MapID2, MapID4, MapID5)
 	}
 	shapes, err := sourceShapes(schemaYAML, c)

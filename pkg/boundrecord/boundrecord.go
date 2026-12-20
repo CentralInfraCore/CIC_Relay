@@ -412,7 +412,7 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 		return fail(CodeReferences, "the record's references link and the material's reference resolution do not both exist")
 	}
 	if refs != nil {
-		if id != objreqmap.MapID5 {
+		if id != objreqmap.MapID5 && id != objreqmap.MapID6 {
 			return fail(CodeReferences, "the map %q reads no references", id)
 		}
 		if err := b.References.complete("references"); err != nil {

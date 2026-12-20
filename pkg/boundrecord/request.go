@@ -28,6 +28,10 @@ func mapObject(m InputMaterial, observedKind string) (*objreqmap.Mapped, *objreq
 	if c.ObservedKind != observedKind {
 		return nil, nil, objreqmap.MapID2, fmt.Errorf("the correspondence is of the kind %q, the observation of %q", c.ObservedKind, observedKind)
 	}
+	if c.Contract == objreqmap.CorrespondenceContract4 {
+		mapped, err := objreqmap.Map3(m.SchemaYAML, m.ObjectProjection, c)
+		return mapped, c, objreqmap.MapID6, err
+	}
 	if c.Contract == objreqmap.CorrespondenceContract3 {
 		mapped, err := objreqmap.Map3(m.SchemaYAML, m.ObjectProjection, c)
 		return mapped, c, objreqmap.MapID5, err
@@ -44,7 +48,7 @@ func mapObject(m InputMaterial, observedKind string) (*objreqmap.Mapped, *objreq
 // has to close one (the map is of MapID5).
 func ReadsReferences(m InputMaterial, observedKind string) (bool, error) {
 	_, _, id, err := mapObject(m, observedKind)
-	return id == objreqmap.MapID5, err
+	return id == objreqmap.MapID5 || id == objreqmap.MapID6, err
 }
 
 // attribute is where the answer holds the value of a plan path: the Relay coverage path of the field itself, or of the
@@ -74,14 +78,21 @@ func mapping(c *objreqmap.Correspondence, plan string) (relay string, f objreqma
 func scalarSide(correspondence *objreqmap.Correspondence, p string, acc *observation.Accepted, refs *refresolve.Doc, scope string) (coverage string, value json.RawMessage, has bool, err *Error) {
 	relay, f, ok := mapping(correspondence, p)
 	var raw json.RawMessage
+	if f.Operation == objreqmap.OperationUnprovable {
+		// the correspondence states that this field cannot be formed from the provider's answer: it is "unknown" in every answer
+		return string(observation.Unknown), nil, false, nil
+	}
 	if f.Read == objreqmap.ReadEffectiveConfig {
-		// the relation lives in the effective configuration the module derived, and only there: a member the module did not derive is not
-		// observed, and one that is not an identifier is unknown
+		// the value lives in the effective configuration the module derived, and only there: a member the module did not derive is not
+		// observed, and one that is not what the operation reads is unknown
 		held := false
 		if raw, held = acc.EffectiveConfig[relay[1:]]; !ok || !held {
 			return string(observation.Unobserved), nil, false, nil
 		}
-		return referenceSide(f, raw, refs, scope)
+		if f.Operation == objreqmap.OperationReference {
+			return referenceSide(f, raw, refs, scope)
+		}
+		return pathSide(f, raw, string(observation.Observed))
 	}
 	c, found := acc.Coverage()[relay]
 	if !ok || !found {
@@ -109,8 +120,24 @@ func scalarSide(correspondence *objreqmap.Correspondence, p string, acc *observa
 		return string(c), inverted, true, nil
 	case objreqmap.OperationReference:
 		return referenceSide(f, raw, refs, scope)
+	case objreqmap.OperationNested, objreqmap.OperationScaled:
+		return pathSide(f, raw, string(c))
 	}
 	return string(c), raw, true, nil
+}
+
+// pathSide is the observed side of a nested and a scaled: the scalar the path finds in the observed object (the effective configuration's
+// member or the state's attribute), in the declared unit for a scaled. What is not found, or is not a number that converts to an exact
+// integer, is "unknown": never a default, never a rounded number.
+func pathSide(f objreqmap.FieldMapping, raw json.RawMessage, coverage string) (string, json.RawMessage, bool, *Error) {
+	inner, found := objreqmap.NestedValue(raw, f.Path)
+	if found && f.Operation == objreqmap.OperationScaled {
+		inner, found = objreqmap.ScaledValue(inner, f.FromUnit, f.ToUnit)
+	}
+	if !found {
+		return string(observation.Unknown), nil, false, nil
+	}
+	return coverage, canonical(inner), true, nil
 }
 
 // referenceSide is the observed side of a reference: the semantic reference the resolution holds a held binding of the identifier for,
