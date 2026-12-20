@@ -108,9 +108,21 @@ func TestDemoStep(t *testing.T) {
 		return now.Add(-2 * time.Minute).Format(time.RFC3339), now.Add(60 * time.Minute).Format(time.RFC3339)
 	}
 	switch step {
+	case "set":
+		// the workflow input of the release (or the file CIC_DEMO_REQUEST names), posted as it is: the relay's own binding, observation, evaluation
+		// and recording decide
+		name := os.Getenv("CIC_DEMO_REQUEST")
+		if name == "" {
+			name = filepath.Join(dir, "request.json")
+		}
+		body, err := os.ReadFile(name)
+		require.NoError(t, err)
+		var doc json.RawMessage = body
+		code, out := c.post("/set", doc)
+		emit(code, out)
 	case "adopt-vcn", "adopt-vcn-expired-approval", "adopt-vcn-expired-in-window", "adopt-vcn-writer-signs", "adopt-vcn-forged-approver":
-		code, obs := c.post("/v1/controlled-write/adopt-observe", map[string]any{"kind": "vcn", "module_id": "oracle-cloud@0.1.0", "scope_id": vcnCompartment,
-			"logical_target": vcnName, "resource_id": vcnID})
+		code, obs := c.post("/v1/controlled-write/adopt-observe", map[string]any{"kind": "vcn", "module_id": "oracle-cloud@0.1.0", "scope_id": objectOf(rel, "vcn_scope_id", vcnCompartment),
+			"logical_target": vcnName, "resource_id": objectOf(rel, "vcn_resource_id", vcnID)})
 		if code != 200 {
 			emit(code, obs)
 			return
@@ -124,8 +136,8 @@ func TestDemoStep(t *testing.T) {
 			// a Decision whose window is past and an Approval inside it that has expired as well: only the Approval's own expiry can refuse it
 			nb, na = now.Add(-90*time.Minute).Format(time.RFC3339), now.Add(-5*time.Minute).Format(time.RFC3339)
 		}
-		decRaw, err := json.Marshal(map[string]any{"kind": approval.KindAdoptDecision, "operation": "create_vcn", "binding_digest": cwBind, "scope_id": vcnCompartment,
-			"logical_target": vcnName, "resource_id": vcnID, "evidence_digest": "sha256:" + hex.EncodeToString(sum[:]), "not_before": nb, "not_after": na, "bundle_version": 1})
+		decRaw, err := json.Marshal(map[string]any{"kind": approval.KindAdoptDecision, "operation": "create_vcn", "binding_digest": objectOf(rel, "vcn_binding_digest", cwBind), "scope_id": objectOf(rel, "vcn_scope_id", vcnCompartment),
+			"logical_target": vcnName, "resource_id": objectOf(rel, "vcn_resource_id", vcnID), "evidence_digest": "sha256:" + hex.EncodeToString(sum[:]), "not_before": nb, "not_after": na, "bundle_version": 1})
 		require.NoError(t, err)
 		dec, err := approval.ParseAdopt(decRaw)
 		require.NoError(t, err)
@@ -154,4 +166,12 @@ func TestDemoStep(t *testing.T) {
 	default:
 		t.Fatalf("unknown step %q", step)
 	}
+}
+
+// objectOf is one identifier of the object the release names, or the fallback of the tested flow when the release names none.
+func objectOf(rel map[string]string, key, fallback string) string {
+	if v := rel[key]; v != "" {
+		return v
+	}
+	return fallback
 }

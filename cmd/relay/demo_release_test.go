@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/require"
@@ -34,6 +33,9 @@ const (
 	demoReleaseOutEnv = "CIC_DEMO_RELEASE_OUT"
 	// demoTemplateEnv is the directory TestExportDemoConfiguration wrote (config/, env.template, export-manifest.json).
 	demoTemplateEnv = "CIC_DEMO_TEMPLATE_DIR"
+	// demoEngineEnv is the evaluator binary of the semantic chain; with it the release also carries the bind and reference modules, the
+	// evaluator policy, the workflow and the material of the independent verifier. CIC_M1_VECTORS names the signed material of the object.
+	demoEngineEnv = "CIC_DEMO_ENGINE_BIN"
 	// demoMountEnv is the directory the relay container sees the configuration under (the value of the @CONFIG@ placeholder).
 	demoMountEnv = "CIC_DEMO_MOUNT"
 )
@@ -141,21 +143,14 @@ func TestDemoWriteRelease(t *testing.T) {
 		} `json:"operations"`
 	}
 	require.NoError(t, json.Unmarshal(oracleProfile, &p))
-	doc := map[string]any{"apiVersion": "relay.cic.com/v1", "kind": "Module", "type": "wasm",
-		"metadata":   map[string]any{"name": "oracle-cloud", "version": "0.1.0", "buildHash": hexSHA(wasm)},
-		"wasmDigest": hexSHA(wasm), "wasmSize": len(wasm), "abi": project["abi"], "capability_manifest": project["capability_manifest"]}
-	manifest, err := yaml.Marshal(doc)
-	require.NoError(t, err)
-	base := "oracle-cloud"
-	fsys := fstest.MapFS{base + ".yaml": {Data: manifest}, base + ".wasm": {Data: wasm}}
-	addEnvelope(t, fsys, base+".yaml", signer, nil)
-	profileSig := ed25519.Sign(profileKey, cabinet.ProfileSignedBytes(oracleProfile, sha256Ref(profileSPKI), algEd25519))
-	fsys[base+profileSuffix] = &fstest.MapFile{Data: oracleProfile}
-	fsys[base+profileSigSuffix] = &fstest.MapFile{Data: []byte(base64.StdEncoding.EncodeToString(profileSig) + "\n")}
-	fsys[base+profileSPKISuffix] = &fstest.MapFile{Data: profileSPKI}
-	for file, f := range fsys {
-		write("components/"+file, f.Data)
+	mods := &m1Modules{t: t, write: write, signer: signer, profileKey: profileKey, profileSPKI: profileSPKI}
+	engine := os.Getenv(demoEngineEnv)
+	var sem *demoSemantic
+	if engine != "" {
+		sem = demoSemanticRelease(t, mods, write, read, engine, host, region[1])
 	}
+	oracleABI := map[string]any{"abi": project["abi"], "capability_manifest": project["capability_manifest"]}
+	mods.install("oracle-cloud", "oracle-cloud", "0.1.0", wasm, oracleABI, oracleProfile, p.ProfileID)
 
 	// --- the operator's inputs of the existing admission ---
 	schemas := []map[string]any{}
@@ -171,18 +166,26 @@ func TestDemoWriteRelease(t *testing.T) {
 			schemas = append(schemas, map[string]any{"id": r.ID, "digest": r.Digest, "body_file": file})
 		}
 	}
+	if sem != nil {
+		schemas = append(schemas, sem.schemas...)
+	}
 	writeJSON("operator/operator.json", map[string]any{"kind": "AbiOperatorConfig", "version": 1,
 		"limits": map[string]int{"max_request_bytes": 1048576, "max_response_bytes": 1048576, "timeout_ms": 60000}, "schemas": schemas})
 	realization := writeJSON("operator/realization.json", map[string]any{"kind": "CICRealizationContext", "version": 1, "context_id": "oci-demo", "provider": "oci",
-		"region": region[1], "host": host, "base_path": "/20160918", "scope_id": vcnCompartment})
+		"region": region[1], "host": host, "base_path": "/20160918", "scope_id": demoScope(sem)})
+	accepted := []string(nil)
+	if sem != nil {
+		accepted = []string{sem.policyDigest}
+	}
 	bundle := writeJSON("runtime/bundle.json", map[string]any{"kind": "CICTrustBundle", "bundle_version": 1, "issued_at": time.Now().UTC().Format(time.RFC3339),
+		"accepted_evaluator_policies": accepted,
 		"authorities": []any{
 			map[string]any{"key_id": signer.keyID, "roles": []string{"module:sign"}},
 			map[string]any{"key_id": sha256Ref(profileSPKI), "roles": []string{"profile:sign"}},
 			map[string]any{"key_id": approverID, "roles": []string{"change:approve"}},
 			map[string]any{"key_id": writerID, "roles": []string{"change:write"}},
 		},
-		"accepted_profiles": wirePins([]trustbundle.Profile{{ID: p.ProfileID, Digest: cabinet.ProfileDigest(oracleProfile)}})})
+		"accepted_profiles": wirePins(mods.pins)})
 	pin := trustbundle.Digest(bundle)
 
 	// --- the configuration the tested flow runs on, with the run's own values in the placeholders ---
@@ -191,7 +194,11 @@ func TestDemoWriteRelease(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(tmpl, "config"))
 	require.NoError(t, err)
 	for _, e := range entries {
-		write("config/"+e.Name(), []byte(fill.Replace(string(read(filepath.Join(tmpl, "config", e.Name()))))))
+		body := fill.Replace(string(read(filepath.Join(tmpl, "config", e.Name()))))
+		if sem != nil {
+			body = sem.adjust(t, e.Name(), body)
+		}
+		write("config/"+e.Name(), []byte(body))
 	}
 	envLines := fill.Replace(string(read(filepath.Join(tmpl, "env.template"))))
 	envLines += strings.Join([]string{
@@ -200,8 +207,14 @@ func TestDemoWriteRelease(t *testing.T) {
 		"CIC_ABI_ALLOWED_EFFECTS=local,external-read,external-write", "CIC_REALIZATION_CONTEXT=/operator/realization.json",
 		"CIC_REALIZATION_CONTEXT_PIN=" + boundrecord.Digest(realization), "CIC_OCI_SIGN_MOUNT=transit", "CIC_OCI_SIGN_KEY=oci-controlled-write", ""}, "\n")
 	envLines = strings.ReplaceAll(envLines, "CIC_TRUST_BUNDLE_PIN_UNUSED=\n", "")
+	if sem != nil {
+		envLines = sem.environment(envLines)
+	}
 	write("relay.env", []byte(envLines))
+	if sem != nil {
+		sem.finish(t, write, realization)
+	}
 	writeJSON("release.json", map[string]string{"trust_bundle_pin": pin, "module_signer_key_id": signer.keyID, "profile_signer_key_id": sha256Ref(profileSPKI),
-		"approver_key_id": approverID, "writer_key_id": writerID, "wasm_sha256": "sha256:" + hexSHA(wasm), "manifest_sha256": sha256Ref(manifest),
-		"profile_digest": cabinet.ProfileDigest(oracleProfile), "realization_pin": boundrecord.Digest(realization), "provider_host": host})
+		"approver_key_id": approverID, "writer_key_id": writerID, "wasm_sha256": "sha256:" + hexSHA(wasm), "manifest_sha256": sha256Ref(read(filepath.Join(out, "components", "oracle-cloud.yaml"))),
+		"profile_digest": cabinet.ProfileDigest(oracleProfile), "engine_sha256": demoEngineSHA(sem), "vcn_resource_id": demoField(sem, "resource"), "vcn_scope_id": demoField(sem, "scope"), "vcn_binding_digest": demoField(sem, "binding"), "realization_pin": boundrecord.Digest(realization), "provider_host": host})
 }

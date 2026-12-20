@@ -136,7 +136,6 @@ func TestM1WriteSyntheticRelease(t *testing.T) {
 	}
 
 	// --- operator schemas: the module's own profile schemas, and one open object schema for the two local modules ---
-	var pins []trustbundle.Profile
 	schemas := []map[string]any{}
 	seen := map[string]bool{}
 	anyObject := []byte(`{"$schema":"http://json-schema.org/draft-07/schema#","type":"object"}`)
@@ -145,43 +144,8 @@ func TestM1WriteSyntheticRelease(t *testing.T) {
 	schemas = append(schemas, map[string]any{"id": m1AnyObject, "digest": boundrecord.Digest(anyObject), "body_file": "any-object.json"})
 
 	// --- modules ---
-	install := func(base, name, version string, wasm []byte, extra map[string]any, profile []byte, profileID string) (envDigest, profileDigest string) {
-		profileDigest = cabinet.ProfileDigest(profile)
-		doc := map[string]any{"apiVersion": "relay.cic.com/v1", "kind": "Module", "type": "wasm",
-			"metadata":   map[string]any{"name": name, "version": version, "buildHash": hexSHA(wasm)},
-			"wasmDigest": hexSHA(wasm), "wasmSize": len(wasm)}
-		for k, v := range extra {
-			doc[k] = v
-		}
-		manifest, err := yaml.Marshal(doc)
-		require.NoError(t, err)
-		fsys := fstest.MapFS{base + ".yaml": {Data: manifest}, base + ".wasm": {Data: wasm}}
-		envDigest = addEnvelope(t, fsys, base+".yaml", signer, nil)
-		sig := ed25519.Sign(profileKey, cabinet.ProfileSignedBytes(profile, sha256Ref(profileSPKI), algEd25519))
-		fsys[base+profileSuffix] = &fstest.MapFile{Data: profile}
-		fsys[base+profileSigSuffix] = &fstest.MapFile{Data: []byte(base64.StdEncoding.EncodeToString(sig) + "\n")}
-		fsys[base+profileSPKISuffix] = &fstest.MapFile{Data: profileSPKI}
-		for file, f := range fsys {
-			write("components/"+file, f.Data)
-		}
-		pins = append(pins, trustbundle.Profile{ID: profileID, Digest: profileDigest})
-		return envDigest, profileDigest
-	}
-	localProfile := func(id, op, boundary string) []byte {
-		b, err := json.Marshal(map[string]any{"kind": "AbiProfile", "profile_version": 1, "profile_id": id,
-			"required_host_capabilities": []any{}, "lifecycle": map[string]any{"initialize": cabinet.LifecycleWASIReactor},
-			"limits":     map[string]any{"max_request_bytes": 1048576, "max_response_bytes": 262144, "timeout_ms": 30000},
-			"operations": []any{map[string]any{"name": op, "host_boundary": boundary, "effect": "local", "request_schema": anyRef, "response_schema": anyRef}}})
-		require.NoError(t, err)
-		return b
-	}
-	localABI := func(id string, profile []byte, op string, extra map[string]any) map[string]any {
-		abi := map[string]any{"profile": map[string]any{"id": id, "digest": cabinet.ProfileDigest(profile)}, "operations": []any{op}}
-		for k, v := range extra {
-			abi[k] = v
-		}
-		return map[string]any{"abi": abi}
-	}
+	mods := &m1Modules{t: t, write: write, signer: signer, profileKey: profileKey, profileSPKI: profileSPKI, anyRef: anyRef}
+	install, localProfile, localABI := mods.install, mods.localProfile, mods.localABI
 
 	ref := localProfile("cic:m1-reference@0.1.0", "accept", "none")
 	install("reference", "cic.reference", "1.0.0", buildReferenceModule(t), localABI("cic:m1-reference@0.1.0", ref, "accept", nil), ref, "cic:m1-reference@0.1.0")
@@ -243,7 +207,7 @@ func TestM1WriteSyntheticRelease(t *testing.T) {
 			map[string]any{"key_id": signer.keyID, "roles": []string{"module:sign"}},
 			map[string]any{"key_id": sha256Ref(profileSPKI), "roles": []string{"profile:sign"}},
 		},
-		"accepted_profiles": wirePins(pins), "accepted_evaluator_policies": []string{evalpolicy.Digest(evalPolicy)}})
+		"accepted_profiles": wirePins(mods.pins), "accepted_evaluator_policies": []string{evalpolicy.Digest(evalPolicy)}})
 
 	// --- the workflow and its input ---
 	semver := strings.NewReplacer("cic.reference@1.0.", "cic.reference@1.0.0.", "e2e.bind@1.0.", "e2e.bind@1.0.0.")
@@ -289,4 +253,63 @@ func wirePins(pins []trustbundle.Profile) []map[string]string {
 		out = append(out, map[string]string{"id": p.ID, "digest": p.Digest})
 	}
 	return out
+}
+
+// m1Modules installs modules in the form the relay's component loader reads them: the manifest with its envelope signed by the module
+// signer, the wasm, and the ABI profile with its signature by the profile signer. The M1 release and the demonstration's release use it
+// alike, so that a module is admitted by one mechanism.
+type m1Modules struct {
+	t           *testing.T
+	write       func(name string, b []byte)
+	signer      *envelopeSigner
+	profileKey  ed25519.PrivateKey
+	profileSPKI []byte
+	// anyRef is the open object schema of the local modules.
+	anyRef map[string]any
+	// pins collects the accepted profile of every installed module, in the order of installation.
+	pins []trustbundle.Profile
+}
+
+// install writes one module under components/ and records its profile pin; it answers the envelope digest and the profile digest.
+func (m *m1Modules) install(base, name, version string, wasm []byte, extra map[string]any, profile []byte, profileID string) (envDigest, profileDigest string) {
+	t := m.t
+	profileDigest = cabinet.ProfileDigest(profile)
+	doc := map[string]any{"apiVersion": "relay.cic.com/v1", "kind": "Module", "type": "wasm",
+		"metadata":   map[string]any{"name": name, "version": version, "buildHash": hexSHA(wasm)},
+		"wasmDigest": hexSHA(wasm), "wasmSize": len(wasm)}
+	for k, v := range extra {
+		doc[k] = v
+	}
+	manifest, err := yaml.Marshal(doc)
+	require.NoError(t, err)
+	fsys := fstest.MapFS{base + ".yaml": {Data: manifest}, base + ".wasm": {Data: wasm}}
+	envDigest = addEnvelope(t, fsys, base+".yaml", m.signer, nil)
+	sig := ed25519.Sign(m.profileKey, cabinet.ProfileSignedBytes(profile, sha256Ref(m.profileSPKI), algEd25519))
+	fsys[base+profileSuffix] = &fstest.MapFile{Data: profile}
+	fsys[base+profileSigSuffix] = &fstest.MapFile{Data: []byte(base64.StdEncoding.EncodeToString(sig) + "\n")}
+	fsys[base+profileSPKISuffix] = &fstest.MapFile{Data: m.profileSPKI}
+	for file, f := range fsys {
+		m.write("components/"+file, f.Data)
+	}
+	m.pins = append(m.pins, trustbundle.Profile{ID: profileID, Digest: profileDigest})
+	return envDigest, profileDigest
+}
+
+// localProfile is the ABI profile of a local module with one operation over the open object schema.
+func (m *m1Modules) localProfile(id, op, boundary string) []byte {
+	b, err := json.Marshal(map[string]any{"kind": "AbiProfile", "profile_version": 1, "profile_id": id,
+		"required_host_capabilities": []any{}, "lifecycle": map[string]any{"initialize": cabinet.LifecycleWASIReactor},
+		"limits":     map[string]any{"max_request_bytes": 1048576, "max_response_bytes": 262144, "timeout_ms": 30000},
+		"operations": []any{map[string]any{"name": op, "host_boundary": boundary, "effect": "local", "request_schema": m.anyRef, "response_schema": m.anyRef}}})
+	require.NoError(m.t, err)
+	return b
+}
+
+// localABI is the abi member of a local module's manifest.
+func (m *m1Modules) localABI(id string, profile []byte, op string, extra map[string]any) map[string]any {
+	abi := map[string]any{"profile": map[string]any{"id": id, "digest": cabinet.ProfileDigest(profile)}, "operations": []any{op}}
+	for k, v := range extra {
+		abi[k] = v
+	}
+	return map[string]any{"abi": abi}
 }
