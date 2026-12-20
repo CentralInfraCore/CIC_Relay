@@ -34,8 +34,8 @@ func newChain(t *testing.T) *beside {
 	k := newWithInstance(t)
 	e := k.engineFlow
 	file := func(n string) string { return filepath.Join(e.dir, n) }
-	e.write("subnet-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "vcn", "parent_kind": "vcn"}}}))
-	e.write("instance-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "subnet", "parent_kind": subnetKind}}}))
+	e.write("subnet-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "vcn", "parent_kind": "vcn", "listing_field": "vcnId"}}}))
+	e.write("instance-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "subnet", "parent_kind": subnetKind, "listing_field": "subnetId"}}}))
 	raw, err := os.ReadFile(os.Getenv(controlledWriteKindsEnv))
 	require.NoError(t, err)
 	var doc struct {
@@ -54,13 +54,14 @@ func newChain(t *testing.T) *beside {
 		}
 	}
 	e.write("kinds.json", synthetic.Bytes(t, doc))
-	for name, parent := range map[string][2]string{"subnet-package-policy.json": {"vcn", "create_vcn"}, "instance-package-policy.json": {"subnet", "create_subnet"}} {
+	for name, parent := range map[string][3]string{"subnet-package-policy.json": {"vcn", "create_vcn", "vcnId"}, "instance-package-policy.json": {"subnet", "create_subnet", "subnetId"}} {
 		raw, err := os.ReadFile(file(name))
 		require.NoError(t, err)
 		var pol map[string]any
 		require.NoError(t, json.Unmarshal(raw, &pol))
 		ct := pol["create_target"].(map[string]any)
 		ct["references"] = map[string]string{parent[0]: parent[1]}
+		ct["parent_fields"] = map[string]string{parent[0]: parent[2]}
 		e.write(name, synthetic.Bytes(t, pol))
 	}
 	e.restart(t)
@@ -411,4 +412,185 @@ func TestAReferenceThatIsNotPinnedOrIsConditionalIsRefusedWithItsOwnCause(t *tes
 		ch["cidr"] = map[string]any{"to": controlledwrite.RefPrefix + vcnCompartment + ":" + vcnName}
 	})
 	assert.Equal(t, "REFERENCE_NOT_PINNED", c, "a reference at a member the operator did not pin")
+}
+
+// existingListing is a provider listing of one existing object that was not made by the relay: it shows no marker, and shows its parent at a member.
+func existingListing(id, name, state, parentMember, parentID string) string {
+	if parentMember == "" {
+		return `[{"id":"` + id + `","displayName":"` + name + `","lifecycleState":"` + state + `"}]`
+	}
+	return `[{"id":"` + id + `","displayName":"` + name + `","lifecycleState":"` + state + `","` + parentMember + `":"` + parentID + `"}]`
+}
+
+// adoptionOf has the host read the object under its name and adopts it: the evidence is the host's own read. It answers the status of the
+// adoption, the body of the answer, the Approval digest and the package.
+func (k *beside) adoptionOf(kind, name, id, listing string) (int, map[string]any, string) {
+	t := k.t
+	k.d.list = listing
+	code, obs := k.postKind("/v1/controlled-write/adopt-observe", kind, map[string]any{"module_id": k.o.mod.ID(), "scope_id": vcnCompartment, "logical_target": name, "resource_id": id})
+	require.Equal(t, 200, code, "%v", obs)
+	b64 := obs["evidence_base64"].(string)
+	ev, err := base64.StdEncoding.DecodeString(b64)
+	require.NoError(t, err)
+	var body map[string]any
+	var ad string
+	switch kind {
+	case "vcn":
+		body, ad = k.adoptBody(t, id, ev, b64, "", nil)
+	case subnetKind:
+		body, ad = k.subnetAdoptBody(id, ev, b64, name)
+	default:
+		body, ad = k.instanceAdoptBody(id, ev, b64, name)
+	}
+	body["kind"] = kind
+	code, out := k.post("/v1/controlled-write/adopt", body)
+	return code, out, ad
+}
+
+// adoptedChain adopts the three objects that were made outside the relay.
+func (k *beside) adoptedChain() (vcnAd, subAd, instAd string) {
+	t := k.t
+	code, out, vcnAd := k.adoptionOf("vcn", vcnName, vcnID, existingListing(vcnID, vcnName, "AVAILABLE", "", ""))
+	require.Equal(t, 200, code, "%v", out)
+	code, out, subAd = k.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
+	require.Equal(t, 200, code, "%v", out)
+	code, out, instAd = k.adoptionOf(instanceKind, instanceName, instanceID, existingListing(instanceID, instanceName, "RUNNING", "subnetId", subnetID))
+	require.Equal(t, 200, code, "%v", out)
+	return
+}
+
+// The acceptance of the objects that already existed: three objects made outside the relay are adopted, each shown by the host's own list read
+// to be in its parent; the parents cannot be deleted while an adopted dependent stands, whichever order is tried; the delete in the right order
+// releases each; and the same chain is then created from the signed intents, with other identifiers. Every package verifies offline.
+func TestThreeObjectsMadeOutsideAreAdoptedWithTheirRelationAndEndedInOrder(t *testing.T) {
+	k := newChain(t)
+	vcnAd, subAd, instAd := k.adoptedChain()
+
+	// the relation is on the ledger: a parent is held by an adopted dependent exactly as by a created one
+	sent := len(k.d.seen)
+	vd := k.deleteDocuments(t, vcnAd, func(m map[string]any) { m["binding_origin"] = approval.OriginAdopted })
+	code, out := k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	assert.NotEqual(t, 200, code, "%v", out)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out))
+	sd := k.subnetDeleteDocs(approval.OriginAdopted, subAd, subnetName)
+	code, out = k.deleteSubnet(sd)
+	assert.NotEqual(t, 200, code, "%v", out)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out))
+	assert.Len(t, k.d.seen, sent, "no refused delete reached the provider")
+	k.restart(t)
+	code, out = k.deleteSubnet(sd)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out), "the relation survives a restart: %d %v", code, out)
+
+	// the right order; an accepted delete that is not closed still holds the parent
+	k.d.writeStatus = 204
+	id := k.instanceDeleteDocs(approval.OriginAdopted, instAd, instanceName)
+	code, out = k.deleteInstance(id)
+	require.Equal(t, 200, code, "%v", out)
+	k.d.writeStatus = 202
+	code, out = k.deleteSubnet(sd)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out), "the instance is not gone yet: %d %v", code, out)
+	ip := k.closeInstance(id)
+	res, _ := m5evidence.VerifyFacts(m5evidence.KindDelete, os.DirFS(ip["path"].(string)), *instancePolicy())
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	code, out = k.deleteSubnet(sd)
+	require.Equal(t, 200, code, "%v", out)
+	code, out = k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out), "the subnet is not gone yet: %d %v", code, out)
+	k.closeSubnet(sd)
+	code, out = k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	require.Equal(t, 200, code, "%v", out)
+	k.closeVCN(vd)
+
+	// the chain is made again from the signed intents, the provider's new identifiers; the adopted names are free
+	k.d.writeStatus = 0
+	k.chainVCN(vcnID2)
+	subAd2, subPkg2 := k.chainSubnet(subnetID2)
+	_, instPkg2 := k.chainInstance(instanceID2)
+	_ = subAd2
+	for pkg, pol := range map[string]*m5evidence.Policy{subPkg2: subnetPolicy(), instPkg2: instancePolicy()} {
+		r, _ := m5evidence.VerifyFacts(m5evidence.KindCreate, os.DirFS(pkg), *pol)
+		require.True(t, r.Accepted, "%s: %s (after %v)", r.Code, r.Detail, r.Checks)
+	}
+}
+
+// The adoption packages carry the relation and verify offline; what the ledger recorded must be what the read shows, and a policy that does not
+// pin where the parent is shown cannot verify an adoption into a kind with references.
+func TestTheAdoptionPackagesVerifyOfflineAndTheVerifierRefusesWhatTheLedgerDoesNotBack(t *testing.T) {
+	k := newChain(t)
+	k.d.list = existingListing(vcnID, vcnName, "AVAILABLE", "", "")
+	code, out, _ := k.adoptionOf("vcn", vcnName, vcnID, k.d.list)
+	require.Equal(t, 200, code, "%v", out)
+	code, out, _ = k.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
+	require.Equal(t, 200, code, "%v", out)
+	pkg := out["package"].(map[string]any)["path"].(string)
+	good := subnetPolicy()
+	res, _ := m5evidence.VerifyFacts(m5evidence.KindAdoption, os.DirFS(pkg), *good)
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	for name, mut := range map[string]func(c *m5evidence.CreatePins){
+		"the parent member is not pinned":    func(c *m5evidence.CreatePins) { c.ParentFields = nil },
+		"another member shows the parent":    func(c *m5evidence.CreatePins) { c.ParentFields = map[string]string{"vcn": "displayName"} },
+		"a member the read does not have":    func(c *m5evidence.CreatePins) { c.ParentFields = map[string]string{"vcn": "nothing"} },
+		"another parent kind":                func(c *m5evidence.CreatePins) { c.References = map[string]string{"vcn": "create_instance"} },
+		"no references: the ledger has some": func(c *m5evidence.CreatePins) { c.References, c.ParentFields = nil, nil },
+	} {
+		pol := *good
+		cp := *good.Create
+		mut(&cp)
+		pol.Create = &cp
+		r, _ := m5evidence.VerifyFacts(m5evidence.KindAdoption, os.DirFS(pkg), pol)
+		assert.False(t, r.Accepted, "%s must not verify", name)
+	}
+}
+
+// An adoption into a kind with references is refused unless the host's own read shows the parent, and the parent is held, in the ledger, by a
+// create or an adoption of the parent's kind and settled: a name, a caller's claim or a parent of another kind is no relation.
+func TestAnAdoptionWhoseParentIsNotShownOrNotHeldIsRefused(t *testing.T) {
+	k := newChain(t)
+	code, out, _ := k.adoptionOf("vcn", vcnName, vcnID, existingListing(vcnID, vcnName, "AVAILABLE", "", ""))
+	require.Equal(t, 200, code, "%v", out)
+	writes := func() (n int) {
+		for _, r := range k.d.seen {
+			if r.Method != "GET" {
+				n++
+			}
+		}
+		return n
+	}
+	sent := writes()
+	refused := func(what string, kind, name, id, listing, want string) {
+		t.Helper()
+		code, out, _ := k.adoptionOf(kind, name, id, listing)
+		assert.NotEqual(t, 200, code, "%s: %v", what, out)
+		assert.Equal(t, want, errCodeOf(out), what)
+		assert.Equal(t, sent, writes(), what)
+	}
+	refused("no parent shown", subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "", ""), "ADOPT_NOT_SHOWN")
+	refused("a parent the ledger does not hold", subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", "ocid1.vcn.oc1.eu-frankfurt-1.nobody"), "REFERENCE_NOT_BOUND")
+	refused("a parent of another kind", instanceKind, instanceName, instanceID, existingListing(instanceID, instanceName, "RUNNING", "subnetId", vcnID), "REFERENCE_NOT_BOUND")
+	// the same object shown correctly is adopted: nothing was consumed by the refusals
+	code, out, _ = k.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
+	require.Equal(t, 200, code, "%v", out)
+}
+
+// An adopted parent holds a created child, and a created parent holds an adopted child.
+func TestAnAdoptedParentHoldsACreatedChildAndACreatedParentAnAdoptedOne(t *testing.T) {
+	k := newChain(t)
+	vcnAd, _, _ := func() (string, string, string) {
+		code, out, ad := k.adoptionOf("vcn", vcnName, vcnID, existingListing(vcnID, vcnName, "AVAILABLE", "", ""))
+		require.Equal(t, 200, code, "%v", out)
+		return ad, "", ""
+	}()
+	_, _ = k.chainSubnet(subnetID) // the child is created under the adopted parent
+	vd := k.deleteDocuments(t, vcnAd, func(m map[string]any) { m["binding_origin"] = approval.OriginAdopted })
+	code, out := k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out), "%d %v", code, out)
+
+	k2 := newChain(t)
+	k2.chainVCN(vcnID)
+	code, out, _ = k2.adoptionOf(subnetKind, subnetName, subnetID, existingListing(subnetID, subnetName, "AVAILABLE", "vcnId", vcnID))
+	require.Equal(t, 200, code, "%v", out)
+	k2.d.writeStatus = 202
+	vd2 := k2.deleteDocuments(t, k2.approval, nil)
+	code, out = k2.deleteVCN(vd2, k2.deleteInput(t, vcnEtagBefore))
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out), "%d %v", code, out)
 }
