@@ -162,6 +162,8 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 	if admittedRealization != nil {
 		realizationForReferences = admittedRealization.Digest
 	}
+	held := filepath.Join(dir, ledgerFileName)
+	heldLedger.Store(&held)
 	if err := installReferenceSource(dir, realizationForReferences); err != nil {
 		_ = led.Close()
 		return err

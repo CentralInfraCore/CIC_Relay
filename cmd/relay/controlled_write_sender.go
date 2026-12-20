@@ -78,6 +78,7 @@ func buildControlledWriteSender() (controlledwrite.Sender, error) {
 	}
 	rc := admittedRealization.Context
 	eng, err := hostsign.NewEngine(hostsign.Config{
+		Held:     heldByLedger,
 		Policy:   cfg.policy,
 		Profiles: []hostsign.Profile{ociprofile.New()},
 		Keys: func(got string) (hostsign.Key, bool) {

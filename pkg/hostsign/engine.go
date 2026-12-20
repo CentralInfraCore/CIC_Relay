@@ -31,7 +31,9 @@ type Marker struct {
 // Config is everything one Engine needs. The guest supplies none of it.
 type Config struct {
 	// Marker, when set, writes a sealed record of the host's own into the list immediately before the record of every allowed GET.
-	Marker   *Marker
+	Marker *Marker
+	// Held says whether the operator's ledger holds an identifier as a bound object; the policy's HeldBindings apply only to such identifiers.
+	Held     func(resourceID string) bool
 	Policy   Policy
 	Profiles []Profile
 	// Keys resolves a guest-named key_ref to an authorised key of THIS module; false means
@@ -428,7 +430,7 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	}
 	// 2. policy: operation, host, method, resource, binding digest, path (SS-03). Before any signing.
 	ti := TargetIntent{Operation: w.Intent.Operation, ResourceID: w.Intent.ResourceID, BindingDigest: w.Intent.BindingDigest}
-	if code := e.cfg.Policy.ValidateTargetIn(e.scope(), ti, method, rq.Host, rq.Path, rq.Query); code != "" {
+	if code := e.cfg.Policy.withHeld(ti.ResourceID, e.cfg.Held).ValidateTargetIn(e.scope(), ti, method, rq.Host, rq.Path, rq.Query); code != "" {
 		return deny(code, "")
 	}
 	// 2a. the write link: under a policy that records it a write names its Approval and Decision and a read names none; under

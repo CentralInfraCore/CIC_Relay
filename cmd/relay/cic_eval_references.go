@@ -197,3 +197,29 @@ func makeReferencesFn(host *evalhost.Host) func(context.Context, api.Module, uin
 		return gitWriteJSON(mod, outPtr, outLen, host.References(ctx, scope))
 	}
 }
+
+// heldLedger is the path of the controlled write's ledger, set once it is open.
+var heldLedger atomic.Pointer[string]
+
+// heldByLedger says whether the controlled write's ledger holds the identifier as a bound object (created and bound, or adopted) that was
+// not ended. It reads the ledger itself, never a record a caller made.
+func heldByLedger(id string) bool {
+	path := heldLedger.Load()
+	if path == nil {
+		return false
+	}
+	raw, err := ledgerReferences{path: *path}.whole()
+	if err != nil {
+		return false
+	}
+	bs, _, err := m5evidence.LedgerBindings(raw, 0)
+	if err != nil {
+		return false
+	}
+	for _, b := range bs {
+		if b.Object == "obj|"+id && b.State == m5evidence.BindingHeld {
+			return true
+		}
+	}
+	return false
+}

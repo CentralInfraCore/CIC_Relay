@@ -84,7 +84,11 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	require.NoError(t, json.Unmarshal([]byte(body), &pol))
 	pol.Bindings[d.resource], pol.Bindings["prod-vcn"] = d.binding, d.binding
 	delete(pol.Bindings, vcnID)
-	pol.Operations["observe"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true}
+	// the host's read of an object by its identifier, for the three kinds; and, for the objects the controlled write's ledger holds, the
+	// binding of their kind (the identifiers a create made cannot be written into the policy beforehand)
+	pol.Operations["observe"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true, IDPrefix: "ocid1.vcn.",
+		AlsoPaths: []hostsign.AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}, {PathTemplate: "/20160918/instances/{resource_id}", IDPrefix: "ocid1.instance."}}}
+	pol.HeldBindings = map[string]string{"ocid1.vcn.": d.binding, "ocid1.subnet.": cwBind, "ocid1.instance.": cwBind}
 	pol.RecordResponseHeaders = append(pol.RecordResponseHeaders, "etag") // the revision of a read is recorded with the read
 	out, err := json.Marshal(pol)
 	require.NoError(t, err)

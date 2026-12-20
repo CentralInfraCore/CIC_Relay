@@ -100,10 +100,15 @@ type OperationPolicy struct {
 // Policy is the operator-owned deployment policy the host validates every request against.
 // It is NOT guest-supplied and not part of the module artifact.
 type Policy struct {
-	Hosts                   []string                   `json:"hosts"`
-	Operations              map[string]OperationPolicy `json:"operations"`
-	Bindings                map[string]string          `json:"bindings"` // resource_id -> binding digest
-	ResponseHeaderAllowlist []string                   `json:"response_header_allowlist"`
+	Hosts      []string                   `json:"hosts"`
+	Operations map[string]OperationPolicy `json:"operations"`
+	Bindings   map[string]string          `json:"bindings"` // resource_id -> binding digest
+	// HeldBindings are the binding digests of the objects the operator's own ledger holds, by identifier prefix ("ocid1.vcn." -> digest): an
+	// object a create made has an identifier nobody could write into Bindings beforehand. A prefix binds an identifier only while the engine's
+	// Held says the ledger holds that identifier as bound, so the prefix alone allows nothing. Omitted when empty, so the digest of a policy
+	// without it is unchanged.
+	HeldBindings            map[string]string `json:"held_bindings,omitempty"`
+	ResponseHeaderAllowlist []string          `json:"response_header_allowlist"`
 	// ObservationOnly makes the policy an observation profile: no method but GET/HEAD leaves the
 	// host, whatever the operations list allows.
 	ObservationOnly bool `json:"observation_only"`
@@ -277,6 +282,11 @@ func (p Policy) Validate() error {
 			}
 		} else if op.IDPrefix != "" && !strings.HasPrefix(op.IDPrefix, "ocid1.") {
 			return fmt.Errorf("policy: operation %q: id_prefix %q is not an identifier prefix", name, op.IDPrefix)
+		}
+	}
+	for prefix, d := range p.HeldBindings {
+		if !strings.HasPrefix(prefix, "ocid1.") || !strings.HasSuffix(prefix, ".") || !sha256Re.MatchString(d) {
+			return fmt.Errorf("policy: held binding %q is not an identifier prefix (ocid1.<kind>.) with a sha256 digest", prefix)
 		}
 	}
 	for id, d := range p.Bindings {
@@ -465,4 +475,24 @@ func (op OperationPolicy) ExpectedQueryDigest(resourceID, scope string) (string,
 		return "", false
 	}
 	return sha([]byte(CanonicalQuery(q))), true
+}
+
+// withHeld is the policy with the binding of one identifier added, when a prefix of HeldBindings names it and held says the ledger holds it.
+// An identifier the policy binds exactly keeps its own binding.
+func (p Policy) withHeld(id string, held func(string) bool) Policy {
+	if _, exact := p.Bindings[id]; exact || held == nil || len(p.HeldBindings) == 0 || !held(id) {
+		return p
+	}
+	for prefix, d := range p.HeldBindings {
+		if strings.HasPrefix(id, prefix) {
+			bound := make(map[string]string, len(p.Bindings)+1)
+			for k, v := range p.Bindings {
+				bound[k] = v
+			}
+			bound[id] = d
+			p.Bindings = bound
+			return p
+		}
+	}
+	return p
 }
