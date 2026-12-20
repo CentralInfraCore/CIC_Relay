@@ -87,6 +87,7 @@ func TestRunPrintsTheFactsOfAnAcceptedPackageOnly(t *testing.T) {
 	require.NoError(t, dec.Decode(&facts))
 	require.NotEmpty(t, facts.Approval)
 	require.NotEmpty(t, facts.Target)
+	require.Nil(t, facts.Roles, "a create that refers to no parent states no role: null, never an empty list")
 	out.Reset()
 	rc = run([]string{"--kind", "adoption", "--facts", "--package", filepath.Join(fixtures, "create"), "--policy", filepath.Join(fixtures, "policy.json")}, &out, &errb)
 	require.Equal(t, 1, rc)
