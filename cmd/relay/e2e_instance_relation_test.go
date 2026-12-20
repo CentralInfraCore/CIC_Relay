@@ -27,6 +27,10 @@ import (
 
 const instanceOCID = "ocid1.instance.oc1.eu-frankfurt-1.aaaa"
 
+// instanceBootAnswers are the provider's answers to the boot volume reads of the next observation: the attachment list, the volume and the
+// paging header of the list. Empty means the provider has none.
+var instanceBootAnswers struct{ attachments, volume, nextPage string }
+
 // instanceAnswer is the provider's answer to the read of the instance.
 func instanceAnswer(id string) string {
 	return `{"id":"` + id + `","compartmentId":"ocid1.compartment.oc1..aaaa","displayName":"prod-instance","availabilityDomain":"AD-1","shape":"VM.Standard.E4.Flex","lifecycleState":"RUNNING"}`
@@ -35,12 +39,28 @@ func instanceAnswer(id string) string {
 // pathDoer is a provider that answers the instance read and the attachment list each by its path.
 type pathDoer struct {
 	instance, attachments, nextPage string
-	seen                            []string
+	// bootAttachments, boot and bootNextPage are the answers to the boot volume attachment list and to the read of a boot volume (empty: the
+	// provider has none, and answers 404)
+	bootAttachments, boot, bootNextPage string
+	seen                                []string
 }
 
 // Do answers by the path of the request and keeps it.
 func (d *pathDoer) Do(req *http.Request) (*http.Response, error) {
 	d.seen = append(d.seen, req.Method+" "+req.URL.Path+"?"+req.URL.RawQuery)
+	if strings.HasSuffix(req.URL.Path, "/bootVolumeAttachments") && d.bootAttachments != "" {
+		h := http.Header{}
+		if d.bootNextPage != "" {
+			h.Set("opc-next-page", d.bootNextPage)
+		}
+		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(d.bootAttachments))}, nil
+	}
+	if strings.Contains(req.URL.Path, "/bootVolumes/") {
+		if d.boot == "" {
+			return &http.Response{StatusCode: 404, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(d.boot))}, nil
+	}
 	if strings.HasSuffix(req.URL.Path, "/vnicAttachments") {
 		h := http.Header{}
 		if d.nextPage != "" {
@@ -93,7 +113,8 @@ func observeInstanceOracle(t *testing.T, resource string, policyOps map[string]h
 	sendCfg, err := loadSendConfigForTest(policy)
 	require.NoError(t, err)
 	sg := &stubSigner{sig: "RAW-SIGNATURE-b64"}
-	doer := &pathDoer{instance: instanceAnswer(resource), attachments: attachments, nextPage: nextPage}
+	doer := &pathDoer{instance: instanceAnswer(resource), attachments: attachments, nextPage: nextPage,
+		bootAttachments: instanceBootAnswers.attachments, boot: instanceBootAnswers.volume, bootNextPage: instanceBootAnswers.nextPage}
 	admitRealization(t, sendHost, "/20160918")
 	reg := newCICFlowRegistry(func(string) (signer, error) { return sg, nil }, doer)
 	reg.configureSend(sendCfg)
@@ -204,7 +225,8 @@ func TestTheInstanceObservationReportsTheSubnetOfItsPrimaryVNICFromARecordedRead
 			ops = append(ops, r["intent"].(map[string]any)["operation"].(string))
 		}
 	}
-	assert.ElementsMatch(t, []string{"observe", "observe-attachments"}, ops, "both reads are the host's records, each under its own operation")
+	// the module also asks for the boot volume attachments of the instance; this policy has no such read, so the host refused it and recorded the refusal
+	assert.ElementsMatch(t, []string{"observe", "observe-attachments", "observe-boot-attachments"}, ops, "the reads are the host's records, each under its own operation")
 	res := in.verifyWithInstanceProfile(t)
 	assert.Empty(t, res.Problems)
 	assert.Equal(t, o1verify.VerdictVerified, res.EvidenceVerdict, "%v", res.Problems)
