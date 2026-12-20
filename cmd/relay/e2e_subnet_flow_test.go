@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -650,4 +651,122 @@ func TestTheHostsListReadsAreAuthorisedByTheRealModulesProfile(t *testing.T) {
 		_, err = cabinet.AuthorizeOperation(o.svc, o.mod.ID(), op, cabinet.EffectExternalWrite)
 		assert.Error(t, err, "%s is a read, not a write", op)
 	}
+}
+
+// subnetUncertainUpdate makes an update of the subnet the provider answered with status, whose answer the controller lost, restarts the
+// relay, and returns what a resolution names. The subnet is observed under its name; the update is the module's.
+func (k *beside) subnetUncertainUpdate(status int) (ad, dd, target string) {
+	t := k.t
+	k.d.writeStatus = status
+	losingTheAnswers(t)
+	k.restart(t)
+	docs, input := k.subnetUpdate(subnetRenamed)
+	code, body := k.post("/v1/controlled-write/execute", map[string]any{"module_id": k.o.mod.ID(), "decision": json.RawMessage(docs.decision), "approval": json.RawMessage(docs.approval),
+		"scs": json.RawMessage(docs.scs), "observed": json.RawMessage(docs.observed), "module_input": input})
+	require.Equal(t, http.StatusAccepted, code, "%v", body)
+	require.Equal(t, "UNCERTAIN", body["state"])
+	pd, err := approval.ParseDecision(docs.decision)
+	require.NoError(t, err)
+	d, err := pd.Digest()
+	require.NoError(t, err)
+	controlledWriteSenderTap = nil
+	k.restart(t)
+	return body["record"].(map[string]any)["approval_digest"].(string), d, pd.TargetString()
+}
+
+// subnetKept is the evidence document of the record the host kept of the write an Approval authorised.
+func (k *beside) subnetKept(ad string) []byte {
+	code, ev := k.postKind("/v1/controlled-write/request-evidence", subnetKind, map[string]any{"approval_digest": ad})
+	require.Equal(k.t, http.StatusOK, code, "%v", ev)
+	b, err := base64.StdEncoding.DecodeString(ev["write_request_evidence_base64"].(string))
+	require.NoError(k.t, err)
+	return b
+}
+
+// subnetUpdateState asks the host to read the updated subnet after the request.
+func (k *beside) subnetUpdateState(ad string) (int, map[string]any) {
+	return k.postKind("/v1/controlled-write/update-state", subnetKind, map[string]any{"module_id": k.o.mod.ID(), "approval_digest": ad, "scope_id": vcnCompartment, "logical_target": subnetName})
+}
+
+// An update of a subnet the provider accepted, whose answer was lost, is resolved from the kept record (HELD, the package says so); only the
+// host's own read after the request, showing the changed field, and a closing Approval of its own release the object; then the closed
+// package verifies offline under the subnet's policy.
+func TestAnAcceptedSubnetUpdateIsResolvedHeldAndClosedOnTheStateAfterIt(t *testing.T) {
+	k := newBeside(t)
+	ad, dd, target := k.subnetUncertainUpdate(200)
+	assert.Equal(t, string(approvalledger.StateUncertain), k.ledgerState(ad))
+	ev := k.subnetKept(ad)
+	code, out := k.post("/v1/controlled-write/resolve", k.resolveWriteBody(t, ad, dd, target, "EFFECTED", ev, "a"))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	held := out["package"].(map[string]any)
+	require.Equal(t, true, held["written"], "%v", held)
+	res, facts := m5evidence.VerifyFacts(m5evidence.KindWriteResolution, os.DirFS(held["path"].(string)), *subnetPolicy())
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.True(t, facts.Held, "the package of an accepted, unclosed update says HELD")
+	assert.Equal(t, "EFFECTED", facts.Outcome)
+	assert.False(t, m5evidence.Verify(os.DirFS(held["path"].(string)), *writeKinds.byName["vcn"].files.policy).Accepted, "not under the VCN pins")
+
+	// the listing still shows the old name: the state asked for is not shown, and nothing is closed
+	k.d.list = subnetListing(subnetName, "sha256:"+strings.Repeat("c", 64), "AVAILABLE")
+	code, st := k.subnetUpdateState(ad)
+	require.Equal(t, http.StatusOK, code, "%v", st)
+	assert.Equal(t, false, st["shown"], "%v", st)
+	stEv, err := base64.StdEncoding.DecodeString(st["evidence_base64"].(string))
+	require.NoError(t, err)
+	code, out = k.post("/v1/controlled-write/update-close", k.updateCloseBody(t, ad, dd, target, stEv, st["evidence_base64"].(string), nil))
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	assert.Equal(t, string(approvalledger.StateResolved), k.ledgerState(ad), "the object stays held")
+
+	// the listing shows the new name
+	k.d.list = subnetListing(subnetRenamed, "sha256:"+strings.Repeat("c", 64), "AVAILABLE")
+	code, st = k.subnetUpdateState(ad)
+	require.Equal(t, http.StatusOK, code, "%v", st)
+	assert.Equal(t, true, st["shown"], "%v", st)
+	stEv, err = base64.StdEncoding.DecodeString(st["evidence_base64"].(string))
+	require.NoError(t, err)
+
+	// evidence the closing does not name, and the update's own Approval reused as the closing: refused, still held
+	code, out = k.post("/v1/controlled-write/update-close", k.updateCloseBody(t, ad, dd, target, []byte("something else"), st["evidence_base64"].(string), nil))
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	code, out = k.post("/v1/controlled-write/update-close", k.updateCloseBody(t, ad, dd, target, stEv, st["evidence_base64"].(string), func(m map[string]any) { m["target"] = "close-update|" + ad }))
+	assert.NotEqual(t, http.StatusOK, code, "%v", out)
+	assert.Equal(t, string(approvalledger.StateResolved), k.ledgerState(ad))
+
+	code, out = k.post("/v1/controlled-write/update-close", k.updateCloseBody(t, ad, dd, target, stEv, st["evidence_base64"].(string), nil))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	assert.Equal(t, "RELEASED", out["state"])
+	assert.Equal(t, string(approvalledger.StateReleased), k.ledgerState(ad))
+	closed := out["package"].(map[string]any)
+	require.Equal(t, true, closed["written"], "%v", closed)
+	res, facts = m5evidence.VerifyFacts(m5evidence.KindWriteResolution, os.DirFS(closed["path"].(string)), *subnetPolicy())
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.False(t, facts.Held)
+	assert.NotEmpty(t, facts.StateInteractionDigest)
+	assert.NotEmpty(t, facts.ReleaseApproval)
+
+	// the object is free again: the next update of it goes through
+	k.d.writeStatus = 200
+	docs, input := k.subnetUpdate("another-subnet")
+	code, body := k.post("/v1/controlled-write/execute", map[string]any{"module_id": k.o.mod.ID(), "decision": json.RawMessage(docs.decision), "approval": json.RawMessage(docs.approval),
+		"scs": json.RawMessage(docs.scs), "observed": json.RawMessage(docs.observed), "module_input": input})
+	assert.Equal(t, http.StatusOK, code, "%v", body)
+}
+
+// A subnet update the provider refused is resolved NOT_EFFECTED from the kept record, its package carries no closing, and there is no
+// state to close.
+func TestARefusedSubnetUpdateHasAPackageAndNoClosing(t *testing.T) {
+	k := newBeside(t)
+	ad, dd, target := k.subnetUncertainUpdate(412)
+	ev := k.subnetKept(ad)
+	code, out := k.post("/v1/controlled-write/resolve", k.resolveWriteBody(t, ad, dd, target, "NOT_EFFECTED", ev, "a"))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	pkg := out["package"].(map[string]any)
+	require.Equal(t, true, pkg["written"], "%v", pkg)
+	res, facts := m5evidence.VerifyFacts(m5evidence.KindWriteResolution, os.DirFS(pkg["path"].(string)), *subnetPolicy())
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.False(t, facts.Held)
+	assert.Equal(t, "NOT_EFFECTED", facts.Outcome)
+	k.d.list = subnetListing(subnetRenamed, "sha256:"+strings.Repeat("c", 64), "AVAILABLE")
+	code, st := k.subnetUpdateState(ad)
+	assert.NotEqual(t, http.StatusOK, code, "%v", st)
 }
