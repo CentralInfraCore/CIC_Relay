@@ -3,6 +3,7 @@ package resolutionjudge
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -171,4 +172,26 @@ func TestTheEvidenceOfAnAdoptionBundlesTheReadsAndNamesEveryRecord(t *testing.T)
 	_, err = j.ParentsOf(d, lev)
 	assert.Error(t, err, "no read that shows the relation")
 	assert.NoError(t, j.JudgeAdopt(d, bundle), "the adoption of the object itself rests on the list read")
+}
+
+// A profile of version 2 keeps the select-unique rules of version 1 with their meaning: the relation is read from it the same, whatever further
+// rules (select-related, with its own members) it carries; a profile of another kind, or a member the form does not have, is refused.
+func TestARelationIsReadFromAProfileOfVersionOneOrTwoOnly(t *testing.T) {
+	pin := func(profile string) RelationPin {
+		p := relPin()
+		p.Profile = json.RawMessage(profile)
+		return p
+	}
+	_, err := pin(relProfileDoc).Parse()
+	require.NoError(t, err)
+	v2 := strings.Replace(relProfileDoc, "ProfileV1", "ProfileV2", 1)
+	_, err = pin(v2).Parse()
+	require.NoError(t, err, "version 2")
+	related := strings.Replace(v2, `"derivations":[`, `"derivations":[{"field":"bootVolume","rule":"select-related","read":"r","where":{"a":"b"},"pick":"p","pattern":"^x","single_page_header":"h","then_read":"t","then_id":"id","then_pick":"s"},`, 1)
+	_, err = pin(related).Parse()
+	require.NoError(t, err, "a version 2 profile with a select-related rule")
+	for name, doc := range map[string]string{"version 9": strings.Replace(relProfileDoc, "ProfileV1", "ProfileV9", 1), "an unknown member": strings.Replace(relProfileDoc, `"derivations":[`, `"note":"x","derivations":[`, 1)} {
+		_, err = pin(doc).Parse()
+		require.Error(t, err, name)
+	}
 }

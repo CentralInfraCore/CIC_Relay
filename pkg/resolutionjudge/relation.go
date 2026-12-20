@@ -90,7 +90,7 @@ func ReadInteractionDigests(evidence []byte) ([]string, error) {
 // RelationPin pins how one parent is derived from the read of another resource: the profile document that holds the rule, the field of the
 // profile whose rule it is, and the pinned read (its path and the query keys that carry the scope and the object).
 type RelationPin struct {
-	// Profile is the effective-configuration profile (CICEffectiveConfigProfileV1) that holds the select-unique derivation of Field.
+	// Profile is the effective-configuration profile (CICEffectiveConfigProfileV1, or V2 whose select-unique rules keep their meaning) that holds the select-unique derivation of Field.
 	Profile json.RawMessage `json:"profile"`
 	// Field is the field of the profile whose derivation gives the parent's identifier.
 	Field string `json:"field"`
@@ -121,7 +121,7 @@ var relationProfileShape = &strictjson.Shape{
 		"kind": nil, "resource_kind": nil, "doc": nil, "operations": nil, "projection": nil,
 		"derivations": {Elem: &strictjson.Shape{
 			Keys: map[string]*strictjson.Shape{"field": nil, "from": nil, "rule": nil, "read": nil, "where": {Free: true}, "require": {Free: true}, "pick": nil, "pattern": nil,
-				"single_page_header": nil, "doc": nil},
+				"single_page_header": nil, "doc": nil, "then_read": nil, "then_id": nil, "then_pick": nil},
 			Required: []string{"field", "rule"},
 		}},
 	},
@@ -150,8 +150,8 @@ func (p RelationPin) Parse() (Relation, error) {
 			SinglePageHeader string                     `json:"single_page_header"`
 		} `json:"derivations"`
 	}
-	if err := json.Unmarshal(p.Profile, &doc); err != nil || doc.Kind != "CICEffectiveConfigProfileV1" {
-		return Relation{}, refuse("the relation profile is not a CICEffectiveConfigProfileV1")
+	if err := json.Unmarshal(p.Profile, &doc); err != nil || (doc.Kind != "CICEffectiveConfigProfileV1" && doc.Kind != "CICEffectiveConfigProfileV2") {
+		return Relation{}, refuse("the relation profile is not a CICEffectiveConfigProfileV1 or V2")
 	}
 	for _, d := range doc.Derivations {
 		if d.Field != p.Field {
