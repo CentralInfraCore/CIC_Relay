@@ -117,3 +117,23 @@ func TestAClosedResolutionIsDerivedAgainFromTheVerifiedLedger(t *testing.T) {
 		}
 	}
 }
+
+// The contract that closes a reference resolution is the input's that has one, and the earlier contract is the input's that has none.
+func TestTheContractBelongsToTheInputItClosesOver(t *testing.T) {
+	assert.True(t, contractFitsInput(ReferencesContract, true))
+	assert.True(t, contractFitsInput(EvaluationContract, false))
+	assert.False(t, contractFitsInput(ReferencesContract, false), "the contract of a resolution over an input that closes none")
+	assert.False(t, contractFitsInput(EvaluationContract, true), "a resolution under the contract the policy admitted for none")
+}
+
+// An observation of another scope than the resolution and the pin is refused even where the ledger would derive the same document.
+func TestAResolutionIsOfTheScopeOfTheObservation(t *testing.T) {
+	real := rrDigest("9")
+	ledger := rrLedger(t, real)
+	doc, err := fromledger.Make(fromledger.Source{Ledger: ledger, Through: 3, Realization: real, ScopeID: rrScope, ParentSchemas: map[string]string{"create_vcn": "cic:network:NetworkSpace"}})
+	require.NoError(t, err)
+	e, problems := rrStep(t, ledger, rrPin(real))
+	assert.False(t, e.resolutionHolds(boundrecord.InputMaterial{References: doc}, "ocid1.compartment.oc1..other"))
+	require.NotEmpty(t, *problems)
+	assert.Contains(t, (*problems)[0], "the observation's is ocid1.compartment.oc1..other")
+}

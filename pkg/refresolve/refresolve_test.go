@@ -63,6 +63,8 @@ func TestTheDocumentIsClosed(t *testing.T) {
 		"contract":  {Contract, "cic-reference-resolution/2"},
 		"unknown":   {`"entries"`, `"extra":1,"entries"`},
 		"no scope":  {`"scope_id":"scope-1"`, `"scope_id":""`},
+		"no seq":    {`"ledger_seq":3`, `"ledger_seq":0`},
+		"no head":   {`"ledger_head":"sha256:` + strings.Repeat("a", 64) + `"`, `"ledger_head":""`},
 		"state":     {`"binding_state":"held"`, `"binding_state":"maybe"`},
 		"origin":    {`"binding_origin":"adopted"`, `"binding_origin":"found"`},
 		"digest":    {`"evidence_digest":"` + dig + `"`, `"evidence_digest":"x"`},

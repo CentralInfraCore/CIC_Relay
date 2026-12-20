@@ -54,6 +54,16 @@ func TestAResolutionIsTheStateOfTheBindingAtOnePositionOfTheLedger(t *testing.T)
 		assert.Equal(t, c.state == refresolve.StateHeld, ok, "through %d", c.through)
 		_ = ref
 	}
+	var heads []string
+	for _, through := range []uint64{3, 6} {
+		raw, err := Make(src(t, through))
+		require.NoError(t, err)
+		d, err := refresolve.Parse(raw)
+		require.NoError(t, err)
+		assert.Equal(t, through, d.LedgerSeq)
+		heads = append(heads, d.LedgerHead)
+	}
+	assert.NotEqual(t, heads[0], heads[1], "each position names the chain digest of its own entry")
 	again, err := Make(src(t, 3))
 	require.NoError(t, err)
 	first, _ := Make(src(t, 3))

@@ -283,8 +283,8 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 	}
 	// the data path of a reference resolution is the contract's: one that has a resolution is of the contract that closes it, one that has
 	// none is not, so a resolution cannot ride under the contract the policy admitted for no resolution
-	if hasRefs := rec.Input.References != nil; hasRefs != (r.ContractID == ReferencesContract) {
-		e.refuse(codeBinding, "the contract %q and the input binding's reference resolution (present: %v) do not belong together", r.ContractID, hasRefs)
+	if !contractFitsInput(r.ContractID, rec.Input.References != nil) {
+		e.refuse(codeBinding, "the contract %q and the input binding's reference resolution (present: %v) do not belong together", r.ContractID, rec.Input.References != nil)
 		return
 	}
 	if rec.Input.References != nil && !e.resolutionHolds(material, rec.Input.Observation.RequestedScope) {
@@ -416,4 +416,10 @@ func strictOutput(raw []byte, out *bindmodule.Output) error {
 		return fmt.Errorf("kind %q version %d", out.Kind, out.Version)
 	}
 	return nil
+}
+
+// contractFitsInput says whether the evaluation contract is the one that belongs to an input binding with (or without) a reference
+// resolution: the contract that closes a resolution closes one, and the other closes none.
+func contractFitsInput(contract string, hasReferences bool) bool {
+	return hasReferences == (contract == ReferencesContract)
 }
