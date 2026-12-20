@@ -89,7 +89,14 @@ type FieldMapping struct {
 	RequireEmpty []string `yaml:"require_empty"`
 	// Parent is the schema (namespace:kind) the referenced object is of: required for a reference, not allowed else.
 	Parent string `yaml:"parent"`
+	// Read says where in the provider's answer the attribute is read: empty is the answer's state, ReadEffectiveConfig the effective
+	// configuration the module derives (a relation the state does not hold, such as the subnet of an instance). Only a reference of
+	// version 3 may name it, and an attribute the module did not derive is "unobserved", never absent.
+	Read string `yaml:"read"`
 }
+
+// ReadEffectiveConfig is the Read of an attribute that the effective configuration carries.
+const ReadEffectiveConfig = "effective_config"
 
 // Correspondence is a parsed provider correspondence.
 type Correspondence struct {
@@ -186,6 +193,9 @@ func checkMapping(contract string, f FieldMapping) error {
 	}
 	if (f.Parent != "") != (f.Operation == OperationReference) || (f.Operation == OperationReference && !plainSchemaName(f.Parent)) {
 		return fail(CodeCorrespondenceInvalid, "%s: parent belongs to %s, and to it always, as namespace:kind", f.Source, OperationReference)
+	}
+	if f.Read != "" && (f.Read != ReadEffectiveConfig || f.Operation != OperationReference || contract != CorrespondenceContract3) {
+		return fail(CodeCorrespondenceInvalid, "%s: read %q belongs to a %s of %s and is %s only", f.Source, f.Read, OperationReference, CorrespondenceContract3, ReadEffectiveConfig)
 	}
 	if (f.RequireEmpty != nil) != (f.Operation == OperationMapRecords) {
 		return fail(CodeCorrespondenceInvalid, "%s: require_empty belongs to %s, and to it always", f.Source, OperationMapRecords)

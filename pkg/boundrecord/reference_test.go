@@ -250,3 +250,60 @@ func TestAReferenceResolutionIsLinkedOnlyWhereTheMapReadsReferences(t *testing.T
 	broken.References = []byte(`{"kind":"nope"}`)
 	assert.Equal(t, CodeReferences, code(t, VerifyInput(before, broken)).Code)
 }
+
+const (
+	instKind   = "cic:compute:instance"
+	instID     = "ocid1.instance.oc1.eu-frankfurt-1.aaaaaaaaexample"
+	parentSub  = "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaaparent"
+	instSchema = "spec:\n  identity: {namespace: \"cic:compute\", kind: InstanceOracleCloud, version: v0.1.0}\n  config_surface:\n    nodes:\n" +
+		"      - {name: subnet_ref, shape_type: scalar, scalar_type: string, semantic_type: cic-reference, reference_target: \"cic:network:Subnet\"}\n" +
+		"      - {name: shape, shape_type: scalar, scalar_type: string}\n"
+	instCorr = "spec:\n  kind: ProviderCorrespondence\n  contract: cic-provider-correspondence/3\n  source: {schema: \"cic:compute:InstanceOracleCloud\", version: v0.1.0}\n" +
+		"  target: {representation: \"oci:core:Instance\", observed_kind: \"cic:compute:instance\"}\n  fields:\n" +
+		"    - {source: subnet_ref, target: subnetId, operation: reference, parent: \"cic:network:Subnet\", read: effective_config}\n" +
+		"    - {source: shape, target: shape, operation: direct}\n"
+	instProj = `{"fields":[{"key":"subnet_ref","provenance":"authored","value":"prod-subnet"},{"key":"shape","provenance":"authored","value":"VM.Standard.E4.Flex"}]}`
+)
+
+// A relation the state does not hold is read from the effective configuration the module derived, when the mapping says so and nowhere
+// else: a member the module left out is unobserved, one that is not an identifier is unknown, one the resolution holds is the semantic
+// reference, and the state's own member of that name is never taken for it.
+func TestARelationIsReadFromTheEffectiveConfigurationOnlyWhereTheMappingSaysSo(t *testing.T) {
+	c, err := objreqmap.ParseCorrespondence([]byte(instCorr))
+	require.NoError(t, err)
+	mapped, err := objreqmap.Map3([]byte(instSchema), []byte(instProj), c)
+	require.NoError(t, err)
+	doc := resolution(vcnScope, refresolve.Entry{ProviderID: parentSub, ParentSchema: "cic:network:Subnet", SemanticRef: "prod-subnet", BindingDigest: sha64,
+		BindingOrigin: refresolve.OriginCreated, BindingState: refresolve.StateHeld, EvidenceDigest: sha64})
+	refs, perr := parseReferences(doc)
+	require.Nil(t, perr)
+	for name, c2 := range map[string]struct {
+		state, eff string
+		coverage   string
+		value      string
+	}{
+		"derived and held":             {``, `"subnetId":"` + parentSub + `"`, "observed", `"prod-subnet"`},
+		"derived and not held":         {``, `"subnetId":"ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaanobody"`, "unknown", ""},
+		"not derived":                  {``, ``, "unobserved", ""},
+		"not an identifier":            {``, `"subnetId":7`, "unknown", ""},
+		"the state's member is not it": {`,"subnetId":"` + parentSub + `"`, ``, "unobserved", ""},
+	} {
+		raw := `{"state":{"id":"` + instID + `","compartmentId":"` + vcnScope + `","shape":"VM.Standard.E4.Flex"` + c2.state + `},"effective_config":{` + c2.eff + `},"provider_metadata":{"resource_id":"` + instID + `"}}`
+		acc, aerr := observation.Accept(subnetRulesFn(t), instKind, instID, realization.Context{ScopeID: vcnScope}, observation.Outcome{Result: []byte(raw)})
+		require.NoError(t, aerr, name)
+		observed, request, derr := derivedRequest(mapped, c, acc, refs, vcnScope)
+		require.Nil(t, derr, name)
+		var side map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(observed, &side))
+		var req struct {
+			Observation []objreqmap.Coverage `json:"observation"`
+		}
+		require.NoError(t, json.Unmarshal(request, &req))
+		assert.Equal(t, c2.coverage, coverageOf(req.Observation, "$.subnet_ref"), name)
+		if c2.value == "" {
+			assert.NotContains(t, side, "subnet_ref", name)
+		} else {
+			assert.JSONEq(t, c2.value, string(side["subnet_ref"]), name)
+		}
+	}
+}

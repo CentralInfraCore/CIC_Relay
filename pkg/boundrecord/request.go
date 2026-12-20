@@ -73,6 +73,16 @@ func mapping(c *objreqmap.Correspondence, plan string) (relay string, f objreqma
 // resolution of another realization is refused.
 func scalarSide(correspondence *objreqmap.Correspondence, p string, acc *observation.Accepted, refs *refresolve.Doc, scope string) (coverage string, value json.RawMessage, has bool, err *Error) {
 	relay, f, ok := mapping(correspondence, p)
+	var raw json.RawMessage
+	if f.Read == objreqmap.ReadEffectiveConfig {
+		// the relation lives in the effective configuration the module derived, and only there: a member the module did not derive is not
+		// observed, and one that is not an identifier is unknown
+		held := false
+		if raw, held = acc.EffectiveConfig[relay[1:]]; !ok || !held {
+			return string(observation.Unobserved), nil, false, nil
+		}
+		return referenceSide(f, raw, refs, scope)
+	}
 	c, found := acc.Coverage()[relay]
 	if !ok || !found {
 		return "", nil, false, fail(CodeCoverage, "the plan path %s has no coverage (relay path %q)", p, relay)
@@ -98,20 +108,27 @@ func scalarSide(correspondence *objreqmap.Correspondence, p string, acc *observa
 		}
 		return string(c), inverted, true, nil
 	case objreqmap.OperationReference:
-		var id *string
-		if json.Unmarshal(raw, &id) != nil || id == nil || *id == "" || refs == nil {
-			return string(observation.Unknown), nil, false, nil
-		}
-		ref, resolved, rerr := refs.Resolve(scope, *id, f.Parent)
-		if rerr != nil {
-			return "", nil, false, fail(CodeReferences, "%v", rerr)
-		}
-		if !resolved {
-			return string(observation.Unknown), nil, false, nil
-		}
-		return string(c), canonical(ref), true, nil
+		return referenceSide(f, raw, refs, scope)
 	}
 	return string(c), raw, true, nil
+}
+
+// referenceSide is the observed side of a reference: the semantic reference the resolution holds a held binding of the identifier for,
+// under the parent the mapping names. An identifier the resolution does not hold, whose binding has ended or that is not one is "unknown",
+// so that no verdict can call it conformant.
+func referenceSide(f objreqmap.FieldMapping, raw json.RawMessage, refs *refresolve.Doc, scope string) (coverage string, value json.RawMessage, has bool, err *Error) {
+	var id *string
+	if json.Unmarshal(raw, &id) != nil || id == nil || *id == "" || refs == nil {
+		return string(observation.Unknown), nil, false, nil
+	}
+	ref, resolved, rerr := refs.Resolve(scope, *id, f.Parent)
+	if rerr != nil {
+		return "", nil, false, fail(CodeReferences, "%v", rerr)
+	}
+	if !resolved {
+		return string(observation.Unknown), nil, false, nil
+	}
+	return string(observation.Observed), canonical(ref), true, nil
 }
 
 // derivedRequest is the one request an object and an admitted answer give: intent and plan from the map, the coverage of every

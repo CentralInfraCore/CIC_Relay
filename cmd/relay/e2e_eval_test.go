@@ -68,6 +68,7 @@ type bindingRun struct {
 	mutate    func(map[string]any) // the profile
 	required  bool                 // evidence is mandatory
 	prepare   func(dir string)     // runs on the trace directory before the step
+	refs      bool                 // the policy lists the contract that closes a reference resolution, too
 }
 
 // runBinding runs the step through the production host setup, signed persistence included.
@@ -113,8 +114,11 @@ func runBinding(t *testing.T, o bindingRun) (*e2eRun, error) {
 	if granted {
 		modules = append(modules, evalpolicy.Module{EnvelopeDigest: envDigest, ProfileID: profile.ProfileID, ProfileDigest: cabinet.ProfileDigest(raw)})
 	}
-	policyDoc, err := json.Marshal(map[string]any{"kind": evalpolicy.Kind, "version": evalpolicy.Version, "binding_modules": modules,
-		"contracts": []any{map[string]any{"contract_id": engineProcessContract, "evaluators": []any{map[string]string{"binary_sha256": pin, "label": "scripted"}}}}})
+	contracts := []any{map[string]any{"contract_id": engineProcessContract, "evaluators": []any{map[string]string{"binary_sha256": pin, "label": "scripted"}}}}
+	if o.refs {
+		contracts = append(contracts, map[string]any{"contract_id": evalhost.ReferencesContract, "evaluators": []any{map[string]string{"binary_sha256": pin, "label": "scripted"}}})
+	}
+	policyDoc, err := json.Marshal(map[string]any{"kind": evalpolicy.Kind, "version": evalpolicy.Version, "binding_modules": modules, "contracts": contracts})
 	require.NoError(t, err)
 	policyPath := filepath.Join(t.TempDir(), "policy.json")
 	require.NoError(t, os.WriteFile(policyPath, policyDoc, 0o600))

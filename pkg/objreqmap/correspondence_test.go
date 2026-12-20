@@ -152,3 +152,23 @@ func TestInvertIsDefinedOnlyForExplicitBooleans(t *testing.T) {
 		assert.Equal(t, CodeInput, refused(t, err), in)
 	}
 }
+
+// Where the attribute is read from is named by a reference of version 3 and by nothing else, and only as the effective configuration.
+func TestAReadSourceBelongsToAVersionThreeReferenceOnly(t *testing.T) {
+	doc := func(contract, field string) string {
+		return "spec:\n  kind: ProviderCorrespondence\n  contract: " + contract + "\n  source: {schema: \"cic:compute:X\", version: v0.1.0}\n" +
+			"  target: {representation: \"oci:core:Instance\", observed_kind: \"cic:compute:instance\"}\n  fields:\n    - " + field + "\n"
+	}
+	ref := `{source: a, target: subnetId, operation: reference, parent: "cic:network:Subnet", read: effective_config}`
+	_, err := ParseCorrespondence([]byte(doc(CorrespondenceContract3, ref)))
+	require.NoError(t, err)
+	for name, raw := range map[string]string{
+		"another source":             doc(CorrespondenceContract3, `{source: a, target: subnetId, operation: reference, parent: "cic:network:Subnet", read: state}`),
+		"a direct read":              doc(CorrespondenceContract3, `{source: a, target: subnetId, operation: direct, read: effective_config}`),
+		"an invert":                  doc(CorrespondenceContract3, `{source: a, target: subnetId, operation: invert, read: effective_config}`),
+		"a version 2 correspondence": doc(CorrespondenceContract2, `{source: a, target: subnetId, operation: direct, read: effective_config}`),
+	} {
+		_, err := ParseCorrespondence([]byte(raw))
+		assert.Error(t, err, name)
+	}
+}

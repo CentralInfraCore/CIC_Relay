@@ -234,6 +234,9 @@ func Bind(raw []byte, evaluate Evaluate, keep Keep, references References) (*Bou
 	// the object's digest is Forms' own and its bytes here are the projection's; every other locator is over the link's bytes
 	meta.Locators = map[string]string{"schema": locator(m.SchemaYAML), "object": locator(m.ObjectProjection), "receipt": locator(m.Receipt),
 		"evidence": locator(m.Evidence), "map": locator(mapped), "observation": locator(m.OracleResponse), "request": locator(m.Request)}
+	if m.References != nil {
+		meta.Locators["references"] = locator(m.References)
+	}
 	input, err := boundrecord.NewInput(m, meta)
 	if err != nil {
 		return nil, coded(CodeInputInvalid, err)
