@@ -433,6 +433,14 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	if code := e.cfg.Policy.withHeld(ti.ResourceID, e.cfg.Held).ValidateTargetIn(e.scope(), ti, method, rq.Host, rq.Path, rq.Query); code != "" {
 		return deny(code, "")
 	}
+	// 2-related. a related read names an identifier of its own path: the host admits only the one it derived in this step, for this object
+	// and scope, from a single-page answer of the list read the policy names; nothing the guest or another step supplied.
+	if op := e.cfg.Policy.Operations[w.Intent.Operation]; op.RelatedFrom != "" {
+		id, _ := op.relatedID(rq.Path)
+		if l, scoped := LogFrom(ctx); !scoped || !l.relatedHeld(w.Intent.Operation, w.Intent.ResourceID, id) {
+			return deny(CodePolicyTarget, "the identifier was not derived by the host in this step")
+		}
+	}
 	// 2a. the write link: under a policy that records it a write names its Approval and Decision and a read names none; under
 	// any other policy nothing is recorded, so a link is refused rather than silently dropped.
 	linked := w.Intent.ApprovalDigest != nil
@@ -534,6 +542,9 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 		rec.ResponseHeadersSHA256 = &hd // only once the headers are kept: a failure keeps the "nothing observed" digest
 	}
 	rec.Decision, rec.Status, rec.ResponseBodySHA256 = "allowed", &status, &rd
+	if l, scoped := LogFrom(ctx); scoped { // a step's own log only: an identifier is never carried from one step to another
+		e.rememberRelated(l, w.Intent.Operation, w.Intent.ResourceID, status, resp.Header, rb)
+	}
 	hdrs := map[string]string{}
 	for k := range resp.Header {
 		lk := strings.ToLower(k)

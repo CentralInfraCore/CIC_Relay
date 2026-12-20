@@ -223,6 +223,9 @@ func ItemsDigest(items []Item) (string, error) {
 type Log struct {
 	mu    sync.Mutex
 	items []Item
+	// related holds, by related operation and object, the identifier the host derived in this step from a single-page list answer (see
+	// OperationPolicy.RelatedFrom); a later list answer that proves nothing removes it.
+	related map[string]string
 	// base is the position of the first item: a log that continues the numbering of an earlier life of the same host starts above it.
 	base int
 }

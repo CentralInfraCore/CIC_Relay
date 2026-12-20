@@ -5,6 +5,7 @@ package o1verify
 
 import (
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -26,6 +27,11 @@ import (
 // ProfileKind is the document kind of an effective-configuration profile.
 const ProfileKind = "CICEffectiveConfigProfileV1"
 
+// ProfileKindV2 is the document kind of a profile that may also derive a value from a related read: it has every rule of version 1 with the
+// meaning version 1 gave it, and one more (RuleSelectRelated). A document of version 1 cannot use it, so what a pinned version 1 profile
+// accepts, and the evidence it accepted, are unchanged.
+const ProfileKindV2 = "CICEffectiveConfigProfileV2"
+
 // The reasons the effective configuration is not established.
 const (
 	// ReasonEffectiveProfileNotPinned: no pinned profile names the operation the observation was read by (or more than one does).
@@ -46,6 +52,11 @@ const (
 	// RuleSelectUnique takes a member of the one element of a list read that matches all the where-conditions, when the list is
 	// proven to be a single page; with no match or several, nothing is derived.
 	RuleSelectUnique = "select-unique"
+	// RuleSelectRelated (version 2) takes the identifier select-unique would take from the single-page list read, then reads the object that
+	// identifier names (the related read of the send policy, under the same step) and derives an object {id, <then_pick>}: the identifier,
+	// which the answer must name as its own member then_id, and the number the answer holds as then_pick. With no unique element, an answer
+	// of another identity, or a member that is no non-negative number, nothing is derived.
+	RuleSelectRelated = "select-related"
 )
 
 // The reasons a value that depends on another read cannot be derived.
@@ -64,7 +75,7 @@ var profileShape = &strictjson.Shape{
 		"kind": nil, "resource_kind": nil, "doc": nil, "operations": nil, "projection": nil,
 		"derivations": {Elem: &strictjson.Shape{
 			Keys: map[string]*strictjson.Shape{"field": nil, "from": nil, "rule": nil, "read": nil, "where": {Free: true}, "require": {Free: true}, "pick": nil, "pattern": nil,
-				"single_page_header": nil, "doc": nil},
+				"single_page_header": nil, "doc": nil, "then_read": nil, "then_id": nil, "then_pick": nil},
 			Required: []string{"field", "rule"},
 		}},
 	},
@@ -89,6 +100,11 @@ type derivation struct {
 	Pattern          string                     `json:"pattern"`
 	SinglePageHeader string                     `json:"single_page_header"`
 	Doc              string                     `json:"doc"`
+	// The members of select-related (version 2): the send-policy operation of the related read, the member of its answer that has to be the
+	// identifier the list named, and the member whose number is taken.
+	ThenRead string `json:"then_read"`
+	ThenID   string `json:"then_id"`
+	ThenPick string `json:"then_pick"`
 }
 
 // effectiveProfile is a parsed profile.
@@ -108,7 +124,7 @@ func parseProfile(raw []byte) (*effectiveProfile, bool) {
 		return nil, false
 	}
 	var p effectiveProfile
-	if json.Unmarshal(raw, &p) != nil || p.Kind != ProfileKind || len(p.Operations) == 0 {
+	if json.Unmarshal(raw, &p) != nil || (p.Kind != ProfileKind && p.Kind != ProfileKindV2) || len(p.Operations) == 0 {
 		return nil, false
 	}
 	seen := map[string]bool{}
@@ -125,7 +141,18 @@ func parseProfile(raw []byte) (*effectiveProfile, bool) {
 	}
 	derived := map[string]bool{}
 	for _, d := range p.Derivations {
+		if d.Rule != RuleSelectRelated && (d.ThenRead != "" || d.ThenID != "" || d.ThenPick != "") {
+			return nil, false
+		}
 		switch d.Rule {
+		case RuleSelectRelated:
+			if p.Kind != ProfileKindV2 || d.From != "" || d.Read == "" || len(d.Where) == 0 || d.Pick == "" || d.SinglePageHeader == "" || !validWhere(d.Where) ||
+				!validWhere(d.Require) || d.ThenRead == "" || d.ThenID == "" || d.ThenPick == "" || d.ThenRead == d.Read || d.Pattern == "" {
+				return nil, false
+			}
+			if _, err := regexp.Compile(d.Pattern); err != nil {
+				return nil, false
+			}
 		case RuleRename, RuleBoolFromNonEmpty, RuleBoolInvert:
 			if d.From == "" || d.Read != "" || len(d.Where) != 0 || len(d.Require) != 0 || d.Pick != "" || d.Pattern != "" || d.SinglePageHeader != "" {
 				return nil, false
@@ -184,7 +211,7 @@ func (p *effectiveProfile) expected(state, related map[string]json.RawMessage) m
 		}
 	}
 	for _, d := range p.Derivations {
-		if d.Rule == RuleSelectUnique {
+		if d.Rule == RuleSelectUnique || d.Rule == RuleSelectRelated {
 			if v, ok := related[d.Field]; ok {
 				out[d.Field] = v
 			}
@@ -268,10 +295,14 @@ func checkEffective(steps []any, opt Options, o observed, operation string, resp
 	}
 	related := map[string]json.RawMessage{}
 	for _, d := range matched[0].Derivations {
-		if d.Rule != RuleSelectUnique {
+		if d.Rule != RuleSelectUnique && d.Rule != RuleSelectRelated {
 			continue
 		}
-		v, found, reason := relatedValue(steps, opt, o, d)
+		relatedFn := relatedValue
+		if d.Rule == RuleSelectRelated {
+			relatedFn = relatedChainValue
+		}
+		v, found, reason := relatedFn(steps, opt, o, d)
 		if reason != "" {
 			return reason, nil
 		}
@@ -355,4 +386,111 @@ func bindConditions(in map[string]json.RawMessage, o observed) map[string]json.R
 		out[k] = v
 	}
 	return out
+}
+
+// relatedChainValue derives the value of a select-related derivation. The list read is bound and proven to be one page exactly as
+// relatedValue does, and the identifier is the one select-unique takes from it; then the related read the profile names is found in the SAME
+// step, after the list read in the step's own order, as the read whose path is the policy's template with that identifier. It is bound as any
+// read is (the pinned policy and context, the policy's own request for the object in the context's scope, the form the policy says), its
+// answer is retained, names the identifier as its own member, and holds the number the profile picks. The value is {id, <then_pick>}. What
+// is not shown is not derived (found is false): a missing related read, an identifier that is not the one the list named, an answer of another
+// identity and a member that is no non-negative number each leave the field out, so a module that reported one has not followed the profile.
+func relatedChainValue(steps []any, opt Options, o observed, d derivation) (value json.RawMessage, found bool, reason string) {
+	listRead, reason := bindRead(steps, opt, o, func(r map[string]any) bool { return str(r, "intent.operation") == d.Read }, true)
+	if reason != "" {
+		if reason == ReasonNoSendRecord {
+			reason = ReasonRelatedReadNotBound
+		}
+		return nil, false, reason
+	}
+	id, ok, reason := listIdentifier(opt, listRead, o, d)
+	if reason != "" || !ok {
+		return nil, false, reason
+	}
+	op, known := listRead.policy.Operations[d.ThenRead]
+	if !known || op.RelatedFrom != d.Read || op.RelatedPick != d.Pick {
+		return nil, false, ReasonRelatedReadNotBound
+	}
+	relatedPath := strings.Replace(op.PathTemplate, "{related_id}", id, 1)
+	hostRecords := opt.HostInteractions[str(listRead.step, "references.host_interactions.digest")]
+	listAt := -1
+	for i, r := range hostRecords {
+		if reflect.ValueOf(r).Pointer() == reflect.ValueOf(listRead.record).Pointer() { // the very record the list read was bound to
+			listAt = i
+		}
+	}
+	var read map[string]any
+	for i := len(hostRecords) - 1; i > listAt && listAt >= 0; i-- {
+		r := hostRecords[i]
+		if str(r, "decision") == "allowed" && str(r, "method") == "GET" && str(r, "intent.resource_id") == o.resourceID && str(r, "intent.operation") == d.ThenRead &&
+			str(r, "path_sha256") == sha([]byte(relatedPath)) {
+			read = r
+			break
+		}
+	}
+	if read == nil {
+		return nil, false, ReasonRelatedReadNotBound
+	}
+	bound, reason := bindRecord(steps, opt, o, listRead.step, read, false, id)
+	if reason != "" {
+		if reason == ReasonNoSendRecord {
+			reason = ReasonRelatedReadNotBound
+		}
+		return nil, false, reason
+	}
+	if bound.policy.Digest() != listRead.policy.Digest() {
+		return nil, false, ReasonRelatedReadNotBound
+	}
+	raw, reason := retained(opt, str(bound.record, "response_body_sha256"))
+	if reason != "" {
+		return nil, false, reason
+	}
+	answer, ok := members(raw)
+	if !ok {
+		return nil, false, ReasonDuplicateKey
+	}
+	var named string
+	if json.Unmarshal(answer[d.ThenID], &named) != nil || named != id {
+		return nil, false, ""
+	}
+	n, isNumber := answer[d.ThenPick]
+	if t := strings.TrimSpace(string(n)); !isNumber || t == "" || t[0] == '-' || t[0] == '"' || t == "null" || t[0] == '{' || t[0] == '[' || t == "true" || t == "false" {
+		return nil, false, ""
+	}
+	out, _ := json.Marshal(map[string]json.RawMessage{"id": quoted(id), d.ThenPick: n})
+	return out, true, ""
+}
+
+// listIdentifier is the identifier the single-page list read names under the profile's conditions: the checks relatedValue makes of the
+// list, with the member as a string. ok is false when no unique element names one.
+func listIdentifier(opt Options, read boundRead, o observed, d derivation) (id string, ok bool, reason string) {
+	states, reason := headerStates(opt, read.policy, read.record)
+	if reason != "" {
+		return "", false, reason
+	}
+	h, recorded := states[d.SinglePageHeader]
+	switch {
+	case !recorded:
+		return "", false, ReasonHeadersNotRecorded
+	case h.State == "unobservable":
+		return "", false, ReasonHeaderUnobservable
+	case h.State != "absent":
+		return "", false, ReasonListNotComplete
+	}
+	raw, reason := retained(opt, str(read.record, "response_body_sha256"))
+	if reason != "" {
+		return "", false, reason
+	}
+	if strictjson.Unique(raw) != nil {
+		return "", false, ReasonDuplicateKey
+	}
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		return "", false, ReasonTargetMismatch
+	}
+	v, found := resolutionjudge.SelectUnique(list, bindConditions(d.Where, o), bindConditions(d.Require, o), d.Pick, d.Pattern)
+	if !found || json.Unmarshal(v, &id) != nil || id == "" {
+		return "", false, ""
+	}
+	return id, true, ""
 }

@@ -95,6 +95,19 @@ type OperationPolicy struct {
 	// 3): then a guest that sees no such header sees the real absence of it, never a header the policy hid, and the record says the same
 	// to an offline reader. Absence of paging evidence is therefore never taken for a whole list.
 	PagingHeader string `json:"paging_header,omitempty"`
+	// RelatedFrom makes the operation a read of one object that an earlier companion read of the same step named (the boot volume an
+	// attachment list names): the request path holds {related_id} instead of {resource_id}, the intent's resource_id is still the
+	// object the step is about (the instance, with its binding), and the identifier in the path is admitted only when the host itself
+	// derived it, in this step, from the single-page answer of the operation RelatedFrom names, as the member RelatedPick of the one element
+	// that satisfies RelatedWhere and RelatedRequire (a value "$resource_id" or "$scope" stands for the intent's object and the context's
+	// scope) and has the form RelatedPattern. So the permission is for that one identifier, in this step, for this object and scope: not for
+	// any other object of the kind, and not for an identifier the guest or an earlier step supplied. A companion read of method GET alone,
+	// with no query. Omitted when empty, so the digest of a policy without it is unchanged.
+	RelatedFrom    string            `json:"related_from,omitempty"`
+	RelatedPick    string            `json:"related_pick,omitempty"`
+	RelatedWhere   map[string]string `json:"related_where,omitempty"`
+	RelatedRequire map[string]string `json:"related_require,omitempty"`
+	RelatedPattern string            `json:"related_pattern,omitempty"`
 }
 
 // Policy is the operator-owned deployment policy the host validates every request against.
@@ -171,6 +184,9 @@ func (op OperationPolicy) templateFor(resourceID string) (string, bool) {
 // resourcePlaceholder is a named constant of the cic-flow.send host capability.
 const resourcePlaceholder = "{resource_id}"
 
+// relatedPlaceholder is the place of the identifier a related read names in its path_template.
+const relatedPlaceholder = "{related_id}"
+
 // Validate rejects a policy that cannot be enforced unambiguously (fail-closed at configuration).
 func (p Policy) Validate() error {
 	if p.RecordVersion != 0 && p.RecordVersion != RecordFormQuery && p.RecordVersion != RecordFormHeaders {
@@ -211,6 +227,15 @@ func (p Policy) Validate() error {
 		}
 		if op.RetainResponse && ((len(op.QueryKeys) != 0 && !op.Collection) || len(op.Methods) != 1 || op.Methods[0] != "GET") {
 			return fmt.Errorf("policy: operation %q: retain_response needs the method GET alone and, outside a collection operation, no query keys", name)
+		}
+		if op.RelatedFrom != "" {
+			if err := p.validateRelated(name, op); err != nil {
+				return err
+			}
+			continue
+		}
+		if op.RelatedPick != "" || len(op.RelatedWhere) != 0 || len(op.RelatedRequire) != 0 || op.RelatedPattern != "" {
+			return fmt.Errorf("policy: operation %q: related_pick, related_where, related_require and related_pattern belong to a related read", name)
 		}
 		if op.ReadsFor != "" {
 			host, ok := p.Operations[op.ReadsFor]
@@ -385,6 +410,9 @@ func (p Policy) ValidateTargetIn(scope string, in TargetIntent, method, host, pa
 	if want != in.BindingDigest {
 		return CodePolicyBinding
 	}
+	if op.RelatedFrom != "" {
+		return op.relatedPathDenial(path, query)
+	}
 	tmpl, ok := op.templateFor(in.ResourceID)
 	if !ok || pathTrickRe.MatchString(path) || path != strings.Replace(tmpl, resourcePlaceholder, in.ResourceID, 1) {
 		return CodePolicyPath
@@ -496,3 +524,56 @@ func (p Policy) withHeld(id string, held func(string) bool) Policy {
 	}
 	return p
 }
+
+// validateRelated judges a related read at configuration: a GET with no query, of the same step operation as the companion list it is
+// derived from, whose path holds exactly one {related_id} and no {resource_id}, and which says how the identifier is picked.
+func (p Policy) validateRelated(name string, op OperationPolicy) error {
+	src, ok := p.Operations[op.RelatedFrom]
+	if !ok || op.RelatedFrom == name || !src.Collection || src.ReadsFor == "" || src.ReadsFor != op.ReadsFor || src.PagingHeader == "" {
+		return fmt.Errorf("policy: operation %q: related_from names a companion list read of the same operation as this read", name)
+	}
+	if len(op.Methods) != 1 || op.Methods[0] != "GET" || len(op.QueryKeys) != 0 || op.Collection || len(op.AlsoPaths) != 0 || op.IDPrefix != "" ||
+		len(op.QueryBind) != 0 || len(op.QueryPin) != 0 || op.PagingHeader != "" {
+		return fmt.Errorf("policy: operation %q: a related read is a GET with no query, on one path", name)
+	}
+	if strings.Count(op.PathTemplate, relatedPlaceholder) != 1 || strings.Contains(op.PathTemplate, resourcePlaceholder) || !strings.HasPrefix(op.PathTemplate, "/") ||
+		strings.ContainsAny(op.PathTemplate, "?#") || pathTrickRe.MatchString(op.PathTemplate) {
+		return fmt.Errorf("policy: operation %q: the path_template of a related read holds exactly one %s and no %s", name, relatedPlaceholder, resourcePlaceholder)
+	}
+	if op.RelatedPick == "" || len(op.RelatedWhere) == 0 || op.RelatedPattern == "" {
+		return fmt.Errorf("policy: operation %q: a related read names its pick, its where-conditions and the form of the identifier", name)
+	}
+	if _, err := regexp.Compile(op.RelatedPattern); err != nil || !strings.HasPrefix(op.RelatedPattern, "^") || !strings.HasSuffix(op.RelatedPattern, "$") {
+		return fmt.Errorf("policy: operation %q: related_pattern is an anchored regular expression (^...$)", name)
+	}
+	return nil
+}
+
+// relatedPathDenial judges the request path of a related read: the template with one identifier of the declared form in the place of
+// {related_id}, and nothing else. That the host derived that identifier is the engine's check, made once per request.
+func (op OperationPolicy) relatedPathDenial(path string, query map[string]string) string {
+	if len(query) != 0 {
+		return CodePolicyPath
+	}
+	if _, ok := op.relatedID(path); !ok {
+		return CodePolicyPath
+	}
+	return ""
+}
+
+// relatedID is the identifier a path carries in the place of {related_id}.
+func (op OperationPolicy) relatedID(path string) (string, bool) {
+	prefix, suffix, found := strings.Cut(op.PathTemplate, relatedPlaceholder)
+	if !found || !strings.HasPrefix(path, prefix) || !strings.HasSuffix(path, suffix) || len(path) <= len(prefix)+len(suffix) {
+		return "", false
+	}
+	id := path[len(prefix) : len(path)-len(suffix)]
+	if strings.ContainsAny(id, "/?#% ") || pathTrickRe.MatchString(id) || !regexp.MustCompile(op.RelatedPattern).MatchString(id) {
+		return "", false
+	}
+	return id, true
+}
+
+// RelatedPathID is the identifier a request path of a related read carries in the place of {related_id}, and whether the path is the
+// template with one identifier of the declared form: the one rule the host applies to a request and the offline verifier to a record.
+func (op OperationPolicy) RelatedPathID(path string) (string, bool) { return op.relatedID(path) }

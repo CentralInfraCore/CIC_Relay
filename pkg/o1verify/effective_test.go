@@ -61,7 +61,7 @@ func TestEffectiveConfigRefusals(t *testing.T) {
 		"an effective configuration that is no object":    {effProfile, effBody, `[]`, ReasonEffectiveConfigMismatch},
 		"a profile for another operation":                 {strings.Replace(effProfile, `["observe"]`, `["other"]`, 1), effBody, effGood, ReasonEffectiveProfileNotPinned},
 		"a profile that names a rule that does not exist": {strings.Replace(effProfile, "bool-invert", "shell-out", 1), effBody, effGood, ReasonEffectiveProfileNotPinned},
-		"a profile of another kind":                       {strings.Replace(effProfile, "V1", "V2", 1), effBody, effGood, ReasonEffectiveProfileNotPinned},
+		"a profile of another kind":                       {strings.Replace(effProfile, "V1", "V9", 1), effBody, effGood, ReasonEffectiveProfileNotPinned},
 		"a profile with a key the form does not have":     {strings.Replace(effProfile, `"projection"`, `"note":"x","projection"`, 1), effBody, effGood, ReasonEffectiveProfileNotPinned},
 		"a profile that derives one field twice":          {strings.Replace(effProfile, `"field":"secure"`, `"field":"label"`, 1), effBody, effGood, ReasonEffectiveProfileNotPinned},
 		"a profile that lists a field twice":              {strings.Replace(effProfile, `"displayName","mtu"`, `"mtu","mtu"`, 1), effBody, effGood, ReasonEffectiveProfileNotPinned},
