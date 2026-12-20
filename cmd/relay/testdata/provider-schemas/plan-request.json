@@ -13,7 +13,10 @@
  "properties": {
   "kind": {
    "type": "string",
-   "const": "cic:network:vcn"
+   "enum": [
+    "cic:network:vcn",
+    "cic:network:subnet"
+   ]
   },
   "desired": {
    "type": "object"
