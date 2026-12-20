@@ -151,7 +151,7 @@ func TestM1WriteSyntheticRelease(t *testing.T) {
 	install("reference", "cic.reference", "1.0.0", buildReferenceModule(t), localABI("cic:m1-reference@0.1.0", ref, "accept", nil), ref, "cic:m1-reference@0.1.0")
 	bind := localProfile("cic:m1-bind@0.1.0", "bind", cabinet.HostBoundaryEvaluate)
 	bindEnv, bindProfile := install("bind", "e2e.bind", "1.0.0", buildBindModule(t), localABI("cic:m1-bind@0.1.0", bind, "bind",
-		map[string]any{"imports": []any{map[string]any{"module": "cic-eval", "functions": []any{"evaluate", "keep"}}}}), bind, "cic:m1-bind@0.1.0")
+		map[string]any{"imports": []any{map[string]any{"module": "cic-eval", "functions": []any{"evaluate", "keep", "references"}}}}), bind, "cic:m1-bind@0.1.0")
 
 	var project map[string]any
 	require.NoError(t, yaml.Unmarshal(read(filepath.Join(module, "project.yaml")), &project))

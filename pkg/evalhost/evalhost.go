@@ -45,6 +45,8 @@ const (
 	CodeFailed = "EVALUATOR_FAILED"
 	// CodeNotRecorded: the record of the call could not be written, so the call proves nothing.
 	CodeNotRecorded = "EVALUATION_NOT_RECORDED"
+	// CodeReferencesUnavailable: the host has no reference source, or the step already took its resolution.
+	CodeReferencesUnavailable = "REFERENCES_UNAVAILABLE"
 	// CodeNotKept: an object of the evidence could not be collected.
 	CodeNotKept = "EVIDENCE_NOT_STORED"
 )
@@ -76,6 +78,37 @@ type Scope struct {
 	mu                 sync.Mutex
 	attempted, allowed bool
 	failure            string
+	// refs are the bytes of the reference resolution the host gave this step, nil until it did.
+	refs []byte
+}
+
+// ReferencesContract is the evaluation contract whose input binding closes a reference resolution the host made. The policy that lists it
+// and not the earlier one admits that data path and no other; a request that carries a resolution under the earlier contract, or none
+// under this one, is refused.
+const ReferencesContract = "cic-eval/engine-process@3"
+
+// ReferenceSource makes the resolution a step is given. It reads the host's own ledger; the guest cannot name what it reads.
+type ReferenceSource interface {
+	// Resolution is the bytes of the reference resolution of the ledger as it stands now.
+	Resolution(ctx context.Context) ([]byte, error)
+}
+
+// issue takes the step's one resolution.
+func (s *Scope) issue(b []byte) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.refs != nil {
+		return false
+	}
+	s.refs = b
+	return true
+}
+
+// issued is the resolution the step was given.
+func (s *Scope) issued() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refs
 }
 
 // claim takes the step's one attempt: true for the first caller only.
@@ -151,7 +184,43 @@ type Evaluator struct {
 }
 
 // Host serves the evaluate calls.
-type Host struct{ evaluators map[string]Evaluator }
+type Host struct {
+	evaluators map[string]Evaluator
+	references ReferenceSource
+}
+
+// SetReferences gives the host the source of the reference resolutions; without one the host gives none.
+func (h *Host) SetReferences(r ReferenceSource) { h.references = r }
+
+// ReferencesAnswer is what the guest gets back from a references call.
+type ReferencesAnswer struct {
+	// OK is true when the host gave the resolution.
+	OK bool `json:"ok"`
+	// Code is the refusal when not.
+	Code string `json:"code,omitempty"`
+	// Resolution is the document, and Digest its digest.
+	Resolution []byte `json:"references_b64,omitempty"`
+	Digest     string `json:"references_sha256,omitempty"`
+}
+
+// References gives a granted step the reference resolution of the host's ledger, once. The step's evaluation then has to close exactly
+// these bytes; the document is evidence of the step, collected with the other objects of the call.
+func (h *Host) References(ctx context.Context, s *Scope) ReferencesAnswer {
+	if s.Policy == nil {
+		s.fail(CodeUnauthorized)
+		return ReferencesAnswer{Code: CodeUnauthorized}
+	}
+	if h.references == nil {
+		s.fail(CodeReferencesUnavailable)
+		return ReferencesAnswer{Code: CodeReferencesUnavailable}
+	}
+	raw, err := h.references.Resolution(ctx)
+	if err != nil || len(raw) == 0 || !s.issue(raw) {
+		s.fail(CodeReferencesUnavailable)
+		return ReferencesAnswer{Code: CodeReferencesUnavailable}
+	}
+	return ReferencesAnswer{OK: true, Resolution: raw, Digest: sha(raw)}
+}
 
 // New takes the configured executables by contract id.
 func New(evaluators map[string]Evaluator) (*Host, error) {
@@ -317,6 +386,16 @@ func (h *Host) serve(ctx context.Context, s *Scope, c call, derr error, rec *eva
 	rec.BindingDigest = opt(input.Digest())
 	*held = append(*held, c.binding)
 	if input.Request.Digest != *rec.RequestSHA256 {
+		return deny(CodeBindingMismatch)
+	}
+	// the data path of a reference resolution: the contract that has one closes exactly the document the host gave this step, and the
+	// one that has none closes none
+	if given := s.issued(); c.contract == ReferencesContract {
+		if given == nil || input.References == nil || input.References.Digest != sha(given) {
+			return deny(CodeBindingMismatch)
+		}
+		*held = append(*held, given)
+	} else if input.References != nil || given != nil {
 		return deny(CodeBindingMismatch)
 	}
 	e, configured := h.evaluators[c.contract]

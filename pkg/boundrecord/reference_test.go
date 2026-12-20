@@ -99,7 +99,7 @@ func subnetRequest(t *testing.T, members string, refs []byte, mut func(string) s
 }
 
 func resolution(scope string, entries ...refresolve.Entry) []byte {
-	raw, _ := json.Marshal(map[string]any{"kind": refresolve.Kind, "contract": refresolve.Contract, "scope_id": scope, "entries": entries})
+	raw, _ := json.Marshal(map[string]any{"kind": refresolve.Kind, "contract": refresolve.Contract, "scope_id": scope, "ledger_seq": 3, "ledger_head": "sha256:" + strings.Repeat("a", 64), "entries": entries})
 	return raw
 }
 

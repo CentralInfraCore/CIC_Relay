@@ -158,6 +158,14 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 	if err != nil {
 		return fmt.Errorf("approval ledger: %w", err)
 	}
+	realizationForReferences := ""
+	if admittedRealization != nil {
+		realizationForReferences = admittedRealization.Digest
+	}
+	if err := installReferenceSource(dir, realizationForReferences); err != nil {
+		_ = led.Close()
+		return err
+	}
 	trust := admittedApprovalTrust
 	set := &kindSet{byName: map[string]*writeKind{}, byOp: map[string]*writeKind{}}
 	for _, src := range srcs {

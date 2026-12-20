@@ -15,8 +15,10 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -146,6 +148,8 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	grammarDir := fs.String("grammar-dir", "", "the directory holding the grammar files under their paths in that record")
 	primitivePolicy := fs.String("primitive-release-policy", "", "the operator's trust policy of primitive releases")
 	primitivePin := fs.String("primitive-release-policy-digest", "", "the sha256:<hex> of the exact policy bytes the operator pinned")
+	referencePolicy := fs.String("reference-policy", "", "the operator's pin of how a reference resolution is recomputed from the ledger of the write evidence ({realization_digest, scope_id, parent_schemas})")
+	referencePin := fs.String("reference-policy-digest", "", "the sha256:<hex> of the exact reference policy bytes the operator pinned")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -179,6 +183,14 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 		if opt.ReleasePolicy, err = registryrelease.AdmitPolicy(raw, *releasePin); err != nil {
 			return fail("the release policy is not admitted: %v", err)
 		}
+	}
+
+	if *referencePolicy != "" || *referencePin != "" {
+		rp, err := loadReferencePolicy(*referencePolicy, *referencePin)
+		if err != nil {
+			return fail("the reference policy is not admitted: %v", err)
+		}
+		opt.ReferencePolicy = rp
 	}
 
 	// the Forms implementation is the one linked into this process, as its own build information names it
@@ -359,4 +371,30 @@ func list(v string) []string {
 		return nil
 	}
 	return strings.Split(v, ",")
+}
+
+// loadReferencePolicy reads the operator's reference policy and admits it only if its exact bytes are the ones pinned.
+func loadReferencePolicy(path, pin string) (*o1verify.ReferencePolicy, error) {
+	raw, err := os.ReadFile(path) // #nosec G304 -- operator-supplied trust-domain path
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(raw)
+	if got := "sha256:" + hex.EncodeToString(sum[:]); pin == "" || got != pin {
+		return nil, fmt.Errorf("the policy is %s, the pin is %q", got, pin)
+	}
+	var in struct {
+		Realization   string            `json:"realization_digest"`
+		ScopeID       string            `json:"scope_id"`
+		ParentSchemas map[string]string `json:"parent_schemas"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		return nil, err
+	}
+	if in.Realization == "" || in.ScopeID == "" || len(in.ParentSchemas) == 0 {
+		return nil, errors.New("a realization digest, a scope and at least one create operation with its schema are required")
+	}
+	return &o1verify.ReferencePolicy{Realization: in.Realization, ScopeID: in.ScopeID, ParentSchemas: in.ParentSchemas}, nil
 }

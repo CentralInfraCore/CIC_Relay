@@ -65,7 +65,13 @@ func evalHostFromEnv() (*evalhost.Host, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", evaluatorPathEnv, err)
 	}
-	return evalhost.New(map[string]evalhost.Evaluator{engineProcessContract: {BinarySHA256: pin, Runner: client}})
+	host, err := evalhost.New(map[string]evalhost.Evaluator{engineProcessContract: {BinarySHA256: pin, Runner: client},
+		evalhost.ReferencesContract: {BinarySHA256: pin, Runner: client}})
+	if err != nil {
+		return nil, err
+	}
+	host.SetReferences(lateReferences{})
+	return host, nil
 }
 
 // evaluatorPolicyFromEnv admits the named evaluator policy against the digests the trust bundle accepts. Not named: nil,
@@ -120,6 +126,11 @@ func makeCICEvalHostSetupFn(host *evalhost.Host) func(ctx context.Context, r waz
 			WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
 			WithResultNames("n").
 			Export("keep")
+		b.NewFunctionBuilder().
+			WithFunc(makeReferencesFn(host)).
+			WithParameterNames("req_ptr", "req_len", "out_ptr", "out_len").
+			WithResultNames("n").
+			Export("references")
 		_, err := b.Instantiate(ctx)
 		return err
 	}

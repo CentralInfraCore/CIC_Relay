@@ -30,8 +30,12 @@ var rulesFile []byte
 // RulesDigest pins the embedded coverage rules: other rules are another module release.
 const RulesDigest = "sha256:af6c51f153ecfab0f3f9d164f8774fff26601a4c9ada0e49da1131d787b920dd"
 
-// ContractID is the evaluation contract the module asks for.
+// ContractID is the evaluation contract the module asks for when its input closes no reference resolution.
 const ContractID = "cic-eval/engine-process@2"
+
+// ReferencesContractID is the one it asks for when the correspondence maps a reference: the evaluation of an input that closes the
+// reference resolution the host made from its ledger.
+const ReferencesContractID = "cic-eval/engine-process@3"
 
 // OutputKind and OutputVersion name the step output (WP4-OUT-1).
 const (
@@ -110,6 +114,10 @@ type Evaluate func(call []byte) ([]byte, error)
 
 // Keep is the host function that collects one object of the evidence: it takes the object and returns the wire answer.
 type Keep func(object []byte) ([]byte, error)
+
+// References is the host function that gives the reference resolution of the host's ledger: it takes nothing the guest chose and
+// returns the wire answer.
+type References func() ([]byte, error)
 
 // Error is a failed binding with its code.
 type Error struct {
@@ -200,7 +208,7 @@ func decode(raw []byte) (boundrecord.InputMaterial, boundrecord.Meta, error) {
 }
 
 // Bind runs the module's one operation over the step input.
-func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
+func Bind(raw []byte, evaluate Evaluate, keep Keep, references References) (*Bound, *Error) {
 	m, meta, err := decode(raw)
 	if err != nil {
 		return nil, &Error{Code: CodeInputInvalid, Detail: err.Error()}
@@ -208,6 +216,17 @@ func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
 	mapped, err := boundrecord.MappedDocument(m, meta.ObservedKind)
 	if err != nil {
 		return nil, coded(boundrecord.CodeMap, err)
+	}
+	contract := ContractID
+	if reads, err := boundrecord.ReadsReferences(m, meta.ObservedKind); err != nil {
+		return nil, coded(boundrecord.CodeMap, err)
+	} else if reads {
+		// the host's own resolution is taken before the request is derived: the semantic reference of an identifier is read from it, and
+		// from nothing the step's input says
+		if m.References, err = resolution(references); err != nil {
+			return nil, coded(CodeHost, err)
+		}
+		contract = ReferencesContractID
 	}
 	if m.Request, err = boundrecord.DeriveRequest(m, meta.ObservedKind, meta.RequestedResourceID); err != nil {
 		return nil, coded(CodeInputInvalid, err)
@@ -219,7 +238,7 @@ func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
 	if err != nil {
 		return nil, coded(CodeInputInvalid, err)
 	}
-	res, herr := ask(evaluate, input, m.Request)
+	res, herr := ask(evaluate, contract, input, m.Request)
 	if herr != nil {
 		return nil, herr
 	}
@@ -234,6 +253,9 @@ func Bind(raw []byte, evaluate Evaluate, keep Keep) (*Bound, *Error) {
 	}
 	bytes := record.Bytes()
 	objects := [][]byte{m.SchemaYAML, m.ObjectProjection, m.Receipt, m.Evidence, mapped, m.OracleResponse, m.Request, res.Response, res.Verdict, rulesFile}
+	if m.References != nil {
+		objects = append(objects, m.References) // the host's resolution, the object the references link names
+	}
 	if m.Correspondence != nil {
 		// the mapped document names it by digest; the verifier reads it from the evidence
 		objects = append(objects, m.Correspondence)
@@ -271,8 +293,8 @@ func hand(keep Keep, objects [][]byte) *Error {
 }
 
 // ask makes the one evaluation call and checks that the answer is to this request.
-func ask(evaluate Evaluate, input boundrecord.InputBinding, request []byte) (*enginecli.Result, *Error) {
-	call, err := json.Marshal(map[string]string{"contract_id": ContractID,
+func ask(evaluate Evaluate, contract string, input boundrecord.InputBinding, request []byte) (*enginecli.Result, *Error) {
+	call, err := json.Marshal(map[string]string{"contract_id": contract,
 		"input_binding_b64": base64.StdEncoding.EncodeToString(input.Bytes()), "request_b64": base64.StdEncoding.EncodeToString(request)})
 	if err != nil {
 		return nil, &Error{Code: CodeHost, Detail: err.Error()}
@@ -297,4 +319,28 @@ func ask(evaluate Evaluate, input boundrecord.InputBinding, request []byte) (*en
 	}
 	return &enginecli.Result{Verdict: a.Verdict, VerdictDigest: a.VerdictDigest, RequestDigest: a.RequestSHA256, BinaryDigest: a.BinarySHA256,
 		Engine: enginecli.Identity{Name: a.EngineName, Version: a.EngineVersion, Source: a.EngineSource}, Response: a.Response}, nil
+}
+
+// resolution takes the reference resolution from the host and checks that it is the document it names by its digest.
+func resolution(references References) ([]byte, error) {
+	if references == nil {
+		return nil, errors.New("the host gives no reference resolution")
+	}
+	raw, err := references()
+	if err != nil {
+		return nil, err
+	}
+	var a struct {
+		OK         bool   `json:"ok"`
+		Code       string `json:"code"`
+		Resolution []byte `json:"references_b64"`
+		Digest     string `json:"references_sha256"`
+	}
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, err
+	}
+	if !a.OK || len(a.Resolution) == 0 || a.Digest != boundrecord.Digest(a.Resolution) {
+		return nil, fmt.Errorf("the host did not give its reference resolution: %s", a.Code)
+	}
+	return a.Resolution, nil
 }

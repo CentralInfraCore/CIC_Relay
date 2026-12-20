@@ -69,7 +69,7 @@ func honest(t *testing.T, calls *[]map[string]string, change func(a *evalhost.An
 
 func TestABindingAsksOnceAndGivesTheSealedRecord(t *testing.T) {
 	var calls []map[string]string
-	bound, err := Bind(input(t, nil), honest(t, &calls, nil), holding(nil))
+	bound, err := Bind(input(t, nil), honest(t, &calls, nil), holding(nil), nil)
 	require.Nil(t, err)
 	require.Len(t, calls, 1)
 	assert.Equal(t, ContractID, calls[0]["contract_id"])
@@ -96,7 +96,7 @@ func TestABindingAsksOnceAndGivesTheSealedRecord(t *testing.T) {
 	}
 
 	// the same input gives the same bytes
-	again, err := Bind(input(t, nil), honest(t, &calls, nil), holding(nil))
+	again, err := Bind(input(t, nil), honest(t, &calls, nil), holding(nil), nil)
 	require.Nil(t, err)
 	assert.Equal(t, bound.Output, again.Output)
 }
@@ -117,7 +117,7 @@ func TestAnInputOfAnotherFormIsRefusedBeforeAnyCall(t *testing.T) {
 		"a verifier missing":   {input(t, func(m map[string]any) { delete(m["verifiers"].(map[string]any), "schema") }), boundrecord.CodeIncomplete},
 	} {
 		var calls []map[string]string
-		bound, err := Bind(c.raw, honest(t, &calls, nil), holding(nil))
+		bound, err := Bind(c.raw, honest(t, &calls, nil), holding(nil), nil)
 		require.NotNil(t, err, name)
 		assert.Nil(t, bound, name)
 		assert.Equal(t, c.code, err.Code, "%s: %s", name, err)
@@ -144,7 +144,7 @@ func TestOnlyAnAnswerToThisRequestIsBound(t *testing.T) {
 		}, boundrecord.CodeIncomplete},
 	} {
 		var calls []map[string]string
-		bound, err := Bind(input(t, nil), honest(t, &calls, c.change), holding(nil))
+		bound, err := Bind(input(t, nil), honest(t, &calls, c.change), holding(nil), nil)
 		require.NotNil(t, err, name)
 		assert.Nil(t, bound, name)
 		assert.Equal(t, c.code, err.Code, "%s: %s", name, err)
@@ -155,7 +155,7 @@ func TestOnlyAnAnswerToThisRequestIsBound(t *testing.T) {
 		"no answer": func([]byte) ([]byte, error) { return nil, errors.New("gone") },
 		"not JSON":  func([]byte) ([]byte, error) { return []byte("x"), nil },
 	} {
-		_, err := Bind(input(t, nil), e, holding(nil))
+		_, err := Bind(input(t, nil), e, holding(nil), nil)
 		require.NotNil(t, err, name)
 		assert.Equal(t, CodeHost, err.Code, name)
 	}
@@ -182,7 +182,7 @@ func holding(into *[][]byte) Keep {
 func TestNoOutputUntilTheHostHoldsEveryObject(t *testing.T) {
 	var calls []map[string]string
 	var held [][]byte
-	bound, err := Bind(input(t, nil), honest(t, &calls, nil), holding(&held))
+	bound, err := Bind(input(t, nil), honest(t, &calls, nil), holding(&held), nil)
 	require.Nil(t, err)
 	assert.Equal(t, bound.Objects, held)
 
@@ -201,7 +201,7 @@ func TestNoOutputUntilTheHostHoldsEveryObject(t *testing.T) {
 				return holding(nil)(o)
 			}
 			return answer(o)
-		})
+		}, nil)
 		require.NotNil(t, err, name)
 		assert.Nil(t, bound, name)
 		assert.Equal(t, CodeNotKept, err.Code, name)
@@ -231,7 +231,7 @@ func networkInput(t *testing.T, change func(m map[string]any)) []byte {
 
 func TestAMappedBindingHandsTheCorrespondenceOn(t *testing.T) {
 	var calls []map[string]string
-	bound, err := Bind(networkInput(t, nil), honest(t, &calls, nil), holding(nil))
+	bound, err := Bind(networkInput(t, nil), honest(t, &calls, nil), holding(nil), nil)
 	require.Nil(t, err)
 	var record boundrecord.Record
 	require.NoError(t, json.Unmarshal(bound.Objects[len(bound.Objects)-1], &record))
@@ -248,13 +248,13 @@ func TestAMappedBindingHandsTheCorrespondenceOn(t *testing.T) {
 
 	for name, value := range map[string]string{"empty": "", "not base64": "!"} {
 		n := len(calls)
-		_, err := Bind(networkInput(t, func(m map[string]any) { m["correspondence_b64"] = value }), honest(t, &calls, nil), holding(nil))
+		_, err := Bind(networkInput(t, func(m map[string]any) { m["correspondence_b64"] = value }), honest(t, &calls, nil), holding(nil), nil)
 		require.NotNil(t, err, name)
 		assert.Equal(t, CodeInputInvalid, err.Code, name)
 		assert.Len(t, calls, n, name)
 	}
 	// without it the network object's own names are nowhere in the answer
-	_, err = Bind(networkInput(t, func(m map[string]any) { delete(m, "correspondence_b64") }), honest(t, &calls, nil), holding(nil))
+	_, err = Bind(networkInput(t, func(m map[string]any) { delete(m, "correspondence_b64") }), honest(t, &calls, nil), holding(nil), nil)
 	require.NotNil(t, err)
 	assert.Equal(t, boundrecord.CodeCoverage, err.Code)
 }

@@ -21,7 +21,7 @@ const (
 
 func doc(t *testing.T, scope string, entries ...Entry) []byte {
 	t.Helper()
-	raw, err := json.Marshal(map[string]any{"kind": Kind, "contract": Contract, "scope_id": scope, "entries": entries})
+	raw, err := json.Marshal(map[string]any{"kind": Kind, "contract": Contract, "scope_id": scope, "ledger_seq": 3, "ledger_head": "sha256:" + strings.Repeat("a", 64), "entries": entries})
 	require.NoError(t, err)
 	return raw
 }

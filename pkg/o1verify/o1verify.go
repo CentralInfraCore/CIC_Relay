@@ -179,6 +179,9 @@ type Options struct {
 	// RequireEffectiveConfig makes the effective-configuration claim mandatory: with no pinned profile (NO_CHECK), or with a value
 	// the profile does not give, the full acceptance fails. The full v0 acceptance sets it; without it the claim stays advisory.
 	RequireEffectiveConfig bool
+	// ReferencePolicy is the operator's pin of how a reference resolution is recomputed from the ledger of the verified write evidence; nil:
+	// a resolution cannot be verified, and an evaluation that closes one is refused (never passed on its digest).
+	ReferencePolicy *ReferencePolicy
 	// WriteEvidence are the write evidence packages of the run (update, create, resolution) and the policies they are verified under.
 	WriteEvidence []WritePackage
 	// RequireWriteEvidence makes the write evidence claim mandatory: with no package, a refused one or ledgers that fork, the full

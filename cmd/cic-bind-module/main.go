@@ -32,11 +32,19 @@ func hostEvaluate(reqPtr, reqLen, outPtr, outLen uint32) int32
 //go:wasmimport cic-eval keep
 func hostKeep(reqPtr, reqLen, outPtr, outLen uint32) int32
 
+// hostReferences is the CIC host function cic-eval.references.
+//
+//go:wasmimport cic-eval references
+func hostReferences(reqPtr, reqLen, outPtr, outLen uint32) int32
+
 // address is the linear memory address of a buffer.
 func address(b []byte) uint32 { return uint32(uintptr(unsafe.Pointer(unsafe.SliceData(b)))) }
 
 // evaluate asks the host for the evaluation.
 func evaluate(call []byte) ([]byte, error) { return ask(hostEvaluate, call, bindmodule.AnswerLimit) }
+
+// references asks the host for the reference resolution of its ledger; the call carries nothing.
+func references() ([]byte, error) { return ask(hostReferences, []byte("{}"), bindmodule.AnswerLimit) }
 
 // keep hands the host one object of the evidence.
 func keep(object []byte) ([]byte, error) { return ask(hostKeep, object, bindmodule.KeepAnswerLimit) }
@@ -61,5 +69,5 @@ func deallocate(ptr, size uint64) { buffers.Release(ptr) }
 //
 //go:wasmexport Call
 func call(opPtr, opLen, authPtr, authLen, inPtr, inLen uint64) uint64 {
-	return buffers.Give(bindmodule.Serve(string(buffers.Bytes(opPtr, opLen)), buffers.Bytes(inPtr, inLen), evaluate, keep))
+	return buffers.Give(bindmodule.Serve(string(buffers.Bytes(opPtr, opLen)), buffers.Bytes(inPtr, inLen), evaluate, keep, references))
 }

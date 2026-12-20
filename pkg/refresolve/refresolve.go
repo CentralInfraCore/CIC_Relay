@@ -88,6 +88,10 @@ type Doc struct {
 	Digest string
 	// ScopeID is the realization (compartment) every entry is of.
 	ScopeID string
+	// LedgerSeq and LedgerHead are the ledger entry the bindings are read after and its chain digest: the state of the bindings when the
+	// observation was made, not a later one.
+	LedgerSeq  uint64
+	LedgerHead string
 	// Entries are the proven bindings, in the document's order.
 	Entries []Entry
 }
@@ -101,6 +105,8 @@ func Parse(raw []byte) (*Doc, error) {
 		Kind     string  `json:"kind"`
 		Contract string  `json:"contract"`
 		ScopeID  string  `json:"scope_id"`
+		Seq      uint64  `json:"ledger_seq"`
+		Head     string  `json:"ledger_head"`
 		Entries  []Entry `json:"entries"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -110,6 +116,9 @@ func Parse(raw []byte) (*Doc, error) {
 	}
 	if dec.More() {
 		return nil, fail(CodeInvalid, "trailing data after the document")
+	}
+	if in.Seq == 0 || !sha256Re.MatchString(in.Head) {
+		return nil, fail(CodeInvalid, "the ledger position is missing")
 	}
 	if in.Kind != Kind || in.Contract != Contract || in.ScopeID == "" {
 		return nil, fail(CodeInvalid, "kind %q, contract %q, scope %q", in.Kind, in.Contract, in.ScopeID)
@@ -129,7 +138,7 @@ func Parse(raw []byte) (*Doc, error) {
 		seen[key] = true
 	}
 	sum := sha256.Sum256(raw)
-	return &Doc{Digest: "sha256:" + hex.EncodeToString(sum[:]), ScopeID: in.ScopeID, Entries: in.Entries}, nil
+	return &Doc{Digest: "sha256:" + hex.EncodeToString(sum[:]), ScopeID: in.ScopeID, LedgerSeq: in.Seq, LedgerHead: in.Head, Entries: in.Entries}, nil
 }
 
 // Resolve is the semantic reference the identifier stands for under the parent schema in the scope. ok is false when there is none: no

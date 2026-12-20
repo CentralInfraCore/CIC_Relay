@@ -69,8 +69,9 @@ var expectedHostSurface = map[string]map[string]string{
 		"send":    classCICFlowCapability, // O-1 WP-04: host-side sign+send; same per-module grant, no grant = denied
 	},
 	"cic-eval": {
-		"evaluate": classCICEvalScope, // WP4: runs only for a step granted binding:evaluate; every recorded call leaves a record
-		"keep":     classCICEvalScope, // WP4-STORE: collects bytes into the step's evidence; granted steps only, bounded
+		"evaluate":   classCICEvalScope, // WP4: runs only for a step granted binding:evaluate; every recorded call leaves a record
+		"keep":       classCICEvalScope, // WP4-STORE: collects bytes into the step's evidence; granted steps only, bounded
+		"references": classCICEvalScope, // gives a granted step the reference resolution of the host's ledger, once; takes nothing from the guest
 	},
 	"wasi_snapshot_preview1": wasiClasses(),
 }

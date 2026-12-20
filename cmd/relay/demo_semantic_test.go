@@ -126,7 +126,7 @@ func demoSemanticRelease(t *testing.T, mods *m1Modules, write func(string, []byt
 	mods.install("reference", "cic.reference", "1.0.0", buildReferenceModule(t), mods.localABI("cic:m1-reference@0.1.0", ref, "accept", nil), ref, "cic:m1-reference@0.1.0")
 	bind := mods.localProfile("cic:m1-bind@0.1.0", "bind", cabinet.HostBoundaryEvaluate)
 	bindEnv, bindProfile := mods.install("bind", "e2e.bind", "1.0.0", buildBindModule(t), mods.localABI("cic:m1-bind@0.1.0", bind, "bind",
-		map[string]any{"imports": []any{map[string]any{"module": "cic-eval", "functions": []any{"evaluate", "keep"}}}}), bind, "cic:m1-bind@0.1.0")
+		map[string]any{"imports": []any{map[string]any{"module": "cic-eval", "functions": []any{"evaluate", "keep", "references"}}}}), bind, "cic:m1-bind@0.1.0")
 
 	engineRaw := read(engine)
 	d.engineSHA = boundrecord.Digest(engineRaw)
