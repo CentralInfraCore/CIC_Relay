@@ -15,12 +15,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"centralrelay/pkg/approval"
+	"centralrelay/pkg/realizationrel"
 )
 
 // The inputs of the demonstration's driver: it asks a RUNNING relay for the steps of the scenario over its HTTP interface. It is skipped
@@ -119,6 +121,75 @@ func TestDemoStep(t *testing.T) {
 		require.NoError(t, err)
 		var doc json.RawMessage = body
 		code, out := c.post("/set", doc)
+		emit(code, out)
+	case "create-vcn", "create-vcn-expired-in-window", "create-vcn-writer-signs", "create-vcn-foreign-marker":
+		name := vcnName
+		scope := objectOf(rel, "vcn_scope_id", vcnCompartment)
+		binding := objectOf(rel, "vcn_binding_digest", cwBind)
+		scsRaw, err := json.Marshal(map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": map[string]any{
+			"compartment": map[string]any{"to": scope}, "name": map[string]any{"to": name}, "cidr": map[string]any{"to": []any{"10.0.0.0/16"}}}})
+		require.NoError(t, err)
+		scs, err := realizationrel.ParseSCS(scsRaw)
+		require.NoError(t, err)
+		scsDigest, err := scs.Digest()
+		require.NoError(t, err)
+		absence, err := json.Marshal(map[string]any{"kind": "CICAbsenceEvidenceV0", "scope_id": scope, "logical_target": name})
+		require.NoError(t, err)
+		contract, err := os.ReadFile(filepath.Join(dir, "config", "contract.json"))
+		require.NoError(t, err)
+		contractDigest, err := realizationrel.DigestOf(contract)
+		require.NoError(t, err)
+		sum := sha256.Sum256(absence)
+		nb, na := decWindow()
+		anb, ana := now.Add(-1*time.Minute), now.Add(30*time.Minute)
+		signer, claimed := demoKey(t, dir, "approver"), rel["approver_key_id"]
+		switch step {
+		case "create-vcn-expired-in-window":
+			nb, na = now.Add(-90*time.Minute).Format(time.RFC3339), now.Add(-5*time.Minute).Format(time.RFC3339)
+			anb, ana = now.Add(-60*time.Minute), now.Add(-10*time.Minute)
+		case "create-vcn-writer-signs":
+			signer, claimed = demoKey(t, dir, "writer"), rel["writer_key_id"]
+		}
+		decRaw, err := json.Marshal(map[string]any{"kind": approval.KindCreateDecision, "scope_id": scope, "logical_target": name, "operation": "create_vcn", "binding_digest": binding,
+			"absence_digest": "sha256:" + hex.EncodeToString(sum[:]), "scs_digest": scsDigest, "member_contract_digest": contractDigest, "derivation_id": realizationrel.DeriveCreateID,
+			"not_before": nb, "not_after": na, "bundle_version": 1})
+		require.NoError(t, err)
+		dec, err := approval.ParseCreateDecision(decRaw)
+		require.NoError(t, err)
+		dd, err := dec.Digest()
+		require.NoError(t, err)
+		p := approval.Payload{ApproverKeyID: claimed, BundleVersion: 1, BundleDigest: rel["trust_bundle_pin"], DecisionDigest: dd, NotBefore: anb, NotAfter: ana,
+			Nonce: "demo-nonce-" + step + "-" + now.Format("150405") + "-0123456789"}
+		msg, err := p.SignedMessage()
+		require.NoError(t, err)
+		ap, err := approval.Marshal(p, demoSign(t, signer, msg))
+		require.NoError(t, err)
+		pa, err := approval.ParseApproval(ap)
+		require.NoError(t, err)
+		marker, err := pa.Payload.Digest()
+		require.NoError(t, err)
+		if step == "create-vcn-foreign-marker" {
+			marker = "sha256:" + strings.Repeat("2", 64)
+		}
+		// the module's own plan, asked of the relay; the marker the host will add is the digest of this Approval
+		data := map[string]any{"compartmentId": scope, "displayName": name, "cidrBlocks": []any{"10.0.0.0/16"}, "freeformTags": map[string]any{"cic_approval": marker}}
+		desired := map[string]any{"schema_id": "cic:network:vcn-config", "schema_version": "v0.1.0", "schema_hash": "abc123", "encoding": "canonical-json", "data": data}
+		observed := map[string]any{"schema_id": "cic:network:vcn-state", "schema_version": "v0.1.0", "schema_hash": "abc123", "encoding": "canonical-json", "data": map[string]any{}}
+		target := map[string]any{"host": rel["provider_host"], "base_path": "/20160918", "key_id": rel["vcn_key_id"], "binding_digest": binding}
+		code, planned := c.post("/v1/controlled-write/plan", map[string]any{"module_id": "oracle-cloud@0.1.0", "input": map[string]any{"kind": "cic:network:vcn", "desired": desired, "observed": observed, "target": target}})
+		require.Equal(t, 200, code, "%v", planned)
+		var env struct {
+			Status string          `json:"status"`
+			Result json.RawMessage `json:"result"`
+		}
+		planRaw, err := json.Marshal(planned["response"])
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(planRaw, &env))
+		require.Equal(t, "ok", env.Status, string(planRaw))
+		input := map[string]any{"kind": "cic:network:vcn", "plan": env.Result, "desired": desired, "observed": observed, "config": desired,
+			"binding": map[string]any{"host": rel["provider_host"], "base_path": "/20160918", "key_id": rel["vcn_key_id"], "binding_digest": binding, "resource_id": "", "revision": ""}}
+		code, out := c.post("/v1/controlled-write/create", map[string]any{"module_id": "oracle-cloud@0.1.0", "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
+			"scs": json.RawMessage(scsRaw), "absence": json.RawMessage(absence), "module_input": input})
 		emit(code, out)
 	case "adopt-vcn", "adopt-vcn-expired-approval", "adopt-vcn-expired-in-window", "adopt-vcn-writer-signs", "adopt-vcn-forged-approver":
 		code, obs := c.post("/v1/controlled-write/adopt-observe", map[string]any{"kind": "vcn", "module_id": "oracle-cloud@0.1.0", "scope_id": objectOf(rel, "vcn_scope_id", vcnCompartment),

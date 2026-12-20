@@ -54,7 +54,7 @@ func demoField(s *demoSemantic, name string) string {
 	if s == nil {
 		return ""
 	}
-	return map[string]string{"resource": s.resource, "scope": s.scope, "binding": s.binding, "engine": s.engineSHA}[name]
+	return map[string]string{"resource": s.resource, "scope": s.scope, "binding": s.binding, "engine": s.engineSHA, "key": s.keyID}[name]
 }
 
 // demoVCNFiles are the configuration files of the VCN kind: their binding digest is the digest of the one object.

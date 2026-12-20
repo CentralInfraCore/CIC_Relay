@@ -216,5 +216,5 @@ func TestDemoWriteRelease(t *testing.T) {
 	}
 	writeJSON("release.json", map[string]string{"trust_bundle_pin": pin, "module_signer_key_id": signer.keyID, "profile_signer_key_id": sha256Ref(profileSPKI),
 		"approver_key_id": approverID, "writer_key_id": writerID, "wasm_sha256": "sha256:" + hexSHA(wasm), "manifest_sha256": sha256Ref(read(filepath.Join(out, "components", "oracle-cloud.yaml"))),
-		"profile_digest": cabinet.ProfileDigest(oracleProfile), "engine_sha256": demoEngineSHA(sem), "vcn_resource_id": demoField(sem, "resource"), "vcn_scope_id": demoField(sem, "scope"), "vcn_binding_digest": demoField(sem, "binding"), "realization_pin": boundrecord.Digest(realization), "provider_host": host})
+		"profile_digest": cabinet.ProfileDigest(oracleProfile), "engine_sha256": demoEngineSHA(sem), "vcn_resource_id": demoField(sem, "resource"), "vcn_scope_id": demoField(sem, "scope"), "vcn_binding_digest": demoField(sem, "binding"), "vcn_key_id": demoField(sem, "key"), "realization_pin": boundrecord.Digest(realization), "provider_host": host})
 }
