@@ -261,3 +261,19 @@ func TestAnAdoptionAfterTheReleaseOfAnEarlierOneIsVerified(t *testing.T) {
 	assert.Equal(t, 2, states["ADOPTED"], "both adoptions are in the ledger")
 	assert.Equal(t, 1, states["RELEASED"])
 }
+
+// The roles an adoption's Decision states are facts of the verified package, read from the signed Decision and from nothing the host
+// observed; an adoption whose Decision states none carries none.
+func TestTheFactsOfAnAdoptionCarryTheSignedRolesOnly(t *testing.T) {
+	d := newDeleteWorld(t)
+	_, plain := m5evidence.VerifyFacts(m5evidence.KindAdoption, mapFS(d.adoptionFiles(adoptedItem, nil)), d.policy())
+	require.NotNil(t, plain)
+	assert.Empty(t, plain.Roles)
+	d2 := newDeleteWorld(t)
+	files := d2.adoptionFiles(adoptedItem, func(m map[string]any) {
+		m["expected_relations"] = map[string]any{"subnetId": "cic-ref:" + e2eScope + ":prod-subnet"}
+	})
+	res, f := m5evidence.VerifyFacts(m5evidence.KindAdoption, mapFS(files), d2.policy())
+	require.True(t, res.Accepted, res.Detail)
+	assert.Equal(t, []m5evidence.Role{{Member: "subnetId", Token: "cic-ref:" + e2eScope + ":prod-subnet"}}, f.Roles)
+}

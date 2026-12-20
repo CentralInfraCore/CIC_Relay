@@ -53,17 +53,21 @@ type relationResult struct {
 	observed string
 }
 
-// judgeRelation compares the parent a provider's answer names with the parents the child's create was reserved with, from the ledger as
-// it stood after entry through.
-func judgeRelation(ledger []byte, through uint64, pin ReferencePolicy, rel RelationPin, child, parent string) (verdict, detail string) {
+// judgeRelation compares the parent a provider's answer names with the parent the signer expected, from the ledger as it stood after
+// entry through. The expectation is a semantic role (the logical name of a parent) the signer wrote: in the signed desired state of a
+// create, or in the signed AdoptDecision of an adoption; roles maps the approval of a binding to the roles of the verified package that
+// made it. The role is resolved to whatever holds the logical name at that position, so a parent recreated under the same name still meets
+// the expectation. What an adoption observed (the ledger's refs) is never read: an observed relation does not prove itself.
+func judgeRelation(ledger []byte, through uint64, pin ReferencePolicy, rel RelationPin, roles map[string][]m5evidence.Role, child, parent string) (verdict, detail string) {
 	bs, _, err := m5evidence.LedgerBindings(ledger, through)
 	if err != nil {
 		return RelationNotVerified, err.Error()
 	}
+	prefix := rel.ParentOperation + "|create@" + pin.ScopeID + "/"
 	held := func(id string) *m5evidence.LedgerBinding {
 		for i := range bs {
 			b := &bs[i]
-			if b.Object == "obj|"+id && b.State == m5evidence.BindingHeld && b.Realization == pin.Realization && strings.HasPrefix(b.Logical, "") {
+			if b.Object == "obj|"+id && b.State == m5evidence.BindingHeld && b.Realization == pin.Realization {
 				return b
 			}
 		}
@@ -73,25 +77,29 @@ func judgeRelation(ledger []byte, through uint64, pin ReferencePolicy, rel Relat
 	if c == nil {
 		return RelationNotVerified, "the ledger holds no binding of the object under the realization at the observed position"
 	}
-	if c.Origin != m5evidence.BindingCreated {
-		return RelationNotVerified, "the object was adopted: no authorised expectation of its relation exists, only what was observed at the adoption"
-	}
 	var expected []string
-	for _, ref := range c.Refs {
+	for _, role := range roles[c.Approval] {
+		if role.Op != "" && role.Op != rel.ParentOperation || role.Op == "" && role.Member != rel.Member {
+			continue
+		}
+		scope, name, ok := strings.Cut(strings.TrimPrefix(role.Token, "cic-ref:"), ":")
+		if !ok || scope != pin.ScopeID {
+			return RelationNotVerified, "the expected role names no parent of the pinned scope"
+		}
 		for _, b := range bs {
-			if b.Object == ref && strings.HasPrefix(b.Logical, rel.ParentOperation+"|create@"+pin.ScopeID+"/") {
-				expected = append(expected, ref)
+			if b.State == m5evidence.BindingHeld && b.Realization == pin.Realization && b.Logical == prefix+name {
+				expected = append(expected, b.Object)
 			}
 		}
 	}
 	if len(expected) == 0 {
-		return RelationNotVerified, "the create was reserved with no parent of the pinned kind: nothing authorised the relation"
+		return RelationNotVerified, "no signed expectation of the relation, or nothing holds the role it names at this position"
 	}
 	if parent == "" {
 		return RelationNotVerified, "the provider's answer names no parent"
 	}
 	p := held(parent)
-	if p == nil || !strings.HasPrefix(p.Logical, rel.ParentOperation+"|create@"+pin.ScopeID+"/") {
+	if p == nil || !strings.HasPrefix(p.Logical, prefix) {
 		return RelationNotVerified, "the parent the answer names is no held binding of the pinned kind under the realization"
 	}
 	for _, e := range expected {
@@ -99,7 +107,7 @@ func judgeRelation(ledger []byte, through uint64, pin ReferencePolicy, rel Relat
 			return RelationConformant, ""
 		}
 	}
-	return RelationDrift, "the answer names " + parent + ", the authorised create expected " + strings.Join(expected, " ")
+	return RelationDrift, "the answer names " + parent + ", the signed expectation is " + strings.Join(expected, " ")
 }
 
 // relationOf judges the relation the evaluated observation shows, when the operator pinned one for its kind: the parent is read from the
@@ -130,7 +138,7 @@ func (e *evalStep) relationOf(observedKind, resourceID string, response []byte) 
 			result.verdict, result.detail = RelationNotVerified, "no ledger position is recorded before the observed read"
 			return result
 		}
-		ledgers, ok := e.relationLedgers()
+		ledgers, roles, ok := e.relationLedgers()
 		if !ok {
 			result.verdict, result.detail = RelationNotVerified, "no verified write evidence to derive the relation from"
 			return result
@@ -138,7 +146,7 @@ func (e *evalStep) relationOf(observedKind, resourceID string, response []byte) 
 		result.verdict, result.detail = RelationNotVerified, "no verified ledger holds the position the read recorded"
 		for _, l := range ledgers {
 			if _, head, err := m5evidence.LedgerBindings(l, at.LedgerSeq); err == nil && head == at.LedgerHead {
-				result.verdict, result.detail = judgeRelation(l, at.LedgerSeq, *pin, rel, resourceID, parent)
+				result.verdict, result.detail = judgeRelation(l, at.LedgerSeq, *pin, rel, roles, resourceID, parent)
 				break
 			}
 		}
@@ -147,19 +155,24 @@ func (e *evalStep) relationOf(observedKind, resourceID string, response []byte) 
 	return nil
 }
 
-// relationLedgers are the ledgers of the verified write packages, without a refusal being reported: the claim says what it could not tell.
-func (e *evalStep) relationLedgers() ([][]byte, bool) {
+// relationLedgers are the ledgers of the verified write packages and the roles each binding's package expected, without a refusal being
+// reported: the claim says what it could not tell.
+func (e *evalStep) relationLedgers() ([][]byte, map[string][]m5evidence.Role, bool) {
 	var out [][]byte
+	roles := map[string][]m5evidence.Role{}
 	for _, p := range e.opt.WriteEvidence {
-		verify, known := writeVerifiers[p.Kind]
-		if !known || !verify(p.FS, p.Policy).Accepted {
+		res, facts := m5evidence.VerifyFacts(p.Kind, p.FS, p.Policy)
+		if !res.Accepted || facts == nil {
 			continue
 		}
 		if raw, err := readLedger(p); err == nil {
 			out = append(out, raw)
+			if p.Kind == WriteCreate || p.Kind == WriteAdoption {
+				roles[facts.Approval] = append(roles[facts.Approval], facts.Roles...)
+			}
 		}
 	}
-	return out, len(out) > 0
+	return out, roles, len(out) > 0
 }
 
 // relationClaim is the claim over the relations the evaluated observations showed.

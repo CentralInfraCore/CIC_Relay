@@ -11,6 +11,7 @@ import (
 
 	"centralrelay/pkg/approvalid"
 	"centralrelay/pkg/approvalledger"
+	"centralrelay/pkg/m5evidence"
 )
 
 const (
@@ -61,32 +62,46 @@ func relLedger(t *testing.T, realization string) []byte {
 	return raw
 }
 
-// The subnet an instance's answer names is compared with the parents its create was reserved with: the expected one is conformant, another
-// held subnet is drift, and an unbound, ended, foreign or unnamed parent, an instance without an authorised expectation and an adopted one
-// are never conformant.
-func TestAnObservedRelationIsComparedWithTheAuthorisedExpectation(t *testing.T) {
+// roleOf is the expected relation of one binding, by the role of the parent's logical name.
+func roleOf(approval, member, op, name string) map[string][]m5evidence.Role {
+	return map[string][]m5evidence.Role{approval: {{Member: member, Op: op, Token: "cic-ref:" + rrScope + ":" + name}}}
+}
+
+// The subnet an answer names is compared with the role the signer expected, for a created object (the signed desired state's reference) and
+// for an adopted one (the signed AdoptDecision): the role's current holder is conformant, another held subnet is drift, and an unbound,
+// ended, foreign or unnamed parent, a role nobody holds, an object with no signed expectation (an adopted one included) are never
+// conformant. What an adoption observed proves nothing.
+func TestAnObservedRelationIsComparedWithTheSignedRole(t *testing.T) {
 	real := rrDigest("9")
 	ledger := relLedger(t, real)
 	pin := *rrPin(real)
 	rel := RelationPin{ObservedKind: "cic:compute:instance", Member: "subnetId", ParentOperation: "create_subnet"}
+	created := roleOf(rrDigest("4"), "/subnet", "create_subnet", "prod-subnet")
+	adopted := roleOf(rrDigest("6"), "subnetId", "", "prod-subnet")
 	n := uint64(len(splitLines(ledger)))
 	for name, c := range map[string]struct {
+		roles         map[string][]m5evidence.Role
 		through       uint64
 		child, parent string
 		verdict       string
 	}{
-		"the expected subnet":                    {0, rlInst, rlSubnet, RelationConformant},
-		"another held subnet":                    {0, rlInst, rlOther, RelationDrift},
-		"a subnet nobody bound":                  {0, rlInst, "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaanobody", RelationNotVerified},
-		"a subnet whose binding ended":           {0, rlInst, rlGone, RelationNotVerified},
-		"the answer names no parent":             {0, rlInst, "", RelationNotVerified},
-		"an instance created with no parent":     {0, rlBare, rlSubnet, RelationNotVerified},
-		"an adopted instance":                    {0, rlAdopted, rlSubnet, RelationNotVerified},
-		"an object the ledger does not hold":     {0, "ocid1.instance.oc1.eu-frankfurt-1.aaaaaaaazzzz", rlSubnet, RelationNotVerified},
-		"before the instance was bound":          {3, rlInst, rlSubnet, RelationNotVerified},
-		"the subnet that ended, before it ended": {n - 3, rlInst, rlGone, RelationDrift},
+		"a created object, the role's holder":     {created, 0, rlInst, rlSubnet, RelationConformant},
+		"a created object, another held subnet":   {created, 0, rlInst, rlOther, RelationDrift},
+		"an adopted object, the role's holder":    {adopted, 0, rlAdopted, rlSubnet, RelationConformant},
+		"an adopted object, another held subnet":  {adopted, 0, rlAdopted, rlOther, RelationDrift},
+		"an adopted object with no signed role":   {nil, 0, rlAdopted, rlSubnet, RelationNotVerified},
+		"an adopted object, the role it observed": {nil, 0, rlAdopted, rlSubnet, RelationNotVerified},
+		"a subnet nobody bound":                   {created, 0, rlInst, "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaanobody", RelationNotVerified},
+		"a subnet whose binding ended":            {created, 0, rlInst, rlGone, RelationNotVerified},
+		"the answer names no parent":              {created, 0, rlInst, "", RelationNotVerified},
+		"a role nobody holds":                     {roleOf(rrDigest("4"), "/subnet", "create_subnet", "nobody-subnet"), 0, rlInst, rlSubnet, RelationNotVerified},
+		"a role of another scope":                 {map[string][]m5evidence.Role{rrDigest("4"): {{Op: "create_subnet", Token: "cic-ref:ocid1.compartment.oc1..zzzzzzzz:prod-subnet"}}}, 0, rlInst, rlSubnet, RelationNotVerified},
+		"a role of another operation is not read": {roleOf(rrDigest("4"), "/subnet", "create_vcn", "prod-subnet"), 0, rlInst, rlSubnet, RelationNotVerified},
+		"an object the ledger does not hold":      {created, 0, "ocid1.instance.oc1.eu-frankfurt-1.aaaaaaaazzzz", rlSubnet, RelationNotVerified},
+		"before the instance was bound":           {created, 3, rlInst, rlSubnet, RelationNotVerified},
+		"the subnet that ended, before it ended":  {roleOf(rrDigest("4"), "/subnet", "create_subnet", "prod-subnet"), n - 3, rlInst, rlGone, RelationDrift},
 	} {
-		verdict, detail := judgeRelation(ledger, c.through, pin, rel, c.child, c.parent)
+		verdict, detail := judgeRelation(ledger, c.through, pin, rel, c.roles, c.child, c.parent)
 		assert.Equal(t, c.verdict, verdict, "%s: %s", name, detail)
 		if c.verdict != RelationConformant {
 			assert.NotEmpty(t, detail, name)
@@ -94,12 +109,14 @@ func TestAnObservedRelationIsComparedWithTheAuthorisedExpectation(t *testing.T) 
 	}
 	other := pin
 	other.Realization = rrDigest("8")
-	verdict, _ := judgeRelation(ledger, 0, other, rel, rlInst, rlSubnet)
+	verdict, _ := judgeRelation(ledger, 0, other, rel, created, rlInst, rlSubnet)
 	assert.Equal(t, RelationNotVerified, verdict, "another realization's bindings are not read")
-	third := pin
-	third.ScopeID = "ocid1.compartment.oc1..other"
-	verdict, _ = judgeRelation(ledger, 0, third, rel, rlInst, rlSubnet)
-	assert.Equal(t, RelationNotVerified, verdict, "another scope's parents are not the parents")
+	// a parent recreated under the same name: the role is met by the new holder, not by the identifier the signer never wrote
+	recreated := relLedgerRecreated(t, real)
+	verdict, detail := judgeRelation(recreated, 0, pin, rel, created, rlInst, rlOther)
+	assert.Equal(t, RelationConformant, verdict, detail)
+	verdict, _ = judgeRelation(recreated, 0, pin, rel, created, rlInst, rlSubnet)
+	assert.Equal(t, RelationNotVerified, verdict, "the old identifier no longer holds the role")
 }
 
 // splitLines are the lines of a ledger.
@@ -130,4 +147,30 @@ func TestTheRelationClaimNamesWhatWasNotShown(t *testing.T) {
 	assert.Equal(t, ClaimNotEstablished, c.Status)
 	assert.Contains(t, c.Reason, RelationDrift)
 	assert.Equal(t, AcceptanceNotAccepted, fullAcceptance(AcceptanceAccepted, []Claim{c}), "a mandatory relation claim that is open refuses the full acceptance")
+}
+
+// relLedgerRecreated is a ledger where the logical name of the production subnet is held by another identifier than the one the instance's
+// create was first reserved with: the role is the same, its holder is not.
+func relLedgerRecreated(t *testing.T, realization string) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	l, err := approvalledger.Open(dir)
+	require.NoError(t, err)
+	ctx := context.Background()
+	mk := func(n, target string) approvalid.Ref {
+		return approvalid.Ref{ApprovalDigest: rrDigest(n), DecisionDigest: rrDigest("d" + n), Target: target}
+	}
+	for _, c := range []struct{ n, target, id string }{
+		{"1", "create_subnet|create@" + rrScope + "/prod-subnet", rlOther},
+		{"4", "create_instance|create@" + rrScope + "/prod-instance", rlInst},
+	} {
+		ref := mk(c.n, c.target)
+		require.NoError(t, l.ReserveCreate(ctx, ref))
+		require.NoError(t, l.Complete(ref, 201, "e", "o"))
+		require.NoError(t, l.BindCreated(ref.ApprovalDigest, approvalledger.Binding{Object: "obj|" + c.id, EvidenceDigest: rrDigest("e" + c.n), Realization: realization}))
+	}
+	require.NoError(t, l.Close())
+	raw, err := os.ReadFile(filepath.Join(dir, "approvals.ledger"))
+	require.NoError(t, err)
+	return raw
 }

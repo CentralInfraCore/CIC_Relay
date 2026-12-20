@@ -562,6 +562,7 @@ func (r *run) resolveCreateReferences(scs *realizationrel.SCS) (*realizationrel.
 		}
 		cur = next
 		found = append(found, bound.object)
+		r.roles = append(r.roles, Role{Member: p, Op: parentOp, Token: tok})
 	}
 	have := strings.Fields(own.refs)
 	if len(found) != len(have) {

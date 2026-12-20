@@ -252,6 +252,8 @@ type run struct {
 	ddec *approval.DeleteDecision
 	// adopt is the AdoptDecision of an adoption package.
 	adopt *approval.AdoptDecision
+	// roles are the semantic roles the signed desired state of a create refers to, in member order.
+	roles []Role
 	// resolved says that the delete package is of an UNCERTAIN delete the provider's acceptance of which was resolved by evidence of its
 	// request; delResDec and delResRef are that resolution's Decision and verified reference.
 	resolved  bool

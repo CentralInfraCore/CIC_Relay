@@ -63,3 +63,36 @@ func TestAnAdoptDecisionIsStrictAndNamesTheBindingItMakes(t *testing.T) {
 	_, err = ParseAdopt(append(adoptDoc(nil), ' ', '{'))
 	assert.Error(t, err)
 }
+
+// An adoption may state the relation it expects of the object by semantic role: the roles are part of what is approved, are read strictly,
+// and name no provider identifier. A decision without them is the decision it always was.
+func TestAnAdoptDecisionStatesTheExpectedRelationsByRole(t *testing.T) {
+	plain, err := ParseAdopt(adoptDoc(nil))
+	require.NoError(t, err)
+	assert.Nil(t, plain.ExpectedRelations)
+	with := func(roles string) []byte {
+		raw := adoptDoc(nil)
+		return append(raw[:len(raw)-1], []byte(`,"expected_relations":`+roles+`}`)...)
+	}
+	d, err := ParseAdopt(with(`{"subnetId":"cic-ref:scope-a:prod-subnet"}`))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"subnetId": "cic-ref:scope-a:prod-subnet"}, d.ExpectedRelations)
+	a, _ := plain.Digest()
+	b, _ := d.Digest()
+	assert.NotEqual(t, a, b, "the expectation is what is approved")
+	canon, err := d.Canonical()
+	require.NoError(t, err)
+	again, err := ParseAdopt(canon)
+	require.NoError(t, err)
+	assert.Equal(t, d.ExpectedRelations, again.ExpectedRelations)
+	for name, roles := range map[string]string{
+		"an identifier, not a role":   `{"subnetId":"ocid1.subnet.oc1.eu-frankfurt-1.aaaa"}`,
+		"a role with no name":         `{"subnetId":"cic-ref:scope-a"}`,
+		"a null role":                 `{"subnetId":null}`,
+		"a member twice":              `{"subnetId":"cic-ref:s:a","subnetId":"cic-ref:s:b"}`,
+		"a role that is not a string": `{"subnetId":1}`,
+	} {
+		_, err := ParseAdopt(with(roles))
+		assert.Error(t, err, name)
+	}
+}

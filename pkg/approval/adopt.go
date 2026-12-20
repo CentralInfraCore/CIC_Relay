@@ -2,6 +2,7 @@ package approval
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"centralrelay/pkg/approvalid"
@@ -26,12 +27,17 @@ type AdoptDecision struct {
 	NotBefore, NotAfter time.Time
 	// BundleVersion is the trust bundle version the Decision was made under.
 	BundleVersion uint64
+	// ExpectedRelations are the relations the signer expects of the adopted object, by semantic role: a member of the provider's answer
+	// (the one the operator pinned as a relation) -> "cic-ref:<scope>:<logical name>", the logical name of the parent the object is meant to
+	// stand in. They name no provider identifier, so a parent replaced by recreation keeps the expectation. Absent when the signer
+	// expected nothing: the object's relation then has no authorised expectation.
+	ExpectedRelations map[string]string
 }
 
 // adoptShape is the strict JSON shape of an AdoptDecision.
 var adoptShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{"kind": nil, "operation": nil, "binding_digest": nil, "scope_id": nil, "logical_target": nil, "resource_id": nil,
-		"evidence_digest": nil, "not_before": nil, "not_after": nil, "bundle_version": nil},
+		"evidence_digest": nil, "not_before": nil, "not_after": nil, "bundle_version": nil, "expected_relations": {Free: true}},
 	Required: []string{"kind", "operation", "binding_digest", "scope_id", "logical_target", "resource_id", "evidence_digest", "not_before", "not_after", "bundle_version"},
 }
 
@@ -41,19 +47,30 @@ func ParseAdopt(raw []byte) (*AdoptDecision, error) {
 		return nil, decisionMalformed("adopt decision: %v", err)
 	}
 	var w struct {
-		Kind    *string `json:"kind"`
-		Op      *string `json:"operation"`
-		Binding *string `json:"binding_digest"`
-		Scope   *string `json:"scope_id"`
-		Logical *string `json:"logical_target"`
-		ID      *string `json:"resource_id"`
-		Evid    *string `json:"evidence_digest"`
-		NB      *string `json:"not_before"`
-		NA      *string `json:"not_after"`
-		Version *uint64 `json:"bundle_version"`
+		Kind    *string            `json:"kind"`
+		Op      *string            `json:"operation"`
+		Binding *string            `json:"binding_digest"`
+		Scope   *string            `json:"scope_id"`
+		Logical *string            `json:"logical_target"`
+		ID      *string            `json:"resource_id"`
+		Evid    *string            `json:"evidence_digest"`
+		NB      *string            `json:"not_before"`
+		NA      *string            `json:"not_after"`
+		Version *uint64            `json:"bundle_version"`
+		Expect  map[string]*string `json:"expected_relations"`
 	}
 	if err := json.Unmarshal(raw, &w); err != nil {
 		return nil, decisionMalformed("adopt decision: %v", err)
+	}
+	expected := map[string]string{}
+	for member, tok := range w.Expect {
+		if tok == nil || member == "" || !strings.HasPrefix(*tok, "cic-ref:") || strings.Count(*tok, ":") < 2 || !targetRE.MatchString(strings.TrimPrefix(*tok, "cic-ref:")) {
+			return nil, decisionMalformed("adopt decision: an expected relation is a member name and a cic-ref:<scope>:<logical name> role")
+		}
+		expected[member] = *tok
+	}
+	if len(expected) == 0 {
+		expected = nil
 	}
 	if w.Kind == nil || w.Op == nil || w.Binding == nil || w.Scope == nil || w.Logical == nil || w.ID == nil || w.Evid == nil || w.NB == nil || w.NA == nil || w.Version == nil {
 		return nil, decisionMalformed("adopt decision: a member is null")
@@ -89,15 +106,19 @@ func ParseAdopt(raw []byte) (*AdoptDecision, error) {
 		return nil, decisionMalformed("adopt decision: not_after is before not_before")
 	}
 	return &AdoptDecision{Operation: *w.Op, BindingDigest: *w.Binding, ScopeID: *w.Scope, LogicalTarget: *w.Logical, ResourceID: *w.ID, EvidenceDigest: *w.Evid,
-		NotBefore: nb, NotAfter: na, BundleVersion: *w.Version}, nil
+		NotBefore: nb, NotAfter: na, BundleVersion: *w.Version, ExpectedRelations: expected}, nil
 }
 
 // Canonical returns the canonical bytes of the AdoptDecision.
 func (d *AdoptDecision) Canonical() ([]byte, error) {
-	return canonicaljson.ToJSON(map[string]any{
+	doc := map[string]any{
 		"kind": KindAdoptDecision, "operation": d.Operation, "binding_digest": d.BindingDigest, "scope_id": d.ScopeID, "logical_target": d.LogicalTarget,
 		"resource_id": d.ResourceID, "evidence_digest": d.EvidenceDigest, "not_before": fmtTime(d.NotBefore), "not_after": fmtTime(d.NotAfter), "bundle_version": d.BundleVersion,
-	})
+	}
+	if len(d.ExpectedRelations) > 0 {
+		doc["expected_relations"] = d.ExpectedRelations
+	}
+	return canonicaljson.ToJSON(doc)
 }
 
 // Digest is sha256 of the canonical bytes: the decision_digest an Approval names.

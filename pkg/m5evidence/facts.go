@@ -3,6 +3,7 @@ package m5evidence
 import (
 	"io/fs"
 	"regexp"
+	"sort"
 
 	"centralrelay/pkg/approval"
 )
@@ -41,9 +42,20 @@ type LedgerFact struct {
 	Evidence string
 }
 
+// Role is one expected relation: the parent is whatever holds the logical name Token names ("cic-ref:<scope>:<logical name>") of the
+// parent kind's create operation Op, when the relation is judged. Member is the answer member for an adoption and the desired-state path for
+// a create.
+type Role struct {
+	Member, Op, Token string
+}
+
 // Facts are what a verified package established, for a verifier that ties the package to a run. They are read from a package the
 // verifier accepted and from nothing else.
 type Facts struct {
+	// Roles are the relations the signer expected of the object this package binds, by semantic role (never a provider identifier): for a
+	// create, those the signed desired state refers to (each checked against what the ledger reserved the create with); for an adoption,
+	// those the signed AdoptDecision states. Nothing the host observed is among them.
+	Roles []Role
 	// Kind is KindUpdate, KindCreate or KindResolution.
 	Kind string
 	// Approval and Decision are the digests of the Approval that authorised the write (for a resolution: the resolver's) and of its Decision.
@@ -106,7 +118,13 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 	if !res.Accepted {
 		return res, nil
 	}
-	f := &Facts{Kind: kind, Approval: r.apRef.ApprovalDigest, Decision: r.apRef.DecisionDigest, Target: r.apRef.Target}
+	f := &Facts{Kind: kind, Approval: r.apRef.ApprovalDigest, Decision: r.apRef.DecisionDigest, Target: r.apRef.Target, Roles: r.roles}
+	if kind == KindAdoption && r.adopt != nil {
+		for member, tok := range r.adopt.ExpectedRelations {
+			f.Roles = append(f.Roles, Role{Member: member, Token: tok})
+		}
+		sort.Slice(f.Roles, func(i, j int) bool { return f.Roles[i].Member < f.Roles[j].Member })
+	}
 	if kind == KindAdoption || kind == KindBinding {
 		f.ReadInteractionDigest, _ = r.record["read_interaction_digest"].(string)
 	} else if kind == KindResolution {
