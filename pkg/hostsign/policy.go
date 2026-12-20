@@ -52,7 +52,12 @@ func effectiveLimits(operator, profile Limits) (Limits, error) {
 type OperationPolicy struct {
 	Methods      []string `json:"methods"`
 	PathTemplate string   `json:"path_template"` // contains exactly one {resource_id}
-	QueryKeys    []string `json:"query_keys,omitempty"`
+	// AlsoPathTemplates are further exact templates of a read the module makes under one operation name for several kinds of object
+	// (the module's observe names no kind): each holds exactly one {resource_id} like PathTemplate, the request path must equal one of
+	// them, and the binding of the resource id still decides which object it is. Not allowed on a collection operation and omitted when
+	// empty, so the digest of a policy without it is unchanged.
+	AlsoPathTemplates []string `json:"also_path_templates,omitempty"`
+	QueryKeys         []string `json:"query_keys,omitempty"`
 	// RetainResponse is the operator's decision to keep the raw response body of the operation as evidence. The body may
 	// hold sensitive data. Only a GET operation without query keys may be retained: the record names neither.
 	RetainResponse bool `json:"retain_response,omitempty"`
@@ -177,6 +182,9 @@ func (p Policy) Validate() error {
 		} else if op.PagingHeader != "" {
 			return fmt.Errorf("policy: operation %q: paging_header belongs to a companion read", name)
 		}
+		if op.Collection && len(op.AlsoPathTemplates) != 0 {
+			return fmt.Errorf("policy: operation %q: also_path_templates belong to an operation on one object", name)
+		}
 		if !op.Collection && (len(op.QueryBind) != 0 || len(op.QueryPin) != 0) {
 			return fmt.Errorf("policy: operation %q: query_bind and query_pin belong to a collection operation", name)
 		}
@@ -207,9 +215,10 @@ func (p Policy) Validate() error {
 			}
 			continue
 		}
-		if strings.Count(op.PathTemplate, resourcePlaceholder) != 1 || !strings.HasPrefix(op.PathTemplate, "/") ||
-			strings.ContainsAny(op.PathTemplate, "?#") {
-			return fmt.Errorf("policy: operation %q: path_template must start with / and hold exactly one %s", name, resourcePlaceholder)
+		for _, tmpl := range append([]string{op.PathTemplate}, op.AlsoPathTemplates...) {
+			if strings.Count(tmpl, resourcePlaceholder) != 1 || !strings.HasPrefix(tmpl, "/") || strings.ContainsAny(tmpl, "?#") || pathTrickRe.MatchString(tmpl) {
+				return fmt.Errorf("policy: operation %q: path_template must start with / and hold exactly one %s", name, resourcePlaceholder)
+			}
 		}
 	}
 	for id, d := range p.Bindings {
@@ -308,8 +317,11 @@ func (p Policy) ValidateTargetIn(scope string, in TargetIntent, method, host, pa
 	if want != in.BindingDigest {
 		return CodePolicyBinding
 	}
-	wantPath := strings.Replace(op.PathTemplate, resourcePlaceholder, in.ResourceID, 1)
-	if pathTrickRe.MatchString(path) || path != wantPath {
+	exact := false
+	for _, tmpl := range append([]string{op.PathTemplate}, op.AlsoPathTemplates...) {
+		exact = exact || path == strings.Replace(tmpl, resourcePlaceholder, in.ResourceID, 1)
+	}
+	if pathTrickRe.MatchString(path) || !exact {
 		return CodePolicyPath
 	}
 	for k, v := range query {
