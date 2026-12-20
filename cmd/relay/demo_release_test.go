@@ -175,7 +175,7 @@ func TestDemoWriteRelease(t *testing.T) {
 		"limits": map[string]int{"max_request_bytes": 1048576, "max_response_bytes": 1048576, "timeout_ms": 60000}, "schemas": schemas})
 	realization := writeJSON("operator/realization.json", map[string]any{"kind": "CICRealizationContext", "version": 1, "context_id": "oci-demo", "provider": "oci",
 		"region": region[1], "host": host, "base_path": "/20160918", "scope_id": vcnCompartment})
-	bundle := writeJSON("operator/trust-bundle.json", map[string]any{"kind": "CICTrustBundle", "bundle_version": 1, "issued_at": time.Now().UTC().Format(time.RFC3339),
+	bundle := writeJSON("runtime/bundle.json", map[string]any{"kind": "CICTrustBundle", "bundle_version": 1, "issued_at": time.Now().UTC().Format(time.RFC3339),
 		"authorities": []any{
 			map[string]any{"key_id": signer.keyID, "roles": []string{"module:sign"}},
 			map[string]any{"key_id": sha256Ref(profileSPKI), "roles": []string{"profile:sign"}},
