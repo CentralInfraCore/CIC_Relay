@@ -83,10 +83,55 @@ func (s *relayServer) controlledWriteAdoptObserveHandler(w http.ResponseWriter, 
 		writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
 		return
 	}
+	related := map[string][]byte{}
+	if aj, ok := dc.adoptJudge.(resolutionjudge.AdoptJudge); ok {
+		for member, rel := range aj.Relations {
+			// the relation the provider keeps in another resource: the host reads that resource itself, for this object, under the same binding
+			rgrant, ok := authorizeModule(w, req.ModuleID, rel.GrantOperation, cabinet.EffectExternalRead)
+			if !ok {
+				return
+			}
+			ro, err := obs.Observe(r.Context(), hostsender.ObserveRequest{Operation: rel.ReadOperation, Path: rel.ReadPath,
+				Query:      map[string]string{rel.ScopeQueryKey: req.ScopeID, rel.NameQueryKey: req.ResourceID},
+				ResourceID: req.ResourceID, BindingDigest: pins.bindingDigest})
+			if err != nil {
+				code := "observation_failed"
+				if he, ok := err.(*hostsender.Error); ok && he.Code != "" {
+					code = he.Code
+				}
+				writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": controlledWriteError{Stage: "observation", Code: code, Detail: err.Error()}})
+				return
+			}
+			if err := wf.keepObservation(ro, rgrant); err != nil {
+				writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "EVIDENCE_NOT_KEPT", Detail: err.Error()}})
+				return
+			}
+			if ro.HeadersDoc == nil {
+				writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": controlledWriteError{Stage: "observation", Code: "HEADERS_NOT_OBSERVED", Detail: "the relation read has no headers document: the list is not shown to be whole"}})
+				return
+			}
+			rev, err := resolutionjudge.Assemble(req.ScopeID, req.ResourceID, ro.Record, ro.HeadersDoc, ro.Body)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the relation evidence could not be assembled")
+				return
+			}
+			related[member] = rev
+		}
+		if ev, err = resolutionjudge.AssembleAdoption(ev, related); err != nil {
+			writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the evidence could not be assembled")
+			return
+		}
+	}
 	resp := map[string]any{"evidence_base64": base64.StdEncoding.EncodeToString(ev), "interaction_digest": o.Digest, "module": grant, "shown": true}
 	probe := &approval.AdoptDecision{ScopeID: req.ScopeID, LogicalTarget: req.LogicalTarget, ResourceID: req.ResourceID}
 	if jerr := dc.adoptJudge.JudgeAdopt(probe, ev); jerr != nil {
 		resp["shown"], resp["shown_detail"] = false, jerr.Error()
+	} else if pj, ok := dc.adoptJudge.(controlledwrite.AdoptParents); ok && len(related) > 0 {
+		if _, perr := pj.ParentsOf(probe, ev); perr != nil {
+			resp["parents_shown"], resp["parents_detail"] = false, perr.Error()
+		} else {
+			resp["parents_shown"] = true
+		}
 	}
 	writeJSONStatus(w, http.StatusOK, resp)
 }
@@ -150,15 +195,19 @@ func (wf *writeFiles) writeAdoptionPackage(decision, approvalRaw, evidence []byt
 	if wf == nil || wf.packageDir == "" || wf.policy == nil {
 		return nil
 	}
-	rd, err := resolutionjudge.ReadInteractionDigest(evidence)
+	digests, err := resolutionjudge.ReadInteractionDigests(evidence)
 	if err != nil {
 		return &packageReport{Error: err.Error()}
 	}
-	az, err := os.ReadFile(authzFile(wf.packageDir, rd)) // #nosec G304 -- the operator's directory and a digest the host computed
-	if err != nil {
-		return &packageReport{Error: "no authorization is kept for the read: " + err.Error()}
+	kept := map[string]json.RawMessage{}
+	for _, rd := range digests {
+		az, err := os.ReadFile(authzFile(wf.packageDir, rd)) // #nosec G304 -- the operator's directory and a digest the host computed
+		if err != nil {
+			return &packageReport{Error: "no authorization is kept for the read: " + err.Error()}
+		}
+		kept[rd] = az
 	}
-	grants, err := json.Marshal(map[string]json.RawMessage{rd: az})
+	grants, err := json.Marshal(kept)
 	if err != nil {
 		return &packageReport{Error: err.Error()}
 	}

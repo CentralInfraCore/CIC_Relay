@@ -166,12 +166,47 @@ func (r *run) stepAdoption() *refusal {
 	if err != nil {
 		return numberRefusal("read_authz.json", err, ReasonEvidenceMalformed)
 	}
-	g, rf := checkGrant(am[rd], "read_authz.json "+rd)
-	if rf != nil {
-		return rf
+	relations := map[string]resolutionjudge.Relation{}
+	for member, pin := range c.ParentRelations {
+		rel, err := pin.Parse()
+		if err != nil {
+			return refuse(ReasonPolicyIncomplete, "the relation pinned at %q: %v", member, err)
+		}
+		relations[member] = rel
 	}
-	if len(am) != 1 || g["Effect"] != "external-read" || g["HostBoundary"] != "sign+send" || g["Operation"] != jd.ReadOperation {
-		return refuse(ReasonCreateTargetMismatch, "the authority of the read is not an external-read sign+send grant of the pinned read, for this read alone")
+	_, related, err := resolutionjudge.SplitAdoption(ev)
+	if err != nil {
+		return refuse(ReasonEvidenceMalformed, "adopt_evidence.bin: %v", err)
+	}
+	digests, err := resolutionjudge.ReadInteractionDigests(ev)
+	if err != nil {
+		return refuse(ReasonEvidenceMalformed, "adopt_evidence.bin: %v", err)
+	}
+	// the order of the digests is the list read, then the relation reads by member: each is held by a grant of its own pinned read, and by nothing else
+	ops := []string{jd.ReadOperation}
+	members := make([]string, 0, len(related))
+	for m := range related {
+		members = append(members, m)
+	}
+	sort.Strings(members)
+	for _, m := range members {
+		rel, pinned := relations[m]
+		if !pinned {
+			return refuse(ReasonCreateTargetMismatch, "the evidence carries a relation read for %q, which the policy does not pin", m)
+		}
+		ops = append(ops, rel.GrantOperation)
+	}
+	if len(am) != len(digests) {
+		return refuse(ReasonCreateTargetMismatch, "the authority is kept for %d read(s), the evidence rests on %d", len(am), len(digests))
+	}
+	for i, dg := range digests {
+		g, rf := checkGrant(am[dg], "read_authz.json "+dg)
+		if rf != nil {
+			return rf
+		}
+		if g["Effect"] != "external-read" || g["HostBoundary"] != "sign+send" || g["Operation"] != ops[i] {
+			return refuse(ReasonCreateTargetMismatch, "the authority of the read %s is not an external-read sign+send grant of the pinned read", dg)
+		}
 	}
 	j := resolutionjudge.AdoptJudge{Judge: jd, IDField: r.pol.Absence.IDField, Scopes: c.Scopes, Known: func(x string) bool { _, ok := am[x]; return ok }}
 	if err := j.JudgeAdopt(d, ev); err != nil {
@@ -182,16 +217,17 @@ func (r *run) stepAdoption() *refusal {
 		return nil
 	}
 	for member := range c.References {
-		if c.ParentFields[member] == "" {
-			return refuse(ReasonPolicyIncomplete, "the policy pins a reference at %q but not the member of the listed element that shows its parent", member)
+		_, rel := relations[member]
+		if c.ParentFields[member] == "" && !rel {
+			return refuse(ReasonPolicyIncomplete, "the policy pins a reference at %q but neither the member of the listed element nor the relation read that shows its parent", member)
 		}
 	}
-	j.ParentFields = c.ParentFields
+	j.ParentFields, j.Relations = c.ParentFields, relations
 	ids, err := j.ParentsOf(d, ev)
 	if err != nil {
 		return refuse(ReasonAdoptionNotShown, "%v", err)
 	}
-	members := make([]string, 0, len(c.References))
+	members = make([]string, 0, len(c.References))
 	for m := range c.References {
 		members = append(members, m)
 	}

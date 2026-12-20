@@ -53,37 +53,64 @@ type referencesDoc struct {
 		// ListingField is the member of the provider's listed element that shows the parent's identifier: the relation of an object that
 		// already existed is shown by the host's own list read at this member. Without it the kind adopts nothing.
 		ListingField string `json:"listing_field"`
+		// Relation names, instead, the relation the provider keeps in another resource: the operator's effective-configuration profile (a file),
+		// the profile field whose select-unique rule derives the parent, and the pinned read of that resource. The adoption then rests on the
+		// host's own read of that resource as well.
+		Relation *struct {
+			ProfileFile   string `json:"profile_file"`
+			Field         string `json:"field"`
+			ReadPath      string `json:"read_path"`
+			ScopeQueryKey string `json:"scope_query_key"`
+			NameQueryKey  string `json:"name_query_key"`
+			// GrantOperation is the ABI operation the gate grants the host's read of that resource under.
+			GrantOperation string `json:"grant_operation"`
+		} `json:"relation"`
 	} `json:"references"`
 }
 
 // loadReferencePins reads the references of one kind: member -> name of the parent's kind. Nothing is read for a kind that has none.
-func loadReferencePins(src kindSource) (map[string]string, map[string]string, error) {
+func loadReferencePins(src kindSource) (map[string]string, map[string]string, map[string]resolutionjudge.Relation, error) {
 	p := strings.TrimSpace(src.get(controlledWriteReferencesEnv))
 	if p == "" {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
 	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
 	}
 	var d referencesDoc
 	if err := decodeAllMembers(raw, &d); err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
+		return nil, nil, nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
 	}
-	out, fields := map[string]string{}, map[string]string{}
+	out, fields, relations := map[string]string{}, map[string]string{}, map[string]resolutionjudge.Relation{}
 	for _, r := range d.References {
 		if r.Member == "" || !kindNameRE.MatchString(r.ParentKind) || out[r.Member] != "" {
-			return nil, nil, fmt.Errorf("%s: a reference needs a member (once) and the name of its parent's kind", controlledWriteReferencesEnv)
+			return nil, nil, nil, fmt.Errorf("%s: a reference needs a member (once) and the name of its parent's kind", controlledWriteReferencesEnv)
 		}
 		out[r.Member] = r.ParentKind
+		if r.ListingField != "" && r.Relation != nil {
+			return nil, nil, nil, fmt.Errorf("%s: %q shows its parent by the listing or by a relation read, not both", controlledWriteReferencesEnv, r.Member)
+		}
 		if r.ListingField != "" {
 			fields[r.Member] = r.ListingField
 		}
+		if r.Relation != nil {
+			profile, err := readStrictFile(r.Relation.ProfileFile, &strictjson.Shape{Free: true})
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("%s: the profile of %q: %w", controlledWriteReferencesEnv, r.Member, err)
+			}
+			rel, err := resolutionjudge.RelationPin{Profile: profile, Field: r.Relation.Field, ReadPath: r.Relation.ReadPath, ScopeQueryKey: r.Relation.ScopeQueryKey,
+				NameQueryKey: r.Relation.NameQueryKey, GrantOperation: r.Relation.GrantOperation}.Parse()
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("%s: the relation of %q: %w", controlledWriteReferencesEnv, r.Member, err)
+			}
+			relations[r.Member] = rel
+		}
 	}
 	if len(out) == 0 {
-		return nil, nil, fmt.Errorf("%s: no reference", controlledWriteReferencesEnv)
+		return nil, nil, nil, fmt.Errorf("%s: no reference", controlledWriteReferencesEnv)
 	}
-	return out, fields, nil
+	return out, fields, relations, nil
 }
 
 // pinReferences gives every kind with references the create operation of each parent's kind, once all kinds are loaded: a parent must be
@@ -258,12 +285,12 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
 	}
-	refKinds, listingFields, err := loadReferencePins(src)
+	refKinds, listingFields, relations, err := loadReferencePins(src)
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
 	}
-	if aj, ok := adoptJudgeOf(x.del).(resolutionjudge.AdoptJudge); ok && len(listingFields) > 0 {
-		aj.ParentFields = listingFields
+	if aj, ok := adoptJudgeOf(x.del).(resolutionjudge.AdoptJudge); ok && (len(listingFields) > 0 || len(relations) > 0) {
+		aj.ParentFields, aj.Relations = listingFields, relations
 		x.del.adoptJudge = aj
 	}
 	realizationDigest := ""

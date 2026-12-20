@@ -4,13 +4,12 @@
 package o1verify
 
 import (
-	"bytes"
 	"encoding/json"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 
+	"centralrelay/pkg/resolutionjudge"
 	"centralrelay/pkg/strictjson"
 )
 
@@ -228,20 +227,7 @@ func members(raw []byte) (map[string]json.RawMessage, bool) {
 }
 
 // sameJSON reports whether two JSON values are the same document, numbers compared by their written form.
-func sameJSON(a, b json.RawMessage) bool {
-	decode := func(raw json.RawMessage) (any, bool) {
-		dec := json.NewDecoder(bytes.NewReader(raw))
-		dec.UseNumber()
-		var v any
-		if dec.Decode(&v) != nil {
-			return nil, false
-		}
-		return v, true
-	}
-	x, ok1 := decode(a)
-	y, ok2 := decode(b)
-	return ok1 && ok2 && reflect.DeepEqual(x, y)
-}
+func sameJSON(a, b json.RawMessage) bool { return resolutionjudge.SameJSON(a, b) }
 
 // effectiveOutcome is what the check of the effective configuration found over all observations.
 type effectiveOutcome struct {
@@ -343,39 +329,9 @@ func relatedValue(steps []any, opt Options, o observed, d derivation) (value jso
 		return nil, false, ReasonTargetMismatch
 	}
 	want, need := bindConditions(d.Where, o), bindConditions(d.Require, o)
-	var hit map[string]json.RawMessage
-	for _, el := range list {
-		match := true
-		for k, w := range want {
-			if v, ok := el[k]; !ok || !sameJSON(v, w) {
-				match = false
-				break
-			}
-		}
-		if match {
-			if hit != nil {
-				return nil, false, "" // more than one: nothing is derived
-			}
-			hit = el
-		}
-	}
-	if hit == nil {
-		return nil, false, ""
-	}
-	for k, w := range need {
-		if v, ok := hit[k]; !ok || !sameJSON(v, w) {
-			return nil, false, ""
-		}
-	}
-	v, ok := hit[d.Pick]
+	v, ok := resolutionjudge.SelectUnique(list, want, need, d.Pick, d.Pattern)
 	if !ok {
-		return nil, false, ""
-	}
-	if d.Pattern != "" {
-		var s string
-		if json.Unmarshal(v, &s) != nil || !regexp.MustCompile(d.Pattern).MatchString(s) {
-			return nil, false, ""
-		}
+		return nil, false, "" // no single matching element, or it is not the one required: nothing is derived
 	}
 	return v, true, ""
 }

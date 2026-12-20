@@ -30,6 +30,7 @@ package m5evidence
 // judge, that the judge finds the outcome shown. Without a judge it is refused: it never claims what the evidence shows.
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -40,6 +41,7 @@ import (
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalid"
 	"centralrelay/pkg/realizationrel"
+	"centralrelay/pkg/resolutionjudge"
 )
 
 // CreateFormatID is the format identifier of a create package.
@@ -67,6 +69,9 @@ type CreatePins struct {
 	// ParentFields pins, for an adoption into a kind with References, the member of the listed element that shows each parent (member of the
 	// desired state -> member of the listed element).
 	ParentFields map[string]string
+	// ParentRelations pins, for a reference whose parent the listing of the object does not show, the relation the provider keeps in another
+	// resource: the operator's effective-configuration profile and the read of that resource (member of the desired state -> pin).
+	ParentRelations map[string]resolutionjudge.RelationPin
 }
 
 // EvidenceJudge decides whether the evidence of a resolution shows the outcome and the target its Decision states. It is the
@@ -112,6 +117,21 @@ func parseCreatePins(v any) (*CreatePins, error) {
 					return nil, fmt.Errorf("policy: create_target.references: %q needs the create operation of its parent's kind", member)
 				}
 				c.References[member] = o
+			}
+		case "parent_relations":
+			raw, err := json.Marshal(x)
+			if err != nil {
+				return nil, fmt.Errorf("policy: create_target.parent_relations: %v", err)
+			}
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&c.ParentRelations); err != nil {
+				return nil, fmt.Errorf("policy: create_target.parent_relations: %v", err)
+			}
+			for member, pin := range c.ParentRelations {
+				if _, err := pin.Parse(); member == "" || err != nil {
+					return nil, fmt.Errorf("policy: create_target.parent_relations: %q needs a relation pin that parses", member)
+				}
 			}
 		case "parent_fields":
 			pf, ok := x.(map[string]any)

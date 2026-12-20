@@ -143,6 +143,9 @@ func elementValue(el map[string]json.RawMessage, path string) (string, bool, err
 // ReadInteractionDigest returns the digest of the host's interaction record the evidence carries: the digest to look for in the
 // interaction list of the artifact that made the read.
 func ReadInteractionDigest(evidence []byte) (string, error) {
+	if list, _, err := SplitAdoption(evidence); err == nil {
+		evidence = list
+	}
 	doc, _, _, err := decode(evidence)
 	if err != nil {
 		return "", err

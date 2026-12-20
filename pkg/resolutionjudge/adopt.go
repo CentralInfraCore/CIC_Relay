@@ -26,11 +26,18 @@ type AdoptJudge struct {
 	// ParentFields maps a member of the desired state that refers to a parent to the member of the listed element that holds the parent's
 	// provider identifier. The relation is then shown by the same whole read the adoption rests on, never by a name or by the caller.
 	ParentFields map[string]string
+	// Relations maps a member of the desired state that refers to a parent to the relation the provider keeps in another resource: the
+	// parent is derived by the operator's profile rule from the host's own read of that resource, bundled with the read of the object.
+	Relations map[string]Relation
 }
 
 // JudgeAdopt returns nil only when the evidence shows the object the Decision d names under its logical name.
 func (j AdoptJudge) JudgeAdopt(d *approval.AdoptDecision, evidence []byte) error {
-	_, err := j.judge(d, evidence)
+	list, _, err := SplitAdoption(evidence)
+	if err != nil {
+		return err
+	}
+	_, err = j.judge(d, list)
 	return err
 }
 
@@ -38,7 +45,11 @@ func (j AdoptJudge) JudgeAdopt(d *approval.AdoptDecision, evidence []byte) error
 // members (member of the desired state -> identifier). It judges the evidence first, exactly as JudgeAdopt, and refuses an element that does
 // not show every pinned parent member as a non-empty string: an adoption of an object whose relation is not shown carries no relation.
 func (j AdoptJudge) ParentsOf(d *approval.AdoptDecision, evidence []byte) (map[string]string, error) {
-	el, err := j.judge(d, evidence)
+	listEv, related, err := SplitAdoption(evidence)
+	if err != nil {
+		return nil, err
+	}
+	el, err := j.judge(d, listEv)
 	if err != nil {
 		return nil, err
 	}
@@ -49,6 +60,28 @@ func (j AdoptJudge) ParentsOf(d *approval.AdoptDecision, evidence []byte) (map[s
 			return nil, refuse("the listed object does not show its parent at %q (member %q)", field, member)
 		}
 		out[member] = v
+	}
+	for member := range related {
+		if _, pinned := j.Relations[member]; !pinned {
+			return nil, refuse("the evidence carries a relation read for %q, which the operator did not pin", member)
+		}
+	}
+	if len(j.Relations) > 0 {
+		doc, _, _, err := decode(listEv)
+		if err != nil {
+			return nil, err
+		}
+		for member, rel := range j.Relations {
+			ev, has := related[member]
+			if !has {
+				return nil, refuse("the evidence has no read that shows the relation at %q", member)
+			}
+			id, err := rel.Derive(ev, d.ScopeID, d.ResourceID, doc.Interaction.Host, doc.Interaction.Intent.BindingDigest, j.Known)
+			if err != nil {
+				return nil, err
+			}
+			out[member] = id
+		}
 	}
 	return out, nil
 }
