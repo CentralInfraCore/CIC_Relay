@@ -208,3 +208,84 @@ func TestHandleWithPhaseSaysWhetherTheTransportWasReached(t *testing.T) {
 		assert.Equal(t, "completed", resp.Outcome)
 	})
 }
+
+// companionPolicy is the collection policy with the attachment list a companion read of the observation.
+func companionPolicy() Policy {
+	p := collectionPolicy()
+	op := p.Operations["observe-attachments"]
+	op.ReadsFor = "observe"
+	p.Operations["observe-attachments"] = op
+	return p
+}
+
+// A companion read is declared by the operator, of one other operation, as a GET collection read; nothing else is one, and a policy without
+// one keeps its digest.
+func TestACompanionReadIsAGetCollectionReadOfAnotherOperation(t *testing.T) {
+	require.NoError(t, companionPolicy().Validate())
+	assert.NotEqual(t, collectionPolicy().Digest(), companionPolicy().Digest())
+	assert.NotContains(t, string(collectionPolicy().Bytes()), "reads_for")
+	for name, mut := range map[string]func(*Policy){
+		"of itself": func(p *Policy) {
+			o := p.Operations["observe-attachments"]
+			o.ReadsFor = "observe-attachments"
+			p.Operations["observe-attachments"] = o
+		},
+		"of an operation not in policy": func(p *Policy) {
+			o := p.Operations["observe-attachments"]
+			o.ReadsFor = "nothing"
+			p.Operations["observe-attachments"] = o
+		},
+		"of a companion": func(p *Policy) {
+			o := p.Operations["observe"]
+			o.ReadsFor = "observe-attachments"
+			p.Operations["observe"] = o
+		},
+		"a write": func(p *Policy) { o := p.Operations["create"]; o.ReadsFor = "observe"; p.Operations["create"] = o },
+		"not a collection read": func(p *Policy) {
+			o := p.Operations["observe"]
+			o.ReadsFor = "observe-attachments"
+			p.Operations["observe"] = o
+			a := p.Operations["observe-attachments"]
+			a.ReadsFor = ""
+			p.Operations["observe-attachments"] = a
+		},
+	} {
+		p := companionPolicy()
+		mut(&p)
+		assert.Error(t, p.Validate(), name)
+	}
+}
+
+// Through the engine, the companion read is made inside the step of the operation it names, is recorded under its own operation, and is
+// refused in a step of any other operation, in a step that writes, and with no step at all.
+func TestACompanionReadThroughTheEngine(t *testing.T) {
+	mk := func(op string) map[string]any {
+		req := baseReq()
+		rq := sub(req, "request")
+		rq["method"], rq["path"] = "GET", "/20160918/vnicAttachments"
+		rq["query"] = map[string]any{"compartmentId": compA, "instanceId": instA}
+		req["intent"] = map[string]any{"operation": op, "resource_id": instA, "binding_digest": digD}
+		return req
+	}
+	run := func(a StepAuthority) (Response, *rig) {
+		r := newRig(t, func(c *Config) { c.Policy = companionPolicy() })
+		raw, err := json.Marshal(mk("observe-attachments"))
+		require.NoError(t, err)
+		out := r.e.Handle(WithStepAuthority(context.Background(), a), raw)
+		var resp Response
+		require.NoError(t, json.Unmarshal(out, &resp), string(out))
+		return resp, r
+	}
+	resp, r := run(StepAuthority{Operation: "observe", Effect: EffectExternalRead, HostBoundary: BoundarySignSend})
+	assert.Equal(t, "completed", resp.Outcome, "inside the observation step")
+	assert.Equal(t, 1, r.dc.calls)
+	for name, a := range map[string]StepAuthority{
+		"another operation's step": {Operation: "poll", Effect: EffectExternalRead, HostBoundary: BoundarySignSend},
+		"a step that writes":       {Operation: "observe", Effect: EffectExternalWrite, HostBoundary: BoundarySignSend},
+		"no step":                  {},
+	} {
+		resp, r := run(a)
+		assert.Equal(t, "denied", resp.Outcome, name)
+		r.assertNothingLeft(t)
+	}
+}

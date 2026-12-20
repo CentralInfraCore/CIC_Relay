@@ -2,6 +2,7 @@ package o1verify
 
 import (
 	"bytes"
+	"centralrelay/pkg/hostsign"
 	"encoding/json"
 	"os"
 	"strings"
@@ -133,4 +134,35 @@ func TestANativeHTTPStepIsNeverCovered(t *testing.T) {
 	assert.Contains(t, strings.Join(res.UnresolvedReferences, "\n"), "NATIVE_EFFECT_NOT_COVERED")
 	assert.NotEqual(t, VerdictVerified, res.EvidenceVerdict)
 	assert.NotEqual(t, AcceptanceAccepted, res.Acceptance)
+}
+
+// A companion read is accepted inside a step only where the record's own retained policy declares it a companion of the step's operation and
+// the step reads: not under a write step's decision, not of another operation, not for an operation the policy does not declare so, and not
+// when the policy is not retained.
+func TestACompanionReadIsAcceptedOnlyWhereTheRetainedPolicyDeclaresIt(t *testing.T) {
+	pol := hostsign.Policy{Hosts: []string{"h"}, Bindings: map[string]string{}, Operations: map[string]hostsign.OperationPolicy{
+		"observe":             {Methods: []string{"GET"}, PathTemplate: "/x/{resource_id}"},
+		"observe-attachments": {Methods: []string{"GET"}, PathTemplate: "/y", Collection: true, ReadsFor: "observe"},
+		"plain-list":          {Methods: []string{"GET"}, PathTemplate: "/z", Collection: true},
+	}}
+	raw := pol.Bytes()
+	store := originEvidence{pol.Digest(): raw}
+	rec := map[string]any{"policy_digest": pol.Digest()}
+	read := map[string]string{"effect": "external-read", "operation": "observe"}
+	for name, c := range map[string]struct {
+		opt  Options
+		op   string
+		dec  map[string]string
+		want bool
+	}{
+		"the declared companion of a read step": {Options{Evidence: store}, "observe-attachments", read, true},
+		"under a write step":                    {Options{Evidence: store}, "observe-attachments", map[string]string{"effect": "external-write", "operation": "observe"}, false},
+		"of another operation":                  {Options{Evidence: store}, "observe-attachments", map[string]string{"effect": "external-read", "operation": "poll"}, false},
+		"an operation that is no companion":     {Options{Evidence: store}, "plain-list", read, false},
+		"an operation the policy does not know": {Options{Evidence: store}, "nothing", read, false},
+		"a policy that is not retained":         {Options{Evidence: originEvidence{}}, "observe-attachments", read, false},
+		"no evidence at all":                    {Options{}, "observe-attachments", read, false},
+	} {
+		assert.Equal(t, c.want, companionRead(c.opt, rec, c.op, c.dec), name)
+	}
 }

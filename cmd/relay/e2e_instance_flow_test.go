@@ -776,3 +776,59 @@ func TestATerminateIsAcceptedBeforeTheInstanceIsGoneAndOnlyTheHostsReadsClose(t 
 		assert.True(t, res.Accepted, "%s: %s: %s (after %v)", c.listing, res.Code, res.Detail, res.Checks)
 	}
 }
+
+// The three kinds run in one relay and are kept apart: the instance takes the target of its own operation, a name or a module input of
+// another kind is refused in every pairing before anything is sent, and a package of the instance does not verify under the pins of the
+// others, nor theirs under its.
+func TestTheVCNTheSubnetAndTheInstanceAreNotMixedUp(t *testing.T) {
+	k := newWithInstance(t)
+	dec, apr, scs, abs, ad := k.instanceDocuments(instanceName)
+	code, body := k.createInstance(dec, apr, scs, abs, k.instanceModuleInput(instanceName, ad))
+	require.Equal(t, 200, code, "%v", body)
+	instPkg := body["package"].(map[string]any)["path"].(string)
+	sdec, sapr, sscs, sabs, sad := k.subnetDocuments(instanceName)
+	code, body = k.createSubnet(sdec, sapr, sscs, sabs, k.subnetModuleInput(instanceName, sad))
+	require.Equal(t, 200, code, "%v", body)
+	subPkg := body["package"].(map[string]any)["path"].(string)
+	k.documents()
+	code, body = k.create(t, k.moduleInput(t, k.approval))
+	require.Equal(t, 200, code, "%v", body)
+	vcnPkg := body["package"].(map[string]any)["path"].(string)
+	assert.Equal(t, "/20160918/instances", k.d.seen[0].URL.Path)
+	assert.Equal(t, "/20160918/subnets", k.d.seen[1].URL.Path)
+	assert.Equal(t, "/20160918/vcns", k.d.seen[2].URL.Path)
+
+	pols := map[string]*m5evidence.Policy{"vcn": writeKinds.byName["vcn"].files.policy, subnetKind: subnetPolicy(), instanceKind: instancePolicy()}
+	pkgs := map[string]string{"vcn": vcnPkg, subnetKind: subPkg, instanceKind: instPkg}
+	for pk, dir := range pkgs {
+		for polk, pol := range pols {
+			assert.Equal(t, pk == polk, m5evidence.VerifyCreate(os.DirFS(dir), *pol).Accepted, "the %s package under the %s pins", pk, polk)
+		}
+	}
+
+	sent := len(k.d.seen)
+	refuse := func(what string, kind string, decision []byte, want string) {
+		t.Helper()
+		code, out := k.post("/v1/controlled-write/create", map[string]any{"kind": kind, "decision": json.RawMessage(decision)})
+		assert.Equal(t, 422, code, "%s: %v", what, out)
+		assert.Equal(t, want, errCodeOf(out), what)
+	}
+	refuse("an instance Decision named for the subnet", subnetKind, dec, "KIND_MISMATCH")
+	refuse("a subnet Decision named for the instance", instanceKind, sdec, "KIND_MISMATCH")
+	refuse("an instance Decision named for the VCN", "vcn", dec, "KIND_MISMATCH")
+	_, _, _, _, ad2 := k.instanceDocuments("another-instance")
+	for what, in := range map[string]json.RawMessage{"the subnet's input": k.subnetModuleInput("another-instance", ad2), "the VCN's input": k.moduleInput(t, ad2)} {
+		dec2, apr2, scs2, abs2, ad3 := k.instanceDocuments("another-instance-2")
+		_ = ad3
+		code, out := k.createInstance(dec2, apr2, scs2, abs2, in)
+		assert.NotEqual(t, 200, code, "an instance create with %s: %v", what, out)
+	}
+	assert.Len(t, k.d.seen, sent, "no refused pairing reached the provider")
+	// a terminate input of another kind
+	k.d.writeStatus = 204
+	d := k.instanceDeleteDocs(approval.OriginCreate, ad, instanceName)
+	code, out := k.post("/v1/controlled-write/delete", map[string]any{"module_id": k.o.mod.ID(), "decision": json.RawMessage(d.decision), "approval": json.RawMessage(d.approval),
+		"observed": json.RawMessage(d.observed), "module_input": subnetDeleteInput(t)})
+	assert.NotEqual(t, 200, code, "an instance terminate with a subnet's module input: %v", out)
+	assert.Len(t, k.d.seen, sent)
+}

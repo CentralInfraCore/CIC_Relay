@@ -176,6 +176,8 @@ type inputs struct {
 	primitivePolicy []byte
 	// authored is the signed materialisation inputs with the operator's trust, where the run has them
 	authored *e2eMaterial
+	// effectiveProfiles are the digests of the effective-configuration profiles the operator pinned; the documents are in the evidence
+	effectiveProfiles []string
 }
 
 func readJSONFile(t *testing.T, path string, into any) {
@@ -238,6 +240,7 @@ func (in *inputs) verify() o1verify.Result {
 		PolicyDigest: d64("cc"), PersistenceRequired: true, Evidence: in.evidence, AcceptedEvaluatorPolicies: in.accepted,
 		AcceptedSendPolicies: in.sendPolicies, AcceptedRealizationContexts: in.realizations, AcceptedStepTexts: in.stepTexts}
 	opt.PrimitiveRelease = in.grammar
+	opt.AcceptedEffectiveConfigProfiles = in.effectiveProfiles
 	if len(in.primitivePolicy) > 0 {
 		p, err := registryrelease.AdmitPolicy(in.primitivePolicy, sha256Of(in.primitivePolicy))
 		if err != nil {

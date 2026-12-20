@@ -68,6 +68,12 @@ type OperationPolicy struct {
 	// QueryPin makes a query key of a collection operation carry one of the listed values and no other; it is how the operator
 	// pins a scope (a compartment) instead of leaving the value to the guest.
 	QueryPin map[string][]string `json:"query_pin,omitempty"`
+	// ReadsFor makes the operation a companion read of the named operation: a list read the guest may make INSIDE an authorized step of
+	// that operation (an external-read step, such as the observation of an instance, that needs the list of the instance's attachments
+	// too), under its own entry here with its own path, query and binding, and not as a step of its own. It is a collection read of method GET
+	// alone; the named operation is another operation of the policy that is not itself a companion. Omitted when empty, so the digest of a
+	// policy without it is unchanged.
+	ReadsFor string `json:"reads_for,omitempty"`
 }
 
 // Policy is the operator-owned deployment policy the host validates every request against.
@@ -153,6 +159,12 @@ func (p Policy) Validate() error {
 		}
 		if op.RetainResponse && ((len(op.QueryKeys) != 0 && !op.Collection) || len(op.Methods) != 1 || op.Methods[0] != "GET") {
 			return fmt.Errorf("policy: operation %q: retain_response needs the method GET alone and, outside a collection operation, no query keys", name)
+		}
+		if op.ReadsFor != "" {
+			host, ok := p.Operations[op.ReadsFor]
+			if !op.Collection || len(op.Methods) != 1 || op.Methods[0] != "GET" || op.ReadsFor == name || !ok || host.ReadsFor != "" {
+				return fmt.Errorf("policy: operation %q: reads_for makes a GET collection read a companion of another operation of the policy that is not itself a companion", name)
+			}
 		}
 		if !op.Collection && (len(op.QueryBind) != 0 || len(op.QueryPin) != 0) {
 			return fmt.Errorf("policy: operation %q: query_bind and query_pin belong to a collection operation", name)

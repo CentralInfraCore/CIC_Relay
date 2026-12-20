@@ -375,7 +375,11 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	}
 
 	// 1a. the authority of the step the call belongs to: no request without one, none outside its operation and effect.
-	if code, detail := stepDenial(StepAuthorityFrom(ctx), w.Intent.Operation, method, rq.Body != nil, rq.Headers); code != "" {
+	if reads := e.cfg.Policy.Operations[w.Intent.Operation].ReadsFor; reads != "" {
+		if code, detail := companionDenial(StepAuthorityFrom(ctx), reads, method, rq.Body != nil, rq.Headers); code != "" {
+			return deny(code, detail)
+		}
+	} else if code, detail := stepDenial(StepAuthorityFrom(ctx), w.Intent.Operation, method, rq.Body != nil, rq.Headers); code != "" {
 		return deny(code, detail)
 	}
 	// 1b. forbidden request headers: refused, nothing signed.
