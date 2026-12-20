@@ -84,7 +84,9 @@ func subnetSigningOperations(p hostsign.Policy) hostsign.Policy {
 type beside struct {
 	*engineFlow
 	subnetContractDigest string
-	subnetApprovalTag    int
+	// instanceContractDigest is the digest of the compute instance contract when newWithInstance configured it.
+	instanceContractDigest string
+	subnetApprovalTag      int
 }
 
 // newBeside starts the VCN flow of the engine, then configures the subnet beside it: its own documents, its own package policy, the
@@ -643,7 +645,7 @@ func TestTheVCNAndTheSubnetRunTogetherAndAreNotMixedUp(t *testing.T) {
 // module's profile must declare them as reads, or the production relay refuses them. This asks the real gate, not the harness's grant.
 func TestTheHostsListReadsAreAuthorisedByTheRealModulesProfile(t *testing.T) {
 	o := newOracleProposer(t, cabinet.EffectLocal, cabinet.EffectExternalRead, cabinet.EffectExternalWrite)
-	for _, op := range []string{"list_vcns", "list_subnets"} {
+	for _, op := range []string{"list_vcns", "list_subnets", "list_instances"} {
 		g, err := cabinet.AuthorizeOperation(o.svc, o.mod.ID(), op, cabinet.EffectExternalRead)
 		require.NoError(t, err, "%s", op)
 		assert.Equal(t, op, g.Operation)

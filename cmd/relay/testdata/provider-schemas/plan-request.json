@@ -15,7 +15,8 @@
    "type": "string",
    "enum": [
     "cic:network:vcn",
-    "cic:network:subnet"
+    "cic:network:subnet",
+    "cic:compute:instance"
    ]
   },
   "desired": {

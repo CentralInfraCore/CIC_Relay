@@ -1,0 +1,60 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "cic:provider:delete-instance-request",
+ "description": "delete_instance asks the module to build the request of the delete of an existing compute instance. The module only proposes: the host decides what, if anything, is sent. A delete names the resource and carries the observed revision (the etag the request is conditional on) and has no body.",
+ "type": "object",
+ "required": [
+  "kind",
+  "binding"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "kind": {
+   "type": "string",
+   "const": "cic:compute:instance"
+  },
+  "binding": {
+   "type": "object",
+   "required": [
+    "host",
+    "base_path",
+    "key_id",
+    "binding_digest",
+    "resource_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "host": {
+     "type": "string",
+     "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+    },
+    "base_path": {
+     "type": "string",
+     "pattern": "^/[0-9]{8}$"
+    },
+    "key_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512,
+     "pattern": "^[^\\s]+$"
+    },
+    "binding_digest": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "resource_id": {
+     "type": "string",
+     "pattern": "^ocid1\\.instance\\.[^\\s]+$",
+     "maxLength": 512
+    },
+    "revision": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512,
+     "pattern": "^[^\\s]+$"
+    }
+   }
+  }
+ }
+}
