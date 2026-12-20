@@ -66,7 +66,8 @@ func newOracleProposerWithPolicy(t *testing.T, extraOps map[string]hostsign.Oper
 		"schemas": []map[string]string{schema("describe-request", "describe-request"), schema("module-manifest", "module-manifest"),
 			schema("observe-request", "observe-request"), schema("observation", "observation"),
 			schema("create-vcn-request", "create-vcn-request"), schema("proposal", "proposal"),
-			schema("plan-request", "plan-request"), schema("plan-response", "plan-response"), schema("update-vcn-request", "update-vcn-request"), schema("delete-vcn-request", "delete-vcn-request")}})
+			schema("plan-request", "plan-request"), schema("plan-response", "plan-response"), schema("update-vcn-request", "update-vcn-request"), schema("delete-vcn-request", "delete-vcn-request"),
+			schema("create-subnet-request", "create-subnet-request"), schema("update-subnet-request", "update-subnet-request"), schema("delete-subnet-request", "delete-subnet-request")}})
 	require.NoError(t, err)
 	profileOperator, err = parseProfileOperatorConfig(cfgDoc, providerSchemaDir)
 	require.NoError(t, err)
@@ -101,6 +102,10 @@ func newOracleProposerWithPolicy(t *testing.T, extraOps map[string]hostsign.Oper
 			"request_schema": ref("cic:provider:update-vcn-request", digests["update-vcn-request"]), "response_schema": ref("cic:provider:proposal", digests["proposal"])})
 		ops = append(ops, map[string]any{"name": "delete_vcn", "host_boundary": "sign+send", "effect": "external-write",
 			"request_schema": ref("cic:provider:delete-vcn-request", digests["delete-vcn-request"]), "response_schema": ref("cic:provider:proposal", digests["proposal"])})
+		for _, w := range []string{"create", "update", "delete"} {
+			ops = append(ops, map[string]any{"name": w + "_subnet", "host_boundary": "sign+send", "effect": "external-write",
+				"request_schema": ref("cic:provider:"+w+"-subnet-request", digests[w+"-subnet-request"]), "response_schema": ref("cic:provider:proposal", digests["proposal"])})
+		}
 		p["operations"] = append(ops, map[string]any{"name": "create_vcn", "host_boundary": "sign+send", "effect": "external-write",
 			"request_schema": ref("cic:provider:create-vcn-request", digests["create-vcn-request"]), "response_schema": ref("cic:provider:proposal", digests["proposal"])})
 	})
@@ -111,7 +116,7 @@ func newOracleProposerWithPolicy(t *testing.T, extraOps map[string]hostsign.Oper
 	envDigest := d64("12")
 	require.NoError(t, reg.stageVerified(mod.ID(), manifest, mod.Checksum(), envDigest))
 	reg.commitGrant(mod.ID(), mod.Checksum())
-	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(profileDoc), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(profileDoc)}, []string{"observe", "plan", "create_vcn", "update_vcn", "delete_vcn"})
+	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(profileDoc), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(profileDoc)}, []string{"observe", "plan", "create_vcn", "update_vcn", "delete_vcn", "create_subnet", "update_subnet", "delete_subnet"})
 	require.NoError(t, err)
 	mods := cabinet.NewMemModuleStore()
 	mods.Put(mod)

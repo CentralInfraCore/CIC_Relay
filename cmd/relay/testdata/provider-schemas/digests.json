@@ -8,5 +8,8 @@
  "plan-request": "sha256:af6642262bc8bc7458c397292e1a9fcb3cfb12288347190187b5901405d7568e",
  "plan-response": "sha256:1c60c609b1f2f3d3193f844e79eb772e7c1e2414f3b2b2dca66074369bcfbfd4",
  "update-vcn-request": "sha256:8d28f08b64665651828a3bdee833670a80bb8a9539a77b0d24482af7aeec9a9d",
- "delete-vcn-request": "sha256:2231a1da78bdfa81a623e71e615ce8f79f95c7756c5d9eac33423e4305e3ef7d"
+ "delete-vcn-request": "sha256:2231a1da78bdfa81a623e71e615ce8f79f95c7756c5d9eac33423e4305e3ef7d",
+ "create-subnet-request": "sha256:e8f2c5ad37787b4a5778aa477e0a862b5a12f42df9c3e0f7193a1ca62f88fc45",
+ "update-subnet-request": "sha256:193b13e62a284dc6270acb5d04d4f44a7dd7968e879455fcb33b223f7c7f6ef7",
+ "delete-subnet-request": "sha256:d9b5ec59df3a111c0ab85626f33866cea573cb9678ffe4fd63ff88f3e1e07a89"
 }

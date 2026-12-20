@@ -1,0 +1,76 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "cic:provider:update-subnet-request",
+ "description": "update_subnet asks the module to build the request of the update of an existing subnet from an approved plan, desired state, the observed state it is made against and the target. The module only proposes: the host decides what, if anything, is sent. An update names the resource and carries the observed revision (the etag the request is conditional on).",
+ "type": "object",
+ "required": [
+  "kind",
+  "plan",
+  "desired",
+  "observed",
+  "config",
+  "binding"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "kind": {
+   "type": "string",
+   "const": "cic:network:subnet"
+  },
+  "plan": {
+   "type": "object"
+  },
+  "desired": {
+   "type": "object"
+  },
+  "observed": {
+   "type": "object"
+  },
+  "config": {
+   "type": "object"
+  },
+  "binding": {
+   "type": "object",
+   "required": [
+    "host",
+    "base_path",
+    "key_id",
+    "binding_digest",
+    "resource_id",
+    "revision"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "host": {
+     "type": "string",
+     "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+    },
+    "base_path": {
+     "type": "string",
+     "pattern": "^/[0-9]{8}$"
+    },
+    "key_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512,
+     "pattern": "^[^\\s]+$"
+    },
+    "binding_digest": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "resource_id": {
+     "type": "string",
+     "pattern": "^ocid1\\.subnet\\.[^\\s]+$",
+     "maxLength": 512
+    },
+    "revision": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512,
+     "pattern": "^[^\\s]+$"
+    }
+   }
+  }
+ }
+}

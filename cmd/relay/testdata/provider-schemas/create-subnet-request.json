@@ -1,0 +1,72 @@
+{
+ "$schema": "http://json-schema.org/draft-07/schema#",
+ "title": "cic:provider:create-subnet-request",
+ "description": "create_subnet asks the module to build the request of the create of a subnet from an approved plan, desired state and target. The module only proposes: the host decides what, if anything, is sent. A create has no resource id and no revision.",
+ "type": "object",
+ "required": [
+  "kind",
+  "plan",
+  "desired",
+  "observed",
+  "config",
+  "binding"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "kind": {
+   "type": "string",
+   "const": "cic:network:subnet"
+  },
+  "plan": {
+   "type": "object"
+  },
+  "desired": {
+   "type": "object"
+  },
+  "observed": {
+   "type": "object"
+  },
+  "config": {
+   "type": "object"
+  },
+  "binding": {
+   "type": "object",
+   "required": [
+    "host",
+    "base_path",
+    "key_id",
+    "binding_digest",
+    "resource_id"
+   ],
+   "additionalProperties": false,
+   "properties": {
+    "host": {
+     "type": "string",
+     "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$"
+    },
+    "base_path": {
+     "type": "string",
+     "pattern": "^/[0-9]{8}$"
+    },
+    "key_id": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 512,
+     "pattern": "^[^\\s]+$"
+    },
+    "binding_digest": {
+     "type": "string",
+     "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "resource_id": {
+     "type": "string",
+     "maxLength": 0
+    },
+    "revision": {
+     "type": "string",
+     "maxLength": 0
+    }
+   }
+  }
+ }
+}
