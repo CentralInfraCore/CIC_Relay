@@ -15,6 +15,7 @@ import (
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/strictjson"
 )
 
@@ -31,11 +32,12 @@ const (
 	defaultKindName = "default"
 )
 
-// kindEnvKeys are the settings a kind owns: its member contract and the pinned targets. Everything else (the ledger, the approver keys,
+// kindEnvKeys are the settings a kind owns: its member contract, the pinned targets and, for a further kind, the policy its packages verify under. Everything else (the ledger, the approver keys,
 // the sender, the retention) is shared and cannot be set per kind.
 var kindEnvKeys = map[string]bool{
 	controlledWriteContractEnv: true, controlledWritePinsEnv: true, controlledWriteEvidenceDirEnv: true, controlledWriteTargetEnv: true,
 	controlledWriteCreateTargetEnv: true, controlledWriteJudgeEnv: true, controlledWriteDeleteTargetEnv: true, controlledWriteRequestPinsEnv: true,
+	controlledWritePackagePolicyEnv: true,
 }
 
 // kindNameRE is the closed form of a kind name.
@@ -199,6 +201,9 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 	}
 	wf := *base
 	wf.scopes, wf.createOperation, wf.contract = x.scopes, x.createO, contractRaw
+	if err := wf.kindPolicy(src); err != nil {
+		return nil, fmt.Errorf("kind %q: %w", src.name, err)
+	}
 	k := &writeKind{name: src.name, contractID: contract.ID(), measured: contract.Measured(), writer: c, files: &wf, pins: x.pins, del: x.del, judges: reqJudges, judgeDoc: x.judgeD, updateOp: td.Operation}
 	k.ops = []string{td.Operation}
 	if x.ct != nil {
@@ -312,4 +317,27 @@ func kindForOps(w http.ResponseWriter, name string, ops ...string) (*writeKind, 
 		return nil, false
 	}
 	return k, true
+}
+
+// kindPolicy gives a further kind the package policy of its own: the pins of a package (its create, delete and absence targets, its contract) are
+// the kind's, so a package of one kind is never verified under the pins of another. The default kind keeps the shared policy; a further kind
+// without one keeps it too, and a policy with no package directory is refused, as for the shared one.
+func (wf *writeFiles) kindPolicy(src kindSource) error {
+	path := strings.TrimSpace(src.get(controlledWritePackagePolicyEnv))
+	if src.vals == nil || path == "" {
+		return nil
+	}
+	if wf.packageDir == "" {
+		return fmt.Errorf("%s needs %s", controlledWritePackagePolicyEnv, controlledWritePackageDirEnv)
+	}
+	raw, err := os.ReadFile(path) // #nosec G304 -- operator-supplied path
+	if err != nil {
+		return fmt.Errorf("%s: %w", controlledWritePackagePolicyEnv, err)
+	}
+	pol, err := m5evidence.ParsePolicy(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", controlledWritePackagePolicyEnv, err)
+	}
+	wf.policy = &pol
+	return nil
 }
