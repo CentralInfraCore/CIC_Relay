@@ -99,8 +99,7 @@ type OperationPolicy struct {
 	// attachment list names): the request path holds {related_id} instead of {resource_id}, the intent's resource_id is still the
 	// object the step is about (the instance, with its binding), and the identifier in the path is admitted only when the host itself
 	// derived it, in this step, from the single-page answer of the operation RelatedFrom names, as the member RelatedPick of the one element
-	// that satisfies RelatedWhere and RelatedRequire (a value "$resource_id" or "$scope" stands for the intent's object and the context's
-	// scope) and has the form RelatedPattern. So the permission is for that one identifier, in this step, for this object and scope: not for
+	// that satisfies RelatedWhere and RelatedRequire (a value "$resource_id" stands for the intent's object) and has the form RelatedPattern. So the permission is for that one identifier, in this step, for this object and scope: not for
 	// any other object of the kind, and not for an identifier the guest or an earlier step supplied. A companion read of method GET alone,
 	// with no query. Omitted when empty, so the digest of a policy without it is unchanged.
 	RelatedFrom    string            `json:"related_from,omitempty"`

@@ -35,27 +35,28 @@ func TestARelatedReadIsDeclaredAsAGetOfOneIdentifierDerivedFromACompanionList(t 
 	require.NoError(t, relatedPolicy().Validate())
 	assert.NotContains(t, string(companionPolicy().Bytes()), "related", "a policy without one keeps its digest")
 	for name, mut := range map[string]func(*OperationPolicy){
-		"a source that is no operation": func(o *OperationPolicy) { o.RelatedFrom = "nothing" },
-		"itself as the source":          func(o *OperationPolicy) { o.RelatedFrom = "observe-boot-volume" },
-		"a source that is no companion": func(o *OperationPolicy) { o.RelatedFrom = "observe" },
-		"another step operation":        func(o *OperationPolicy) { o.ReadsFor = "destroy" },
-		"no step operation":             func(o *OperationPolicy) { o.ReadsFor = "" },
-		"a write":                       func(o *OperationPolicy) { o.Methods = []string{"DELETE"} },
-		"a method besides GET":          func(o *OperationPolicy) { o.Methods = []string{"GET", "HEAD"} },
-		"a query key":                   func(o *OperationPolicy) { o.QueryKeys = []string{"a"} },
-		"a resource placeholder":        func(o *OperationPolicy) { o.PathTemplate = "/20160918/bootVolumes/{resource_id}" },
-		"both placeholders":             func(o *OperationPolicy) { o.PathTemplate = "/20160918/{resource_id}/{related_id}" },
-		"no placeholder":                func(o *OperationPolicy) { o.PathTemplate = "/20160918/bootVolumes" },
-		"a trick in the path":           func(o *OperationPolicy) { o.PathTemplate = "/20160918/../bootVolumes/{related_id}" },
-		"no pick":                       func(o *OperationPolicy) { o.RelatedPick = "" },
-		"no condition":                  func(o *OperationPolicy) { o.RelatedWhere = nil },
-		"no form":                       func(o *OperationPolicy) { o.RelatedPattern = "" },
-		"a form that is not anchored":   func(o *OperationPolicy) { o.RelatedPattern = `ocid1\.bootvolume\.` },
-		"a form that is not a pattern":  func(o *OperationPolicy) { o.RelatedPattern = `^(ocid$` },
-		"a collection":                  func(o *OperationPolicy) { o.Collection = true },
-		"a paging header of its own":    func(o *OperationPolicy) { o.PagingHeader = "opc-next-page" },
-		"an id prefix":                  func(o *OperationPolicy) { o.IDPrefix = "ocid1.bootvolume." },
-		"a query bind":                  func(o *OperationPolicy) { o.QueryBind = map[string]string{"a": "resource_id"} },
+		"a source that is no operation":     func(o *OperationPolicy) { o.RelatedFrom = "nothing" },
+		"itself as the source":              func(o *OperationPolicy) { o.RelatedFrom = "observe-boot-volume" },
+		"a source that is no companion":     func(o *OperationPolicy) { o.RelatedFrom = "observe" },
+		"another step operation":            func(o *OperationPolicy) { o.ReadsFor = "destroy" },
+		"no step operation":                 func(o *OperationPolicy) { o.ReadsFor = "" },
+		"a write":                           func(o *OperationPolicy) { o.Methods = []string{"DELETE"} },
+		"a method besides GET":              func(o *OperationPolicy) { o.Methods = []string{"GET", "HEAD"} },
+		"a query key":                       func(o *OperationPolicy) { o.QueryKeys = []string{"a"} },
+		"a resource placeholder":            func(o *OperationPolicy) { o.PathTemplate = "/20160918/bootVolumes/{resource_id}" },
+		"both placeholders":                 func(o *OperationPolicy) { o.PathTemplate = "/20160918/{resource_id}/{related_id}" },
+		"no placeholder":                    func(o *OperationPolicy) { o.PathTemplate = "/20160918/bootVolumes" },
+		"a trick in the path":               func(o *OperationPolicy) { o.PathTemplate = "/20160918/../bootVolumes/{related_id}" },
+		"no pick":                           func(o *OperationPolicy) { o.RelatedPick = "" },
+		"no condition":                      func(o *OperationPolicy) { o.RelatedWhere = nil },
+		"no form":                           func(o *OperationPolicy) { o.RelatedPattern = "" },
+		"a form that is not anchored":       func(o *OperationPolicy) { o.RelatedPattern = `ocid1\.bootvolume\.` },
+		"a form that is not a pattern":      func(o *OperationPolicy) { o.RelatedPattern = `^(ocid$` },
+		"a collection":                      func(o *OperationPolicy) { o.Collection = true },
+		"a paging header of its own":        func(o *OperationPolicy) { o.PagingHeader = "opc-next-page" },
+		"an id prefix":                      func(o *OperationPolicy) { o.IDPrefix = "ocid1.bootvolume." },
+		"a source that is not a collection": func(o *OperationPolicy) { o.RelatedFrom = "observe" },
+		"a query bind":                      func(o *OperationPolicy) { o.QueryBind = map[string]string{"a": "resource_id"} },
 	} {
 		p := relatedPolicy()
 		op := p.Operations["observe-boot-volume"]
@@ -68,6 +69,14 @@ func TestARelatedReadIsDeclaredAsAGetOfOneIdentifierDerivedFromACompanionList(t 
 	list.RelatedPick = "x"
 	p.Operations["observe-boot-attachments"] = list
 	assert.Error(t, p.Validate(), "the members of a related read belong to a related read")
+	p = relatedPolicy()
+	list = p.Operations["observe-boot-attachments"]
+	list.ReadsFor, list.PagingHeader = "", ""
+	p.Operations["observe-boot-attachments"] = list
+	vol := p.Operations["observe-boot-volume"]
+	vol.ReadsFor = ""
+	p.Operations["observe-boot-volume"] = vol
+	assert.Error(t, p.Validate(), "a list that is no companion, and a read of no step operation")
 	p = relatedPolicy()
 	list = p.Operations["observe-boot-attachments"]
 	list.ReadsFor = "poll"
@@ -153,7 +162,7 @@ func TestABootVolumeIsReadOnlyUnderTheIdentifierTheHostDerivedFromTheAttachmentL
 		"an attachment of another one": {body: "[" + attachment(instB, bvA, "ATTACHED") + "]", code: 200, inst: instA, id: bvA},
 		"a refused list":               {body: "[" + attachment(instA, bvA, "ATTACHED") + "]", code: 404, inst: instA, id: bvA},
 		"an answer that is no list":    {body: `{"items":[]}`, code: 200, inst: instA, id: bvA},
-		"a list with a repeated key":   {body: `[{"instanceId":"` + instA + `","bootVolumeId":"` + bvA + `","bootVolumeId":"` + bvB + `","lifecycleState":"ATTACHED"}]`, code: 200, inst: instA, id: bvA},
+		"a list with a repeated key":   {body: `[{"instanceId":"` + instA + `","bootVolumeId":"` + bvA + `","bootVolumeId":"` + bvB + `","lifecycleState":"ATTACHED"}]`, code: 200, inst: instA, id: bvB},
 		"a member of the wrong form":   {body: "[" + attachment(instA, "not-an-ocid", "ATTACHED") + "]", code: 200, inst: instA, id: "not-an-ocid"},
 		"a member that is no string":   {body: `[{"instanceId":"` + instA + `","bootVolumeId":7,"lifecycleState":"ATTACHED"}]`, code: 200, inst: instA, id: bvA},
 	}
@@ -205,3 +214,15 @@ func TestARelatedReadIsNotAQueryAndNotAStepOfItsOwn(t *testing.T) {
 }
 
 func mustLog(ctx context.Context) *Log { l, _ := LogFrom(ctx); return l }
+
+// The path of a related read is judged on its own: a policy whose pattern would admit an empty or a path-shaped identifier does not make one.
+func TestARelatedPathCarriesOneIdentifierOfTheDeclaredFormAndNothingElse(t *testing.T) {
+	op := OperationPolicy{PathTemplate: "/20160918/bootVolumes/{related_id}", RelatedPattern: `^.*$`}
+	assert.Equal(t, "", op.relatedPathDenial("/20160918/bootVolumes/"+bvA, nil))
+	for name, path := range map[string]string{"an empty identifier": "/20160918/bootVolumes/", "a path in the identifier": "/20160918/bootVolumes/a/b",
+		"a query in it": "/20160918/bootVolumes/a?x=y", "a space": "/20160918/bootVolumes/a b", "an escape": "/20160918/bootVolumes/a%2Fb", "another prefix": "/20160918/volumes/" + bvA,
+		"a dot segment": "/20160918/bootVolumes/.."} {
+		assert.Equal(t, CodePolicyPath, op.relatedPathDenial(path, nil), name)
+	}
+	assert.Equal(t, CodePolicyPath, op.relatedPathDenial("/20160918/bootVolumes/"+bvA, map[string]string{"a": "b"}), "a query")
+}

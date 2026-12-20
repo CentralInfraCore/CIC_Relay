@@ -113,11 +113,42 @@ func TestTheBootVolumeCapacityIsDerivedFromTheRecordedChainOrNotAtAll(t *testing
 			return bootCase(t, goodBootList(), `{"id":"`+bvID+`"}`, bootVolPath+bvID)
 		}, ReasonEffectiveConfigMismatch},
 		"the size is a string": {func() *originCase {
-			return bootCase(t, goodBootList(), `{"id":"`+bvID+`","sizeInGBs":"50"}`, bootVolPath+bvID)
+			c := bootCase(t, goodBootList(), `{"id":"`+bvID+`","sizeInGBs":"50"}`, bootVolPath+bvID)
+			c.result = strings.Replace(c.result, `"sizeInGBs":50`, `"sizeInGBs":"50"`, 1)
+			return c
 		}, ReasonEffectiveConfigMismatch},
 		"the size is negative": {func() *originCase {
-			return bootCase(t, goodBootList(), `{"id":"`+bvID+`","sizeInGBs":-50}`, bootVolPath+bvID)
+			c := bootCase(t, goodBootList(), `{"id":"`+bvID+`","sizeInGBs":-50}`, bootVolPath+bvID)
+			c.result = strings.Replace(c.result, `"sizeInGBs":50`, `"sizeInGBs":-50`, 1)
+			return c
 		}, ReasonEffectiveConfigMismatch},
+		"the volume read is under another pinned policy": {func() *originCase {
+			c := bootCase(t, goodBootList(), goodBootVol(), bootVolPath+bvID)
+			other := c.policy
+			other.Limits.TimeoutMS = 7
+			c.extraPolicies = []hostsign.Policy{other}
+			c.pinPolicy = true
+			inner := c.after
+			c.after = func(c *originCase, ev originEvidence) {
+				inner(c, ev)
+				c.more[1]["policy_digest"] = other.Digest()
+			}
+			return c
+		}, ReasonRelatedReadNotBound},
+		"the policy's related read names another list": {func() *originCase {
+			c := bootCase(t, goodBootList(), goodBootVol(), bootVolPath+bvID)
+			op := c.policy.Operations["observe-boot-volume"]
+			op.RelatedFrom = "observe-other"
+			c.policy.Operations["observe-boot-volume"] = op
+			return c
+		}, ReasonRelatedReadNotBound},
+		"the policy's related read picks another member": {func() *originCase {
+			c := bootCase(t, goodBootList(), goodBootVol(), bootVolPath+bvID)
+			op := c.policy.Operations["observe-boot-volume"]
+			op.RelatedPick = "volumeId"
+			c.policy.Operations["observe-boot-volume"] = op
+			return c
+		}, ReasonRelatedReadNotBound},
 		"the answer repeats a key": {func() *originCase {
 			return bootCase(t, goodBootList(), `{"id":"`+bvID+`","sizeInGBs":50,"sizeInGBs":60}`, bootVolPath+bvID)
 		}, ReasonDuplicateKey},

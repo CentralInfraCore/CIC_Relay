@@ -58,6 +58,8 @@ type originCase struct {
 	more []map[string]any
 	// profiles are effective-configuration profile documents the operator pinned and the evidence retains
 	profiles [][]byte
+	// extraPolicies are further send policies the operator pinned and the evidence retains
+	extraPolicies []hostsign.Policy
 	// after changes the evidence once it is complete
 	after func(c *originCase, ev originEvidence)
 }
@@ -96,6 +98,9 @@ func (c *originCase) run() observationOrigin {
 	for _, raw := range c.profiles {
 		ev[sha(raw)] = raw
 	}
+	for _, p := range c.extraPolicies {
+		ev[p.Digest()] = p.Bytes()
+	}
 	if c.after != nil {
 		c.after(c, ev)
 	}
@@ -107,6 +112,9 @@ func (c *originCase) run() observationOrigin {
 	}
 	if c.pinPolicy {
 		opt.AcceptedSendPolicies = []string{c.policy.Digest()}
+		for _, p := range c.extraPolicies {
+			opt.AcceptedSendPolicies = append(opt.AcceptedSendPolicies, p.Digest())
+		}
 	}
 	if c.pinContext {
 		opt.AcceptedRealizationContexts = []string{contextDigest}

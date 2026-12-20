@@ -34,16 +34,12 @@ func (l *Log) relatedHeld(operation, resourceID, id string) bool {
 	return ok && held == id
 }
 
-// bindRelated replaces the placeholders of a condition list by the object the step is about and the context's scope; any other value is a
-// literal string.
-func bindRelated(in map[string]string, resourceID, scope string) map[string]json.RawMessage {
+// bindRelated replaces the placeholder of a condition list by the object the step is about; any other value is a literal string.
+func bindRelated(in map[string]string, resourceID string) map[string]json.RawMessage {
 	out := make(map[string]json.RawMessage, len(in))
 	for k, v := range in {
-		switch v {
-		case "$resource_id":
+		if v == "$resource_id" {
 			v = resourceID
-		case "$scope":
-			v = scope
 		}
 		b, _ := json.Marshal(v)
 		out[k] = b
@@ -66,7 +62,7 @@ func (e *Engine) rememberRelated(l *Log, operation, resourceID string, status in
 		_, paged := header[http.CanonicalHeaderKey(src.PagingHeader)]
 		var list []map[string]json.RawMessage
 		if status >= 200 && status <= 299 && !paged && UniqueKeys(body) && json.Unmarshal(body, &list) == nil && list != nil {
-			v, ok := SelectUnique(list, bindRelated(op.RelatedWhere, resourceID, e.scope()), bindRelated(op.RelatedRequire, resourceID, e.scope()), op.RelatedPick, op.RelatedPattern)
+			v, ok := SelectUnique(list, bindRelated(op.RelatedWhere, resourceID), bindRelated(op.RelatedRequire, resourceID), op.RelatedPick, op.RelatedPattern)
 			var s string
 			if ok && json.Unmarshal(v, &s) == nil && strings.TrimSpace(s) != "" {
 				id = s
