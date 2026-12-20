@@ -191,6 +191,9 @@ func TestDemoWriteRelease(t *testing.T) {
 	// --- the configuration the tested flow runs on, with the run's own values in the placeholders ---
 	fill := strings.NewReplacer(demoConfigDir, mount+"/config", demoWriterKey, writerID, demoBundlePin, pin,
 		demoStateDir, "/run-demo/state", demoRuntimeDir, "/runtime")
+	if sem != nil {
+		sem.restateContract(t, read(filepath.Join(tmpl, "config", "contract.json")))
+	}
 	entries, err := os.ReadDir(filepath.Join(tmpl, "config"))
 	require.NoError(t, err)
 	for _, e := range entries {

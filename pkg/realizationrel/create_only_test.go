@@ -144,3 +144,45 @@ func TestPostStateWatchesACreateOnlyValue(t *testing.T) {
 	o2["opts.shape"] = "square"
 	expect(t, PostStateMatches(a, o1, o2, scs), CodePostStateMismatch)
 }
+
+// A carried path is set by the create and repeated unchanged by an update, which cannot change it: the correlation marker of a whole-map
+// member (a provider whose update replaces the map has to be sent the marker again) is such a path.
+func TestACarriedPathIsSetByACreateAndNeverChangedByAnUpdate(t *testing.T) {
+	d := v3Doc()
+	m := mem(d, "labels")
+	m["mutable"], m["create_only"], m["carried"] = []any{"labels.env"}, []any{}, []any{"labels.marker"}
+	a := admit(t, d)
+	create := &SCS{Changes: map[string]Change{"tags.env": {To: "prod", HasTo: true}, "tags.marker": {To: "m1", HasTo: true}}}
+	e, err := DeriveCreate(a, create)
+	require.NoError(t, err)
+	assert.Equal(t, `{"labels":{"env":"prod","marker":"m1"}}`, bodyString(e), "a create sets the carried marker")
+
+	obs := map[string]any{"tags.env": "dev", "tags.marker": "m1"}
+	change := func(to string) *SCS {
+		return &SCS{Changes: map[string]Change{"tags.env": {From: "dev", HasFrom: true, To: to, HasTo: true}}, Preserve: map[string]any{"tags.marker": "m1"}}
+	}
+	e, err = Derive(a, obs, change("prod"))
+	require.NoError(t, err)
+	assert.Equal(t, `{"labels":{"env":"prod","marker":"m1"}}`, bodyString(e), "an update sends the marker again, unchanged")
+
+	_, err = Derive(a, obs, &SCS{Changes: map[string]Change{"tags.marker": {From: "m1", HasFrom: true, To: "m2", HasTo: true}}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), CodeDeriveNotMutable, "an update cannot change the marker")
+	_, err = Derive(a, obs, &SCS{Changes: map[string]Change{"tags.env": {From: "dev", HasFrom: true, To: "prod", HasTo: true}}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), CodeDeriveCarriedNotPres, "an update that does not preserve the marker is refused: replacing the map would drop it")
+}
+
+// The emitted-bytes check accepts a carried value the create's own SCS adds, and nothing else that is not preserved.
+func TestTheEmittedCheckAcceptsACarriedValueTheCreateAdds(t *testing.T) {
+	d := v3Doc()
+	m := mem(d, "labels")
+	m["mutable"], m["create_only"], m["carried"] = []any{"labels.env"}, []any{}, []any{"labels.marker"}
+	a := admit(t, d)
+	add := &SCS{Changes: map[string]Change{"tags.marker": {To: "m1", HasTo: true}}}
+	require.NoError(t, CheckEmittedCarried(a, []byte(`{"labels":{"marker":"m1"}}`), add))
+	require.Error(t, CheckEmittedCarried(a, []byte(`{"labels":{"marker":"m2"}}`), add), "a value other than the one the SCS adds")
+	require.Error(t, CheckEmittedCarried(a, []byte(`{"labels":{"marker":"m1"}}`), &SCS{Changes: map[string]Change{"tags.env": {To: "x", HasTo: true}}}), "nothing adds or preserves it")
+	moved := &SCS{Changes: map[string]Change{"tags.marker": {From: "m0", HasFrom: true, To: "m1", HasTo: true}}}
+	require.Error(t, CheckEmittedCarried(a, []byte(`{"labels":{"marker":"m1"}}`), moved), "a change of a carried value is no addition")
+}

@@ -63,6 +63,11 @@ func CheckEmittedCarried(a *Admitted, sent []byte, scsIn *SCS) error {
 		if class != ClassCarried {
 			return nil
 		}
+		// a carried value is repeated from the preserve set; one a create SETS is the SCS's own addition (an update can change no carried
+		// path: the derivation refused that before anything was built)
+		if ch, added := scs.Changes[logical]; added && ch.HasTo && !ch.HasFrom && eq(ch.To, v) {
+			return nil
+		}
 		pv, ok := scs.Preserve[logical]
 		if !ok || !eq(pv, v) {
 			return refuse(CodeDeriveCarriedNotPres, "the emitted body carries %q, which the SCS preserve set does not hold with that value", logical)

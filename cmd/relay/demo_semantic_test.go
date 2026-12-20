@@ -23,6 +23,7 @@ import (
 	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/realizationrel"
 	"centralrelay/pkg/trustbundle"
 )
 
@@ -36,6 +37,10 @@ type demoSemantic struct {
 	pins map[string]any
 	// sendPolicy is the digest of the send policy as written.
 	sendPolicy string
+	// contract is the VCN member contract the demonstration pins (the exported one with the tag member restated), and oldDigest and newDigest
+	// the digests of the exported one and of it.
+	contract             []byte
+	oldDigest, newDigest string
 }
 
 // demoScope is the scope the demonstration's realization context and Decisions name.
@@ -64,6 +69,10 @@ var demoVCNFiles = map[string]bool{"create-target.json": true, "delete-target.js
 // in the send policy the binding of the object and the host's observe read of it.
 func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	t.Helper()
+	if name == "contract.json" {
+		return string(d.contract)
+	}
+	body = strings.ReplaceAll(body, d.oldDigest, d.newDigest)
 	body = strings.ReplaceAll(body, `"`+vcnCompartment+`"`, `"`+d.scope+`"`)
 	if demoVCNFiles[name] {
 		body = strings.ReplaceAll(body, cwBind, d.binding)
@@ -76,6 +85,7 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	pol.Bindings[d.resource], pol.Bindings["prod-vcn"] = d.binding, d.binding
 	delete(pol.Bindings, vcnID)
 	pol.Operations["observe"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true}
+	pol.RecordResponseHeaders = append(pol.RecordResponseHeaders, "etag") // the revision of a read is recorded with the read
 	out, err := json.Marshal(pol)
 	require.NoError(t, err)
 	d.sendPolicy = pol.Digest()
@@ -85,8 +95,9 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 // environment adds the evaluator and the recorder to the relay's environment and names the object's signing key.
 func (d *demoSemantic) environment(env string) string {
 	env = strings.ReplaceAll(env, "CIC_OCI_SIGN_KEY_ID=ten/usr/fp", "CIC_OCI_SIGN_KEY_ID="+d.keyID)
+	env = strings.ReplaceAll(env, d.oldDigest, d.newDigest)
 	return env + strings.Join([]string{"CIC_EVALUATOR_PATH=/engine", "CIC_EVALUATOR_SHA256=" + d.engineSHA, "CIC_EVALUATOR_POLICY=/operator/evaluator-policy.json",
-		"CIC_EVIDENCE_REQUIRED=true", "CIC_TRACE_V2_RECORDER_KEY=/operator/recorder.pem", ""}, "\n")
+		"CIC_EVIDENCE_REQUIRED=true", controlledWriteHostObservedEnv + "=required", "CIC_TRACE_V2_RECORDER_KEY=/operator/recorder.pem", ""}, "\n")
 }
 
 // demoSemanticRelease writes the modules, the evaluator policy, the workflow, the request and the verifier's material of the semantic chain.
@@ -178,4 +189,35 @@ func (d *demoSemantic) finish(t *testing.T, write func(string, []byte), realizat
 	out, err := json.Marshal(d.pins)
 	require.NoError(t, err)
 	write("verify/pins.json", out)
+}
+
+// restateContract makes the VCN contract the demonstration pins from the exported one. The tag member of the exported contract is
+// create-only as a whole, which cannot be restored by an update. Its semantics are those the provider has: an update of the tags REPLACES
+// the whole map, so every key is sent again (unchanged: carry). Only the tags the intent holds (env and team) are mutable; the correlation
+// marker is carried unchanged, which an update must repeat from the observed state and cannot change, and every other tag is
+// not covered by a pattern at all (so an observed tag of another name is refused by the derivation).
+func (d *demoSemantic) restateContract(t *testing.T, exported []byte) {
+	t.Helper()
+	var c map[string]any
+	require.NoError(t, json.Unmarshal(exported, &c))
+	var found bool
+	for _, m := range c["members"].([]any) {
+		mm := m.(map[string]any)
+		if mm["body_member"] != "freeformTags" {
+			continue
+		}
+		found = true
+		mm["semantics"], mm["unchanged"] = "replace-whole-map", "carry"
+		mm["mutable"], mm["create_only"] = []any{"freeformTags.env", "freeformTags.team"}, []any{}
+		mm["carried"], mm["reserved"], mm["volatile"] = []any{"freeformTags.cic_approval"}, []any{}, []any{}
+	}
+	require.True(t, found, "the exported contract has the tag member")
+	c["version"] = "0.2.0"
+	raw, err := json.Marshal(c)
+	require.NoError(t, err)
+	d.contract = raw
+	d.oldDigest, err = realizationrel.DigestOf(exported)
+	require.NoError(t, err)
+	d.newDigest, err = realizationrel.DigestOf(raw)
+	require.NoError(t, err)
 }

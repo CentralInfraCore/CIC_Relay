@@ -122,6 +122,128 @@ func TestDemoStep(t *testing.T) {
 		var doc json.RawMessage = body
 		code, out := c.post("/set", doc)
 		emit(code, out)
+	case "evidence-update-vcn":
+		// the evidence package of a completed update: the state after is the host's own read after the write (CIC_DEMO_APPROVAL names the update)
+		scope := objectOf(rel, "vcn_scope_id", vcnCompartment)
+		resource := objectOf(rel, "vcn_resource_id", vcnID)
+		code, got := c.post("/v1/controlled-write/observed", map[string]any{"kind": "vcn", "module_id": "oracle-cloud@0.1.0", "resource_id": resource, "scope_id": scope})
+		if code != 200 {
+			emit(code, got)
+			return
+		}
+		record := got["record"].(map[string]any)
+		after, err := json.Marshal(record["observed"])
+		require.NoError(t, err)
+		code, out := c.post("/v1/controlled-write/update-evidence", map[string]any{"kind": "vcn", "approval_digest": os.Getenv("CIC_DEMO_APPROVAL"), "observed_after": json.RawMessage(after), "etag_after": record["revision"]})
+		emit(code, out)
+	case "recover-vcn", "recover-vcn-stale-revision", "recover-vcn-handbuilt-observed", "recover-vcn-expired-in-window", "recover-vcn-writer-signs":
+		// the update that puts one mutable tag back: the host reads the object, the Decision binds that read, the Approval authorises that
+		// Decision, the module plans, the relay executes. The tag and its value are the scenario's parameters (CIC_DEMO_TAG, CIC_DEMO_TAG_TO).
+		tag, to := os.Getenv("CIC_DEMO_TAG"), os.Getenv("CIC_DEMO_TAG_TO")
+		require.NotEmpty(t, tag)
+		require.NotEmpty(t, to)
+		scope := objectOf(rel, "vcn_scope_id", vcnCompartment)
+		resource := objectOf(rel, "vcn_resource_id", vcnID)
+		binding := objectOf(rel, "vcn_binding_digest", cwBind)
+		code, got := c.post("/v1/controlled-write/observed", map[string]any{"kind": "vcn", "module_id": "oracle-cloud@0.1.0", "resource_id": resource, "scope_id": scope})
+		if code != 200 {
+			emit(code, got)
+			return
+		}
+		record := got["record"].(map[string]any)
+		observed := record["observed"].(map[string]any)
+		revision := record["revision"].(string)
+		provider := got["provider_state"].(map[string]any)
+		path := "tags." + tag
+		from, hasFrom := observed[path]
+		preserve := map[string]any{}
+		for k, v := range observed {
+			if k != path {
+				preserve[k] = v
+			}
+		}
+		change := map[string]any{"to": to}
+		if hasFrom {
+			change["from"] = from
+		}
+		switch step {
+		case "recover-vcn-handbuilt-observed":
+			// a state the host did not read: the same projection with one more value, which no read of the host produced
+			observed["tags.invented"] = "x"
+			preserve["tags.invented"] = "x"
+		case "recover-vcn-stale-revision":
+			revision = "etag-that-is-not-the-reads"
+		}
+		scsRaw, err := json.Marshal(map[string]any{"kind": realizationrel.KindSCS, "changes": map[string]any{path: change}, "preserve": preserve})
+		require.NoError(t, err)
+		scs, err := realizationrel.ParseSCS(scsRaw)
+		require.NoError(t, err)
+		scsDigest, err := scs.Digest()
+		require.NoError(t, err)
+		obsRaw, err := json.Marshal(observed)
+		require.NoError(t, err)
+		po, err := realizationrel.ParseObserved(obsRaw)
+		require.NoError(t, err)
+		obsDigest, err := realizationrel.ObservedDigest(po)
+		require.NoError(t, err)
+		contract, err := os.ReadFile(filepath.Join(dir, "config", "contract.json"))
+		require.NoError(t, err)
+		contractDigest, err := realizationrel.DigestOf(contract)
+		require.NoError(t, err)
+		nb, na := decWindow()
+		anb, ana := now.Add(-1*time.Minute), now.Add(30*time.Minute)
+		signer, claimed := demoKey(t, dir, "approver"), rel["approver_key_id"]
+		switch step {
+		case "recover-vcn-expired-in-window":
+			nb, na = now.Add(-90*time.Minute).Format(time.RFC3339), now.Add(-5*time.Minute).Format(time.RFC3339)
+			anb, ana = now.Add(-60*time.Minute), now.Add(-10*time.Minute)
+		case "recover-vcn-writer-signs":
+			signer, claimed = demoKey(t, dir, "writer"), rel["writer_key_id"]
+		}
+		decRaw, err := json.Marshal(map[string]any{"kind": approval.KindDecision, "scs_digest": scsDigest, "observe_digest": obsDigest, "etag": revision,
+			"target":                 map[string]any{"operation": "update_vcn", "resource_id": resource, "binding_digest": binding},
+			"member_contract_digest": contractDigest, "derivation_id": realizationrel.DerivationID, "not_before": nb, "not_after": na, "bundle_version": 1})
+		require.NoError(t, err)
+		dec, err := approval.ParseDecision(decRaw)
+		require.NoError(t, err)
+		dd, err := dec.Digest()
+		require.NoError(t, err)
+		p := approval.Payload{ApproverKeyID: claimed, BundleVersion: 1, BundleDigest: rel["trust_bundle_pin"], DecisionDigest: dd, NotBefore: anb, NotAfter: ana,
+			Nonce: "demo-nonce-" + step + "-" + now.Format("150405") + "-0123456789"}
+		msg, err := p.SignedMessage()
+		require.NoError(t, err)
+		ap, err := approval.Marshal(p, demoSign(t, signer, msg))
+		require.NoError(t, err)
+		// the module's own plan: the state read, and the same state with the one tag as the scenario wants it
+		pick := func(state map[string]any) map[string]any {
+			return map[string]any{"freeformTags": state["freeformTags"]}
+		}
+		wantState := pick(provider)
+		tags := map[string]any{}
+		for k, v := range wantState["freeformTags"].(map[string]any) {
+			tags[k] = v
+		}
+		tags[tag] = to
+		wantState["freeformTags"] = tags
+		wrap := func(id string, data map[string]any) map[string]any {
+			return map[string]any{"schema_id": id, "schema_version": "v0.1.0", "schema_hash": "abc123", "encoding": "canonical-json", "data": data}
+		}
+		desired, observedDoc := wrap("cic:network:vcn-config", wantState), wrap("cic:network:vcn-state", pick(provider))
+		target := map[string]any{"host": rel["provider_host"], "base_path": "/20160918", "key_id": rel["vcn_key_id"], "binding_digest": binding, "resource_id": resource, "revision": revision}
+		code, planned := c.post("/v1/controlled-write/plan", map[string]any{"module_id": "oracle-cloud@0.1.0", "input": map[string]any{"kind": "cic:network:vcn", "desired": desired, "observed": observedDoc, "target": target}})
+		require.Equal(t, 200, code, "%v", planned)
+		var env struct {
+			Status string          `json:"status"`
+			Result json.RawMessage `json:"result"`
+		}
+		planRaw, err := json.Marshal(planned["response"])
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(planRaw, &env))
+		require.Equal(t, "ok", env.Status, string(planRaw))
+		input := map[string]any{"kind": "cic:network:vcn", "plan": env.Result, "desired": desired, "observed": observedDoc, "config": desired, "binding": target}
+		code, out := c.post("/v1/controlled-write/execute", map[string]any{"module_id": "oracle-cloud@0.1.0", "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
+			"scs": json.RawMessage(scsRaw), "observed": json.RawMessage(obsRaw), "module_input": input})
+		emit(code, out)
 	case "create-vcn", "create-vcn-expired-in-window", "create-vcn-writer-signs", "create-vcn-foreign-marker":
 		name := vcnName
 		scope := objectOf(rel, "vcn_scope_id", vcnCompartment)

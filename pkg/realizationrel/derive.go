@@ -50,8 +50,9 @@ type checked struct {
 // check applies rules R1-R4 and F1 to the SCS and the observation: every path is covered, every change is mutable and
 // not stale, every preserve value is as observed, and no path is both changed and preserved.
 //
-// create is true when the object does not exist yet: a create-only path may then be set as well as a mutable one. For an
-// update a create-only path is not changeable.
+// create is true when the object does not exist yet: a create-only path may then be set as well as a mutable one, and so may a
+// carried one (the value an update has to send again unchanged: the host's correlation marker is such a value). For an update a
+// create-only path and a carried path are not changeable.
 func (a *Admitted) check(observed map[string]any, scs *SCS, create bool) (*checked, error) {
 	if len(scs.Changes) == 0 {
 		return nil, refuse(CodeDeriveNoChanges, "the SCS has no change")
@@ -67,7 +68,7 @@ func (a *Admitted) check(observed map[string]any, scs *SCS, create bool) (*check
 		if class == ClassCreateOnly && !create {
 			return nil, refuse(CodeDeriveCreateOnly, "change path %q is create-only: it is set when the object is created, not changed by an update", p)
 		}
-		if class != ClassMutable && !(create && class == ClassCreateOnly) {
+		if class != ClassMutable && !(create && (class == ClassCreateOnly || class == ClassCarried)) {
 			return nil, refuse(CodeDeriveNotMutable, "change path %q is not mutable (class %q)", p, class)
 		}
 		cur, has := observed[p]
