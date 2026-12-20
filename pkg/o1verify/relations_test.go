@@ -91,6 +91,8 @@ func TestAnObservedRelationIsComparedWithTheSignedRole(t *testing.T) {
 		"an adopted object, another held subnet":  {adopted, 0, rlAdopted, rlOther, RelationDrift},
 		"an adopted object with no signed role":   {nil, 0, rlAdopted, rlSubnet, RelationNotVerified},
 		"an adopted object, the role it observed": {nil, 0, rlAdopted, rlSubnet, RelationNotVerified},
+		"an object of another kind is named":      {created, 0, rlInst, rlBare, RelationNotVerified},
+		"a role whose holder's binding ended":     {roleOf(rrDigest("4"), "/subnet", "create_subnet", "gone-subnet"), 0, rlInst, rlSubnet, RelationNotVerified},
 		"a subnet nobody bound":                   {created, 0, rlInst, "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaanobody", RelationNotVerified},
 		"a subnet whose binding ended":            {created, 0, rlInst, rlGone, RelationNotVerified},
 		"the answer names no parent":              {created, 0, rlInst, "", RelationNotVerified},

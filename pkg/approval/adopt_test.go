@@ -88,6 +88,7 @@ func TestAnAdoptDecisionStatesTheExpectedRelationsByRole(t *testing.T) {
 	for name, roles := range map[string]string{
 		"an identifier, not a role":   `{"subnetId":"ocid1.subnet.oc1.eu-frankfurt-1.aaaa"}`,
 		"a role with no name":         `{"subnetId":"cic-ref:scope-a"}`,
+		"another prefix":              `{"subnetId":"x-ref:scope-a:prod-subnet"}`,
 		"a null role":                 `{"subnetId":null}`,
 		"a member twice":              `{"subnetId":"cic-ref:s:a","subnetId":"cic-ref:s:b"}`,
 		"a role that is not a string": `{"subnetId":1}`,
