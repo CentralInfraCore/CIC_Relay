@@ -170,7 +170,17 @@ type Config struct {
 	// DeleteJudge decides the same for an UNCERTAIN delete, from the host's record of the request and never from an absence; nil
 	// refuses the resolution of a delete, which then stays blocked.
 	DeleteJudge EvidenceJudge
+	// Realization is the digest of the realization context the controller works under. Bindings and adoptions are recorded under it, and a
+	// create may refer only to parents bound under it. Empty: nothing is recorded and no reference is resolved.
+	Realization string
+	// References pins, for the creates of this kind, the members of the desired state that name a parent object: the member (the SCS path) and
+	// the create operation of the parent's kind. Such a member must carry a reference to a bound parent, never a provider identifier.
+	References map[string]string
 }
+
+// SetReferences pins the references of this kind (member -> create operation of the parent's kind) once every kind is configured: the
+// parent's operation is another kind's. It may be called before the controller serves, not while it does.
+func (c *Controller) SetReferences(refs map[string]string) { c.cfg.References = refs }
 
 // Controller runs the fixed sequence of the controlled write. It is safe for concurrent use.
 type Controller struct{ cfg Config }

@@ -61,6 +61,13 @@ const (
 	ReasonScopeMismatch = "SCOPE_MISMATCH"
 	// ReasonLogicalTargetMismatch is a desired state that does not add the name member with the Decision's logical target.
 	ReasonLogicalTargetMismatch = "LOGICAL_TARGET_MISMATCH"
+	// ReasonReferenceLiteral is a pinned reference member that holds a provider identifier or anything but a reference.
+	ReasonReferenceLiteral = "REFERENCE_LITERAL"
+	// ReasonReferenceNotPinned is a reference at a member the policy does not pin, or a malformed reference.
+	ReasonReferenceNotPinned = "REFERENCE_NOT_PINNED"
+	// ReasonReferenceUnbound is a reference the ledger does not back: no binding of its parent before the create, or a set of parent objects
+	// recorded for the create that is not the one its references name.
+	ReasonReferenceUnbound = "REFERENCE_NOT_BOUND"
 	// ReasonCreateTargetMismatch is a CreateDecision or a record that is not the operation, binding, method or path the operator pinned.
 	ReasonCreateTargetMismatch = "TARGET_MISMATCH"
 	// ReasonAbsenceMismatch is retained absence evidence that is not the evidence the CreateDecision names, or is not about its target.

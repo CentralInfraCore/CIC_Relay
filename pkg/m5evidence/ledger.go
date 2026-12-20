@@ -3,6 +3,7 @@ package m5evidence
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 
 	"centralrelay/pkg/approvalid"
 )
@@ -26,15 +27,31 @@ type ledgerEntry struct {
 	// object, deletes, logical and creator are the marks of the RESERVED entry of an update or a delete (see the ledger).
 	object, logical, creator string
 	deletes                  bool
+	// refs are the parent objects a create depends on, as the ledger recorded them (lock keys separated by one space).
+	refs string
+	// realization is the realization context digest of a BOUND or ADOPTED entry, or of a create with refs.
+	realization string
 	// outcome, evidence, resolution and resolver belong to a RESOLVED entry only.
 	outcome, evidence, resolution, resolver string
+}
+
+// validLedgerRefs says whether refs is a list of lock keys separated by single spaces, without a key twice.
+func validLedgerRefs(refs string) bool {
+	seen := map[string]bool{}
+	for _, k := range strings.Split(refs, " ") {
+		if !strings.HasPrefix(k, "obj|") || len(k) == len("obj|") || seen[k] {
+			return false
+		}
+		seen[k] = true
+	}
+	return true
 }
 
 // ledgerKeys are the members a ledger line may carry.
 var ledgerKeys = map[string]bool{
 	"seq": true, "state": true, "approval_digest": true, "decision_digest": true, "target": true, "status": true,
 	"etag": true, "opc_request_id": true, "reason": true, "prev_digest": true,
-	"creates": true, "object": true, "deletes": true, "logical": true, "creator": true, "outcome": true, "evidence_digest": true, "resolution_digest": true, "resolver_approval_digest": true,
+	"creates": true, "object": true, "deletes": true, "logical": true, "creator": true, "refs": true, "realization": true, "outcome": true, "evidence_digest": true, "resolution_digest": true, "resolver_approval_digest": true,
 }
 
 // ledgerInt reads a non-negative integer member of a decoded ledger line.
@@ -68,6 +85,24 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 	boundTo := map[string]string{}       // approval_digest of a create -> the object its BOUND entry names
 	marks := map[string]ledgerEntry{}    // approval_digest -> its RESERVED entry
 	effected := map[string]bool{}        // approval_digest -> the delete was accepted by the provider
+	// a create's parents, and the target it holds: while the create runs, is unresolved or realised, its parents cannot be deleted
+	realOf := map[string]string{} // approval_digest of a BOUND create or ADOPTED entry -> its realization
+	parents := map[string][]string{}
+	targetOf := map[string]string{}
+	dependent := func(object string) string {
+		for ap, ps := range parents {
+			t := targetOf[ap]
+			if busy[t] != ap && blocked[t] != ap && occupied[t] != ap {
+				continue
+			}
+			for _, p := range ps {
+				if p == object {
+					return ap
+				}
+			}
+		}
+		return ""
+	}
 	for i, line := range bytes.Split(raw[:len(raw)-1], []byte{'\n'}) {
 		n := uint64(i + 1)
 		m, err := decodeObject(line)
@@ -93,6 +128,8 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		e.logical, _ = m["logical"].(string)
 		e.creator, _ = m["creator"].(string)
 		e.deletes, _ = m["deletes"].(bool)
+		e.refs, _ = m["refs"].(string)
+		e.realization, _ = m["realization"].(string)
 		if _, has := m["deletes"]; has && !e.deletes {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: deletes is present but not true", n)
 		}
@@ -114,6 +151,12 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		}
 		if st != "RESERVED" && st != "ADOPTED" && st != "BOUND" && (e.creates || e.object != "" || e.deletes || e.logical != "" || e.creator != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the creates, object and delete marks are only for RESERVED", n)
+		}
+		if e.realization != "" && (!approvalid.ValidDigest(e.realization) || st != "BOUND" && st != "ADOPTED" && !(st == "RESERVED" && e.creates && e.refs != "")) || st == "RESERVED" && e.refs != "" && e.realization == "" {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a realization is a digest of a BOUND or ADOPTED entry or of a create with refs", n)
+		}
+		if e.refs != "" && (st != "RESERVED" || !e.creates || e.deletes || !validLedgerRefs(e.refs)) {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: refs belong to a RESERVED create and name its parent objects, once each", n)
 		}
 		if st == "RESERVED" && (e.deletes && (e.object == "" || e.logical == "" || e.creates) || !e.deletes && (e.logical != "" || e.creator != "") || e.creates && e.object != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the object and delete marks are inconsistent", n)
@@ -148,7 +191,24 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 					}
 				}
 			}
+			for _, o := range strings.Fields(e.refs) {
+				ap, ok := boundObj[o]
+				if !ok {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the create refers to a parent object that is not bound", n)
+				}
+				if realOf[ap] != e.realization {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the create refers to a parent object bound under another realization", n)
+				}
+				for _, held := range []map[string]string{busyObj, blockedObj, pendingObj} {
+					if _, ok := held[o]; ok {
+						return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the create refers to a parent object that is not settled", n)
+					}
+				}
+			}
 			if e.deletes {
+				if dep := dependent(e.object); dep != "" {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the delete removes an object that the create %s refers to", n, dep)
+				}
 				if _, ok := busy[e.logical]; ok {
 					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the logical target is reserved", n)
 				}
@@ -172,6 +232,9 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			busy[e.target] = e.approval
 			creates[e.approval] = e.creates
 			marks[e.approval] = e
+			if e.refs != "" {
+				parents[e.approval], targetOf[e.approval] = strings.Fields(e.refs), e.target
+			}
 			if e.object != "" {
 				busyObj[e.object] = e.approval
 			}
@@ -189,6 +252,7 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			}
 			boundObj[e.object] = e.approval
 			boundTo[e.approval] = e.object
+			realOf[e.approval] = e.realization
 		case "ADOPTED":
 			if _, seen := state[e.approval]; seen {
 				return nil, nil, refuse(ReasonApprovalReused, "entry %d: the approval adopts a second time", n)
@@ -210,6 +274,7 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			occupied[e.logical] = e.approval
 			boundObj[e.object] = e.approval
 			adopters[e.approval] = e
+			realOf[e.approval] = e.realization
 		case "COMPLETED", "UNCERTAIN", "REQUESTED":
 			if state[e.approval] != "RESERVED" {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a transition for an approval that is not reserved", n)

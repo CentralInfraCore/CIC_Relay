@@ -92,6 +92,8 @@ type CreateInfo struct {
 	ScopeID, LogicalTarget string
 	// AbsenceDigest is the digest of the evidence of absence the Decision names. The host records it, it does not judge it.
 	AbsenceDigest string
+	// References are the parent references the host resolved from the ledger for this create (none when the kind has none).
+	References []ResolvedRef
 }
 
 // ExecuteCreate runs the fixed sequence for one create. It is Execute without an object and without an ETag: the
@@ -155,6 +157,10 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 			return nil, nil, denyf(StageBinding, chk.code, "the desired state does not add %s with the %s %q the Decision names", chk.path, chk.what, chk.want)
 		}
 	}
+	scs, refs, err := c.ResolveReferences(scs)
+	if err != nil {
+		return nil, nil, err
+	}
 	if scs, err = scs.WithCorrelation(ct.CorrelationPath, ref.ApprovalDigest); err != nil {
 		return nil, nil, fromRealization(StageBinding, err)
 	}
@@ -182,10 +188,15 @@ func (c *Controller) ExecuteCreate(ctx context.Context, in CreateInput) (*Outcom
 	if c.cfg.Sender == nil {
 		return nil, nil, denyf(StageReservation, CodeSenderUnavailable, "the runtime has no provider sender; nothing is reserved")
 	}
-	if err := cl.ReserveCreate(ctx, ref); err != nil {
+	if len(refs) == 0 {
+		err = cl.ReserveCreate(ctx, ref)
+	} else {
+		err = cl.(RefLedger).ReserveCreateRefs(ctx, ref, Parents(refs), c.cfg.Realization)
+	}
+	if err != nil {
 		return nil, nil, fromLedger(StageReservation, err)
 	}
-	info := &CreateInfo{ScopeID: dec.ScopeID, LogicalTarget: dec.LogicalTarget, AbsenceDigest: dec.AbsenceDigest}
+	info := &CreateInfo{ScopeID: dec.ScopeID, LogicalTarget: dec.LogicalTarget, AbsenceDigest: dec.AbsenceDigest, References: refs}
 	rec := Record{
 		DecisionDigest: ref.DecisionDigest, ApprovalDigest: ref.ApprovalDigest, SCSDigest: scsDigest,
 		MemberContractDigest: dec.MemberContractDigest, DerivationID: dec.DerivationID, Measured: c.cfg.Contract.Measured(),

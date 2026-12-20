@@ -20,6 +20,7 @@ import (
 	"centralrelay/pkg/hostrecordlog"
 	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/m5evidence/pkgwriter"
+	"centralrelay/pkg/realizationrel"
 	"centralrelay/pkg/resolutionjudge"
 	"centralrelay/pkg/strictjson"
 )
@@ -491,4 +492,47 @@ func (s *relayServer) resolveDeleteHandler(w http.ResponseWriter, k *writeKind, 
 		resp["resolution_record_error"] = err.Error()
 	}
 	writeJSONStatus(w, http.StatusOK, resp)
+}
+
+// controlledWriteReferencesRequest is the wire form of POST /v1/controlled-write/references.
+type controlledWriteReferencesRequest struct {
+	// Kind names the kind of the create the desired state is for.
+	Kind string          `json:"kind"`
+	SCS  json.RawMessage `json:"scs"`
+}
+
+// controlledWriteReferencesHandler handles POST /v1/controlled-write/references: the provider identifiers the ledger's bindings give for the
+// references of a desired state, as the controller of the kind would resolve them at the create. It reads the ledger and records nothing. The
+// operator builds the module's plan on them; a create whose body carries any other identifier is refused by the controller, which resolves
+// again from the desired state the Decision digests, so the answer is a convenience and never an authority.
+func (s *relayServer) controlledWriteReferencesHandler(w http.ResponseWriter, r *http.Request) {
+	body, ok := s.readBody(w, r)
+	if !ok {
+		return
+	}
+	var req controlledWriteReferencesRequest
+	if err := decodeClientBody(body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "Invalid JSON: "+err.Error())
+		return
+	}
+	k, ok := kindForOps(w, req.Kind)
+	if !ok {
+		return
+	}
+	scs, err := realizationrel.ParseSCS(req.SCS)
+	if err != nil {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: controlledwrite.StageBinding, Code: string(realizationrel.CodeOf(err)), Detail: err.Error()}})
+		return
+	}
+	_, refs, derr := k.writer.ResolveReferences(scs)
+	if derr != nil {
+		d, _ := derr.(*controlledwrite.Denial)
+		if d == nil {
+			writeError(w, http.StatusInternalServerError, "controlled_write_failed", "the references could not be resolved")
+			return
+		}
+		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Detail: d.Detail}})
+		return
+	}
+	writeJSONStatus(w, http.StatusOK, map[string]any{"kind": k.name, "references": refs})
 }

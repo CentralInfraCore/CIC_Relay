@@ -172,6 +172,10 @@ func loadControlledWrite(logger *logrus.Logger, now func() time.Time) error {
 		logger.WithFields(logrus.Fields{"kind": k.name, "contract": k.contractID, "measured": k.measured, "sender_configured": sender != nil}).
 			Info("controlled write configured (Approval verified against the admitted trust bundle)")
 	}
+	if err := set.pinReferences(); err != nil {
+		_ = led.Close()
+		return err
+	}
 	writeKinds, controlledWriteLedger = set, led
 	controlledWriteFiles = set.first.files
 	return nil

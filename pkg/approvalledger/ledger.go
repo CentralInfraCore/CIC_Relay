@@ -149,6 +149,14 @@ type entry struct {
 	Deletes bool   `json:"deletes,omitempty"`
 	Logical string `json:"logical,omitempty"`
 	Creator string `json:"creator,omitempty"`
+	// Refs are the objects (their lock keys, in order, separated by one space) the desired state of a create refers to: the parents it depends
+	// on, each of them bound and settled when the create was reserved. Only a RESERVED create carries them. While the create holds its logical
+	// target, a delete of any of these objects is refused.
+	Refs string `json:"refs,omitempty"`
+	// Realization is the digest of the realization context (provider, region, host, scope) a binding was made under (a BOUND or ADOPTED entry)
+	// or a create with refs is reserved under. A create may refer only to parents bound under its own realization; a binding that records none
+	// (an older ledger) is not referred to.
+	Realization string `json:"realization,omitempty"`
 }
 
 // highWater is the content of the high-water file: the sequence number and head digest the ledger must still contain.
@@ -161,7 +169,7 @@ type highWater struct {
 var entryShape = &strictjson.Shape{
 	Keys: map[string]*strictjson.Shape{"seq": nil, "state": nil, "approval_digest": nil, "decision_digest": nil,
 		"target": nil, "status": nil, "etag": nil, "opc_request_id": nil, "reason": nil, "prev_digest": nil,
-		"creates": nil, "object": nil, "deletes": nil, "logical": nil, "creator": nil, "outcome": nil, "evidence_digest": nil, "resolution_digest": nil, "resolver_approval_digest": nil},
+		"creates": nil, "object": nil, "deletes": nil, "logical": nil, "creator": nil, "refs": nil, "realization": nil, "outcome": nil, "evidence_digest": nil, "resolution_digest": nil, "resolver_approval_digest": nil},
 	Required: []string{"seq", "state", "approval_digest", "decision_digest", "target", "prev_digest"},
 }
 
@@ -180,6 +188,10 @@ type rec struct {
 	deletes bool
 	logical string
 	creator string
+	// refs are the parent objects a create depends on (see entry.Refs).
+	refs []string
+	// realization is the realization context a bound or adopted record was made under ("" when none was recorded).
+	realization string
 	// adopted marks the record of an ADOPTED binding; its object and logical are the binding.
 	adopted bool
 	// boundObject is the object a BOUND entry bound to this create ("" while its identity is not shown).
@@ -277,7 +289,7 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 	if e.State != StateResolved && e.State != StateReleased && (e.Outcome != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
 		return errors.New("only a RESOLVED or RELEASED entry carries resolution fields")
 	}
-	if e.State != StateReserved && e.State != StateAdopted && e.State != StateBound && (e.Creates || e.Object != "" || e.Deletes || e.Logical != "" || e.Creator != "") {
+	if e.State != StateReserved && e.State != StateAdopted && e.State != StateBound && (e.Creates || e.Object != "" || e.Deletes || e.Logical != "" || e.Creator != "") || e.State != StateReserved && e.Refs != "" {
 		return errors.New("only a RESERVED entry carries the creates, object and delete marks")
 	}
 	if e.State == StateReserved && (e.Deletes && (e.Object == "" || e.Logical == "" || e.Creates) || !e.Deletes && (e.Logical != "" || e.Creator != "") || e.Creates && e.Object != "") {
@@ -290,6 +302,15 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 	if e.State == StateBound && (e.Creates || e.Deletes || e.Creator != "" || e.Logical != "" || e.Object == "" || !approvalid.ValidDigest(e.EvidenceDigest) ||
 		e.Status != 0 || e.ETag != "" || e.OPCRequestID != "" || e.Reason != "") {
 		return errors.New("a BOUND entry names exactly the object and the digest of its evidence")
+	}
+	if e.Realization != "" && (!approvalid.ValidDigest(e.Realization) || e.State != StateBound && e.State != StateAdopted && !(e.State == StateReserved && e.Creates && e.Refs != "")) {
+		return errors.New("a realization is a digest carried by a BOUND or ADOPTED entry, or by a RESERVED create with refs")
+	}
+	if e.State == StateReserved && e.Refs != "" && e.Realization == "" {
+		return errors.New("a create with refs names the realization it is made under")
+	}
+	if e.Refs != "" && (!e.Creates || e.Deletes || len(e.Refs) > 4*maxField || !validRefs(e.Refs)) {
+		return errors.New("refs belong to a create and name its parent objects, once each")
 	}
 	if len(e.Object) > maxField || len(e.Logical) > maxField || e.Creator != "" && !approvalid.ValidDigest(e.Creator) {
 		return errors.New("an oversized or malformed object, logical or creator field")
@@ -322,7 +343,15 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 				return fmt.Errorf("object is held by the accepted write %s whose effect is not closed", other)
 			}
 		}
+		if e.Refs != "" {
+			if err := v.checkParents(strings.Fields(e.Refs), e.Realization); err != nil {
+				return err
+			}
+		}
 		if e.Deletes {
+			if dep := v.dependentOf(e.Object); dep != "" {
+				return fmt.Errorf("the object is referred to by the create %s: the delete would leave it without its parent", dep)
+			}
 			if other, ok := v.busy[e.Logical]; ok {
 				return fmt.Errorf("logical target reserved by %s", other)
 			}
@@ -342,7 +371,7 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 				return errors.New("the create the delete names is bound to another object")
 			}
 		}
-		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateReserved, creates: e.Creates, object: e.Object, deletes: e.Deletes, logical: e.Logical, creator: e.Creator}
+		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateReserved, creates: e.Creates, object: e.Object, deletes: e.Deletes, logical: e.Logical, creator: e.Creator, refs: strings.Fields(e.Refs)}
 		v.busy[e.Target] = e.ApprovalDigest
 		if e.Object != "" {
 			v.busyObj[e.Object] = e.ApprovalDigest
@@ -363,6 +392,7 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 			}
 		}
 		cur.boundObject = e.Object
+		cur.realization = e.Realization
 		v.boundObj[e.Object] = e.ApprovalDigest
 	case StateAdopted:
 		if cur != nil {
@@ -380,7 +410,7 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 				return fmt.Errorf("%s by %s", held.why, other)
 			}
 		}
-		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateAdopted, adopted: true, object: e.Object, logical: e.Logical}
+		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateAdopted, adopted: true, object: e.Object, logical: e.Logical, realization: e.Realization}
 		v.occupied[e.Logical] = e.ApprovalDigest
 		v.boundObj[e.Object] = e.ApprovalDigest
 	case StateCompleted, StateUncertain, StateRequested:
@@ -518,6 +548,61 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 		return fmt.Errorf("unknown state %q", clip(e.State))
 	}
 	return nil
+}
+
+// validRefs says whether refs is a list of lock keys separated by single spaces, without a key twice.
+func validRefs(refs string) bool {
+	seen := map[string]bool{}
+	for _, k := range strings.Split(refs, " ") {
+		if !strings.HasPrefix(k, "obj|") || len(k) == len("obj|") || seen[k] {
+			return false
+		}
+		seen[k] = true
+	}
+	return true
+}
+
+// checkParents requires every parent object to be bound and settled: bound by a create or an adoption that holds its logical target, and
+// with no write running on it, unresolved or accepted and not closed.
+func (v *view) checkParents(parents []string, realization string) error {
+	for _, o := range parents {
+		ap, ok := v.boundObj[o]
+		if !ok {
+			return fmt.Errorf("the parent object %s is not bound", o)
+		}
+		if r := v.byApproval[ap]; realization == "" || r == nil || r.realization != realization {
+			return fmt.Errorf("the parent object %s was bound under another realization, or under none that the ledger recorded", o)
+		}
+		for _, held := range []struct {
+			m   map[string]string
+			why string
+		}{{v.busyObj, "a write is running on it"}, {v.blockedObj, "an UNCERTAIN write on it is unresolved"}, {v.pendingObj, "an accepted write on it is not closed"}} {
+			if other, ok := held.m[o]; ok {
+				return fmt.Errorf("the parent object %s is not settled: %s (%s)", o, held.why, other)
+			}
+		}
+	}
+	return nil
+}
+
+// dependentOf returns the approval of a create that refers to object and still holds its logical target (running, unresolved or
+// realised), or "" when there is none.
+func (v *view) dependentOf(object string) string {
+	for ap, r := range v.byApproval {
+		if !r.creates || len(r.refs) == 0 {
+			continue
+		}
+		active := v.busy[r.ref.Target] == ap || v.blocked[r.ref.Target] == ap || v.occupied[r.ref.Target] == ap
+		if !active {
+			continue
+		}
+		for _, o := range r.refs {
+			if o == object {
+				return ap
+			}
+		}
+	}
+	return ""
 }
 
 // clip shortens s to 32 bytes with a trailing "..." so that untrusted text stays bounded in a refusal message.
@@ -805,6 +890,16 @@ func (l *Ledger) ReserveCreate(ctx context.Context, ref approvalid.Ref) error {
 	return l.reserve(ctx, ref, true)
 }
 
+// ReserveCreateRefs is ReserveCreate for a create whose desired state refers to parent objects: they must be bound and settled when the
+// create is reserved (REFERENCE_NOT_BOUND otherwise), and the ledger records them in the entry, so that a delete of a parent is refused
+// (HAS_DEPENDENTS) while the create holds its logical target. Both checks are made under the one ledger lock that takes the reservation.
+func (l *Ledger) ReserveCreateRefs(ctx context.Context, ref approvalid.Ref, parents []string, realization string) error {
+	if len(parents) == 0 {
+		return l.reserve(ctx, ref, true)
+	}
+	return l.reserveEntry(ctx, ref, entry{Creates: true, Refs: strings.Join(parents, " "), Realization: realization})
+}
+
 // reserve is the common part of Reserve and ReserveCreate.
 func (l *Ledger) reserve(ctx context.Context, ref approvalid.Ref, creates bool) error {
 	return l.reserveEntry(ctx, ref, entry{Creates: creates})
@@ -839,6 +934,8 @@ type Adoption struct {
 	Object, Logical string
 	// EvidenceDigest is the digest of the evidence of the binding (the host's own read that shows the object under the logical name).
 	EvidenceDigest string
+	// Realization is the digest of the realization context the adoption is made under; empty for none.
+	Realization string
 }
 
 // Adopt records the authorised binding of an existing object to a logical target, exactly once for the approval. Nothing runs at the
@@ -851,7 +948,7 @@ func (l *Ledger) Adopt(ref approvalid.Ref, a Adoption) error {
 	if err := l.guard(); err != nil {
 		return err
 	}
-	if !ref.Valid() || a.Object == "" || a.Logical == "" || !approvalid.ValidDigest(a.EvidenceDigest) {
+	if !ref.Valid() || a.Object == "" || a.Logical == "" || !approvalid.ValidDigest(a.EvidenceDigest) || a.Realization != "" && !approvalid.ValidDigest(a.Realization) {
 		return refuse(approvalid.CodeBadRef, "the adoption is malformed")
 	}
 	if cur, ok := l.v.byApproval[ref.ApprovalDigest]; ok {
@@ -882,7 +979,7 @@ func (l *Ledger) Adopt(ref approvalid.Ref, a Adoption) error {
 		return refuse(approvalid.CodeTargetUncertain, "the create %s in the scope has no shown identity: the object may be it under another name; bind it first", other)
 	}
 	return l.appendLocked(entry{State: StateAdopted, ApprovalDigest: ref.ApprovalDigest, DecisionDigest: ref.DecisionDigest, Target: ref.Target,
-		Object: a.Object, Logical: a.Logical, EvidenceDigest: a.EvidenceDigest})
+		Object: a.Object, Logical: a.Logical, EvidenceDigest: a.EvidenceDigest, Realization: a.Realization})
 }
 
 // reserveEntry reserves ref with the marks of tmpl.
@@ -924,7 +1021,21 @@ func (l *Ledger) reserveEntry(ctx context.Context, ref approvalid.Ref, tmpl entr
 			return refuse(approvalid.CodeTargetBusy, "the object is reserved by approval %s", other)
 		}
 	}
+	if tmpl.Refs != "" {
+		if !validRefs(tmpl.Refs) {
+			return refuse(approvalid.CodeBadRef, "the parent objects of a create are malformed")
+		}
+		if !approvalid.ValidDigest(tmpl.Realization) {
+			return refuse(approvalid.CodeBadRef, "a create with parents names the realization it is made under")
+		}
+		if err := l.v.checkParents(strings.Fields(tmpl.Refs), tmpl.Realization); err != nil {
+			return refuse(approvalid.CodeReferenceNotBound, "%v", err)
+		}
+	}
 	if tmpl.Deletes {
+		if dep := l.v.dependentOf(tmpl.Object); dep != "" {
+			return refuse(approvalid.CodeHasDependents, "the object is referred to by the create %s: it is deleted first", dep)
+		}
 		if other, ok := l.v.blocked[tmpl.Logical]; ok {
 			return refuse(approvalid.CodeTargetUncertain, "the logical target is blocked by the UNCERTAIN approval %s", other)
 		}
@@ -1178,6 +1289,8 @@ func (v *view) createWithoutIdentity(scope string) (string, bool) {
 type Binding struct {
 	// Object is the lock key of the object and EvidenceDigest the digest of the evidence that names it (the host's own read).
 	Object, EvidenceDigest string
+	// Realization is the digest of the realization context the binding is made under; empty for none.
+	Realization string
 }
 
 // BindCreated records the identity of the object a create made, exactly once for the create. The create must have taken effect (COMPLETED with a
@@ -1189,7 +1302,7 @@ func (l *Ledger) BindCreated(approvalDigest string, b Binding) error {
 	if err := l.guard(); err != nil {
 		return err
 	}
-	if b.Object == "" || len(b.Object) > maxField || !approvalid.ValidDigest(b.EvidenceDigest) {
+	if b.Object == "" || len(b.Object) > maxField || !approvalid.ValidDigest(b.EvidenceDigest) || b.Realization != "" && !approvalid.ValidDigest(b.Realization) {
 		return refuse(approvalid.CodeBadRef, "the binding is malformed")
 	}
 	cur, ok := l.v.byApproval[approvalDigest]
@@ -1217,7 +1330,7 @@ func (l *Ledger) BindCreated(approvalDigest string, b Binding) error {
 		}
 	}
 	return l.appendLocked(entry{State: StateBound, ApprovalDigest: approvalDigest, DecisionDigest: cur.ref.DecisionDigest, Target: cur.ref.Target,
-		Object: b.Object, EvidenceDigest: b.EvidenceDigest})
+		Object: b.Object, EvidenceDigest: b.EvidenceDigest, Realization: b.Realization})
 }
 
 // CreateRef returns the reference of a create that took effect and is not bound: the target the identity is read for. false for any other.
@@ -1240,4 +1353,28 @@ func (l *Ledger) BoundObject(approvalDigest string) (string, bool) {
 		return "", false
 	}
 	return r.boundObject, true
+}
+
+// BoundOf answers, for the logical target a create or an adoption occupies (the create-target key), the object bound to it and the approval
+// that holds it. It is a read of the ledger and records nothing: ok is false, with a reason, when nothing holds the target, when what holds it
+// has no shown identity, or when the object is not settled (a write on it is running, unresolved or accepted and not closed).
+func (l *Ledger) BoundOf(logical, realization string) (object, approval, reason string, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ap, held := l.v.occupied[logical]
+	if !held {
+		return "", "", "no create or adoption holds the logical target: it was never realised, or its object was deleted and released", false
+	}
+	r := l.v.byApproval[ap]
+	obj := r.boundObject
+	if r.adopted {
+		obj = r.object
+	}
+	if obj == "" {
+		return "", ap, "the object the target holds has no shown identity: it is not bound", false
+	}
+	if err := l.v.checkParents([]string{obj}, realization); err != nil {
+		return "", ap, err.Error(), false
+	}
+	return obj, ap, "", true
 }

@@ -67,7 +67,7 @@ func (c *Controller) BindCreated(in BindInput) (object string, err error) {
 		return "", denyf(StageResolution, CodeBindNotShown, "the judge named no usable resource id")
 	}
 	sum := sha256.Sum256(in.Evidence)
-	if err := bl.BindCreated(ref.ApprovalDigest, approvalledger.Binding{Object: ObjectKey(id), EvidenceDigest: "sha256:" + hex.EncodeToString(sum[:])}); err != nil {
+	if err := bl.BindCreated(ref.ApprovalDigest, approvalledger.Binding{Object: ObjectKey(id), EvidenceDigest: "sha256:" + hex.EncodeToString(sum[:]), Realization: c.cfg.Realization}); err != nil {
 		return "", fromLedger(StageReservation, err)
 	}
 	return ObjectKey(id), nil

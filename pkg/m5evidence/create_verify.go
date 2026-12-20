@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"sort"
 	"strings"
 
 	"centralrelay/pkg/approval"
@@ -60,6 +61,9 @@ type CreatePins struct {
 	ScopePath, NamePath string
 	// CorrelationPath is the logical path at which the host put the correlation marker (the Approval's digest) into the body; "" means none.
 	CorrelationPath string
+	// References pins the members of the desired state that name a parent object (SCS path -> the create operation of the parent's kind). A
+	// create of a kind that has any is verified with every such member resolved from the ledger's own bindings, never from the desired state.
+	References map[string]string
 }
 
 // EvidenceJudge decides whether the evidence of a resolution shows the outcome and the target its Decision states. It is the
@@ -93,6 +97,19 @@ func parseCreatePins(v any) (*CreatePins, error) {
 			c.NamePath, _ = x.(string)
 		case "correlation_path":
 			c.CorrelationPath, _ = x.(string)
+		case "references":
+			refs, ok := x.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("policy: create_target.references must be an object")
+			}
+			c.References = map[string]string{}
+			for member, op := range refs {
+				o, isStr := op.(string)
+				if member == "" || !isStr || o == "" {
+					return nil, fmt.Errorf("policy: create_target.references: %q needs the create operation of its parent's kind", member)
+				}
+				c.References[member] = o
+			}
 		default:
 			return nil, fmt.Errorf("policy: create_target: unknown member %q", k)
 		}
@@ -280,7 +297,11 @@ func (r *run) stepCreateClaims() *refusal {
 
 // stepCreateDerive re-runs the create derivation from the retained desired state and contract and compares the sent bytes with it.
 func (r *run) stepCreateDerive() *refusal {
-	scs, err := r.scs.WithCorrelation(r.pol.Create.CorrelationPath, r.apRef.ApprovalDigest)
+	scs, rf := r.resolveCreateReferences(r.scs)
+	if rf != nil {
+		return rf
+	}
+	scs, err := scs.WithCorrelation(r.pol.Create.CorrelationPath, r.apRef.ApprovalDigest)
 	if err != nil {
 		return refuse(mapRealization(err), "derivation: %v", err)
 	}
@@ -439,4 +460,83 @@ func (r *run) stepResolutionLedger() *refusal {
 		return refuse(ReasonChainGap, "the ledger resolved the write under another resolver Approval than the one verified")
 	}
 	return nil
+}
+
+// resolveCreateReferences gives the desired state the provider identifiers of its parents, from the ledger alone: each pinned member must
+// carry a reference (never an identifier), the reference's target must be held by a binding or adoption recorded before this create was
+// reserved, and the create's own RESERVED entry must name exactly the parent objects so found. The ledger replay has already checked that
+// each of them was bound, settled and of the create's realization when the entry was written. Nothing in the desired state, the record or
+// the package says what a parent's identifier is.
+func (r *run) resolveCreateReferences(scs *realizationrel.SCS) (*realizationrel.SCS, *refusal) {
+	pins := r.pol.Create.References
+	entries, rf := r.ledgerBase()
+	if rf != nil {
+		return nil, rf
+	}
+	var own *ledgerEntry
+	for i := range entries {
+		if entries[i].approval == r.apRef.ApprovalDigest && entries[i].state == "RESERVED" {
+			own = &entries[i]
+		}
+	}
+	if own == nil {
+		return nil, refuse(ReasonChainGap, "the ledger has no reserved entry for this Approval")
+	}
+	members := make([]string, 0, len(scs.Changes))
+	for p := range scs.Changes {
+		members = append(members, p)
+	}
+	sort.Strings(members)
+	var found []string
+	cur := scs
+	for _, p := range members {
+		ch := scs.Changes[p]
+		tok, isStr := ch.To.(string)
+		parentOp, pinned := pins[p]
+		isRef := isStr && strings.HasPrefix(tok, "cic-ref:")
+		switch {
+		case !pinned && !isRef:
+			continue
+		case !pinned:
+			return nil, refuse(ReasonReferenceNotPinned, "the desired state refers to a parent at %q, which the policy does not pin as a reference", p)
+		case !isRef || !ch.HasTo || ch.HasFrom:
+			return nil, refuse(ReasonReferenceLiteral, "%q is a reference to a parent object but the desired state carries something else", p)
+		}
+		scope, logical, ok := strings.Cut(strings.TrimPrefix(tok, "cic-ref:"), ":")
+		if !ok || scope == "" || logical == "" {
+			return nil, refuse(ReasonReferenceNotPinned, "the reference at %q is malformed", p)
+		}
+		target := parentOp + "|create@" + scope + "/" + logical
+		var bound *ledgerEntry
+		for i := range entries {
+			e := &entries[i]
+			if e.seq >= own.seq {
+				break
+			}
+			if e.state == "BOUND" && e.target == target || e.state == "ADOPTED" && e.logical == target {
+				bound = e
+			}
+		}
+		if bound == nil {
+			return nil, refuse(ReasonReferenceUnbound, "the ledger holds no binding of the parent %s:%s before this create was reserved", scope, logical)
+		}
+		next, err := cur.WithResolved(p, strings.TrimPrefix(bound.object, "obj|"))
+		if err != nil {
+			return nil, refuse(mapRealization(err), "derivation: %v", err)
+		}
+		cur = next
+		found = append(found, bound.object)
+	}
+	have := strings.Fields(own.refs)
+	if len(found) != len(have) {
+		return nil, refuse(ReasonReferenceUnbound, "the ledger reserved this create with %d parent object(s), the desired state refers to %d", len(have), len(found))
+	}
+	sort.Strings(found)
+	sort.Strings(have)
+	for i := range found {
+		if found[i] != have[i] {
+			return nil, refuse(ReasonReferenceUnbound, "the parent objects the ledger recorded for this create are not the ones its references name")
+		}
+	}
+	return cur, nil
 }

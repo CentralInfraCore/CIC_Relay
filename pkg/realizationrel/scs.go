@@ -220,3 +220,22 @@ func (s *SCS) WithCorrelation(path, value string) (*SCS, error) {
 	out.Changes[path] = Change{To: value, HasTo: true}
 	return out, nil
 }
+
+// WithResolved returns the SCS with the value of the change at path replaced by value: the one place a reference the approver signed (a
+// logical name) becomes the provider identifier the host took from verified evidence. The change must exist, set the member ("to") and not
+// name a "from", and the value must be a non-empty string. The SCS the Decision digests is never changed.
+func (s *SCS) WithResolved(path, value string) (*SCS, error) {
+	ch, has := s.Changes[path]
+	if !has || !ch.HasTo || ch.HasFrom || value == "" {
+		return nil, badSCS("the desired state has no plain addition at %q to resolve a reference in", path)
+	}
+	if _, isStr := ch.To.(string); !isStr {
+		return nil, badSCS("the value at %q is not a string reference", path)
+	}
+	out := &SCS{Changes: make(map[string]Change, len(s.Changes)), Preserve: s.Preserve}
+	for k, v := range s.Changes {
+		out.Changes[k] = v
+	}
+	out.Changes[path] = Change{To: value, HasTo: true}
+	return out, nil
+}

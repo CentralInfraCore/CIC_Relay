@@ -97,7 +97,7 @@ func TestCodesAreDistinct(t *testing.T) {
 		CodeTargetBusy, CodeLedgerCorrupt, CodeLedgerRollback, CodeLedgerLocked, CodeLedgerWrite, CodeBadRef,
 		CodeDecisionMalformed, CodeApprovalWindowOutsideDecision, CodeHistoricalBundleUnavailable, CodeApprovalGenerationRevoked,
 		CodeObserveDigestUnbound, CodeSCSDigestMismatch, CodeDerivationUnsupported, CodeMeasurementEvidenceInvalid, CodeCarriedNotPreserved,
-		CodeMinApprovalVersionLowered} {
+		CodeMinApprovalVersionLowered, CodeReferenceNotBound, CodeHasDependents} {
 		assert.False(t, seen[c], c)
 		seen[c] = true
 	}

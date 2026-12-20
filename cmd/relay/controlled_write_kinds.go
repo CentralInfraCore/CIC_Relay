@@ -37,7 +37,66 @@ const (
 var kindEnvKeys = map[string]bool{
 	controlledWriteContractEnv: true, controlledWritePinsEnv: true, controlledWriteEvidenceDirEnv: true, controlledWriteTargetEnv: true,
 	controlledWriteCreateTargetEnv: true, controlledWriteJudgeEnv: true, controlledWriteDeleteTargetEnv: true, controlledWriteRequestPinsEnv: true,
-	controlledWritePackagePolicyEnv: true,
+	controlledWritePackagePolicyEnv: true, controlledWriteReferencesEnv: true,
+}
+
+// controlledWriteReferencesEnv is the path of the document that pins the references of a kind: which members of its desired state name a parent
+// object, and the kind of that parent. A kind without one has no parents.
+const controlledWriteReferencesEnv = "CIC_CONTROLLED_WRITE_REFERENCES"
+
+// referencesDoc is the wire form of that document.
+type referencesDoc struct {
+	References []struct {
+		Member     string `json:"member"`
+		ParentKind string `json:"parent_kind"`
+	} `json:"references"`
+}
+
+// loadReferencePins reads the references of one kind: member -> name of the parent's kind. Nothing is read for a kind that has none.
+func loadReferencePins(src kindSource) (map[string]string, error) {
+	p := strings.TrimSpace(src.get(controlledWriteReferencesEnv))
+	if p == "" {
+		return nil, nil
+	}
+	raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
+	}
+	var d referencesDoc
+	if err := decodeAllMembers(raw, &d); err != nil {
+		return nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
+	}
+	out := map[string]string{}
+	for _, r := range d.References {
+		if r.Member == "" || !kindNameRE.MatchString(r.ParentKind) || out[r.Member] != "" {
+			return nil, fmt.Errorf("%s: a reference needs a member (once) and the name of its parent's kind", controlledWriteReferencesEnv)
+		}
+		out[r.Member] = r.ParentKind
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%s: no reference", controlledWriteReferencesEnv)
+	}
+	return out, nil
+}
+
+// pinReferences gives every kind with references the create operation of each parent's kind, once all kinds are loaded: a parent must be
+// another kind of the set that pins a create, and a kind is not its own parent.
+func (s *kindSet) pinReferences() error {
+	for _, k := range s.byName {
+		if len(k.refKinds) == 0 {
+			continue
+		}
+		ops := map[string]string{}
+		for member, parent := range k.refKinds {
+			pk, ok := s.byName[parent]
+			if !ok || pk == k || pk.files == nil || pk.files.createOperation == "" {
+				return fmt.Errorf("kind %q: the parent kind %q of %q is not another configured kind that pins a create", k.name, parent, member)
+			}
+			ops[member] = pk.files.createOperation
+		}
+		k.writer.SetReferences(ops)
+	}
+	return nil
 }
 
 // kindNameRE is the closed form of a kind name.
@@ -120,6 +179,8 @@ type writeKind struct {
 	ops []string
 	// updateOp is the operation of the pinned update target.
 	updateOp string
+	// refKinds pins the references of the kind: member of the desired state -> name of the parent's kind.
+	refKinds map[string]string
 }
 
 // kindSet is the set of the configured kinds.
@@ -190,8 +251,16 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
 	}
+	refKinds, err := loadReferencePins(src)
+	if err != nil {
+		return nil, fmt.Errorf("kind %q: %w", src.name, err)
+	}
+	realizationDigest := ""
+	if admittedRealization != nil {
+		realizationDigest = admittedRealization.Digest
+	}
 	c, err := controlledwrite.New(controlledwrite.Config{
-		Contract: contract, Ledger: led,
+		Realization: realizationDigest, Contract: contract, Ledger: led,
 		Target: controlledwrite.Target{Operation: td.Operation, Method: td.Method, PathTemplate: td.PathTemplate, BindingDigest: td.BindingDigest},
 		View:   view, Sender: sender, Now: now, CreateTarget: x.ct, Judge: x.judge, DeleteTarget: deleteTargetOf(x.del), AbsenceJudge: absenceJudgeOf(x.del), DeleteJudge: deleteJudgeOf(x.del),
 		CreateRequestJudge: createRequestJudgeOf(reqJudges), UpdateRequestJudge: updateRequestJudgeOf(reqJudges), UpdateStateJudge: updateStateJudgeOf(reqJudges), AdoptJudge: adoptJudgeOf(x.del), BindJudge: bindJudgeOf(x.del),
@@ -204,7 +273,7 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 	if err := wf.kindPolicy(src); err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
 	}
-	k := &writeKind{name: src.name, contractID: contract.ID(), measured: contract.Measured(), writer: c, files: &wf, pins: x.pins, del: x.del, judges: reqJudges, judgeDoc: x.judgeD, updateOp: td.Operation}
+	k := &writeKind{name: src.name, contractID: contract.ID(), measured: contract.Measured(), writer: c, files: &wf, pins: x.pins, del: x.del, judges: reqJudges, judgeDoc: x.judgeD, updateOp: td.Operation, refKinds: refKinds}
 	k.ops = []string{td.Operation}
 	if x.ct != nil {
 		k.ops = append(k.ops, x.ct.Operation)

@@ -115,4 +115,9 @@ const (
 	CodeLedgerWrite = "LEDGER_WRITE_FAILED"
 	// CodeBadRef refuses a Ref that is not well formed.
 	CodeBadRef = "REF_MALFORMED"
+	// CodeReferenceNotBound refuses a create whose desired state refers to an object that the ledger does not hold as a bound, settled
+	// parent: it was never bound, its binding ended, its identity is not shown, or a write on it is running, unresolved or accepted.
+	CodeReferenceNotBound = "REFERENCE_NOT_BOUND"
+	// CodeHasDependents refuses a delete of an object that another bound object, created or still being created, refers to.
+	CodeHasDependents = "HAS_DEPENDENTS"
 )

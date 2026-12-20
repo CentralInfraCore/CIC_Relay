@@ -76,7 +76,7 @@ func (c *Controller) Adopt(in AdoptInput) (*approvalid.Ref, error) {
 	if err := c.cfg.AdoptJudge.JudgeAdopt(d, in.Evidence); err != nil {
 		return nil, denyf(StageResolution, CodeAdoptNotShown, "%v", err)
 	}
-	if err := al.Adopt(ref, approvalledger.Adoption{Object: ObjectKey(d.ResourceID), Logical: d.LogicalKey(), EvidenceDigest: d.EvidenceDigest}); err != nil {
+	if err := al.Adopt(ref, approvalledger.Adoption{Object: ObjectKey(d.ResourceID), Logical: d.LogicalKey(), EvidenceDigest: d.EvidenceDigest, Realization: c.cfg.Realization}); err != nil {
 		return nil, fromLedger(StageReservation, err)
 	}
 	return &ref, nil
