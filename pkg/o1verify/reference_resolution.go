@@ -28,6 +28,8 @@ type ReferencePolicy struct {
 	ScopeID string
 	// ParentSchemas maps a create operation to the schema its objects are the parents of.
 	ParentSchemas map[string]string
+	// Relations are the graph relations the operator pinned, judged as the claim ClaimRelationConformance.
+	Relations []RelationPin
 }
 
 // resolutionHolds checks the resolution an evaluation closed against the ledger of the verified write evidence: the document is made again
@@ -72,6 +74,13 @@ func (e *evalStep) derivedFromLedger(m boundrecord.InputMaterial, scope string) 
 // read this observation is the origin of, in the place immediately before that read's record. The place in the list is the order: the
 // ledger had this position before the read, and no state of it after is the one the document shows. It says nothing about time.
 func (e *evalStep) atTheObservedRead(doc *refresolve.Doc, resourceID string) bool {
+	if rec, ok := e.positionBeforeRead(resourceID); ok {
+		if rec.LedgerSeq != doc.LedgerSeq || rec.LedgerHead != doc.LedgerHead {
+			e.refuse(codeResolution, "the resolution names the ledger position %d, the observation's read recorded %d", doc.LedgerSeq, rec.LedgerSeq)
+			return false
+		}
+		return true
+	}
 	for pos := e.pos - 1; pos >= 0; pos-- {
 		st, ok := e.steps[pos].(map[string]any)
 		if !ok || str(st, "outcome.execution") != "SUCCEEDED" || str(st, "outcome.authorization") != "ALLOWED" {
@@ -169,3 +178,6 @@ func (e *evalStep) verifiedLedgers() ([][]byte, bool) {
 	}
 	return out, true
 }
+
+// readLedger is the ledger a write package retained.
+func readLedger(p WritePackage) ([]byte, error) { return fs.ReadFile(p.FS, "ledger.log") }

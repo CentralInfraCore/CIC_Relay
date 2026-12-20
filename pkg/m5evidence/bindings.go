@@ -6,6 +6,7 @@ package m5evidence
 import (
 	"errors"
 	"strconv"
+	"strings"
 )
 
 // The objects a consumption ledger binds, derived from the ledger alone. It is the one function the host (which makes a reference
@@ -40,6 +41,10 @@ type LedgerBinding struct {
 	Approval string
 	// Evidence is the digest of the evidence the binding was made from.
 	Evidence string
+	// Refs are the parent objects (lock keys) the ledger recorded with the binding: for a created object, those its create was reserved with
+	// (the authorised expectation, resolved from the references of the signed desired state); for an adopted one, those the host's own read
+	// showed at the adoption (what was observed).
+	Refs []string
 	// Seq is the sequence number of the entry that made the binding, and EndSeq the one that released it (0 while held).
 	Seq, EndSeq uint64
 }
@@ -68,12 +73,12 @@ func LedgerBindings(raw []byte, through uint64) ([]LedgerBinding, string, error)
 		case "ADOPTED":
 			index[e.approval] = len(out)
 			out = append(out, LedgerBinding{Object: e.object, Logical: e.logical, Realization: e.realization, Origin: BindingAdopted, State: BindingHeld,
-				Approval: e.approval, Evidence: e.evidence, Seq: e.seq})
+				Approval: e.approval, Evidence: e.evidence, Refs: strings.Fields(e.refs), Seq: e.seq})
 		case "BOUND":
 			mk := marks[e.approval]
 			index[e.approval] = len(out)
 			out = append(out, LedgerBinding{Object: e.object, Logical: mk.target, Realization: e.realization, Origin: BindingCreated, State: BindingHeld,
-				Approval: e.approval, Evidence: e.evidence, Seq: e.seq})
+				Approval: e.approval, Evidence: e.evidence, Refs: strings.Fields(mk.refs), Seq: e.seq})
 		case "RELEASED":
 			mk := marks[e.approval]
 			if i, ok := index[mk.creator]; ok && mk.deletes {

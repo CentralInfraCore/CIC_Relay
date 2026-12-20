@@ -119,6 +119,8 @@ type Result struct {
 	admission schemaAdmission
 	// material is the outcome of the materialisation claims
 	material materialOutcome
+	// relations are the judgements of the pinned relations the evaluated observations showed
+	relations []relationResult
 }
 
 // Attestation is the persistence attestation as carried by the persistence object.
@@ -726,6 +728,10 @@ func finish(res *Result, opt Options) Result {
 		}
 	}
 	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), judgeLinkFull(opt.WriteEvidence, res.writeLinks, res.artifactReads, opt.RequireWriteEvidence), opt.RequireWriteEvidence)
+	if opt.ReferencePolicy != nil && len(opt.ReferencePolicy.Relations) > 0 {
+		// the claim exists only where the operator pinned a relation: a result without one is what it was
+		res.Claims = append(res.Claims, relationClaim(opt.ReferencePolicy, res.relations, res.EvidenceVerdict == VerdictVerified))
+	}
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
 }

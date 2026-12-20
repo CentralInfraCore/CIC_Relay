@@ -387,6 +387,11 @@ func loadReferencePolicy(path, pin string) (*o1verify.ReferencePolicy, error) {
 		Realization   string            `json:"realization_digest"`
 		ScopeID       string            `json:"scope_id"`
 		ParentSchemas map[string]string `json:"parent_schemas"`
+		Relations     []struct {
+			ObservedKind    string `json:"observed_kind"`
+			Member          string `json:"member"`
+			ParentOperation string `json:"parent_operation"`
+		} `json:"relations"`
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -396,5 +401,12 @@ func loadReferencePolicy(path, pin string) (*o1verify.ReferencePolicy, error) {
 	if in.Realization == "" || in.ScopeID == "" || len(in.ParentSchemas) == 0 {
 		return nil, errors.New("a realization digest, a scope and at least one create operation with its schema are required")
 	}
-	return &o1verify.ReferencePolicy{Realization: in.Realization, ScopeID: in.ScopeID, ParentSchemas: in.ParentSchemas}, nil
+	policy := &o1verify.ReferencePolicy{Realization: in.Realization, ScopeID: in.ScopeID, ParentSchemas: in.ParentSchemas}
+	for _, r := range in.Relations {
+		if r.ObservedKind == "" || r.Member == "" || r.ParentOperation == "" {
+			return nil, errors.New("a relation names the observed kind, the member of the answer and the create operation of the parent")
+		}
+		policy.Relations = append(policy.Relations, o1verify.RelationPin{ObservedKind: r.ObservedKind, Member: r.Member, ParentOperation: r.ParentOperation})
+	}
+	return policy, nil
 }

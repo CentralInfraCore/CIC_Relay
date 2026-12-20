@@ -75,6 +75,8 @@ type evalStep struct {
 	fail       func(string, ...any)
 	// steps are the steps of the artifact: the observation's read is one of the earlier ones.
 	steps []any
+	// relation is the judgement of the relation the step's observation shows, when one is pinned for its kind
+	relation *relationResult
 	// observed is the observation of the step's bound record once the record verified
 	observed *observed
 	// schema is the schema the bound record was recomputed from, once the record verified
@@ -164,6 +166,9 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 			materials = append(materials, materialStep{pos: pos, step: e.material})
 			if e.observed != nil {
 				observations = append(observations, *e.observed)
+			}
+			if e.relation != nil {
+				res.relations = append(res.relations, *e.relation)
 			}
 		}
 	}
@@ -292,6 +297,7 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 	if rec.Input.References != nil && !e.resolutionHolds(material, rec.Input.Observation.RequestedScope, rec.Input.Observation.RequestedResourceID) {
 		return
 	}
+	e.relation = e.relationOf(rec.Input.Observation.ObservedKind, rec.Input.Observation.RequestedResourceID, material.OracleResponse)
 	e.schema = material.SchemaYAML
 	e.material = materialization.Step{Schema: material.SchemaYAML, Projection: material.ObjectProjection, Receipt: material.Receipt, Evidence: material.Evidence,
 		Correspondence: material.Correspondence}

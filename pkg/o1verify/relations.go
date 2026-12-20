@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2025-2026 Sinkó Gábor Zoltán / CentralInfraCore
+
+package o1verify
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"centralrelay/pkg/ledgerpos"
+	"centralrelay/pkg/m5evidence"
+)
+
+// ClaimRelationConformance: every relation the operator pinned (an instance's subnet) that an evaluated observation shows is the one the
+// signed, authorised desired state expected. The two sides come from different places and each is checked on its own: the expectation is
+// the parents the create was reserved with, resolved by the ledger from the references of the signed desired state of a verified create
+// package; the observation is what the provider's own answer says, read by the host at a position the host recorded before the read. The
+// relation is a fact of the graph: it is no attribute of any schema, and an object's own configuration may be conformant while this claim
+// is not.
+const ClaimRelationConformance = "relation_conformance"
+
+// The verdicts of one relation, and the reasons the claim carries.
+const (
+	// RelationConformant: the observed parent is the expected one.
+	RelationConformant = "RELATION_CONFORMANT"
+	// RelationDrift: the observed parent is a proven, held object that is not the expected one.
+	RelationDrift = "RELATION_DRIFT"
+	// RelationNotVerified: the relation cannot be told from the evidence: no expectation, an unresolvable or ended parent, an object the ledger
+	// does not hold, or an answer that names no parent. It is never read as conformant.
+	RelationNotVerified = "RELATION_NOT_VERIFIED"
+	// ReasonNoRelationObserved: relations were pinned and no evaluated observation shows one.
+	ReasonNoRelationObserved = "NO_RELATION_OBSERVED"
+)
+
+// RelationPin is one pinned relation: which observation kind has it, in which member of the effective configuration the provider's answer
+// names the parent, and which create operation makes the parent.
+type RelationPin struct {
+	// ObservedKind is the kind of the child observation (cic:compute:instance).
+	ObservedKind string
+	// Member is the member of the effective configuration that holds the parent's identifier (subnetId).
+	Member string
+	// ParentOperation is the create operation of the parent kind (create_subnet).
+	ParentOperation string
+}
+
+// relationResult is the judgement of one observed relation.
+type relationResult struct {
+	step     int
+	verdict  string
+	detail   string
+	child    string
+	observed string
+}
+
+// judgeRelation compares the parent a provider's answer names with the parents the child's create was reserved with, from the ledger as
+// it stood after entry through.
+func judgeRelation(ledger []byte, through uint64, pin ReferencePolicy, rel RelationPin, child, parent string) (verdict, detail string) {
+	bs, _, err := m5evidence.LedgerBindings(ledger, through)
+	if err != nil {
+		return RelationNotVerified, err.Error()
+	}
+	held := func(id string) *m5evidence.LedgerBinding {
+		for i := range bs {
+			b := &bs[i]
+			if b.Object == "obj|"+id && b.State == m5evidence.BindingHeld && b.Realization == pin.Realization && strings.HasPrefix(b.Logical, "") {
+				return b
+			}
+		}
+		return nil
+	}
+	c := held(child)
+	if c == nil {
+		return RelationNotVerified, "the ledger holds no binding of the object under the realization at the observed position"
+	}
+	if c.Origin != m5evidence.BindingCreated {
+		return RelationNotVerified, "the object was adopted: no authorised expectation of its relation exists, only what was observed at the adoption"
+	}
+	var expected []string
+	for _, ref := range c.Refs {
+		for _, b := range bs {
+			if b.Object == ref && strings.HasPrefix(b.Logical, rel.ParentOperation+"|create@"+pin.ScopeID+"/") {
+				expected = append(expected, ref)
+			}
+		}
+	}
+	if len(expected) == 0 {
+		return RelationNotVerified, "the create was reserved with no parent of the pinned kind: nothing authorised the relation"
+	}
+	if parent == "" {
+		return RelationNotVerified, "the provider's answer names no parent"
+	}
+	p := held(parent)
+	if p == nil || !strings.HasPrefix(p.Logical, rel.ParentOperation+"|create@"+pin.ScopeID+"/") {
+		return RelationNotVerified, "the parent the answer names is no held binding of the pinned kind under the realization"
+	}
+	for _, e := range expected {
+		if e == p.Object {
+			return RelationConformant, ""
+		}
+	}
+	return RelationDrift, "the answer names " + parent + ", the authorised create expected " + strings.Join(expected, " ")
+}
+
+// relationOf judges the relation the evaluated observation shows, when the operator pinned one for its kind: the parent is read from the
+// effective configuration of the very bytes the bound record was recomputed from, the position from the host's record before the read, and
+// the ledger from the verified write evidence.
+func (e *evalStep) relationOf(observedKind, resourceID string, response []byte) *relationResult {
+	pin := e.opt.ReferencePolicy
+	if pin == nil {
+		return nil
+	}
+	for _, rel := range pin.Relations {
+		if rel.ObservedKind != observedKind {
+			continue
+		}
+		result := &relationResult{step: e.pos, child: resourceID}
+		var answer struct {
+			Effective map[string]json.RawMessage `json:"effective_config"`
+		}
+		var parent string
+		if json.Unmarshal(response, &answer) == nil {
+			if raw, ok := answer.Effective[rel.Member]; ok {
+				_ = json.Unmarshal(raw, &parent)
+			}
+		}
+		result.observed = parent
+		at, ok := e.positionBeforeRead(resourceID)
+		if !ok {
+			result.verdict, result.detail = RelationNotVerified, "no ledger position is recorded before the observed read"
+			return result
+		}
+		ledgers, ok := e.relationLedgers()
+		if !ok {
+			result.verdict, result.detail = RelationNotVerified, "no verified write evidence to derive the relation from"
+			return result
+		}
+		result.verdict, result.detail = RelationNotVerified, "no verified ledger holds the position the read recorded"
+		for _, l := range ledgers {
+			if _, head, err := m5evidence.LedgerBindings(l, at.LedgerSeq); err == nil && head == at.LedgerHead {
+				result.verdict, result.detail = judgeRelation(l, at.LedgerSeq, *pin, rel, resourceID, parent)
+				break
+			}
+		}
+		return result
+	}
+	return nil
+}
+
+// relationLedgers are the ledgers of the verified write packages, without a refusal being reported: the claim says what it could not tell.
+func (e *evalStep) relationLedgers() ([][]byte, bool) {
+	var out [][]byte
+	for _, p := range e.opt.WriteEvidence {
+		verify, known := writeVerifiers[p.Kind]
+		if !known || !verify(p.FS, p.Policy).Accepted {
+			continue
+		}
+		if raw, err := readLedger(p); err == nil {
+			out = append(out, raw)
+		}
+	}
+	return out, len(out) > 0
+}
+
+// relationClaim is the claim over the relations the evaluated observations showed.
+func relationClaim(pin *ReferencePolicy, results []relationResult, verified bool) Claim {
+	c := Claim{ID: ClaimRelationConformance, Status: ClaimNotEstablished, Mandatory: pin != nil && len(pin.Relations) > 0, Reason: ReasonNoCheck}
+	switch {
+	case !c.Mandatory:
+		return c
+	case !verified:
+		c.Reason = ReasonEvidenceNotVerified
+	case len(results) == 0:
+		c.Reason = ReasonNoRelationObserved
+	default:
+		c.Status, c.Reason = ClaimEstablished, ""
+		for _, r := range results {
+			c.Basis = append(c.Basis, fmt.Sprintf("step=%d %s", r.step, r.verdict))
+			if r.verdict != RelationConformant && c.Status == ClaimEstablished {
+				c.Status, c.Reason = ClaimNotEstablished, r.verdict+": "+r.detail
+			}
+		}
+	}
+	return c
+}
+
+// positionBeforeRead is the ledger position the host recorded directly before the last read of the object by an earlier step.
+func (e *evalStep) positionBeforeRead(resourceID string) (ledgerpos.Record, bool) {
+	for pos := e.pos - 1; pos >= 0; pos-- {
+		st, ok := e.steps[pos].(map[string]any)
+		if !ok || str(st, "outcome.execution") != "SUCCEEDED" || str(st, "outcome.authorization") != "ALLOWED" {
+			continue
+		}
+		list := e.opt.HostInteractions[str(st, "references.host_interactions.digest")]
+		for i := len(list) - 1; i >= 0; i-- {
+			r := list[i]
+			if str(r, "decision") != "allowed" || str(r, "method") != "GET" || str(r, "intent.resource_id") != resourceID {
+				continue
+			}
+			if i == 0 {
+				return ledgerpos.Record{}, false
+			}
+			text, _ := list[i-1][ledgerpos.Header].(string)
+			rec, err := ledgerpos.Parse([]byte(text))
+			return rec, err == nil && rec.Seq == i-1
+		}
+	}
+	return ledgerpos.Record{}, false
+}
