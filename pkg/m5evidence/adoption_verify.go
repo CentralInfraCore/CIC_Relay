@@ -26,6 +26,8 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"sort"
+	"strings"
 
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
@@ -175,6 +177,35 @@ func (r *run) stepAdoption() *refusal {
 	if err := j.JudgeAdopt(d, ev); err != nil {
 		return refuse(ReasonAdoptionNotShown, "%v", err)
 	}
+	r.adoptParents = nil
+	if len(c.References) == 0 {
+		return nil
+	}
+	for member := range c.References {
+		if c.ParentFields[member] == "" {
+			return refuse(ReasonPolicyIncomplete, "the policy pins a reference at %q but not the member of the listed element that shows its parent", member)
+		}
+	}
+	j.ParentFields = c.ParentFields
+	ids, err := j.ParentsOf(d, ev)
+	if err != nil {
+		return refuse(ReasonAdoptionNotShown, "%v", err)
+	}
+	members := make([]string, 0, len(c.References))
+	for m := range c.References {
+		members = append(members, m)
+	}
+	sort.Strings(members)
+	seen := map[string]bool{}
+	for _, m := range members {
+		o := controlledwrite.ObjectKey(ids[m])
+		r.adoptParentOps = append(r.adoptParentOps, c.References[m])
+		r.adoptParentObjs = append(r.adoptParentObjs, o)
+		if !seen[o] {
+			seen[o] = true
+			r.adoptParents = append(r.adoptParents, o)
+		}
+	}
 	return nil
 }
 
@@ -204,6 +235,44 @@ func (r *run) stepAdoptionLedger() *refusal {
 		ad.evidence != d.EvidenceDigest {
 		return refuse(ReasonChainGap, "the ledger bound another Decision, target, object, logical target or evidence than the adoption")
 	}
+	if rf := r.checkAdoptedParents(entries, ad); rf != nil {
+		return rf
+	}
 	r.completed = ad.seq
+	return nil
+}
+
+// checkAdoptedParents holds the parents the ledger recorded for the adoption to the parents the host's own read shows, and each of them to the
+// binding of the parent's kind that the ledger held before the adoption. The ledger replay has already refused a parent that was not bound,
+// not settled or of another realization.
+func (r *run) checkAdoptedParents(entries []ledgerEntry, ad *ledgerEntry) *refusal {
+	have := strings.Fields(ad.refs)
+	want := append([]string(nil), r.adoptParents...)
+	sort.Strings(have)
+	sort.Strings(want)
+	if len(have) != len(want) {
+		return refuse(ReasonReferenceUnbound, "the ledger recorded %d parent object(s) for the adoption, the read shows %d", len(have), len(want))
+	}
+	for i := range have {
+		if have[i] != want[i] {
+			return refuse(ReasonReferenceUnbound, "the parent objects the ledger recorded for the adoption are not the ones the host's read shows")
+		}
+	}
+	for i, o := range r.adoptParentObjs {
+		held := false
+		for k := range entries {
+			e := &entries[k]
+			if e.seq >= ad.seq {
+				break
+			}
+			if e.state == "BOUND" && e.object == o && strings.HasPrefix(e.target, r.adoptParentOps[i]+"|") ||
+				e.state == "ADOPTED" && e.object == o && strings.HasPrefix(e.logical, r.adoptParentOps[i]+"|") {
+				held = true
+			}
+		}
+		if !held {
+			return refuse(ReasonReferenceUnbound, "the parent %s is not held by a create or an adoption of the parent's kind", o)
+		}
+	}
 	return nil
 }

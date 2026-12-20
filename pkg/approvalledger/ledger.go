@@ -289,7 +289,7 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 	if e.State != StateResolved && e.State != StateReleased && (e.Outcome != "" || e.ResolutionDigest != "" || e.ResolverApprovalDigest != "") {
 		return errors.New("only a RESOLVED or RELEASED entry carries resolution fields")
 	}
-	if e.State != StateReserved && e.State != StateAdopted && e.State != StateBound && (e.Creates || e.Object != "" || e.Deletes || e.Logical != "" || e.Creator != "") || e.State != StateReserved && e.Refs != "" {
+	if e.State != StateReserved && e.State != StateAdopted && e.State != StateBound && (e.Creates || e.Object != "" || e.Deletes || e.Logical != "" || e.Creator != "") || e.State != StateReserved && e.State != StateAdopted && e.Refs != "" {
 		return errors.New("only a RESERVED entry carries the creates, object and delete marks")
 	}
 	if e.State == StateReserved && (e.Deletes && (e.Object == "" || e.Logical == "" || e.Creates) || !e.Deletes && (e.Logical != "" || e.Creator != "") || e.Creates && e.Object != "") {
@@ -306,10 +306,10 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 	if e.Realization != "" && (!approvalid.ValidDigest(e.Realization) || e.State != StateBound && e.State != StateAdopted && !(e.State == StateReserved && e.Creates && e.Refs != "")) {
 		return errors.New("a realization is a digest carried by a BOUND or ADOPTED entry, or by a RESERVED create with refs")
 	}
-	if e.State == StateReserved && e.Refs != "" && e.Realization == "" {
-		return errors.New("a create with refs names the realization it is made under")
+	if (e.State == StateReserved || e.State == StateAdopted) && e.Refs != "" && e.Realization == "" {
+		return errors.New("a create or an adoption with refs names the realization it is made under")
 	}
-	if e.Refs != "" && (!e.Creates || e.Deletes || len(e.Refs) > 4*maxField || !validRefs(e.Refs)) {
+	if e.Refs != "" && (!e.Creates && e.State != StateAdopted || e.Deletes || len(e.Refs) > 4*maxField || !validRefs(e.Refs)) {
 		return errors.New("refs belong to a create and name its parent objects, once each")
 	}
 	if len(e.Object) > maxField || len(e.Logical) > maxField || e.Creator != "" && !approvalid.ValidDigest(e.Creator) {
@@ -410,7 +410,12 @@ func (v *view) apply(e entry, ref approvalid.Ref) error {
 				return fmt.Errorf("%s by %s", held.why, other)
 			}
 		}
-		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateAdopted, adopted: true, object: e.Object, logical: e.Logical, realization: e.Realization}
+		if e.Refs != "" {
+			if err := v.checkParents(strings.Fields(e.Refs), e.Realization); err != nil {
+				return err
+			}
+		}
+		v.byApproval[e.ApprovalDigest] = &rec{ref: ref, state: StateAdopted, adopted: true, object: e.Object, logical: e.Logical, realization: e.Realization, refs: strings.Fields(e.Refs)}
 		v.occupied[e.Logical] = e.ApprovalDigest
 		v.boundObj[e.Object] = e.ApprovalDigest
 	case StateCompleted, StateUncertain, StateRequested:
@@ -589,10 +594,13 @@ func (v *view) checkParents(parents []string, realization string) error {
 // realised), or "" when there is none.
 func (v *view) dependentOf(object string) string {
 	for ap, r := range v.byApproval {
-		if !r.creates || len(r.refs) == 0 {
+		if !(r.creates || r.adopted) || len(r.refs) == 0 {
 			continue
 		}
 		active := v.busy[r.ref.Target] == ap || v.blocked[r.ref.Target] == ap || v.occupied[r.ref.Target] == ap
+		if r.adopted {
+			active = v.occupied[r.logical] == ap
+		}
 		if !active {
 			continue
 		}
@@ -936,6 +944,9 @@ type Adoption struct {
 	EvidenceDigest string
 	// Realization is the digest of the realization context the adoption is made under; empty for none.
 	Realization string
+	// Refs are the parent objects the adopted object is shown to be in (lock keys), taken from the host's own read: each must be bound, settled
+	// and of the same realization, and holds back the delete of the parent while the adoption stands. Empty for an object with no parent.
+	Refs []string
 }
 
 // Adopt records the authorised binding of an existing object to a logical target, exactly once for the approval. Nothing runs at the
@@ -948,7 +959,8 @@ func (l *Ledger) Adopt(ref approvalid.Ref, a Adoption) error {
 	if err := l.guard(); err != nil {
 		return err
 	}
-	if !ref.Valid() || a.Object == "" || a.Logical == "" || !approvalid.ValidDigest(a.EvidenceDigest) || a.Realization != "" && !approvalid.ValidDigest(a.Realization) {
+	if !ref.Valid() || a.Object == "" || a.Logical == "" || !approvalid.ValidDigest(a.EvidenceDigest) || a.Realization != "" && !approvalid.ValidDigest(a.Realization) ||
+		len(a.Refs) > 0 && (a.Realization == "" || !validRefs(strings.Join(a.Refs, " "))) {
 		return refuse(approvalid.CodeBadRef, "the adoption is malformed")
 	}
 	if cur, ok := l.v.byApproval[ref.ApprovalDigest]; ok {
@@ -978,8 +990,13 @@ func (l *Ledger) Adopt(ref approvalid.Ref, a Adoption) error {
 	if other, ok := l.v.createWithoutIdentity(scopeOf(a.Logical)); ok {
 		return refuse(approvalid.CodeTargetUncertain, "the create %s in the scope has no shown identity: the object may be it under another name; bind it first", other)
 	}
+	if len(a.Refs) > 0 {
+		if err := l.v.checkParents(a.Refs, a.Realization); err != nil {
+			return refuse(approvalid.CodeReferenceNotBound, "%v", err)
+		}
+	}
 	return l.appendLocked(entry{State: StateAdopted, ApprovalDigest: ref.ApprovalDigest, DecisionDigest: ref.DecisionDigest, Target: ref.Target,
-		Object: a.Object, Logical: a.Logical, EvidenceDigest: a.EvidenceDigest, Realization: a.Realization})
+		Object: a.Object, Logical: a.Logical, EvidenceDigest: a.EvidenceDigest, Realization: a.Realization, Refs: strings.Join(a.Refs, " ")})
 }
 
 // reserveEntry reserves ref with the marks of tmpl.
@@ -1377,4 +1394,20 @@ func (l *Ledger) BoundOf(logical, realization string) (object, approval, reason 
 		return "", ap, err.Error(), false
 	}
 	return obj, ap, "", true
+}
+
+// LogicalOf answers the create-target key of the logical target that holds object (a create bound to it, or an adoption of it), "" when
+// nothing does. It is a read of the ledger and records nothing.
+func (l *Ledger) LogicalOf(object string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	ap, ok := l.v.boundObj[object]
+	if !ok {
+		return ""
+	}
+	r := l.v.byApproval[ap]
+	if r.adopted {
+		return r.logical
+	}
+	return r.ref.Target
 }

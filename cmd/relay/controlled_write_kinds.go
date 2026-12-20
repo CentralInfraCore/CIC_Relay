@@ -16,6 +16,7 @@ import (
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/resolutionjudge"
 	"centralrelay/pkg/strictjson"
 )
 
@@ -49,34 +50,40 @@ type referencesDoc struct {
 	References []struct {
 		Member     string `json:"member"`
 		ParentKind string `json:"parent_kind"`
+		// ListingField is the member of the provider's listed element that shows the parent's identifier: the relation of an object that
+		// already existed is shown by the host's own list read at this member. Without it the kind adopts nothing.
+		ListingField string `json:"listing_field"`
 	} `json:"references"`
 }
 
 // loadReferencePins reads the references of one kind: member -> name of the parent's kind. Nothing is read for a kind that has none.
-func loadReferencePins(src kindSource) (map[string]string, error) {
+func loadReferencePins(src kindSource) (map[string]string, map[string]string, error) {
 	p := strings.TrimSpace(src.get(controlledWriteReferencesEnv))
 	if p == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	raw, err := readStrictFile(p, &strictjson.Shape{Free: true})
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
+		return nil, nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
 	}
 	var d referencesDoc
 	if err := decodeAllMembers(raw, &d); err != nil {
-		return nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
+		return nil, nil, fmt.Errorf("%s: %w", controlledWriteReferencesEnv, err)
 	}
-	out := map[string]string{}
+	out, fields := map[string]string{}, map[string]string{}
 	for _, r := range d.References {
 		if r.Member == "" || !kindNameRE.MatchString(r.ParentKind) || out[r.Member] != "" {
-			return nil, fmt.Errorf("%s: a reference needs a member (once) and the name of its parent's kind", controlledWriteReferencesEnv)
+			return nil, nil, fmt.Errorf("%s: a reference needs a member (once) and the name of its parent's kind", controlledWriteReferencesEnv)
 		}
 		out[r.Member] = r.ParentKind
+		if r.ListingField != "" {
+			fields[r.Member] = r.ListingField
+		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%s: no reference", controlledWriteReferencesEnv)
+		return nil, nil, fmt.Errorf("%s: no reference", controlledWriteReferencesEnv)
 	}
-	return out, nil
+	return out, fields, nil
 }
 
 // pinReferences gives every kind with references the create operation of each parent's kind, once all kinds are loaded: a parent must be
@@ -251,9 +258,13 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
 	}
-	refKinds, err := loadReferencePins(src)
+	refKinds, listingFields, err := loadReferencePins(src)
 	if err != nil {
 		return nil, fmt.Errorf("kind %q: %w", src.name, err)
+	}
+	if aj, ok := adoptJudgeOf(x.del).(resolutionjudge.AdoptJudge); ok && len(listingFields) > 0 {
+		aj.ParentFields = listingFields
+		x.del.adoptJudge = aj
 	}
 	realizationDigest := ""
 	if admittedRealization != nil {

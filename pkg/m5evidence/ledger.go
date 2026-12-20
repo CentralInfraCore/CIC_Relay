@@ -152,10 +152,10 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		if st != "RESERVED" && st != "ADOPTED" && st != "BOUND" && (e.creates || e.object != "" || e.deletes || e.logical != "" || e.creator != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the creates, object and delete marks are only for RESERVED", n)
 		}
-		if e.realization != "" && (!approvalid.ValidDigest(e.realization) || st != "BOUND" && st != "ADOPTED" && !(st == "RESERVED" && e.creates && e.refs != "")) || st == "RESERVED" && e.refs != "" && e.realization == "" {
+		if e.realization != "" && (!approvalid.ValidDigest(e.realization) || st != "BOUND" && st != "ADOPTED" && !(st == "RESERVED" && e.creates && e.refs != "")) || (st == "RESERVED" || st == "ADOPTED") && e.refs != "" && e.realization == "" {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a realization is a digest of a BOUND or ADOPTED entry or of a create with refs", n)
 		}
-		if e.refs != "" && (st != "RESERVED" || !e.creates || e.deletes || !validLedgerRefs(e.refs)) {
+		if e.refs != "" && (st != "RESERVED" && st != "ADOPTED" || st == "RESERVED" && !e.creates || e.deletes || !validLedgerRefs(e.refs)) {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: refs belong to a RESERVED create and name its parent objects, once each", n)
 		}
 		if st == "RESERVED" && (e.deletes && (e.object == "" || e.logical == "" || e.creates) || !e.deletes && (e.logical != "" || e.creator != "") || e.creates && e.object != "") {
@@ -269,6 +269,24 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 				if _, held := h[e.object]; held {
 					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the object is held while it is adopted", n)
 				}
+			}
+			for _, o := range strings.Fields(e.refs) {
+				ap, ok := boundObj[o]
+				if !ok {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the adoption refers to a parent object that is not bound", n)
+				}
+				if realOf[ap] != e.realization {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the adoption refers to a parent object bound under another realization", n)
+				}
+				for _, held := range []map[string]string{busyObj, blockedObj, pendingObj} {
+					if _, ok := held[o]; ok {
+						return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the adoption refers to a parent object that is not settled", n)
+					}
+				}
+			}
+			if e.refs != "" {
+				parents[e.approval] = strings.Fields(e.refs)
+				targetOf[e.approval] = e.logical
 			}
 			state[e.approval] = st
 			occupied[e.logical] = e.approval

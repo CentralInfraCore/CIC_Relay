@@ -213,19 +213,22 @@ type run struct {
 	refs   map[string]bool
 	checks []string
 
-	record     map[string]any
-	history    []trustbundle.HistoryEntry
-	apRef      approvalid.Ref
-	decision   *approval.Decision
-	observed1  map[string]any
-	scs        *realizationrel.SCS
-	adm        *realizationrel.Admitted
-	execStatus int
-	execETag   string
-	execOPC    string
-	ledgerSeq  uint64
-	ledgerDigs []string
-	completed  uint64
+	record    map[string]any
+	history   []trustbundle.HistoryEntry
+	apRef     approvalid.Ref
+	decision  *approval.Decision
+	observed1 map[string]any
+	scs       *realizationrel.SCS
+	// adoptParents are the parent objects the host's read shows for an adoption (distinct), and adoptParentObjs/adoptParentOps the object and the
+	// parent kind's create operation of each pinned reference, in member order.
+	adoptParents, adoptParentObjs, adoptParentOps []string
+	adm                                           *realizationrel.Admitted
+	execStatus                                    int
+	execETag                                      string
+	execOPC                                       string
+	ledgerSeq                                     uint64
+	ledgerDigs                                    []string
+	completed                                     uint64
 
 	// format, required and proof are what the package kind fixes: its manifest format, its retained files and its proof steps.
 	format   string

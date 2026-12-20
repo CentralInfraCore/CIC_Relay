@@ -3,6 +3,8 @@ package controlledwrite
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"sort"
+	"strings"
 
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/approvalid"
@@ -22,6 +24,13 @@ type AdoptJudge interface {
 	// JudgeAdopt returns nil only when the evidence is the host's own whole list read of the Decision's scope and name, and it lists the
 	// object exactly once under that name.
 	JudgeAdopt(d *approval.AdoptDecision, evidence []byte) error
+}
+
+// AdoptParents is the part of an adoption judge that shows the parents of an object: for each member of the desired state that refers to a
+// parent, the provider identifier the host's own read lists for the object at the pinned member.
+type AdoptParents interface {
+	// ParentsOf judges the evidence as JudgeAdopt does and returns member -> parent identifier; it refuses an object whose parents are not shown.
+	ParentsOf(d *approval.AdoptDecision, evidence []byte) (map[string]string, error)
 }
 
 // AdoptionLedger is the part of the ledger that holds adoptions.
@@ -76,7 +85,11 @@ func (c *Controller) Adopt(in AdoptInput) (*approvalid.Ref, error) {
 	if err := c.cfg.AdoptJudge.JudgeAdopt(d, in.Evidence); err != nil {
 		return nil, denyf(StageResolution, CodeAdoptNotShown, "%v", err)
 	}
-	if err := al.Adopt(ref, approvalledger.Adoption{Object: ObjectKey(d.ResourceID), Logical: d.LogicalKey(), EvidenceDigest: d.EvidenceDigest, Realization: c.cfg.Realization}); err != nil {
+	parents, err := c.adoptedParents(d, in.Evidence)
+	if err != nil {
+		return nil, err
+	}
+	if err := al.Adopt(ref, approvalledger.Adoption{Object: ObjectKey(d.ResourceID), Logical: d.LogicalKey(), EvidenceDigest: d.EvidenceDigest, Realization: c.cfg.Realization, Refs: parents}); err != nil {
 		return nil, fromLedger(StageReservation, err)
 	}
 	return &ref, nil
@@ -90,4 +103,45 @@ func inList(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// adoptedParents returns the parent objects of an object being adopted into a kind that has references: each is the one the host's own read
+// shows at the pinned member, and each must be held in the ledger by a create or an adoption of the parent's kind. A kind with references
+// adopts nothing whose parents are not shown, bound and of the kind: the dependency is registered or the adoption is refused. A kind without
+// references has no parents.
+func (c *Controller) adoptedParents(d *approval.AdoptDecision, evidence []byte) ([]string, error) {
+	if len(c.cfg.References) == 0 {
+		return nil, nil
+	}
+	pj, ok := c.cfg.AdoptJudge.(AdoptParents)
+	rl, hasLedger := c.cfg.Ledger.(RefLedger)
+	if !ok || !hasLedger || c.cfg.Realization == "" {
+		return nil, denyf(StageResolution, CodeAdoptNotShown, "the kind refers to parents, but nothing shows the parents of the object: it is not adopted")
+	}
+	ids, err := pj.ParentsOf(d, evidence)
+	if err != nil {
+		return nil, denyf(StageResolution, CodeAdoptNotShown, "%v", err)
+	}
+	members := make([]string, 0, len(c.cfg.References))
+	for m := range c.cfg.References {
+		members = append(members, m)
+	}
+	sort.Strings(members)
+	var out []string
+	seen := map[string]bool{}
+	for _, m := range members {
+		id := ids[m]
+		if id == "" {
+			return nil, denyf(StageResolution, CodeAdoptNotShown, "the read does not show the parent at %q", m)
+		}
+		obj := ObjectKey(id)
+		if !strings.HasPrefix(rl.LogicalOf(obj), c.cfg.References[m]+"|") {
+			return nil, denyf(StageBinding, approvalid.CodeReferenceNotBound, "the parent %s shown at %q is not held by a create or an adoption of the parent's kind", id, m)
+		}
+		if !seen[obj] {
+			seen[obj] = true
+			out = append(out, obj)
+		}
+	}
+	return out, nil
 }

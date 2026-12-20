@@ -141,3 +141,54 @@ func TestNoRealizationOnEitherSideIsEverTheSameRealization(t *testing.T) {
 	wantCode(t, l.ReserveCreateRefs(ctx, mkref("c1", "op|create@sc/c1"), []string{"obj|old"}, ""), approvalid.CodeBadRef)
 	wantCode(t, l.ReserveCreateRefs(ctx, mkref("c2", "op|create@sc/c2"), []string{"obj|old"}, rz), approvalid.CodeReferenceNotBound)
 }
+
+// An adoption records the parents the host's read showed exactly as a create does: it is refused for a parent that is not bound, settled and of
+// its realization (nothing is recorded), it holds the delete of its parent until the adoption is deleted and released, across a restart, and
+// a logical target of the adoption is found by its object.
+func TestAnAdoptionWithParentsHoldsThemLikeACreate(t *testing.T) {
+	ctx := context.Background()
+	l, dir := openDir(t)
+	vcn := bindCreate(t, l, "vcn", "net", "v1")
+	if got := l.LogicalOf("obj|v1"); got != "op|create@sc/net" {
+		t.Fatalf("the create's target is the logical target of its object, got %q", got)
+	}
+	adopt := func(tag, logical, object string, refs []string, rzn string) (approvalid.Ref, error) {
+		r := mkref(tag, "op|create@sc/"+logical)
+		return r, l.Adopt(r, Adoption{Object: object, Logical: "op|create@sc/" + logical, EvidenceDigest: dg("ev-" + tag), Realization: rzn, Refs: refs})
+	}
+	if _, err := adopt("a0", "sub0", "obj|s0", []string{"obj|nope"}, rz); err == nil {
+		t.Fatal("a parent that is not bound is refused")
+	} else {
+		wantCode(t, err, approvalid.CodeReferenceNotBound)
+	}
+	if _, err := adopt("a1", "sub1", "obj|s1", []string{"obj|v1"}, rzOther); err == nil {
+		t.Fatal("a parent of another realization is refused")
+	}
+	if _, err := adopt("a1b", "sub1b", "obj|s1b", []string{"obj|v1"}, ""); err == nil {
+		t.Fatal("an adoption with parents names its realization")
+	}
+	if l.LogicalOf("obj|s0") != "" || l.LogicalOf("obj|s1") != "" {
+		t.Fatal("a refused adoption binds nothing")
+	}
+	sub, err := adopt("a2", "subnet", "obj|s2", []string{"obj|v1"}, rz)
+	wantCode(t, err, "")
+	if got := l.LogicalOf("obj|s2"); got != "op|create@sc/subnet" {
+		t.Fatalf("an adoption's logical target, got %q", got)
+	}
+	del := mkref("dv", "op|delete@sc/net")
+	dv := Deletion{Object: "obj|v1", Logical: "op|create@sc/net", Creator: vcn.ApprovalDigest}
+	wantCode(t, l.ReserveDelete(ctx, del, dv), approvalid.CodeHasDependents)
+	l.Close()
+	l2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantCode(t, l2.ReserveDelete(ctx, mkref("dvr", "op|delete@sc/net"), dv), approvalid.CodeHasDependents)
+	sd := mkref("sd", "op|delete@sc/subnet")
+	wantCode(t, l2.ReserveDelete(ctx, sd, Deletion{Object: "obj|s2", Logical: "op|create@sc/subnet", Creator: sub.ApprovalDigest}), "")
+	wantCode(t, l2.ReserveDelete(ctx, del, dv), approvalid.CodeHasDependents)
+	wantCode(t, l2.Request(sd, 202, "", "opc"), "")
+	wantCode(t, l2.ReserveDelete(ctx, mkref("dvp", "op|delete@sc/net"), dv), approvalid.CodeHasDependents)
+	wantCode(t, l2.Release(sd, Closing{EvidenceDigest: dg("abs"), ClosingDigest: dg("cl"), ClosingApprovalDigest: dg("closer")}), "")
+	wantCode(t, l2.ReserveDelete(ctx, del, dv), "")
+}

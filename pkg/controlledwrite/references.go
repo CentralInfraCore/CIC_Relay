@@ -31,6 +31,8 @@ type RefLedger interface {
 	// BoundOf names the object bound to a logical target, when the target is held, the identity is shown, the object is settled and it was
 	// bound under the realization; otherwise the reason.
 	BoundOf(logical, realization string) (object, approval, reason string, ok bool)
+	// LogicalOf names the create-target key of the logical target that holds object, "" when none does.
+	LogicalOf(object string) string
 }
 
 // ResolvedRef is one reference the host resolved: the member, the reference as signed, the parent's ledger target and approval, and the

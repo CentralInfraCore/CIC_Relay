@@ -64,6 +64,9 @@ type CreatePins struct {
 	// References pins the members of the desired state that name a parent object (SCS path -> the create operation of the parent's kind). A
 	// create of a kind that has any is verified with every such member resolved from the ledger's own bindings, never from the desired state.
 	References map[string]string
+	// ParentFields pins, for an adoption into a kind with References, the member of the listed element that shows each parent (member of the
+	// desired state -> member of the listed element).
+	ParentFields map[string]string
 }
 
 // EvidenceJudge decides whether the evidence of a resolution shows the outcome and the target its Decision states. It is the
@@ -109,6 +112,19 @@ func parseCreatePins(v any) (*CreatePins, error) {
 					return nil, fmt.Errorf("policy: create_target.references: %q needs the create operation of its parent's kind", member)
 				}
 				c.References[member] = o
+			}
+		case "parent_fields":
+			pf, ok := x.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("policy: create_target.parent_fields must be an object")
+			}
+			c.ParentFields = map[string]string{}
+			for member, f := range pf {
+				o, isStr := f.(string)
+				if member == "" || !isStr || o == "" {
+					return nil, fmt.Errorf("policy: create_target.parent_fields: %q needs the member of the listed element that shows the parent", member)
+				}
+				c.ParentFields[member] = o
 			}
 		default:
 			return nil, fmt.Errorf("policy: create_target: unknown member %q", k)
