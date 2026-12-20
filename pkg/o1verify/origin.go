@@ -279,7 +279,16 @@ func requested(p hostsign.Policy, c realization.Context, record map[string]any, 
 	if len(op.QueryKeys) != 0 && p.RecordVersion == 0 {
 		return ReasonQueryMismatch // a query the record does not bind is not a read of this object
 	}
-	path := strings.Replace(op.PathTemplate, "{resource_id}", o.resourceID, 1)
+	path := ""
+	if op.RelatedFrom == "" {
+		// the template of the kind the identifier is of: a read the module makes under one operation name for several kinds of object has one
+		// template for each, and the binding of one kind is never taken for a read of the path of another
+		tmpl, ok := op.TemplateFor(o.resourceID)
+		if !ok {
+			return ReasonTargetMismatch
+		}
+		path = strings.Replace(tmpl, "{resource_id}", o.resourceID, 1)
+	}
 	if (op.RelatedFrom != "") != (relatedID != "") {
 		return ReasonTargetMismatch // a related read is bound under the identifier it names, and no other read under one
 	}

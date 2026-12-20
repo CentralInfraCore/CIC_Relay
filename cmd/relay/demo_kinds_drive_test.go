@@ -339,6 +339,106 @@ func (r *demoRun) closing(kindName string) {
 	r.emit(code, out)
 }
 
+// recover is the update that puts one mutable tag of an object back: the host reads the object, the Decision binds that read, the Approval
+// authorises that Decision, the module plans, the relay executes. The tag and its value are the scenario's parameters (CIC_DEMO_TAG,
+// CIC_DEMO_TAG_TO); the object is the one CIC_DEMO_RESOURCE names. The driver decides nothing: whether the update is admitted is the relay's.
+func (r *demoRun) recover(kindName string) {
+	k := demoKinds[kindName]
+	tag, to := os.Getenv("CIC_DEMO_TAG"), os.Getenv("CIC_DEMO_TAG_TO")
+	require.NotEmpty(r.t, tag)
+	require.NotEmpty(r.t, to)
+	resource := os.Getenv(demoResourceEnv)
+	require.NotEmpty(r.t, resource, demoResourceEnv)
+	ut := r.target(kindName, "update-target.json")
+	code, got := r.c.post("/v1/controlled-write/observed", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "resource_id": resource, "scope_id": r.scope})
+	if code != 200 {
+		r.emit(code, got)
+		return
+	}
+	record := got["record"].(map[string]any)
+	observed := record["observed"].(map[string]any)
+	revision := record["revision"].(string)
+	provider := got["provider_state"].(map[string]any)
+	path := "tags." + tag
+	from, hasFrom := observed[path]
+	preserve := map[string]any{}
+	for key, v := range observed {
+		if key != path {
+			preserve[key] = v
+		}
+	}
+	change := map[string]any{"to": to}
+	if hasFrom {
+		change["from"] = from
+	}
+	scsRaw, err := json.Marshal(map[string]any{"kind": realizationrel.KindSCS, "changes": map[string]any{path: change}, "preserve": preserve})
+	require.NoError(r.t, err)
+	scs, err := realizationrel.ParseSCS(scsRaw)
+	require.NoError(r.t, err)
+	scsDigest, err := scs.Digest()
+	require.NoError(r.t, err)
+	obsRaw, err := json.Marshal(observed)
+	require.NoError(r.t, err)
+	po, err := realizationrel.ParseObserved(obsRaw)
+	require.NoError(r.t, err)
+	obsDigest, err := realizationrel.ObservedDigest(po)
+	require.NoError(r.t, err)
+	nb, na, _, _ := r.window()
+	decRaw, err := json.Marshal(map[string]any{"kind": approval.KindDecision, "scs_digest": scsDigest, "observe_digest": obsDigest, "etag": revision,
+		"target":                 map[string]any{"operation": "update_" + kindName, "resource_id": resource, "binding_digest": ut["binding_digest"]},
+		"member_contract_digest": r.contractDigest(kindName), "derivation_id": realizationrel.DerivationID, "not_before": nb, "not_after": na, "bundle_version": 1})
+	require.NoError(r.t, err)
+	dec, err := approval.ParseDecision(decRaw)
+	require.NoError(r.t, err)
+	dd, err := dec.Digest()
+	require.NoError(r.t, err)
+	ap, _ := r.approve(dd, "recover-"+kindName)
+	// the module's own plan: the state read, and the same state with the one tag as the scenario wants it
+	pick := func(state map[string]any) map[string]any {
+		return map[string]any{"freeformTags": state["freeformTags"]}
+	}
+	want := pick(provider)
+	tags := map[string]any{}
+	for key, v := range want["freeformTags"].(map[string]any) {
+		tags[key] = v
+	}
+	tags[tag] = to
+	want["freeformTags"] = tags
+	desired, observedDoc := demoPayload(k.config, want), demoPayload(k.state, pick(provider))
+	target := r.binding(resource, revision)
+	target["binding_digest"] = ut["binding_digest"]
+	code, planned := r.c.post("/v1/controlled-write/plan", map[string]any{"module_id": "oracle-cloud@0.1.0", "input": map[string]any{"kind": k.module, "desired": desired, "observed": observedDoc, "target": target}})
+	require.Equal(r.t, 200, code, "%v", planned)
+	var env struct {
+		Status string          `json:"status"`
+		Result json.RawMessage `json:"result"`
+	}
+	planRaw, err := json.Marshal(planned["response"])
+	require.NoError(r.t, err)
+	require.NoError(r.t, json.Unmarshal(planRaw, &env))
+	require.Equal(r.t, "ok", env.Status, string(planRaw))
+	input := map[string]any{"kind": k.module, "plan": env.Result, "desired": desired, "observed": observedDoc, "config": desired, "binding": target}
+	code, out := r.c.post("/v1/controlled-write/execute", map[string]any{"module_id": "oracle-cloud@0.1.0", "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
+		"scs": json.RawMessage(scsRaw), "observed": json.RawMessage(obsRaw), "module_input": input})
+	r.emit(code, out)
+}
+
+// updateEvidence is the evidence package of a completed update: the state after it is the host's own read after the write.
+func (r *demoRun) updateEvidence(kindName string) {
+	resource := os.Getenv(demoResourceEnv)
+	require.NotEmpty(r.t, resource, demoResourceEnv)
+	code, got := r.c.post("/v1/controlled-write/observed", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "resource_id": resource, "scope_id": r.scope})
+	if code != 200 {
+		r.emit(code, got)
+		return
+	}
+	record := got["record"].(map[string]any)
+	after, err := json.Marshal(record["observed"])
+	require.NoError(r.t, err)
+	code, out := r.c.post("/v1/controlled-write/update-evidence", map[string]any{"kind": kindName, "approval_digest": os.Getenv("CIC_DEMO_APPROVAL"), "observed_after": json.RawMessage(after), "etag_after": record["revision"]})
+	r.emit(code, out)
+}
+
 // TestDemoKindStep runs one lifecycle step ("<operation>:<kind>") of the scenario against the running relay.
 func TestDemoKindStep(t *testing.T) {
 	url, step := os.Getenv(demoRelayEnv), os.Getenv(demoStepEnv)
@@ -370,6 +470,10 @@ func TestDemoKindStep(t *testing.T) {
 		run.deletion(kind)
 	case "close":
 		run.closing(kind)
+	case "recover":
+		run.recover(kind)
+	case "evidence-update":
+		run.updateEvidence(kind)
 	default:
 		t.Fatalf("unknown lifecycle operation %q", op)
 	}

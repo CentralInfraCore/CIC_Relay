@@ -20,6 +20,7 @@ import (
 
 	"centralrelay/core/cabinet"
 	"centralrelay/pkg/boundrecord"
+	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalpolicy"
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
@@ -41,6 +42,8 @@ type demoSemantic struct {
 	// the digests of the exported one and of it.
 	contract             []byte
 	oldDigest, newDigest string
+	// kinds are the restated contracts of the further kinds.
+	kinds []restatedKind
 }
 
 // demoScope is the scope the demonstration's realization context and Decisions name.
@@ -72,6 +75,12 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	if name == "contract.json" {
 		return string(d.contract)
 	}
+	for _, k := range d.kinds {
+		if name == k.file {
+			return string(k.contract)
+		}
+		body = strings.ReplaceAll(body, k.oldDigest, k.newDigest)
+	}
 	body = strings.ReplaceAll(body, d.oldDigest, d.newDigest)
 	body = strings.ReplaceAll(body, `"`+vcnCompartment+`"`, `"`+d.scope+`"`)
 	if demoVCNFiles[name] {
@@ -91,6 +100,9 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	// the instance the operator names for adoption: the host reads its attachments before the ledger holds it (an identifier the operator knows
 	// beforehand is bound exactly; one the relay's create makes is bound by the ledger)
 	pol.Bindings["ocid1.instance.oc1.eu-frankfurt-1.demoinstance000001"] = cwBind
+	// the same for the subnet the operator names: its observation is the one the independent verifier binds to the pinned policy, and an
+	// identifier the operator knows beforehand is bound exactly
+	pol.Bindings["ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000001"] = cwBind
 	pol.HeldBindings = map[string]string{"ocid1.vcn.": d.binding, "ocid1.subnet.": cwBind, "ocid1.instance.": cwBind}
 	pol.RecordResponseHeaders = append(pol.RecordResponseHeaders, "etag") // the revision of a read is recorded with the read
 	out, err := json.Marshal(pol)
@@ -104,7 +116,7 @@ func (d *demoSemantic) environment(env string) string {
 	env = strings.ReplaceAll(env, "CIC_OCI_SIGN_KEY_ID=ten/usr/fp", "CIC_OCI_SIGN_KEY_ID="+d.keyID)
 	env = strings.ReplaceAll(env, d.oldDigest, d.newDigest)
 	return env + strings.Join([]string{"CIC_EVALUATOR_PATH=/engine", "CIC_EVALUATOR_SHA256=" + d.engineSHA, "CIC_EVALUATOR_POLICY=/operator/evaluator-policy.json",
-		"CIC_EVIDENCE_REQUIRED=true", controlledWriteHostObservedEnv + "=required", "CIC_TRACE_V2_RECORDER_KEY=/operator/recorder.pem", ""}, "\n")
+		"CIC_EVIDENCE_REQUIRED=true", referenceResolutionEnv + "=/operator/reference-resolution.json", controlledWriteHostObservedEnv + "=required", "CIC_TRACE_V2_RECORDER_KEY=/operator/recorder.pem", ""}, "\n")
 }
 
 // demoSemanticRelease writes the modules, the evaluator policy, the workflow, the request and the verifier's material of the semantic chain.
@@ -139,9 +151,16 @@ func demoSemanticRelease(t *testing.T, mods *m1Modules, write func(string, []byt
 	d.engineSHA = boundrecord.Digest(engineRaw)
 	evalPolicy, err := json.Marshal(map[string]any{"kind": evalpolicy.Kind, "version": evalpolicy.Version,
 		"binding_modules": []evalpolicy.Module{{EnvelopeDigest: bindEnv, ProfileID: "cic:m1-bind@0.1.0", ProfileDigest: bindProfile}},
-		"contracts":       []any{map[string]any{"contract_id": engineProcessContract, "evaluators": []any{map[string]string{"binary_sha256": d.engineSHA, "label": "demo"}}}}})
+		"contracts": []any{map[string]any{"contract_id": engineProcessContract, "evaluators": []any{map[string]string{"binary_sha256": d.engineSHA, "label": "demo"}}},
+			// the contract of an evaluation that closes a reference resolution of the host's ledger: the same evaluator binary
+			map[string]any{"contract_id": evalhost.ReferencesContract, "evaluators": []any{map[string]string{"binary_sha256": d.engineSHA, "label": "demo"}}}}})
 	require.NoError(t, err)
 	write("operator/evaluator-policy.json", evalPolicy)
+	// the operator's configuration of the reference resolutions: the scope, and which create operation makes an object of which schema (an
+	// adoption binds an object under the operation of its kind, too)
+	refs, err := json.Marshal(referenceResolutionConfig{ScopeID: d.scope, ParentSchemas: map[string]string{"create_vcn": "cic:network:NetworkSpace", "create_subnet": "cic:network:Subnet"}})
+	require.NoError(t, err)
+	write("operator/reference-resolution.json", refs)
 	d.policyDigest = evalpolicy.Digest(evalPolicy)
 
 	rec := newE2EKey(t)
@@ -158,6 +177,22 @@ func demoSemanticRelease(t *testing.T, mods *m1Modules, write func(string, []byt
 	request, err := json.Marshal(map[string]any{"workflow_id": "wf.m1.observe@1.0", "source_digest": "git:demo-observation", "payload": json.RawMessage(c.approved)})
 	require.NoError(t, err)
 	write("request.json", request)
+	// the other kinds of the demonstration: their own request (the same workflow, the approved input of the kind) and the three files of the
+	// verifier's material that are the kind's own (the release policy, the trust and the primitive release are the same for all)
+	for _, kind := range []string{"subnet"} {
+		if !acceptanceHas(t, kind) {
+			continue
+		}
+		kc := loadAcceptance(t, kind)
+		kindRequest, err := json.Marshal(map[string]any{"workflow_id": "wf.m1.observe@1.0", "source_digest": "git:demo-observation", "payload": json.RawMessage(kc.approved)})
+		require.NoError(t, err)
+		write("request-"+kind+".json", kindRequest)
+		write("verify/kinds/"+kind+"/materialization-manifest.json", kc.material.supplied.Manifest)
+		write("verify/kinds/"+kind+"/materialization-signature.json", kc.material.supplied.Signature)
+		write("verify/kinds/"+kind+"/authored-document.yaml", kc.material.supplied.Document)
+		require.Equal(t, string(c.policy), string(kc.policy), "the kinds share the one release policy")
+		require.Equal(t, string(c.record), string(kc.record), "the kinds share the one primitive release")
+	}
 
 	// what the independent verifier is given; the send-policy and realization pins are written by the release writer's caller below
 	m := c.material
@@ -193,6 +228,12 @@ func (d *demoSemantic) finish(t *testing.T, write func(string, []byte), realizat
 	require.NotEmpty(t, d.sendPolicy, "the send policy was adjusted")
 	d.pins["send_policies"] = []string{d.sendPolicy}
 	d.pins["realization_contexts"] = []string{boundrecord.Digest(realization)}
+	// the operator's pin of how a reference resolution is recomputed from the ledger of the verified write evidence (not read from the evidence)
+	refPolicy, err := json.Marshal(map[string]any{"realization_digest": boundrecord.Digest(realization), "scope_id": d.scope,
+		"parent_schemas": map[string]string{"create_vcn": "cic:network:NetworkSpace", "create_subnet": "cic:network:Subnet"}})
+	require.NoError(t, err)
+	write("verify/reference-policy.json", refPolicy)
+	d.pins["reference_policy"] = sha256Of(refPolicy)
 	out, err := json.Marshal(d.pins)
 	require.NoError(t, err)
 	write("verify/pins.json", out)
@@ -204,6 +245,27 @@ func (d *demoSemantic) finish(t *testing.T, write func(string, []byte), realizat
 // marker is carried unchanged, which an update must repeat from the observed state and cannot change, and every other tag is
 // not covered by a pattern at all (so an observed tag of another name is refused by the derivation).
 func (d *demoSemantic) restateContract(t *testing.T, exported []byte) {
+	t.Helper()
+	d.contract, d.oldDigest, d.newDigest = restatedTags(t, exported)
+}
+
+// restatedKind is the member contract of a further kind as the demonstration pins it, with the digests of the exported one and of it.
+type restatedKind struct {
+	file                 string
+	contract             []byte
+	oldDigest, newDigest string
+}
+
+// restateKindContract is restateContract for another kind's contract file (the same provider semantics of the tags: the update replaces the
+// whole map).
+func (d *demoSemantic) restateKindContract(t *testing.T, file string, exported []byte) {
+	t.Helper()
+	raw, oldDigest, newDigest := restatedTags(t, exported)
+	d.kinds = append(d.kinds, restatedKind{file: file, contract: raw, oldDigest: oldDigest, newDigest: newDigest})
+}
+
+// restatedTags is the exported contract with its tag member restated, and the digests of both.
+func restatedTags(t *testing.T, exported []byte) ([]byte, string, string) {
 	t.Helper()
 	var c map[string]any
 	require.NoError(t, json.Unmarshal(exported, &c))
@@ -222,9 +284,9 @@ func (d *demoSemantic) restateContract(t *testing.T, exported []byte) {
 	c["version"] = "0.2.0"
 	raw, err := json.Marshal(c)
 	require.NoError(t, err)
-	d.contract = raw
-	d.oldDigest, err = realizationrel.DigestOf(exported)
+	oldDigest, err := realizationrel.DigestOf(exported)
 	require.NoError(t, err)
-	d.newDigest, err = realizationrel.DigestOf(raw)
+	newDigest, err := realizationrel.DigestOf(raw)
 	require.NoError(t, err)
+	return raw, oldDigest, newDigest
 }

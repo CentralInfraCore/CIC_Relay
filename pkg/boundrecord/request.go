@@ -54,6 +54,18 @@ func ReadsReferences(m InputMaterial, observedKind string) (bool, error) {
 // mapReadsReferences says whether a mapping contract reads a reference resolution: the maps of versions 3 and 4.
 func mapReadsReferences(id string) bool { return id == objreqmap.MapID5 || id == objreqmap.MapID6 }
 
+// correspondenceReadsLists says whether a correspondence of this contract maps lists: version 2 does, and versions 3 and 4 have every
+// operation of version 2 with the meaning version 2 gave it.
+func correspondenceReadsLists(contract string) bool {
+	return contract == objreqmap.CorrespondenceContract2 || contract == objreqmap.CorrespondenceContract3 || contract == objreqmap.CorrespondenceContract4
+}
+
+// mapDerivesLists says whether a map of this contract derives the observed side of its lists: MapID4, and MapID5 and MapID6, which keep the
+// meaning of MapID4 for them.
+func mapDerivesLists(id string) bool {
+	return id == objreqmap.MapID4 || id == objreqmap.MapID5 || id == objreqmap.MapID6
+}
+
 // attribute is where the answer holds the value of a plan path: the Relay coverage path of the field itself, or of the
 // provider attribute the correspondence maps it to, with the operation that reads it.
 func attribute(c *objreqmap.Correspondence, plan string) (relay, operation string, ok bool) {
@@ -167,8 +179,8 @@ func referenceSide(f objreqmap.FieldMapping, raw json.RawMessage, refs *refresol
 // for which the state itself has no value (a derived field), has no request in this version.
 func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspondence, acc *observation.Accepted, refs *refresolve.Doc, scope string) (observed, request []byte, err *Error) {
 	// a list that the plan names and the observed side does not carry would be compared nowhere, so a plan with one has
-	// a request only under MapID4, which derives it
-	withLists := correspondence != nil && correspondence.Contract == objreqmap.CorrespondenceContract2
+	// a request only under a map that derives it (the lists of version 2 keep their meaning in versions 3 and 4)
+	withLists := correspondence != nil && correspondenceReadsLists(correspondence.Contract)
 	if lists := mapped.Lists(); len(lists) > 0 && !withLists {
 		return nil, nil, fail(CodeCoverage, "the plan names the list %s and a list has no coverage in this version", lists[0])
 	}

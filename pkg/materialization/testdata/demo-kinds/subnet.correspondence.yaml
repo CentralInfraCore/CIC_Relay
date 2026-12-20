@@ -1,0 +1,14 @@
+spec:
+  kind: ProviderCorrespondence
+  contract: cic-provider-correspondence/3
+  source:
+    schema: cic:network:SubnetOracleCloud
+    version: v0.1.0
+  target:
+    representation: oci:core:Subnet
+    observed_kind: cic:network:subnet
+  fields:
+    - {source: network_space_ref, target: vcnId, operation: reference, parent: "cic:network:NetworkSpace"}
+    - {source: cidr_block, target: cidrBlock, operation: direct}
+    - {source: public_access, target: prohibitPublicIpOnVnic, operation: invert}
+    - {source: tags, target: freeformTags, operation: map-records, require_empty: [definedTags]}

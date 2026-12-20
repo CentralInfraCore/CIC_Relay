@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"centralrelay/pkg/evalrecord"
+	"centralrelay/pkg/ledgerpos"
 	"centralrelay/pkg/principal"
 )
 
@@ -24,6 +25,9 @@ func sentRecords(records []map[string]any, fail func(string, ...any), pos int) m
 	for i, r := range records {
 		if _, sealed := r[evalrecord.Header]; sealed {
 			continue // an evaluation, checked on its own
+		}
+		if _, marker := r[ledgerpos.Header]; marker {
+			continue // the host's own record of the ledger position before a read: it sent nothing, and its form is checked with the list's digest
 		}
 		if str(r, "decision") != "denied" {
 			out[i] = r

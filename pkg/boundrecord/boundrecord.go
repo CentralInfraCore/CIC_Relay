@@ -470,7 +470,7 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 		return fail(CodeMap, "the request's intent or plan is not what the object maps to")
 	}
 	for _, e := range req.Observation {
-		if id == objreqmap.MapID4 && strings.Contains(e.Path, "[") {
+		if mapDerivesLists(id) && strings.Contains(e.Path, "[") {
 			continue // the elements of a list are held to the derived request below, byte for byte
 		}
 		got, _, _, serr := scalarSide(correspondence, e.Path, acc, refs, m.Scope.ScopeID)

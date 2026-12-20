@@ -43,6 +43,23 @@ type acceptanceCase struct {
 	approved               []byte // the whole workflow input the manifest approves
 }
 
+// acceptanceHas reports whether the vectors hold a case of this name.
+func acceptanceHas(t *testing.T, name string) bool {
+	t.Helper()
+	path := os.Getenv(m1VectorsEnv)
+	if path == "" {
+		path = "../../pkg/materialization/testdata/acceptance_vectors.json"
+	}
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var v struct {
+		Cases map[string]json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	_, ok := v.Cases[name]
+	return ok
+}
+
 // loadAcceptance reads the case of the vectors that were written without Forms and without this repository's Go code.
 func loadAcceptance(t *testing.T, name string) acceptanceCase {
 	t.Helper()

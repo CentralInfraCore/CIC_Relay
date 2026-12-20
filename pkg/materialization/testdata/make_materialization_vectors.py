@@ -223,7 +223,7 @@ def workflow_input(schema, products, correspondence):
         "map",
         "request",
         "observation",
-    )
+    ) + (("references",) if TARGET.get("references") else ())
     members = {
         "schema_b64": schema,
         **{f"{name}_b64": value for name, value in products.items()},
@@ -234,7 +234,7 @@ def workflow_input(schema, products, correspondence):
         **{name: base64.b64encode(value).decode() for name, value in members.items()},
         "binding": binding,
         "scope_id": TARGET["scope_id"],
-        "observed_kind": "cic:network:vcn",
+        "observed_kind": TARGET.get("observed_kind", "cic:network:vcn"),
         "requested_resource_id": resource,
         "registry_commit": "6db77d4",
         "verifiers": {

@@ -320,3 +320,34 @@ func TestTheLatestReadIsTheOneTheObservationIsBoundTo(t *testing.T) {
 		assert.Equal(t, ReasonEvidenceAltered, bindObservations(steps, opt, []int{1}, []observed{one}).reason)
 	})
 }
+
+// A read the module makes under one operation name for several kinds of object has one template for each kind: the observation of an object
+// of the second kind is bound by the template of its own kind, and the first kind's template is no path of it.
+func TestAnObservationUnderAnOperationOfSeveralKindsIsBoundByTheTemplateOfItsKind(t *testing.T) {
+	const subnet = "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaaexample"
+	multi := func(c *originCase) {
+		c.policy.Bindings[subnet] = originBind
+		c.policy.Operations["observe"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", IDPrefix: "ocid1.vcn.", RetainResponse: true,
+			AlsoPaths: []hostsign.AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}}}
+	}
+	c := goodOrigin()
+	multi(c)
+	ofSubnet := func(c *originCase, path string) {
+		c.resource = subnet
+		c.body = `{"id":"` + subnet + `","compartmentId":"` + originScope + `","displayName":"prod"}`
+		c.result = `{"state":` + c.body + `,"effective_config":{"anything":1},"provider_metadata":{"resource_id":"x"}}`
+		c.record["intent"] = map[string]any{"operation": "observe", "resource_id": subnet, "binding_digest": originBind}
+		c.record["path_sha256"] = sha([]byte(path))
+	}
+	ofSubnet(c, "/20160918/subnets/"+subnet)
+	assert.Empty(t, c.run().reason, "the subnet's own template binds")
+
+	other := goodOrigin()
+	multi(other)
+	ofSubnet(other, "/20160918/vcns/"+subnet)
+	assert.Equal(t, ReasonTargetMismatch, other.run().reason, "a subnet read on the VCN's path is not a read of this object")
+
+	vcn := goodOrigin()
+	multi(vcn)
+	assert.Empty(t, vcn.run().reason, "the first kind keeps its template")
+}

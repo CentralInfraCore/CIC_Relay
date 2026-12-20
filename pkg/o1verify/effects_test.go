@@ -3,6 +3,7 @@ package o1verify
 import (
 	"bytes"
 	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/ledgerpos"
 	"encoding/json"
 	"os"
 	"strings"
@@ -70,6 +71,15 @@ func TestCheckEffects(t *testing.T) {
 	checkEffects([]any{map[string]any{"references": map[string]any{"host_interactions": map[string]any{"digest": "L"}}}},
 		Options{HostInteractions: map[string][]map[string]any{"L": {get}}}, func(f string, a ...any) { none = append(none, f) })
 	assert.Contains(t, strings.Join(none, "\n"), "HOST_INTERACTION_UNAUTHORIZED", "a send of a step without any decision")
+}
+
+// The host's record of the ledger position before a read is not a request: a list that holds it next to the allowed read has no problem, and
+// the read after it is still judged (a delete there is still a mismatch).
+func TestAPositionRecordBeforeAReadIsNoSentRequest(t *testing.T) {
+	marker := map[string]any{ledgerpos.Header: "CICLEDGERPOS\nseq=0\n"}
+	assert.Empty(t, effectProblems(t, nil, marker, sentRec("allowed", "GET", "observe")), "the marker is no sent request")
+	assert.Contains(t, effectProblems(t, nil, marker, sentRec("allowed", "DELETE", "observe")), "HOST_INTERACTION_EFFECT_MISMATCH", "the read after it is judged as before")
+	assert.Contains(t, effectProblems(t, nil, marker, sentRec("allowed", "GET", "destroy")), "HOST_INTERACTION_OPERATION_MISMATCH")
 }
 
 // The artifact the relay produced before the host was bound to the step: an observe step of an authenticated caller whose

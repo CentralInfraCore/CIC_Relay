@@ -102,6 +102,13 @@ def pins(package):
             "--materialization-trust-digest",
             given["materialization_trust"],
         ]
+    if "reference_policy" in given:
+        flags += [
+            "--reference-policy",
+            "/p/reference-policy.json",
+            "--reference-policy-digest",
+            given["reference_policy"],
+        ]
     if "primitive_release_policy" in given:
         flags += [
             "--primitive-release",

@@ -180,6 +180,12 @@ func (op OperationPolicy) templateFor(resourceID string) (string, bool) {
 	return "", false
 }
 
+// TemplateFor is templateFor for a reader outside the host (the independent verifier): the one path template the operation admits for the
+// resource id, by the kind the id is of.
+func (op OperationPolicy) TemplateFor(resourceID string) (string, bool) {
+	return op.templateFor(resourceID)
+}
+
 // resourcePlaceholder is a named constant of the cic-flow.send host capability.
 const resourcePlaceholder = "{resource_id}"
 

@@ -307,3 +307,45 @@ func TestARelationIsReadFromTheEffectiveConfigurationOnlyWhereTheMappingSaysSo(t
 		}
 	}
 }
+
+// A list is mapped under a correspondence of version 3 (and 4) as under version 2: the derived request has the list on the observed side,
+// each element covered by itself, and the observed tags the intent does not name are an element of the request, too. Before this, a plan
+// with a list had a request under version 2 only, so a subnet with its tags was refused with "a list has no coverage".
+func TestAListIsMappedUnderVersionThreeAsUnderVersionTwo(t *testing.T) {
+	schema := subnetSch + "      - name: tags\n        shape_type: collection\n        collection_variant: list\n        item_fields:\n" +
+		"          - {name: key, shape_type: scalar, scalar_type: string, role: key}\n          - {name: value, shape_type: scalar, scalar_type: string}\n"
+	corr := subnetCorr + "    - {source: tags, target: freeformTags, operation: map-records, require_empty: [definedTags]}\n"
+	proj := strings.Replace(subnetProj, `]}`, `,{"key":"tags","provenance":"authored","value":[{"key":"env","value":"prod"}]}]}`, 1)
+	c, err := objreqmap.ParseCorrespondence([]byte(corr))
+	require.NoError(t, err)
+	mapped, err := objreqmap.Map3([]byte(schema), []byte(proj), c)
+	require.NoError(t, err)
+	refs, perr := parseReferences(resolution(vcnScope, held(parentVCN, "prod-vcn", refresolve.StateHeld)))
+	require.Nil(t, perr)
+	derive := func(tags, defined string) ([]byte, []objreqmap.Coverage, *Error) {
+		state := `{"id":"` + subnetID + `","compartmentId":"` + vcnScope + `","vcnId":"` + parentVCN + `","cidrBlock":"10.0.1.0/24","prohibitPublicIpOnVnic":true,"freeformTags":` + tags + `,"definedTags":` + defined + `}`
+		acc, aerr := observation.Accept(subnetRulesFn(t), subnetKind, subnetID, realization.Context{ScopeID: vcnScope},
+			observation.Outcome{Result: []byte(`{"state":` + state + `,"effective_config":{},"provider_metadata":{"resource_id":"` + subnetID + `"}}`)})
+		require.NoError(t, aerr)
+		observed, request, derr := derivedRequest(mapped, c, acc, refs, vcnScope)
+		if derr != nil {
+			return nil, nil, derr
+		}
+		var req struct {
+			Observation []objreqmap.Coverage `json:"observation"`
+		}
+		require.NoError(t, json.Unmarshal(request, &req))
+		return observed, req.Observation, nil
+	}
+	observed, cov, derr := derive(`{"env":"prod"}`, `{}`)
+	require.Nil(t, derr)
+	assert.Contains(t, string(observed), `"tags":[{"key":"env","value":"prod"}]`)
+	assert.Equal(t, "observed", coverageOf(cov, `$.tags[{key="env"}].value`))
+	assert.Equal(t, "observed", coverageOf(cov, "$.public_access"))
+	observed, cov, derr = derive(`{"env":"prod","team":"x"}`, `{}`)
+	require.Nil(t, derr)
+	assert.Contains(t, string(observed), `"team"`, "a tag the intent does not name is on the observed side")
+	assert.Equal(t, "observed", coverageOf(cov, `$.tags[{key="team"}].value`))
+	_, _, derr = derive(`{"env":"prod"}`, `{"ns":{"k":"v"}}`)
+	require.NotNil(t, derr, "defined tags that are not empty are not silently dropped")
+}
