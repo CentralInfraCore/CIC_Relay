@@ -81,14 +81,6 @@ func newEngineDeleteFlow(t *testing.T) *engineFlow {
 		"update":       map[string]any{"accepted_statuses": []int{200}, "refused_statuses": []int{412}},
 		"update_state": map[string]any{"id_field": "id", "projection": map[string]any{"name": "displayName"}}}))
 	t.Setenv(controlledWriteRequestPinsEnv, filepath.Join(f.dir, "request-pins.json"))
-	prev := controlledWriteAuthorizer
-	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
-		if operation == "list_vcns" {
-			return &cabinet.OperationGrant{ModuleID: moduleID, EnvelopeDigest: "sha256:" + strings.Repeat("e", 64), ProfileID: "cic:provider@0.1.0",
-				ProfileDigest: "sha256:" + strings.Repeat("f", 64), Operation: operation, HostBoundary: "sign+send", Effect: effect}, nil
-		}
-		return prev(moduleID, operation, effect)
-	}
 	e := &engineFlow{vcnFlow: f, d: &cwDoer{writeStatus: 0}, sg: &cwSigner{}}
 	require.NoError(t, f.useTheEnginePolicy(e.d, e.sg, "oci/controlled-write", true, vcnDeletePolicy(), "/20160918", vcnCompartment))
 	return e

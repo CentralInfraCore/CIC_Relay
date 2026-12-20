@@ -133,18 +133,6 @@ func newBeside(t *testing.T) *beside {
 	t.Setenv(controlledWriteKindNameEnv, "vcn")
 	e.write("hostsign.json", synthetic.Bytes(t, subnetSigningOperations(vcnDeletePolicy())))
 
-	prev := controlledWriteAuthorizer
-	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
-		if operation == "list_subnets" { // the module declares no list operation: the host's read is granted like the VCN's, under its own name
-			g, err := prev(moduleID, "list_vcns", effect)
-			if g != nil {
-				g.Operation = operation
-			}
-			return g, err
-		}
-		return prev(moduleID, operation, effect)
-	}
-	t.Cleanup(func() { controlledWriteAuthorizer = prev })
 	e.restart(t)
 	return &beside{engineFlow: e, subnetContractDigest: digest}
 }
@@ -648,4 +636,18 @@ func TestTheVCNAndTheSubnetRunTogetherAndAreNotMixedUp(t *testing.T) {
 	dres, _ := m5evidence.VerifyFacts(m5evidence.KindDelete, os.DirFS(pk["path"].(string)), *subPol)
 	assert.True(t, dres.Accepted, "%s: %s", dres.Code, dres.Detail)
 	assert.False(t, m5evidence.VerifyDelete(os.DirFS(pk["path"].(string)), *vcnPol).Accepted, "the subnet's delete is not the VCN's")
+}
+
+// The host's own list reads (the observation, the absence, the adoption read) are authorised by the same gate as every operation: the real
+// module's profile must declare them as reads, or the production relay refuses them. This asks the real gate, not the harness's grant.
+func TestTheHostsListReadsAreAuthorisedByTheRealModulesProfile(t *testing.T) {
+	o := newOracleProposer(t, cabinet.EffectLocal, cabinet.EffectExternalRead, cabinet.EffectExternalWrite)
+	for _, op := range []string{"list_vcns", "list_subnets"} {
+		g, err := cabinet.AuthorizeOperation(o.svc, o.mod.ID(), op, cabinet.EffectExternalRead)
+		require.NoError(t, err, "%s", op)
+		assert.Equal(t, op, g.Operation)
+		assert.Equal(t, cabinet.EffectExternalRead, g.Effect)
+		_, err = cabinet.AuthorizeOperation(o.svc, o.mod.ID(), op, cabinet.EffectExternalWrite)
+		assert.Error(t, err, "%s is a read, not a write", op)
+	}
 }

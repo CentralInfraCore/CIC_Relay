@@ -106,6 +106,10 @@ func newOracleProposerWithPolicy(t *testing.T, extraOps map[string]hostsign.Oper
 			ops = append(ops, map[string]any{"name": w + "_subnet", "host_boundary": "sign+send", "effect": "external-write",
 				"request_schema": ref("cic:provider:"+w+"-subnet-request", digests[w+"-subnet-request"]), "response_schema": ref("cic:provider:proposal", digests["proposal"])})
 		}
+		for _, r := range []string{"list_vcns", "list_subnets"} { // the host's own reads: declared so the gate grants them; no payload is admitted
+			na := ref("cic:provider:not-admitted", "sha256:86c84cf5f310f42d1d02625f91cacbaedd4f430ef8d7052f87690c82ce4a50cf")
+			ops = append(ops, map[string]any{"name": r, "host_boundary": "sign+send", "effect": "external-read", "request_schema": na, "response_schema": na})
+		}
 		p["operations"] = append(ops, map[string]any{"name": "create_vcn", "host_boundary": "sign+send", "effect": "external-write",
 			"request_schema": ref("cic:provider:create-vcn-request", digests["create-vcn-request"]), "response_schema": ref("cic:provider:proposal", digests["proposal"])})
 	})
@@ -116,7 +120,7 @@ func newOracleProposerWithPolicy(t *testing.T, extraOps map[string]hostsign.Oper
 	envDigest := d64("12")
 	require.NoError(t, reg.stageVerified(mod.ID(), manifest, mod.Checksum(), envDigest))
 	reg.commitGrant(mod.ID(), mod.Checksum())
-	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(profileDoc), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(profileDoc)}, []string{"observe", "plan", "create_vcn", "update_vcn", "delete_vcn", "create_subnet", "update_subnet", "delete_subnet"})
+	binding, err := cabinet.NewModuleProfileBinding(mod, envDigest, profile, cabinet.ProfileDigest(profileDoc), cabinet.PinnedProfile{ID: profile.ProfileID, Digest: cabinet.ProfileDigest(profileDoc)}, []string{"observe", "plan", "create_vcn", "update_vcn", "delete_vcn", "create_subnet", "update_subnet", "delete_subnet", "list_vcns", "list_subnets"})
 	require.NoError(t, err)
 	mods := cabinet.NewMemModuleStore()
 	mods.Put(mod)
