@@ -117,6 +117,7 @@ func (r *cicFlowRegistry) bindSend(m capabilityManifest, projectYAML []byte) (*h
 	}
 	sum := sha256.Sum256(projectYAML)
 	return hostsign.NewEngine(hostsign.Config{
+		Marker:   referenceMarker(),
 		Policy:   cfg.policy,
 		Profiles: cfg.profiles,
 		Keys:     keys,

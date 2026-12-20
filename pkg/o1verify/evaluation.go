@@ -73,6 +73,8 @@ type evalStep struct {
 	workflowID string
 	opt        Options
 	fail       func(string, ...any)
+	// steps are the steps of the artifact: the observation's read is one of the earlier ones.
+	steps []any
 	// observed is the observation of the step's bound record once the record verified
 	observed *observed
 	// schema is the schema the bound record was recomputed from, once the record verified
@@ -143,7 +145,7 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 		if !ok {
 			continue
 		}
-		e := &evalStep{pos: pos, step: st, workflowID: workflowID, opt: opt, fail: fail}
+		e := &evalStep{steps: steps, pos: pos, step: st, workflowID: workflowID, opt: opt, fail: fail}
 		records := e.records()
 		decision := opt.AuthorizationDecisions[str(st, "references.authorization_decision.digest")]
 		boundary, _ := decision["host_boundary"].(string)
@@ -287,7 +289,7 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 		e.refuse(codeBinding, "the contract %q and the input binding's reference resolution (present: %v) do not belong together", r.ContractID, rec.Input.References != nil)
 		return
 	}
-	if rec.Input.References != nil && !e.resolutionHolds(material, rec.Input.Observation.RequestedScope) {
+	if rec.Input.References != nil && !e.resolutionHolds(material, rec.Input.Observation.RequestedScope, rec.Input.Observation.RequestedResourceID) {
 		return
 	}
 	e.schema = material.SchemaYAML

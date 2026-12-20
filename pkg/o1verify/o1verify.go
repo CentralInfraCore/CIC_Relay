@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"centralrelay/pkg/evalrecord"
+	"centralrelay/pkg/ledgerpos"
 )
 
 // Dimension values of a VerificationResult.
@@ -382,6 +383,23 @@ func evaluationDigest(want int, raw any, members int) (string, error) {
 	return sha([]byte(text)), nil
 }
 
+// positionDigest reads one archived ledger position record, {"CICLEDGERPOSv1": "<exact bytes>"}, at position want and returns the digest
+// of its bytes.
+func positionDigest(want int, raw any, members int) (string, error) {
+	text, ok := raw.(string)
+	if !ok || members != 1 {
+		return "", fmt.Errorf("record %d: an archived %s record is that one member holding its bytes", want, ledgerpos.Header)
+	}
+	rec, err := ledgerpos.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("record %d: %w", want, err)
+	}
+	if rec.Seq != want {
+		return "", fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
+	}
+	return sha([]byte(text)), nil
+}
+
 // InteractionsDigest recomputes the CICHOSTINTv1 list digest from the records (sequence contiguous from 0).
 func InteractionsDigest(records []map[string]any) (string, error) {
 	d, _, err := interactionDigests(records)
@@ -394,6 +412,14 @@ func interactionDigests(records []map[string]any) (string, []string, error) {
 	per := make([]string, len(records))
 	lines := []string{"CICHOSTINTv1", "count=" + strconv.Itoa(len(records))}
 	for want, r := range records {
+		if raw, sealed := r[ledgerpos.Header]; sealed {
+			d, err := positionDigest(want, raw, len(r))
+			if err != nil {
+				return "", nil, err
+			}
+			lines = append(lines, fmt.Sprintf("%d:%s", want, d))
+			continue
+		}
 		if raw, sealed := r[evalrecord.Header]; sealed {
 			d, err := evaluationDigest(want, raw, len(r))
 			if err != nil {

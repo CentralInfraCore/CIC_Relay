@@ -16,7 +16,9 @@ import (
 	"centralrelay/pkg/approvalid"
 	"centralrelay/pkg/approvalledger"
 	"centralrelay/pkg/boundrecord"
+	"centralrelay/pkg/ledgerpos"
 	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/refresolve"
 	"centralrelay/pkg/refresolve/fromledger"
 )
 
@@ -108,7 +110,7 @@ func TestAClosedResolutionIsDerivedAgainFromTheVerifiedLedger(t *testing.T) {
 		"no write evidence":                               {held, rrPin(real), nil, false},
 	} {
 		e, problems := rrStep(t, c.ledger, c.pin)
-		assert.Equal(t, c.holds, e.resolutionHolds(mat(c.doc), rrScope), name)
+		assert.Equal(t, c.holds, e.derivedFromLedgerOK(mat(c.doc), rrScope), name)
 		if !c.holds {
 			require.NotEmpty(t, *problems, name)
 			assert.Contains(t, (*problems)[0], codeResolution, name)
@@ -133,7 +135,102 @@ func TestAResolutionIsOfTheScopeOfTheObservation(t *testing.T) {
 	doc, err := fromledger.Make(fromledger.Source{Ledger: ledger, Through: 3, Realization: real, ScopeID: rrScope, ParentSchemas: map[string]string{"create_vcn": "cic:network:NetworkSpace"}})
 	require.NoError(t, err)
 	e, problems := rrStep(t, ledger, rrPin(real))
-	assert.False(t, e.resolutionHolds(boundrecord.InputMaterial{References: doc}, "ocid1.compartment.oc1..other"))
+	assert.False(t, e.derivedFromLedgerOK(boundrecord.InputMaterial{References: doc}, "ocid1.compartment.oc1..other"))
 	require.NotEmpty(t, *problems)
 	assert.Contains(t, (*problems)[0], "the observation's is ocid1.compartment.oc1..other")
+}
+
+// derivedFromLedgerOK is derivedFromLedger as the table asks it.
+func (e *evalStep) derivedFromLedgerOK(m boundrecord.InputMaterial, scope string) bool {
+	_, ok := e.derivedFromLedger(m, scope)
+	return ok
+}
+
+// rrObserved is two steps: one whose list records the host's ledger position and then its read of the object, and the evaluation that
+// follows. moved is true when the position is not directly before the read.
+func rrObserved(t *testing.T, pos ledgerpos.Record, seqOfRecord int, extra bool) (*evalStep, *[]string) {
+	t.Helper()
+	b, err := ledgerpos.Bytes(ledgerpos.Record{Seq: seqOfRecord, LedgerSeq: pos.LedgerSeq, LedgerHead: pos.LedgerHead})
+	require.NoError(t, err)
+	read := map[string]any{"decision": "allowed", "method": "GET", "intent": map[string]any{"resource_id": rrVCN}}
+	list := []map[string]any{{ledgerpos.Header: string(b)}, read}
+	if extra {
+		list = []map[string]any{list[0], {"decision": "allowed", "method": "GET", "intent": map[string]any{"resource_id": "other"}}, read}
+	}
+	st := map[string]any{"outcome": map[string]any{"execution": "SUCCEEDED", "authorization": "ALLOWED"},
+		"references": map[string]any{"host_interactions": map[string]any{"digest": "L"}}}
+	var problems []string
+	return &evalStep{pos: 1, steps: []any{st, map[string]any{}}, opt: Options{HostInteractions: map[string][]map[string]any{"L": list}},
+		fail: func(f string, a ...any) { problems = append(problems, fmt.Sprintf(f, a...)) }}, &problems
+}
+
+// The position a document names is the one the host recorded in the list of the step that read the object, immediately before the read:
+// the order is the list's. A document at another position, a position that is not before the read, a record of another place and a run
+// with no read of the object are refused.
+func TestTheLedgerPositionIsTheOneRecordedBeforeTheObservedRead(t *testing.T) {
+	pos := ledgerpos.Record{LedgerSeq: 3, LedgerHead: rrDigest("a")}
+	doc := &refresolve.Doc{LedgerSeq: 3, LedgerHead: rrDigest("a")}
+	e, problems := rrObserved(t, pos, 0, false)
+	assert.True(t, e.atTheObservedRead(doc, rrVCN))
+	assert.Empty(t, *problems)
+	for name, c := range map[string]struct {
+		doc   *refresolve.Doc
+		seq   int
+		extra bool
+		id    string
+	}{
+		"another position":             {&refresolve.Doc{LedgerSeq: 4, LedgerHead: rrDigest("a")}, 0, false, rrVCN},
+		"another chain digest":         {&refresolve.Doc{LedgerSeq: 3, LedgerHead: rrDigest("b")}, 0, false, rrVCN},
+		"a record of another place":    {doc, 5, false, rrVCN},
+		"not directly before the read": {doc, 0, true, rrVCN},
+		"no read of the object":        {doc, 0, false, "ocid1.vcn.oc1.eu-frankfurt-1.zzzz"},
+	} {
+		e, problems := rrObserved(t, pos, c.seq, c.extra)
+		assert.False(t, e.atTheObservedRead(c.doc, c.id), name)
+		require.NotEmpty(t, *problems, name)
+		assert.Contains(t, (*problems)[0], codeResolution, name)
+	}
+}
+
+// Every entry of a document is the binding a verified adoption or binding package proves, under the entry's approval and evidence digest.
+func TestEveryEntryIsProvenByAVerifiedBindingPackage(t *testing.T) {
+	dir := filepath.Join("testdata", "e3-bind")
+	polRaw, err := os.ReadFile(filepath.Join(dir, "policy.json"))
+	require.NoError(t, err)
+	pol, err := m5evidence.ParsePolicy(polRaw)
+	require.NoError(t, err)
+	pkg := WritePackage{Kind: WriteBinding, FS: os.DirFS(filepath.Join(dir, "binding")), Policy: pol}
+	raw, err := os.ReadFile(filepath.Join(dir, "binding", "ledger.log"))
+	require.NoError(t, err)
+	bs, _, err := m5evidence.LedgerBindings(raw, 0)
+	require.NoError(t, err)
+	require.Len(t, bs, 1)
+	good := refresolve.Entry{ProviderID: strings.TrimPrefix(bs[0].Object, "obj|"), ParentSchema: "cic:network:NetworkSpace", SemanticRef: "x", BindingDigest: bs[0].Approval,
+		BindingOrigin: refresolve.OriginCreated, BindingState: refresolve.StateHeld, EvidenceDigest: bs[0].Evidence}
+	step := func(pkgs ...WritePackage) (*evalStep, *[]string) {
+		var problems []string
+		return &evalStep{opt: Options{WriteEvidence: pkgs}, fail: func(f string, a ...any) { problems = append(problems, fmt.Sprintf(f, a...)) }}, &problems
+	}
+	e, problems := step(pkg)
+	assert.True(t, e.entriesAreEvidenced(&refresolve.Doc{Entries: []refresolve.Entry{good}}), fmt.Sprint(*problems))
+	ended := good
+	ended.BindingState = refresolve.StateEnded
+	assert.True(t, func() bool {
+		e, _ := step(pkg)
+		return e.entriesAreEvidenced(&refresolve.Doc{Entries: []refresolve.Entry{ended}})
+	}(), "a binding that ended later is still the one the package proves")
+	for name, en := range map[string]refresolve.Entry{
+		"another evidence digest": {ProviderID: good.ProviderID, BindingDigest: good.BindingDigest, EvidenceDigest: rrDigest("7")},
+		"another approval":        {ProviderID: good.ProviderID, BindingDigest: rrDigest("7"), EvidenceDigest: good.EvidenceDigest},
+		"another object":          {ProviderID: "ocid1.vcn.oc1.eu-frankfurt-1.zzzz", BindingDigest: good.BindingDigest, EvidenceDigest: good.EvidenceDigest},
+	} {
+		e, problems := step(pkg)
+		assert.False(t, e.entriesAreEvidenced(&refresolve.Doc{Entries: []refresolve.Entry{en}}), name)
+		require.NotEmpty(t, *problems, name)
+	}
+	e, problems = step()
+	assert.False(t, e.entriesAreEvidenced(&refresolve.Doc{Entries: []refresolve.Entry{good}}), "no package at all")
+	assert.NotEmpty(t, *problems)
+	e, _ = step()
+	assert.True(t, e.entriesAreEvidenced(&refresolve.Doc{}), "a document with no entry claims nothing")
 }

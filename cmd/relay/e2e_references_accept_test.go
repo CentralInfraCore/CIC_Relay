@@ -18,6 +18,7 @@ import (
 	"centralrelay/pkg/boundrecord"
 	"centralrelay/pkg/evalhost"
 	"centralrelay/pkg/evalrecord"
+	"centralrelay/pkg/ledgerpos"
 	"centralrelay/pkg/realization"
 	"centralrelay/pkg/refresolve"
 )
@@ -98,6 +99,12 @@ func accRun(t *testing.T, ledger, vcn string) (*e2eRun, error) {
 	referenceSource.Store(&ledgerReferences{path: ledger, realization: accRealization(), cfg: referenceResolutionConfig{ScopeID: accScope,
 		ParentSchemas: map[string]string{"create_vcn": "cic:network:NetworkSpace"}}})
 	t.Cleanup(func() { referenceSource.Store(nil) })
+	// this harness runs the binding step alone: the position the read of an execution records is the ledger's own, as it stands
+	positionOf = func(context.Context) (ledgerpos.Record, bool) {
+		n, head, err := referenceSource.Load().position()
+		return ledgerpos.Record{LedgerSeq: n, LedgerHead: head}, err == nil
+	}
+	t.Cleanup(func() { positionOf = defaultPositionOf })
 	return runBinding(t, bindingRun{host: host, pin: pin, granted: true, guest: buildBindModule(t), operation: "bind", payload: accInput(vcn), mutate: reactorProfile, refs: true})
 }
 
@@ -243,6 +250,11 @@ func TestTheRelationOfAnInstanceToItsSubnetIsJudgedThroughTheHostsLedger(t *test
 			referenceSource.Store(&ledgerReferences{path: accSubnetLedger(t, c.ended), realization: accRealization(), cfg: referenceResolutionConfig{ScopeID: accScope,
 				ParentSchemas: map[string]string{"create_vcn": "cic:network:NetworkSpace", "create_subnet": "cic:network:Subnet"}}})
 			t.Cleanup(func() { referenceSource.Store(nil) })
+			positionOf = func(context.Context) (ledgerpos.Record, bool) {
+				n, head, err := referenceSource.Load().position()
+				return ledgerpos.Record{LedgerSeq: n, LedgerHead: head}, err == nil
+			}
+			t.Cleanup(func() { positionOf = defaultPositionOf })
 			run, err := runBinding(t, bindingRun{host: host, pin: pin, granted: true, guest: buildBindModule(t), operation: "bind", payload: accInstanceInput(c.subnet), mutate: reactorProfile, refs: true})
 			require.NoError(t, err)
 			out, gerr := storeOf(t, run).Get(*run.art.Steps[0].OutputDigest)

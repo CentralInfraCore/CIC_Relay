@@ -11,12 +11,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	"github.com/tetratelabs/wazero/api"
 
 	"centralrelay/core/cabinet"
 	"centralrelay/pkg/evalhost"
+	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/ledgerpos"
+	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/refresolve"
 	"centralrelay/pkg/refresolve/fromledger"
 	"centralrelay/pkg/strictjson"
 )
@@ -48,8 +53,8 @@ type ledgerReferences struct {
 	cfg         referenceResolutionConfig
 }
 
-// Resolution reads the ledger as far as its last whole line and makes the document of it.
-func (l ledgerReferences) Resolution(context.Context) ([]byte, error) {
+// whole is the ledger as far as its last whole line.
+func (l ledgerReferences) whole() ([]byte, error) {
 	raw, err := os.ReadFile(l.path) // #nosec G304 -- the operator's ledger
 	if err != nil {
 		return nil, err
@@ -58,7 +63,85 @@ func (l ledgerReferences) Resolution(context.Context) ([]byte, error) {
 	if end < 0 {
 		return nil, errors.New("the ledger has no entry")
 	}
-	return fromledger.Make(fromledger.Source{Ledger: raw[:end+1], Realization: l.realization, ScopeID: l.cfg.ScopeID, ParentSchemas: l.cfg.ParentSchemas})
+	return raw[:end+1], nil
+}
+
+// position is the entry count of the ledger and the chain digest of its last entry; a ledger that is not intact has none.
+func (l ledgerReferences) position() (uint64, string, error) {
+	raw, err := l.whole()
+	if err != nil {
+		return 0, "", err
+	}
+	_, head, err := m5evidence.LedgerBindings(raw, 0)
+	if err != nil {
+		return 0, "", err
+	}
+	return uint64(bytes.Count(raw, []byte{'\n'})), head, nil
+}
+
+// observedAt is the position of the ledger recorded at the last read of each execution, by execution identity.
+var observedAt sync.Map
+
+// positionOf is the position the execution of ctx recorded at its read. A test of the document alone replaces it.
+var positionOf = defaultPositionOf
+
+// defaultPositionOf looks the position up by the execution identity.
+func defaultPositionOf(ctx context.Context) (ledgerpos.Record, bool) {
+	id, ok := cabinet.ExecutionIDFrom(ctx)
+	if !ok {
+		return ledgerpos.Record{}, false
+	}
+	at, ok := observedAt.Load(id)
+	if !ok {
+		return ledgerpos.Record{}, false
+	}
+	return at.(ledgerpos.Record), true
+}
+
+// Resolution makes the document of the ledger at the position recorded at the execution's own read: the binding state of the
+// observation, not the state of the ledger now. An execution that recorded no position, or whose ledger no longer holds it, gets none.
+func (l ledgerReferences) Resolution(ctx context.Context) ([]byte, error) {
+	pos, ok := positionOf(ctx)
+	if !ok {
+		return nil, errors.New("the execution recorded no ledger position at a read")
+	}
+	raw, err := l.whole()
+	if err != nil {
+		return nil, err
+	}
+	doc, err := fromledger.Make(fromledger.Source{Ledger: raw, Through: pos.LedgerSeq, Realization: l.realization, ScopeID: l.cfg.ScopeID, ParentSchemas: l.cfg.ParentSchemas})
+	if err != nil {
+		return nil, err
+	}
+	d, err := refresolve.Parse(doc)
+	if err != nil || d.LedgerHead != pos.LedgerHead {
+		return nil, errors.New("the ledger no longer holds the position the read recorded")
+	}
+	return doc, nil
+}
+
+// referenceMarker is the record the host's reads leave of the ledger position, when the operator configured reference resolutions.
+func referenceMarker() *hostsign.Marker {
+	if strings.TrimSpace(os.Getenv(referenceResolutionEnv)) == "" {
+		return nil
+	}
+	return &hostsign.Marker{Header: ledgerpos.Header, Seal: func(ctx context.Context, seq int) ([]byte, error) {
+		src := referenceSource.Load()
+		id, recorded := cabinet.ExecutionIDFrom(ctx)
+		if src == nil || !recorded {
+			return nil, errors.New("no reference source or no recorded execution")
+		}
+		n, head, err := src.position()
+		if err != nil {
+			return nil, err
+		}
+		rec := ledgerpos.Record{Seq: seq, LedgerSeq: n, LedgerHead: head}
+		b, err := ledgerpos.Bytes(rec)
+		if err == nil {
+			observedAt.Store(id, rec)
+		}
+		return b, err
+	}}
 }
 
 // referenceSource is the source the host function reads; it is set once the controlled write is loaded.

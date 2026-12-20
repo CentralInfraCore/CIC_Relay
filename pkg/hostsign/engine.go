@@ -20,8 +20,18 @@ import (
 // (there is no profile to take a digest from; the record schema requires one).
 const zeroDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
+// Marker is a record the host writes before each of its reads: the record's form and its bytes at a position of the list.
+type Marker struct {
+	// Header is the form of the record.
+	Header string
+	// Seal writes the record for the position seq it is given.
+	Seal func(ctx context.Context, seq int) ([]byte, error)
+}
+
 // Config is everything one Engine needs. The guest supplies none of it.
 type Config struct {
+	// Marker, when set, writes a sealed record of the host's own into the list immediately before the record of every allowed GET.
+	Marker   *Marker
 	Policy   Policy
 	Profiles []Profile
 	// Keys resolves a guest-named key_ref to an authorised key of THIS module; false means
@@ -559,6 +569,12 @@ func (e *Engine) retention(ctx context.Context) (Collector, error) {
 
 // finish appends the record and marshals the response that references it.
 func (e *Engine) finish(ctx context.Context, rec Record, fill func(Response) Response) []byte {
+	if m := e.cfg.Marker; m != nil && rec.Decision == "allowed" && rec.Method == "GET" {
+		// the host's own position at this read, in the list immediately before the record of the read: the order is the list's
+		if err := e.logFor(ctx).AppendSealed(m.Header, func(seq int) ([]byte, error) { return m.Seal(ctx, seq) }); err != nil {
+			return invalid("the position of the host's ledger could not be recorded")
+		}
+	}
 	r, digest, err := e.logFor(ctx).Append(rec)
 	if err != nil {
 		return invalid("interaction could not be recorded")
