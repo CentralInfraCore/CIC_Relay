@@ -11,6 +11,7 @@ import (
 
 	"centralrelay/pkg/objreqmap"
 	"centralrelay/pkg/observation"
+	"centralrelay/pkg/refresolve"
 )
 
 // mapObject maps the material's object: under its correspondence when it carries one (objreqmap.MapID2), by the schema's
@@ -27,6 +28,10 @@ func mapObject(m InputMaterial, observedKind string) (*objreqmap.Mapped, *objreq
 	if c.ObservedKind != observedKind {
 		return nil, nil, objreqmap.MapID2, fmt.Errorf("the correspondence is of the kind %q, the observation of %q", c.ObservedKind, observedKind)
 	}
+	if c.Contract == objreqmap.CorrespondenceContract3 {
+		mapped, err := objreqmap.Map3(m.SchemaYAML, m.ObjectProjection, c)
+		return mapped, c, objreqmap.MapID5, err
+	}
 	if c.Contract == objreqmap.CorrespondenceContract2 {
 		mapped, err := objreqmap.Map3(m.SchemaYAML, m.ObjectProjection, c)
 		return mapped, c, objreqmap.MapID4, err
@@ -38,19 +43,75 @@ func mapObject(m InputMaterial, observedKind string) (*objreqmap.Mapped, *objreq
 // attribute is where the answer holds the value of a plan path: the Relay coverage path of the field itself, or of the
 // provider attribute the correspondence maps it to, with the operation that reads it.
 func attribute(c *objreqmap.Correspondence, plan string) (relay, operation string, ok bool) {
+	relay, f, ok := mapping(c, plan)
+	return relay, f.Operation, ok
+}
+
+// mapping is attribute with the whole field mapping (the parent schema of a reference is in it).
+func mapping(c *objreqmap.Correspondence, plan string) (relay string, f objreqmap.FieldMapping, ok bool) {
 	relay, ok = relayPath(plan)
 	if !ok || c == nil {
-		return relay, objreqmap.OperationDirect, ok
+		return relay, objreqmap.FieldMapping{Operation: objreqmap.OperationDirect}, ok
 	}
-	f, ok := c.Field(relay[1:])
-	return "/" + f.Target, f.Operation, ok
+	f, ok = c.Field(relay[1:])
+	return "/" + f.Target, f, ok
+}
+
+// scalarSide is what the answer gives for one scalar plan path: its coverage as the request carries it, and the value on the observed side
+// when there is one. For a direct and a first-element read it is the attribute's own coverage and value. For an invert (version 3) a
+// value is given only for an attribute observed as an explicit boolean; an absent, unknown or unobserved one keeps its coverage and has
+// no value, and an observed one that is not a boolean is "unknown", never a boolean. For a reference (version 3) a value is given only
+// for an identifier the reference resolution holds a held binding of, under the parent the mapping names, in this realization; an
+// identifier it does not hold, or whose binding has ended, makes the path "unknown", so that no verdict can call it conformant; a
+// resolution of another realization is refused.
+func scalarSide(correspondence *objreqmap.Correspondence, p string, acc *observation.Accepted, refs *refresolve.Doc, scope string) (coverage string, value json.RawMessage, has bool, err *Error) {
+	relay, f, ok := mapping(correspondence, p)
+	c, found := acc.Coverage()[relay]
+	if !ok || !found {
+		return "", nil, false, fail(CodeCoverage, "the plan path %s has no coverage (relay path %q)", p, relay)
+	}
+	if c != observation.Observed {
+		return string(c), nil, false, nil
+	}
+	raw, held := acc.State[relay[1:]]
+	if !held {
+		return "", nil, false, fail(CodeObservation, "%s is covered observed and the state has no value of its own for it", p)
+	}
+	switch f.Operation {
+	case objreqmap.OperationFirstElement:
+		first, ferr := objreqmap.FirstElement(raw)
+		if ferr != nil {
+			return "", nil, false, fail(CodeObservation, "%s: %v", p, ferr)
+		}
+		return string(c), first, true, nil
+	case objreqmap.OperationInvert:
+		inverted, ierr := objreqmap.Invert(raw)
+		if ierr != nil {
+			return string(observation.Unknown), nil, false, nil
+		}
+		return string(c), inverted, true, nil
+	case objreqmap.OperationReference:
+		var id *string
+		if json.Unmarshal(raw, &id) != nil || id == nil || *id == "" || refs == nil {
+			return string(observation.Unknown), nil, false, nil
+		}
+		ref, resolved, rerr := refs.Resolve(scope, *id, f.Parent)
+		if rerr != nil {
+			return "", nil, false, fail(CodeReferences, "%v", rerr)
+		}
+		if !resolved {
+			return string(observation.Unknown), nil, false, nil
+		}
+		return string(c), canonical(ref), true, nil
+	}
+	return string(c), raw, true, nil
 }
 
 // derivedRequest is the one request an object and an admitted answer give: intent and plan from the map, the coverage of every
 // plan path from the derivation, and on the observed side exactly the answer's own values of the paths covered "observed",
 // under the schema's names. Only top-level scalars have a coverage; a plan with another path, or a path covered "observed"
 // for which the state itself has no value (a derived field), has no request in this version.
-func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspondence, acc *observation.Accepted) (observed, request []byte, err *Error) {
+func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspondence, acc *observation.Accepted, refs *refresolve.Doc, scope string) (observed, request []byte, err *Error) {
 	// a list that the plan names and the observed side does not carry would be compared nowhere, so a plan with one has
 	// a request only under MapID4, which derives it
 	withLists := correspondence != nil && correspondence.Contract == objreqmap.CorrespondenceContract2
@@ -64,27 +125,14 @@ func derivedRequest(mapped *objreqmap.Mapped, correspondence *objreqmap.Correspo
 		if strings.Contains(p, "[") && withLists {
 			continue // an element of a list: derived with its list below
 		}
-		relay, operation, ok := attribute(correspondence, p)
-		c, found := cov[relay]
-		if !ok || !found {
-			return nil, nil, fail(CodeCoverage, "the plan path %s has no coverage (relay path %q)", p, relay)
+		coverage, value, has, serr := scalarSide(correspondence, p, acc, refs, scope)
+		if serr != nil {
+			return nil, nil, serr
 		}
-		list = append(list, objreqmap.Coverage{Path: p, Coverage: string(c)})
-		if c != observation.Observed {
-			continue
+		list = append(list, objreqmap.Coverage{Path: p, Coverage: coverage})
+		if has {
+			side[p[len("$."):]] = value
 		}
-		value, has := acc.State[relay[1:]]
-		if !has {
-			return nil, nil, fail(CodeObservation, "%s is covered observed and the state has no value of its own for it", p)
-		}
-		if operation == objreqmap.OperationFirstElement {
-			first, ferr := objreqmap.FirstElement(value)
-			if ferr != nil {
-				return nil, nil, fail(CodeObservation, "%s: %v", p, ferr)
-			}
-			value = first
-		}
-		side[p[len("$."):]] = value
 	}
 	var lists []objreqmap.Coverage
 	for _, p := range mapped.Lists() {
@@ -154,7 +202,11 @@ func DeriveRequest(m InputMaterial, observedKind, requestedResourceID string) ([
 		e.Cause = causeOf(err)
 		return nil, e
 	}
-	_, request, derr := derivedRequest(mapped, correspondence, acc)
+	refs, rerr := parseReferences(m.References)
+	if rerr != nil {
+		return nil, rerr
+	}
+	_, request, derr := derivedRequest(mapped, correspondence, acc, refs, m.Scope.ScopeID)
 	if derr != nil {
 		return nil, derr
 	}
@@ -168,4 +220,16 @@ func MappedDocument(m InputMaterial, observedKind string) ([]byte, error) {
 		return nil, err
 	}
 	return mapped.Canonical(), nil
+}
+
+// parseReferences reads the input's reference resolution; none is nil.
+func parseReferences(raw []byte) (*refresolve.Doc, *Error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	d, err := refresolve.Parse(raw)
+	if err != nil {
+		return nil, fail(CodeReferences, "%v", err)
+	}
+	return d, nil
 }

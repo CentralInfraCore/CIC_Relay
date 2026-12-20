@@ -10,28 +10,41 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// One operation name can admit the read of several kinds of object: each further template is as exact as the first, the binding of the
-// resource id still decides which object it is, and nothing outside the listed templates is admitted.
-func TestAnOperationMayAdmitAFewExactTemplatesForTheSameBoundObject(t *testing.T) {
-	also := func(c *Config) {
-		op := c.Policy.Operations["observe"]
-		op.AlsoPathTemplates = []string{"/20160918/subnets/{resource_id}"}
-		c.Policy.Operations["observe"] = op
-	}
+const (
+	subA  = "ocid1.subnet.oc1.eu-frankfurt-1.aaaa"
+	instB = "ocid1.instance.oc1.eu-frankfurt-1.bbbb"
+)
+
+// multiKind is the reference policy whose observe reads a VCN or a subnet, each at its own exact path, the kind decided by the resource id.
+func multiKind(c *Config) {
+	op := c.Policy.Operations["observe"]
+	op.IDPrefix = "ocid1.vcn."
+	op.AlsoPaths = []AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}}
+	c.Policy.Operations["observe"] = op
+	c.Policy.Bindings[subA] = digD
+	c.Policy.Bindings[instB] = digD
+}
+
+// One operation name can admit the read of several kinds of object: each is as exact as a single template, the kind of the resource id
+// decides which template applies, so that the binding of one kind is never used on the path of another, and nothing else is admitted.
+func TestAnOperationAdmitsEachKindOnlyAtItsOwnExactPath(t *testing.T) {
 	for name, c := range map[string]struct {
-		path string
-		code string
+		id, path, code string
 	}{
-		"the first template":       {"/20160918/vcns/" + resA, ""},
-		"the further template":     {"/20160918/subnets/" + resA, ""},
-		"a template not listed":    {"/20160918/instances/" + resA, CodePolicyPath},
-		"a further one, traversal": {"/20160918/subnets/../vcns/" + resA, CodePolicyPath},
-		"a further one, a prefix":  {"/20160918/subnets/" + resA + "/x", CodePolicyPath},
+		"a vcn at the vcn path":               {resA, "/20160918/vcns/" + resA, ""},
+		"a subnet at the subnet path":         {subA, "/20160918/subnets/" + subA, ""},
+		"a vcn's binding at the subnet path":  {resA, "/20160918/subnets/" + resA, CodePolicyPath},
+		"a subnet's binding at the vcn path":  {subA, "/20160918/vcns/" + subA, CodePolicyPath},
+		"a kind the operation does not admit": {instB, "/20160918/instances/" + instB, CodePolicyPath},
+		"a kind not admitted at another path": {instB, "/20160918/vcns/" + instB, CodePolicyPath},
+		"traversal":                           {subA, "/20160918/subnets/../vcns/" + resA, CodePolicyPath},
+		"a suffix":                            {subA, "/20160918/subnets/" + subA + "/x", CodePolicyPath},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newRig(t, also)
+			r := newRig(t, multiKind)
 			req := baseReq()
 			sub(req, "request")["path"] = c.path
+			sub(req, "intent")["resource_id"] = c.id
 			resp, _ := r.do(t, req)
 			if c.code == "" {
 				assert.Equal(t, "completed", resp.Outcome)
@@ -43,21 +56,39 @@ func TestAnOperationMayAdmitAFewExactTemplatesForTheSameBoundObject(t *testing.T
 			r.assertNothingLeft(t)
 		})
 	}
-	t.Run("the policy refuses a template without the placeholder, one on a collection, and keeps its digest without the field", func(t *testing.T) {
-		p := refPolicy()
-		digest := p.Digest()
-		op := p.Operations["observe"]
-		op.AlsoPathTemplates = []string{"/20160918/subnets/x"}
-		p.Operations["observe"] = op
-		assert.Error(t, p.Validate())
-		op.AlsoPathTemplates = []string{"/20160918/subnets/{resource_id}"}
-		p.Operations["observe"] = op
-		require.NoError(t, p.Validate())
-		assert.NotEqual(t, digest, p.Digest(), "the templates are part of what the policy's digest pins")
-		coll := collectionPolicy()
-		c := coll.Operations["create"]
-		c.AlsoPathTemplates = []string{"/20160918/x"}
-		coll.Operations["create"] = c
-		assert.Error(t, coll.Validate())
-	})
+}
+
+// The policy that lists further paths names the kind of every one of them, none is the prefix of another, a template needs its
+// placeholder, a collection operation has none, and a policy without the members keeps its digest.
+func TestThePolicyOfSeveralKindsIsClosed(t *testing.T) {
+	p := refPolicy()
+	digest := p.Digest()
+	set := func(f func(*OperationPolicy)) Policy {
+		q := refPolicy()
+		op := q.Operations["observe"]
+		op.IDPrefix = "ocid1.vcn."
+		op.AlsoPaths = []AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}}
+		f(&op)
+		q.Operations["observe"] = op
+		return q
+	}
+	good := set(func(*OperationPolicy) {})
+	require.NoError(t, good.Validate())
+	assert.NotEqual(t, digest, good.Digest(), "the paths are part of what the policy's digest pins")
+	assert.Equal(t, digest, refPolicy().Digest(), "a policy without them is what it was")
+	for name, f := range map[string]func(*OperationPolicy){
+		"a template without the placeholder": func(o *OperationPolicy) { o.AlsoPaths[0].PathTemplate = "/20160918/subnets/x" },
+		"a template with a traversal":        func(o *OperationPolicy) { o.AlsoPaths[0].PathTemplate = "/20160918/../subnets/{resource_id}" },
+		"no prefix for the first template":   func(o *OperationPolicy) { o.IDPrefix = "" },
+		"no prefix for the further one":      func(o *OperationPolicy) { o.AlsoPaths[0].IDPrefix = "" },
+		"the same prefix twice":              func(o *OperationPolicy) { o.AlsoPaths[0].IDPrefix = "ocid1.vcn." },
+		"a prefix of the other":              func(o *OperationPolicy) { o.AlsoPaths[0].IDPrefix = "ocid1.vcn.oc1." },
+	} {
+		assert.Error(t, set(f).Validate(), name)
+	}
+	coll := collectionPolicy()
+	c := coll.Operations["create"]
+	c.AlsoPaths = []AlsoPath{{PathTemplate: "/20160918/x/{resource_id}", IDPrefix: "ocid1.x."}}
+	coll.Operations["create"] = c
+	assert.Error(t, coll.Validate(), "a collection operation has no further paths")
 }

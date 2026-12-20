@@ -48,16 +48,27 @@ func effectiveLimits(operator, profile Limits) (Limits, error) {
 	return out, nil
 }
 
+// AlsoPath is one further exact path template of an operation, for the kind of object whose resource ids start with IDPrefix.
+type AlsoPath struct {
+	// PathTemplate holds exactly one {resource_id}.
+	PathTemplate string `json:"path_template"`
+	// IDPrefix is what the resource id has to start with.
+	IDPrefix string `json:"id_prefix"`
+}
+
 // OperationPolicy is what the operator allows for one intent operation.
 type OperationPolicy struct {
 	Methods      []string `json:"methods"`
 	PathTemplate string   `json:"path_template"` // contains exactly one {resource_id}
-	// AlsoPathTemplates are further exact templates of a read the module makes under one operation name for several kinds of object
-	// (the module's observe names no kind): each holds exactly one {resource_id} like PathTemplate, the request path must equal one of
-	// them, and the binding of the resource id still decides which object it is. Not allowed on a collection operation and omitted when
-	// empty, so the digest of a policy without it is unchanged.
-	AlsoPathTemplates []string `json:"also_path_templates,omitempty"`
-	QueryKeys         []string `json:"query_keys,omitempty"`
+	// IDPrefix is what the resource id of this operation's PathTemplate has to start with (the kind of object an OCID names: ocid1.vcn.).
+	// Required when AlsoPaths is not empty, so that the binding of one kind of object cannot be used on the path of another.
+	IDPrefix string `json:"id_prefix,omitempty"`
+	// AlsoPaths are further exact templates of a read the module makes under one operation name for several kinds of object (the module's
+	// observe names no kind). Each holds exactly one {resource_id} like PathTemplate, has its own IDPrefix, and a request path has to equal
+	// the template of the kind its resource id is of. Not allowed on a collection operation and omitted when empty, so the digest of a
+	// policy without it is unchanged.
+	AlsoPaths []AlsoPath `json:"also_paths,omitempty"`
+	QueryKeys []string   `json:"query_keys,omitempty"`
 	// RetainResponse is the operator's decision to keep the raw response body of the operation as evidence. The body may
 	// hold sensitive data. Only a GET operation without query keys may be retained: the record names neither.
 	RetainResponse bool `json:"retain_response,omitempty"`
@@ -126,6 +137,32 @@ var (
 	validMethods = map[string]bool{"GET": true, "HEAD": true, "POST": true, "PUT": true, "PATCH": true, "DELETE": true}
 )
 
+// alsoTemplates are the further templates of an operation.
+func alsoTemplates(op OperationPolicy) []string {
+	out := make([]string, 0, len(op.AlsoPaths))
+	for _, a := range op.AlsoPaths {
+		out = append(out, a.PathTemplate)
+	}
+	return out
+}
+
+// templateFor is the one template the operation admits for a resource id: the id's own kind decides, so that the binding of an object of
+// one kind is never used on the path of another. Without further paths it is the PathTemplate, whatever the id (the policy's old form).
+func (op OperationPolicy) templateFor(resourceID string) (string, bool) {
+	if len(op.AlsoPaths) == 0 {
+		return op.PathTemplate, true
+	}
+	if strings.HasPrefix(resourceID, op.IDPrefix) {
+		return op.PathTemplate, true
+	}
+	for _, a := range op.AlsoPaths {
+		if strings.HasPrefix(resourceID, a.IDPrefix) {
+			return a.PathTemplate, true
+		}
+	}
+	return "", false
+}
+
 // resourcePlaceholder is a named constant of the cic-flow.send host capability.
 const resourcePlaceholder = "{resource_id}"
 
@@ -182,7 +219,7 @@ func (p Policy) Validate() error {
 		} else if op.PagingHeader != "" {
 			return fmt.Errorf("policy: operation %q: paging_header belongs to a companion read", name)
 		}
-		if op.Collection && len(op.AlsoPathTemplates) != 0 {
+		if op.Collection && (len(op.AlsoPaths) != 0 || op.IDPrefix != "") {
 			return fmt.Errorf("policy: operation %q: also_path_templates belong to an operation on one object", name)
 		}
 		if !op.Collection && (len(op.QueryBind) != 0 || len(op.QueryPin) != 0) {
@@ -215,10 +252,31 @@ func (p Policy) Validate() error {
 			}
 			continue
 		}
-		for _, tmpl := range append([]string{op.PathTemplate}, op.AlsoPathTemplates...) {
+		for _, tmpl := range append([]string{op.PathTemplate}, alsoTemplates(op)...) {
 			if strings.Count(tmpl, resourcePlaceholder) != 1 || !strings.HasPrefix(tmpl, "/") || strings.ContainsAny(tmpl, "?#") || pathTrickRe.MatchString(tmpl) {
 				return fmt.Errorf("policy: operation %q: path_template must start with / and hold exactly one %s", name, resourcePlaceholder)
 			}
+		}
+		if len(op.AlsoPaths) != 0 {
+			prefixes := map[string]bool{op.IDPrefix: true}
+			for _, a := range op.AlsoPaths {
+				if prefixes[a.IDPrefix] {
+					return fmt.Errorf("policy: operation %q: every template of an operation with also_paths has its own non-empty id_prefix", name)
+				}
+				prefixes[a.IDPrefix] = true
+			}
+			if op.IDPrefix == "" {
+				return fmt.Errorf("policy: operation %q: id_prefix is required with also_paths", name)
+			}
+			for prefix := range prefixes {
+				for other := range prefixes {
+					if prefix != other && strings.HasPrefix(other, prefix) {
+						return fmt.Errorf("policy: operation %q: the id_prefix %q is a prefix of %q", name, prefix, other)
+					}
+				}
+			}
+		} else if op.IDPrefix != "" && !strings.HasPrefix(op.IDPrefix, "ocid1.") {
+			return fmt.Errorf("policy: operation %q: id_prefix %q is not an identifier prefix", name, op.IDPrefix)
 		}
 	}
 	for id, d := range p.Bindings {
@@ -317,11 +375,8 @@ func (p Policy) ValidateTargetIn(scope string, in TargetIntent, method, host, pa
 	if want != in.BindingDigest {
 		return CodePolicyBinding
 	}
-	exact := false
-	for _, tmpl := range append([]string{op.PathTemplate}, op.AlsoPathTemplates...) {
-		exact = exact || path == strings.Replace(tmpl, resourcePlaceholder, in.ResourceID, 1)
-	}
-	if pathTrickRe.MatchString(path) || !exact {
+	tmpl, ok := op.templateFor(in.ResourceID)
+	if !ok || pathTrickRe.MatchString(path) || path != strings.Replace(tmpl, resourcePlaceholder, in.ResourceID, 1) {
 		return CodePolicyPath
 	}
 	for k, v := range query {

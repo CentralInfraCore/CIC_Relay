@@ -26,6 +26,15 @@ const CorrespondenceContract = "cic-provider-correspondence/1"
 // lists; a first-element and a rest-records read one attribute together, and neither without the other.
 const CorrespondenceContract2 = "cic-provider-correspondence/2"
 
+// CorrespondenceContract3 names the form that also reads an explicit boolean inverted and maps a provider identifier to a semantic
+// reference. It has every operation of version 2 with the meaning version 2 gave it, and two more: an invert and a reference. It is
+// not a transformation language: each of the two is one fixed rule, and a document of version 1 or 2 cannot use either.
+const CorrespondenceContract3 = "cic-provider-correspondence/3"
+
+// MapID5 names the mapping contract of an object whose correspondence is of version 3. The map of an object under version 2 is MapID4,
+// unchanged.
+const MapID5 = "cic-object-request-map/5"
+
 // MapID4 names the mapping contract of an object with lists: the key fields of an element are compared themselves, the
 // observed side of a list is derived from the provider attribute it is mapped to, and the request names the coverage of
 // the list itself, taken from that attribute's coverage. It replaces cic-object-request-map/3, whose requests said
@@ -46,6 +55,14 @@ const (
 const (
 	// OperationDirect: the schema field is the provider attribute: the same JSON value.
 	OperationDirect = "direct"
+	// OperationInvert (version 3): the provider attribute is an explicit JSON boolean and the schema field is its negation. An attribute
+	// that is not observed, an absent one, an unknown one and a value that is not a boolean never become a boolean: the field then has
+	// no observed value, and the coverage of the attribute decides what that is.
+	OperationInvert = "invert"
+	// OperationReference (version 3): the provider attribute is the identifier of another object, as the provider returned it, and the
+	// schema field is the semantic reference of that object. The reference is not computed here: it is what the input's reference
+	// resolution holds for that identifier under the parent schema this mapping names, and nothing else.
+	OperationReference = "reference"
 	// OperationFirstElement: the provider attribute is a list of strings and the schema field is its element 0, in the
 	// order the provider reported. An empty list, a value that is not a list and a first element that is not a string are
 	// refused. Further elements are neither compared nor asserted: the verdict says nothing about them.
@@ -70,6 +87,8 @@ type FieldMapping struct {
 	// RequireEmpty names the provider attributes that hold what the schema list also stands for and this mapping does
 	// not read: each has to be observed as an empty object. Required, possibly empty, for map-records; not allowed else.
 	RequireEmpty []string `yaml:"require_empty"`
+	// Parent is the schema (namespace:kind) the referenced object is of: required for a reference, not allowed else.
+	Parent string `yaml:"parent"`
 }
 
 // Correspondence is a parsed provider correspondence.
@@ -125,7 +144,7 @@ func ParseCorrespondence(raw []byte) (*Correspondence, error) {
 	if err := dec.Decode(&spec); err != nil {
 		return nil, fail(CodeCorrespondenceInvalid, "the spec: %v", err)
 	}
-	if spec.Kind != "ProviderCorrespondence" || (spec.Contract != CorrespondenceContract && spec.Contract != CorrespondenceContract2) {
+	if spec.Kind != "ProviderCorrespondence" || (spec.Contract != CorrespondenceContract && spec.Contract != CorrespondenceContract2 && spec.Contract != CorrespondenceContract3) {
 		return nil, fail(CodeCorrespondenceInvalid, "kind %q, contract %q", spec.Kind, spec.Contract)
 	}
 	for _, s := range []string{spec.Source.Schema, spec.Source.Version, spec.Target.Representation, spec.Target.ObservedKind} {
@@ -159,9 +178,14 @@ func checkMapping(contract string, f FieldMapping) error {
 	if !plainName(f.Source) || !plainName(f.Target) {
 		return fail(CodeCorrespondenceInvalid, "a mapping needs a plain source and target name, not %q and %q", f.Source, f.Target)
 	}
-	lists := contract == CorrespondenceContract2 && (f.Operation == OperationRestRecords || f.Operation == OperationMapRecords)
-	if !lists && f.Operation != OperationDirect && f.Operation != OperationFirstElement {
+	withLists := contract == CorrespondenceContract2 || contract == CorrespondenceContract3
+	lists := withLists && (f.Operation == OperationRestRecords || f.Operation == OperationMapRecords)
+	v3 := contract == CorrespondenceContract3 && (f.Operation == OperationInvert || f.Operation == OperationReference)
+	if !lists && !v3 && f.Operation != OperationDirect && f.Operation != OperationFirstElement {
 		return fail(CodeCorrespondenceInvalid, "%s: the operation %q is not supported by %s", f.Source, f.Operation, contract)
+	}
+	if (f.Parent != "") != (f.Operation == OperationReference) || (f.Operation == OperationReference && !plainSchemaName(f.Parent)) {
+		return fail(CodeCorrespondenceInvalid, "%s: parent belongs to %s, and to it always, as namespace:kind", f.Source, OperationReference)
 	}
 	if (f.RequireEmpty != nil) != (f.Operation == OperationMapRecords) {
 		return fail(CodeCorrespondenceInvalid, "%s: require_empty belongs to %s, and to it always", f.Source, OperationMapRecords)
@@ -207,6 +231,23 @@ func plainName(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+// plainSchemaName reports whether s is namespace:kind of letters, digits, colons and underscores, with at least one colon.
+func plainSchemaName(s string) bool {
+	return strings.Contains(s, ":") && plainName(strings.ReplaceAll(s, ":", "_"))
+}
+
+// Invert is the negation of a provider value that is an explicit JSON boolean. Anything else (null, a string, a number, an object) is
+// refused: an invert never makes a boolean of what the provider did not say as one.
+func Invert(value json.RawMessage) (json.RawMessage, error) {
+	switch strings.TrimSpace(string(value)) {
+	case "true":
+		return json.RawMessage("false"), nil
+	case "false":
+		return json.RawMessage("true"), nil
+	}
+	return nil, fail(CodeInput, "%s: the attribute is not an explicit boolean", OperationInvert)
 }
 
 // Map2 is Map under a correspondence: the correspondence has to be of the schema's identity, name only scalar fields of

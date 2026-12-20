@@ -78,6 +78,9 @@ type itemField struct {
 
 // node is one config_surface node of the schema.
 type node struct {
+	ScalarType        string      `yaml:"scalar_type"`
+	SemanticType      string      `yaml:"semantic_type"`
+	ReferenceTarget   string      `yaml:"reference_target"`
 	Name              string      `yaml:"name"`
 	ShapeType         string      `yaml:"shape_type"`
 	CollectionVariant string      `yaml:"collection_variant"`
@@ -86,10 +89,12 @@ type node struct {
 
 // shape is what the map needs of a node: scalar, or keyed list with its key names, key types and element fields.
 type shape struct {
-	list     bool
-	keys     []string
-	keyTypes map[string]string
-	fields   []string
+	// scalarType and refTarget are what a scalar's mapping under version 3 needs: its type, and the schema it references.
+	scalarType, refTarget string
+	list                  bool
+	keys                  []string
+	keyTypes              map[string]string
+	fields                []string
 }
 
 // schemaShape reads the config_surface nodes of a schema: every node must be a scalar or a keyed list of scalars, or the whole schema is refused.
@@ -111,7 +116,11 @@ func schemaShape(schemaYAML []byte) (map[string]shape, error) {
 	out := map[string]shape{}
 	for _, n := range nodes {
 		if n.ShapeType == "scalar" {
-			out[n.Name] = shape{}
+			sh := shape{scalarType: n.ScalarType}
+			if n.SemanticType == "cic-reference" {
+				sh.refTarget = n.ReferenceTarget
+			}
+			out[n.Name] = sh
 		} else if n.ShapeType == "collection" && n.CollectionVariant == "list" {
 			s := shape{list: true, keyTypes: map[string]string{}}
 			for _, f := range n.ItemFields {
