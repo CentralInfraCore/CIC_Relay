@@ -213,8 +213,9 @@ func TestHandleWithPhaseSaysWhetherTheTransportWasReached(t *testing.T) {
 func companionPolicy() Policy {
 	p := collectionPolicy()
 	op := p.Operations["observe-attachments"]
-	op.ReadsFor = "observe"
+	op.ReadsFor, op.PagingHeader = "observe", "opc-next-page"
 	p.Operations["observe-attachments"] = op
+	p.RecordVersion, p.RecordResponseHeaders, p.ResponseHeaderAllowlist = RecordFormHeaders, []string{"opc-next-page"}, []string{"opc-next-page"}
 	return p
 }
 
@@ -287,5 +288,36 @@ func TestACompanionReadThroughTheEngine(t *testing.T) {
 		resp, r := run(a)
 		assert.Equal(t, "denied", resp.Outcome, name)
 		r.assertNothingLeft(t)
+	}
+}
+
+// A companion read whose paging header the policy hides from the guest, or does not record, or that is named in a case the wire does not use, is
+// refused when the policy is loaded: the guest's "no paging header" must be a real absence, and a policy without a paging header on a read that
+// is not a companion has no use for one.
+func TestACompanionReadMustPassAndRecordItsPagingHeader(t *testing.T) {
+	require.NoError(t, companionPolicy().Validate())
+	for name, mut := range map[string]func(p *Policy){
+		"hidden from the guest":  func(p *Policy) { p.ResponseHeaderAllowlist = nil },
+		"not recorded":           func(p *Policy) { p.RecordResponseHeaders = nil },
+		"record form without it": func(p *Policy) { p.RecordVersion = RecordFormQuery },
+		"no paging header named": func(p *Policy) {
+			op := p.Operations["observe-attachments"]
+			op.PagingHeader = ""
+			p.Operations["observe-attachments"] = op
+		},
+		"named in upper case": func(p *Policy) {
+			op := p.Operations["observe-attachments"]
+			op.PagingHeader = "Opc-Next-Page"
+			p.Operations["observe-attachments"] = op
+		},
+		"on a read that is no companion": func(p *Policy) {
+			op := p.Operations["observe"]
+			op.PagingHeader = "opc-next-page"
+			p.Operations["observe"] = op
+		},
+	} {
+		p := companionPolicy()
+		mut(&p)
+		assert.Error(t, p.Validate(), name)
 	}
 }

@@ -74,6 +74,11 @@ type OperationPolicy struct {
 	// alone; the named operation is another operation of the policy that is not itself a companion. Omitted when empty, so the digest of a
 	// policy without it is unchanged.
 	ReadsFor string `json:"reads_for,omitempty"`
+	// PagingHeader names the response header whose presence says the list has a further page. A companion read must name one, and the
+	// policy must both pass it back to the guest (response_header_allowlist) and record its state (record_response_headers, record_version
+	// 3): then a guest that sees no such header sees the real absence of it, never a header the policy hid, and the record says the same
+	// to an offline reader. Absence of paging evidence is therefore never taken for a whole list.
+	PagingHeader string `json:"paging_header,omitempty"`
 }
 
 // Policy is the operator-owned deployment policy the host validates every request against.
@@ -165,6 +170,12 @@ func (p Policy) Validate() error {
 			if !op.Collection || len(op.Methods) != 1 || op.Methods[0] != "GET" || op.ReadsFor == name || !ok || host.ReadsFor != "" {
 				return fmt.Errorf("policy: operation %q: reads_for makes a GET collection read a companion of another operation of the policy that is not itself a companion", name)
 			}
+			if op.PagingHeader == "" || op.PagingHeader != strings.ToLower(op.PagingHeader) || !contains(p.ResponseHeaderAllowlist, op.PagingHeader) ||
+				!contains(p.RecordResponseHeaders, op.PagingHeader) || p.RecordVersion != RecordFormHeaders {
+				return fmt.Errorf("policy: operation %q: a companion read names its paging header, which the policy must pass to the guest and record (record_version 3)", name)
+			}
+		} else if op.PagingHeader != "" {
+			return fmt.Errorf("policy: operation %q: paging_header belongs to a companion read", name)
 		}
 		if !op.Collection && (len(op.QueryBind) != 0 || len(op.QueryPin) != 0) {
 			return fmt.Errorf("policy: operation %q: query_bind and query_pin belong to a collection operation", name)

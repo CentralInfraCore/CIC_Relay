@@ -53,7 +53,7 @@ func (d *pathDoer) Do(req *http.Request) (*http.Response, error) {
 
 // observeInstanceOracle runs one observe step of the real module for a compute instance: the instance read and, below it, the one list read
 // of the VNIC attachments that the module makes to realize the instance's subnet. attachments is the provider's answer to that list.
-func observeInstanceOracle(t *testing.T, resource string, policyOps map[string]hostsign.OperationPolicy, attachments string, nextPage string, allowlist ...string) (*e2eRun, *pathDoer, *stubSigner, *cabinet.SetResponse, error) {
+func observeInstanceOracle(t *testing.T, resource string, policyOps map[string]hostsign.OperationPolicy, attachments string, nextPage string) (*e2eRun, *pathDoer, *stubSigner, *cabinet.SetResponse, error) {
 	t.Helper()
 	root := os.Getenv(oracleModuleEnv)
 	if root == "" || os.Getenv(oracleWasmEnv) == "" {
@@ -87,7 +87,7 @@ func observeInstanceOracle(t *testing.T, resource string, policyOps map[string]h
 		Operations:              policyOps,
 		Bindings:                map[string]string{sendRes: sendBind, resource: sendBind},
 		Limits:                  hostsign.Limits{TimeoutMS: 5000, MaxRequestBytes: 4096, MaxResponseBytes: 65536},
-		ResponseHeaderAllowlist: allowlist,
+		ResponseHeaderAllowlist: []string{"opc-next-page"},
 		RecordVersion:           hostsign.RecordFormHeaders, RecordResponseHeaders: []string{"opc-next-page"},
 	}
 	sendCfg, err := loadSendConfigForTest(policy)
@@ -164,7 +164,7 @@ func instanceReadPolicy(withAttachments bool) map[string]hostsign.OperationPolic
 	ops := map[string]hostsign.OperationPolicy{"observe": {Methods: []string{"GET"}, PathTemplate: "/20160918/instances/{resource_id}", RetainResponse: true}}
 	if withAttachments {
 		ops["observe-attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vnicAttachments", Collection: true, RetainResponse: true,
-			QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}, ReadsFor: "observe"}
+			QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
 	}
 	return ops
 }
@@ -190,7 +190,7 @@ func subnetOf(t *testing.T, resp *cabinet.SetResponse) string {
 func TestTheInstanceObservationReportsTheSubnetOfItsPrimaryVNICFromARecordedRead(t *testing.T) {
 	const subnet = "ocid1.subnet.oc1.eu-frankfurt-1.aaaa"
 	list := attachmentList([3]any{"ATTACHING", 1, "ocid1.subnet.oc1..new"}, [3]any{"ATTACHED", 0, subnet})
-	run, doer, _, resp, err := observeInstanceOracle(t, instanceOCID, instanceReadPolicy(true), list, "", "opc-next-page")
+	run, doer, _, resp, err := observeInstanceOracle(t, instanceOCID, instanceReadPolicy(true), list, "")
 	require.NoError(t, err)
 	assert.Equal(t, "ok", providerResultOf(t, resp).Status)
 	assert.Equal(t, subnet, subnetOf(t, resp), "the primary VNIC's live attachment names the subnet")
@@ -226,7 +226,7 @@ func TestTheInstanceObservationDoesNotInventASubnetItDidNotProve(t *testing.T) {
 		"no attachment":                           {`[]`, "", true},
 		"a policy that does not admit the list":   {attachmentList([3]any{"ATTACHED", 0, subnet}), "", false},
 	} {
-		run, _, _, resp, err := observeInstanceOracle(t, instanceOCID, instanceReadPolicy(c.policy), c.list, c.next, "opc-next-page")
+		run, _, _, resp, err := observeInstanceOracle(t, instanceOCID, instanceReadPolicy(c.policy), c.list, c.next)
 		require.NoError(t, err, name)
 		assert.Equal(t, "ok", providerResultOf(t, resp).Status, name)
 		assert.Equal(t, "", subnetOf(t, resp), name)
@@ -249,19 +249,23 @@ func (in *inputs) verifyWithInstanceProfile(t *testing.T) o1verify.Result {
 	return in.verify()
 }
 
-// A policy that does not let the paging header through leaves the module blind to it: a paged list then looks like a whole one, and the module
-// reports a relation the list does not prove. So the operator's policy must let it through (the module's only defence is its reading of it).
-// What stays true either way is the host's record: its header document says the header was PRESENT for the paged list and ABSENT for the whole
-// one, which is what an offline reader derives the relation from; that claim is not checked in this run (no evaluated step), so it is open.
-func TestAnInstanceSubnetFromAListThePolicyHidPagingOfIsRecordedAsPaged(t *testing.T) {
+// The operator's policy cannot hide the paging header of the companion read from the guest: such a policy is refused when it is loaded, so the
+// module's "no paging header" is a real absence and a paged list is never taken for a whole one. And the host's record carries the state it
+// saw: present for a paged list, absent for a whole one, which is what an offline reader derives the relation from.
+func TestAnInstanceSubnetIsNeverDerivedFromAListWhosePagingWasHidden(t *testing.T) {
+	hidden := instanceReadPolicy(true)
+	p := hostsign.Policy{Hosts: []string{"x"}, Operations: hidden, RecordVersion: hostsign.RecordFormHeaders, RecordResponseHeaders: []string{"opc-next-page"}}
+	assert.Error(t, p.Validate(), "a companion read whose paging header the policy does not pass to the guest")
 	const subnet = "ocid1.subnet.oc1.eu-frankfurt-1.aaaa"
 	list := attachmentList([3]any{"ATTACHED", 0, subnet})
-	for _, c := range []struct {
-		next, state string
-	}{{"page2", hostsign.HeaderPresent}, {"", hostsign.HeaderAbsent}} {
-		run, _, _, resp, err := observeInstanceOracle(t, instanceOCID, instanceReadPolicy(true), list, c.next) // no allowlist: the guest sees no header
+	for _, c := range []struct{ next, state string }{{"page2", hostsign.HeaderPresent}, {"", hostsign.HeaderAbsent}} {
+		run, _, _, resp, err := observeInstanceOracle(t, instanceOCID, instanceReadPolicy(true), list, c.next)
 		require.NoError(t, err)
-		assert.Equal(t, subnet, subnetOf(t, resp), "the module saw no sign of a further page")
+		if c.next != "" {
+			assert.Empty(t, subnetOf(t, resp), "the module saw the paging header")
+		} else {
+			assert.Equal(t, subnet, subnetOf(t, resp))
+		}
 		var rec map[string]any
 		for _, recs := range run.load(t).interactions {
 			for _, r := range recs {
