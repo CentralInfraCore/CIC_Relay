@@ -67,3 +67,28 @@ func TestRunReadsThePackageOfTheKindItIsAsked(t *testing.T) {
 	rc, _ = code("--kind", "other")
 	require.Equal(t, 2, rc)
 }
+
+// With --facts an accepted package also prints what it established: the approval, the target and the roles the signer expected. A refused
+// package prints no facts.
+func TestRunPrintsTheFactsOfAnAcceptedPackageOnly(t *testing.T) {
+	fixtures := filepath.Join("..", "..", "pkg", "o1verify", "testdata", "e3-bind")
+	var out, errb bytes.Buffer
+	rc := run([]string{"--kind", "create", "--facts", "--package", filepath.Join(fixtures, "create"), "--policy", filepath.Join(fixtures, "policy.json")}, &out, &errb)
+	require.Equal(t, 0, rc, "%s %s", out.String(), errb.String())
+	dec := json.NewDecoder(&out)
+	var res m5evidence.Result
+	require.NoError(t, dec.Decode(&res))
+	require.True(t, res.Accepted)
+	var facts struct {
+		Approval string           `json:"approval"`
+		Target   string           `json:"target"`
+		Roles    []map[string]any `json:"roles"`
+	}
+	require.NoError(t, dec.Decode(&facts))
+	require.NotEmpty(t, facts.Approval)
+	require.NotEmpty(t, facts.Target)
+	out.Reset()
+	rc = run([]string{"--kind", "adoption", "--facts", "--package", filepath.Join(fixtures, "create"), "--policy", filepath.Join(fixtures, "policy.json")}, &out, &errb)
+	require.Equal(t, 1, rc)
+	require.NotContains(t, out.String(), `"approval"`)
+}

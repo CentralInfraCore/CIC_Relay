@@ -1,6 +1,6 @@
 // Command m5verify is the offline verifier of an M5 controlled-write evidence package (WP6).
 //
-//	m5verify [--kind update|create|resolution|delete|write-resolution|adoption|binding] --package DIR --policy FILE
+//	m5verify [--kind update|create|resolution|delete|write-resolution|adoption|binding] [--facts] --package DIR --policy FILE
 //
 // It reads the package directory and the operator's policy file, uses no network, no Vault and no runtime code, and prints
 // the verdict as JSON. The package layout is the SCAFFOLD format of pkg/m5evidence, pending owner confirmation. Exit 0:
@@ -28,6 +28,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	dir := fs.String("package", "", "directory of the evidence package")
 	policy := fs.String("policy", "", "operator policy file (JSON)")
+	facts := fs.Bool("facts", false, "after an accepted verdict, print the facts the package established (the approval, the target and the roles the signer expected)")
 	kind := fs.String("kind", "update", "package kind: update, create, resolution, delete, write-resolution, adoption or binding")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -73,6 +74,19 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintln(stdout, string(out))
 	if res.Accepted {
+		if *facts {
+			_, f := m5evidence.VerifyFacts(*kind, os.DirFS(*dir), pol)
+			if f == nil {
+				fmt.Fprintln(stderr, "the package kind has no facts")
+				return 2
+			}
+			fo, err := json.MarshalIndent(map[string]any{"approval": f.Approval, "decision": f.Decision, "target": f.Target, "roles": f.Roles}, "", "  ")
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return 2
+			}
+			fmt.Fprintln(stdout, string(fo))
+		}
 		return 0
 	}
 	return 1

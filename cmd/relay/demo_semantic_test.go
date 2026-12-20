@@ -88,6 +88,9 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	// binding of their kind (the identifiers a create made cannot be written into the policy beforehand)
 	pol.Operations["observe"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true, IDPrefix: "ocid1.vcn.",
 		AlsoPaths: []hostsign.AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}, {PathTemplate: "/20160918/instances/{resource_id}", IDPrefix: "ocid1.instance."}}}
+	// the instance the operator names for adoption: the host reads its attachments before the ledger holds it (an identifier the operator knows
+	// beforehand is bound exactly; one the relay's create makes is bound by the ledger)
+	pol.Bindings["ocid1.instance.oc1.eu-frankfurt-1.demoinstance000001"] = cwBind
 	pol.HeldBindings = map[string]string{"ocid1.vcn.": d.binding, "ocid1.subnet.": cwBind, "ocid1.instance.": cwBind}
 	pol.RecordResponseHeaders = append(pol.RecordResponseHeaders, "etag") // the revision of a read is recorded with the read
 	out, err := json.Marshal(pol)
