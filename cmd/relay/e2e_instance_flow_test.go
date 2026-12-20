@@ -169,7 +169,7 @@ func (k *beside) instanceDocuments(name string) (decision, apr, scs, absence []b
 	k.tag++
 	scs = synthetic.Bytes(t, map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": map[string]any{
 		"compartment": map[string]any{"to": vcnCompartment}, "availability_domain": map[string]any{"to": instanceAD}, "name": map[string]any{"to": name},
-		"shape": map[string]any{"to": instanceShape}, "subnet": map[string]any{"to": subnetID}}})
+		"shape": map[string]any{"to": instanceShape}, "subnet": map[string]any{"to": parentOr(k.subnetRef, subnetID)}}})
 	parsed, err := realizationrel.ParseSCS(scs)
 	require.NoError(t, err)
 	scsDigest, err := parsed.Digest()
@@ -200,7 +200,7 @@ func instancePayload(id string, data map[string]any) map[string]any {
 // carries the marker (the digest of the Approval).
 func (k *beside) instanceModuleInput(name, marker string) json.RawMessage {
 	t := k.t
-	data := map[string]any{"compartmentId": vcnCompartment, "availabilityDomain": instanceAD, "displayName": name, "shape": instanceShape, "subnetId": subnetID, "freeformTags": map[string]any{"cic_approval": marker}}
+	data := map[string]any{"compartmentId": vcnCompartment, "availabilityDomain": instanceAD, "displayName": name, "shape": instanceShape, "subnetId": parentOr(k.subnetIn, subnetID), "freeformTags": map[string]any{"cic_approval": marker}}
 	desired, observed := instancePayload("cic:compute:instance-config", data), instancePayload("cic:compute:instance-state", map[string]any{})
 	target := map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID, "binding_digest": sendBind}
 	planReq, err := json.Marshal(map[string]any{"kind": "cic:compute:instance", "desired": desired, "observed": observed, "target": target})

@@ -1,0 +1,414 @@
+package main
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"centralrelay/pkg/approval"
+	"centralrelay/pkg/controlledwrite"
+	"centralrelay/pkg/controlledwrite/synthetic"
+	"centralrelay/pkg/m5evidence"
+)
+
+// The objects of one kind that another kind depends on: a subnet is in a VCN, an instance is in a subnet. The desired state the approver signs
+// names the parent by its logical target; the provider identifier comes from the ledger's own binding of that target, which rests on the host's
+// own read. These tests run the three kinds as a chain, through the real module, controller, ledger, sender and offline verifier.
+
+// the identifiers of the second life of the chain: the same intents, other provider objects
+const (
+	vcnID2      = "ocid1.vcn.oc1.eu-frankfurt-1.bbbb"
+	subnetID2   = "ocid1.subnet.oc1.eu-frankfurt-1.bbbb"
+	instanceID2 = "ocid1.instance.oc1.eu-frankfurt-1.bbbb"
+)
+
+// newChain is the relay with the three kinds, the subnet's vcn member and the instance's subnet member pinned as references to their parents.
+func newChain(t *testing.T) *beside {
+	t.Helper()
+	k := newWithInstance(t)
+	e := k.engineFlow
+	file := func(n string) string { return filepath.Join(e.dir, n) }
+	e.write("subnet-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "vcn", "parent_kind": "vcn"}}}))
+	e.write("instance-references.json", synthetic.Bytes(t, map[string]any{"references": []any{map[string]string{"member": "subnet", "parent_kind": subnetKind}}}))
+	raw, err := os.ReadFile(os.Getenv(controlledWriteKindsEnv))
+	require.NoError(t, err)
+	var doc struct {
+		Kinds []struct {
+			Name string            `json:"name"`
+			Env  map[string]string `json:"env"`
+		} `json:"kinds"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &doc))
+	for i := range doc.Kinds {
+		switch doc.Kinds[i].Name {
+		case subnetKind:
+			doc.Kinds[i].Env[controlledWriteReferencesEnv] = file("subnet-references.json")
+		case instanceKind:
+			doc.Kinds[i].Env[controlledWriteReferencesEnv] = file("instance-references.json")
+		}
+	}
+	e.write("kinds.json", synthetic.Bytes(t, doc))
+	for name, parent := range map[string][2]string{"subnet-package-policy.json": {"vcn", "create_vcn"}, "instance-package-policy.json": {"subnet", "create_subnet"}} {
+		raw, err := os.ReadFile(file(name))
+		require.NoError(t, err)
+		var pol map[string]any
+		require.NoError(t, json.Unmarshal(raw, &pol))
+		ct := pol["create_target"].(map[string]any)
+		ct["references"] = map[string]string{parent[0]: parent[1]}
+		e.write(name, synthetic.Bytes(t, pol))
+	}
+	e.restart(t)
+	k.vcnRef = controlledwrite.RefPrefix + vcnCompartment + ":" + vcnName
+	k.subnetRef = controlledwrite.RefPrefix + vcnCompartment + ":" + subnetName
+	return k
+}
+
+// idListing is a provider listing of one object under an identifier, carrying the marker of a create.
+func idListing(id, name, marker, state string) string {
+	return `[{"id":"` + id + `","displayName":"` + name + `","lifecycleState":"` + state + `","freeformTags":{"cic_approval":"` + marker + `"}}]`
+}
+
+// bound creates the VCN and binds it from the host's read, or fails the test.
+func (k *beside) chainVCN(id string) (ad, pkg string) {
+	t := k.t
+	k.documents()
+	code, body := k.create(t, k.moduleInput(t, k.approval))
+	require.Equal(t, 200, code, "%v", body)
+	ad, pkg = k.approval, body["package"].(map[string]any)["path"].(string)
+	k.bindKindObject("vcn", vcnName, ad, idListing(id, vcnName, ad, "AVAILABLE"))
+	return ad, pkg
+}
+
+// bindKindObject reads the listing under a name through the host and binds the create's object from that read.
+func (k *beside) bindKindObject(kind, name, ad, listing string) map[string]any {
+	t := k.t
+	k.d.list = listing
+	code, obs := k.postKind("/v1/controlled-write/observe", kind, map[string]any{"module_id": k.o.mod.ID(), "scope_id": vcnCompartment, "logical_target": name})
+	require.Equal(t, 200, code, "%v", obs)
+	code, out := k.postKind("/v1/controlled-write/bind-created", kind, map[string]any{"create_approval_digest": ad, "evidence_base64": obs["evidence_base64"].(string)})
+	require.Equal(t, 200, code, "%v", out)
+	return out
+}
+
+// chainSubnet creates the subnet in the VCN and binds it.
+func (k *beside) chainSubnet(id string) (ad, pkg string) {
+	t := k.t
+	dec, apr, scs, abs, ad := k.subnetDocuments(subnetName)
+	k.vcnIn = k.resolved(subnetKind, scs, "vcn")
+	code, body := k.createSubnet(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	require.Equal(t, 200, code, "%v", body)
+	pkg = body["package"].(map[string]any)["path"].(string)
+	k.bindKindObject(subnetKind, subnetName, ad, idListing(id, subnetName, ad, "AVAILABLE"))
+	return ad, pkg
+}
+
+// chainInstance creates the instance in the subnet and binds it.
+func (k *beside) chainInstance(id string) (ad, pkg string) {
+	t := k.t
+	dec, apr, scs, abs, ad := k.instanceDocuments(instanceName)
+	k.subnetIn = k.resolved(instanceKind, scs, "subnet")
+	code, body := k.createInstance(dec, apr, scs, abs, k.instanceModuleInput(instanceName, ad))
+	require.Equal(t, 200, code, "%v", body)
+	pkg = body["package"].(map[string]any)["path"].(string)
+	k.bindKindObject(instanceKind, instanceName, ad, idListing(id, instanceName, ad, "RUNNING"))
+	return ad, pkg
+}
+
+// resolved asks the host for the identifier the ledger's binding gives for the reference at a member of a desired state.
+func (k *beside) resolved(kind string, scs []byte, member string) string {
+	code, out := k.post("/v1/controlled-write/references", map[string]any{"kind": kind, "scs": json.RawMessage(scs)})
+	require.Equal(k.t, 200, code, "%v", out)
+	for _, r := range out["references"].([]any) {
+		if m := r.(map[string]any); m["member"] == member {
+			return m["resource_id"].(string)
+		}
+	}
+	k.t.Fatalf("the host resolved no reference at %q: %v", member, out)
+	return ""
+}
+
+// lastBody is the body of the latest request the provider received.
+func (k *beside) lastBody() string { return k.d.bodies[len(k.d.bodies)-1] }
+
+// closeVCN observes the absence of the deleted VCN and closes the delete on it.
+func (k *beside) closeVCN(d deleteDocs) map[string]any {
+	t := k.t
+	k.d.list = `[]`
+	code, o := k.postKind("/v1/controlled-write/absence", "vcn", map[string]any{"module_id": k.o.mod.ID(), "approval_digest": d.approvalDigest, "previous": []string{}})
+	require.Equal(t, 200, code, "%v", o)
+	ev, err := base64.StdEncoding.DecodeString(o["evidence_base64"].(string))
+	require.NoError(t, err)
+	body := k.closing(t, d, ev, o["evidence_base64"].(string), nil)
+	body["kind"] = "vcn"
+	code, out := k.post("/v1/controlled-write/close", body)
+	require.Equal(t, 200, code, "%v", out)
+	return out["package"].(map[string]any)
+}
+
+// The acceptance: a VCN, a subnet in it and an instance in that, created from intents that name their parents and no provider identifier; the
+// provider identifiers in what the host sends come from the ledger's bindings; every package verifies offline; the parents cannot be deleted
+// while a dependent holds them; the three are deleted in the reverse order, each closed on the host's own read of the absence; and the same
+// intents create the chain again, with the provider's new identifiers.
+func TestAVCNASubnetAndAnInstanceAreCreatedDeletedInReverseAndCreatedAgainFromTheSameIntents(t *testing.T) {
+	k := newChain(t)
+	vcnAd, vcnPkg := k.chainVCN(vcnID)
+
+	subAd, subPkg := k.chainSubnet(subnetID)
+	var subnetBody string
+	for _, b := range k.d.bodies {
+		if strings.Contains(b, `"cic_approval":"`+subAd+`"`) {
+			subnetBody = b
+		}
+	}
+	require.NotEmpty(t, subnetBody)
+	assert.Contains(t, subnetBody, `"vcnId":"`+vcnID+`"`, "the identifier the host sent is the one the ledger bound")
+	assert.NotContains(t, subnetBody, controlledwrite.RefPrefix, "no reference reaches the provider")
+
+	instAd, instPkg := k.chainInstance(instanceID)
+	var instBody string
+	for _, b := range k.d.bodies {
+		if strings.Contains(b, `"cic_approval":"`+instAd+`"`) {
+			instBody = b
+		}
+	}
+	require.NotEmpty(t, instBody)
+	assert.Contains(t, instBody, `"subnetId":"`+subnetID+`"`)
+
+	// every package verifies offline under its own kind's policy, with the references resolved from the ledger alone
+	for pkg, pol := range map[string]*m5evidence.Policy{vcnPkg: writeKinds.byName["vcn"].files.policy, subPkg: subnetPolicy(), instPkg: instancePolicy()} {
+		res, _ := m5evidence.VerifyFacts(m5evidence.KindCreate, os.DirFS(pkg), *pol)
+		require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	}
+
+	// a parent cannot be deleted while a dependent holds it: no implicit cascade, nothing is sent
+	sent := len(k.d.seen)
+	k.d.writeStatus = 202
+	vd := k.deleteDocuments(t, vcnAd, nil)
+	code, out := k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	assert.NotEqual(t, 200, code, "%v", out)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out))
+	sd := k.subnetDeleteDocs(approval.OriginCreate, subAd, subnetName)
+	code, out = k.deleteSubnet(sd)
+	assert.NotEqual(t, 200, code, "%v", out)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out))
+	assert.Len(t, k.d.seen, sent, "no refused delete reached the provider")
+
+	// the reverse order: the instance, then the subnet, then the VCN; an accepted delete that is not closed still holds its parent
+	k.d.writeStatus = 204
+	id := k.instanceDeleteDocs(approval.OriginCreate, instAd, instanceName)
+	code, out = k.deleteInstance(id)
+	require.Equal(t, 200, code, "%v", out)
+	k.d.writeStatus = 202
+	code, out = k.deleteSubnet(sd)
+	assert.NotEqual(t, 200, code, "the instance is accepted for termination, not gone: %v", out)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out))
+	ip := k.closeInstance(id)
+	res, _ := m5evidence.VerifyFacts(m5evidence.KindDelete, os.DirFS(ip["path"].(string)), *instancePolicy())
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+
+	code, out = k.deleteSubnet(sd)
+	require.Equal(t, 200, code, "%v", out)
+	code, out = k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	assert.NotEqual(t, 200, code, "the subnet is accepted for deletion, not gone: %v", out)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out))
+	sp := k.closeSubnet(sd)
+	res, _ = m5evidence.VerifyFacts(m5evidence.KindDelete, os.DirFS(sp["path"].(string)), *subnetPolicy())
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	code, out = k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	require.Equal(t, 200, code, "%v", out)
+	vp := k.closeVCN(vd)
+	res, _ = m5evidence.VerifyFacts(m5evidence.KindDelete, os.DirFS(vp["path"].(string)), *writeKinds.byName["vcn"].files.policy)
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+
+	// the same intents again (same logical names, same references), the provider's new identifiers
+	k.d.writeStatus = 0
+	k.chainVCN(vcnID2)
+	subAd2, subPkg2 := k.chainSubnet(subnetID2)
+	instAd2, instPkg2 := k.chainInstance(instanceID2)
+	subnetBody2, instBody2 := "", ""
+	for _, b := range k.d.bodies {
+		if strings.Contains(b, `"cic_approval":"`+subAd2+`"`) {
+			subnetBody2 = b
+		}
+		if strings.Contains(b, `"cic_approval":"`+instAd2+`"`) {
+			instBody2 = b
+		}
+	}
+	assert.Contains(t, subnetBody2, `"vcnId":"`+vcnID2+`"`, "the new subnet is in the new VCN")
+	assert.NotContains(t, subnetBody2, vcnID+`"`)
+	assert.Contains(t, instBody2, `"subnetId":"`+subnetID2+`"`, "the new instance is in the new subnet")
+	assert.NotContains(t, instBody2, subnetID+`"`)
+	// the first life's packages still verify: the parent a create is resolved against is the one bound before it, not the latest of that name
+	for pkg, pol := range map[string]*m5evidence.Policy{subPkg: subnetPolicy(), instPkg: instancePolicy()} {
+		r, _ := m5evidence.VerifyFacts(m5evidence.KindCreate, os.DirFS(pkg), *pol)
+		require.True(t, r.Accepted, "%s: %s (after %v)", r.Code, r.Detail, r.Checks)
+	}
+	for pkg, pol := range map[string]*m5evidence.Policy{subPkg2: subnetPolicy(), instPkg2: instancePolicy()} {
+		r, _ := m5evidence.VerifyFacts(m5evidence.KindCreate, os.DirFS(pkg), *pol)
+		require.True(t, r.Accepted, "%s: %s (after %v)", r.Code, r.Detail, r.Checks)
+	}
+}
+
+// refuseSubnetCreate posts the subnet create of docs the chain built and answers its code; nothing may reach the provider.
+func (k *beside) subnetCreateRefused(dec, apr, scs, abs []byte, input json.RawMessage) (int, string) {
+	sent := len(k.d.seen)
+	code, out := k.createSubnet(dec, apr, scs, abs, input)
+	require.NotEqual(k.t, 200, code, "%v", out)
+	assert.Len(k.t, k.d.seen, sent, "a refused create reaches no provider")
+	return code, errCodeOf(out)
+}
+
+// A parent the ledger holds no binding of — never bound, never created, ended, being deleted, bound under another realization — is refused with
+// its own cause before anything is reserved or sent, and the Approval of the refused create is not consumed.
+func TestAReferenceToAParentThatIsNotBoundSettledAndOfThisRealizationIsRefused(t *testing.T) {
+	k := newChain(t)
+	// the VCN is created but its identity is not shown: nothing says which object it is
+	k.documents()
+	code, body := k.create(t, k.moduleInput(t, k.approval))
+	require.Equal(t, 200, code, "%v", body)
+	vcnAd := k.approval
+	dec, apr, scs, abs, subAd := k.subnetDocuments(subnetName)
+	in := k.subnetModuleInput(subnetName, subAd)
+	_, c := k.subnetCreateRefused(dec, apr, scs, abs, in)
+	assert.Equal(t, "REFERENCE_NOT_BOUND", c, "an object whose identity is not shown is no parent")
+	code, out := k.post("/v1/controlled-write/references", map[string]any{"kind": subnetKind, "scs": json.RawMessage(scs)})
+	assert.Equal(t, "REFERENCE_NOT_BOUND", errCodeOf(out), "%d %v", code, out)
+
+	// bound: the very same Approval, which the refusal did not consume, now creates
+	k.bindKindObject("vcn", vcnName, vcnAd, idListing(vcnID, vcnName, vcnAd, "AVAILABLE"))
+	k.vcnIn = k.resolved(subnetKind, scs, "vcn")
+	in = k.subnetModuleInput(subnetName, subAd)
+	code, out = k.createSubnet(dec, apr, scs, abs, in)
+	require.Equal(t, 200, code, "the refusal did not consume the Approval: %v", out)
+
+	// a parent that does not exist at all
+	k.vcnRef = controlledwrite.RefPrefix + vcnCompartment + ":no-such-vcn"
+	dec, apr, scs, abs, ad := k.subnetDocuments("orphan")
+	_, c = k.subnetCreateRefused(dec, apr, scs, abs, k.subnetModuleInput("orphan", ad))
+	assert.Equal(t, "REFERENCE_NOT_BOUND", c, "a parent that was never created")
+}
+
+// A reference is never a provider identifier and never at a member the operator did not pin: a caller that states an identifier, or a reference
+// where none is expected, is refused before anything is reserved.
+func TestAnIdentifierFromTheCallerIsNeverTakenForAParent(t *testing.T) {
+	k := newChain(t)
+	k.chainVCN(vcnID)
+	sent := len(k.d.seen)
+
+	k.vcnRef = vcnID // the caller states the identifier
+	dec, apr, scs, abs, ad := k.subnetDocuments(subnetName)
+	_, c := k.subnetCreateRefused(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	assert.Equal(t, "REFERENCE_LITERAL", c)
+
+	k.vcnRef = controlledwrite.RefPrefix + vcnCompartment + ":" + vcnName
+	k.vcnRef = controlledwrite.RefPrefix + "malformed"
+	dec, apr, scs, abs, ad = k.subnetDocuments(subnetName)
+	_, c = k.subnetCreateRefused(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	assert.Equal(t, "REFERENCE_MALFORMED", c)
+
+	// the right reference, and a module input that carries another identifier than the ledger's: the host's derivation is the only body
+	k.vcnRef = controlledwrite.RefPrefix + vcnCompartment + ":" + vcnName
+	dec, apr, scs, abs, ad = k.subnetDocuments(subnetName)
+	k.vcnIn = "ocid1.vcn.oc1.eu-frankfurt-1.zzzz"
+	code, out := k.createSubnet(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	assert.NotEqual(t, 200, code, "%v", out)
+	assert.Len(t, k.d.seen, sent, "a body the host did not derive is not sent")
+	k.vcnIn = vcnID
+	code, out = k.createSubnet(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	require.Equal(t, 200, code, "the refused attempt did not consume the Approval: %v", out)
+	assert.Contains(t, k.lastBody(), `"vcnId":"`+vcnID+`"`)
+}
+
+// A parent that was deleted and released, or whose delete is accepted and not closed, or that was bound under another realization, is no parent.
+func TestAnEndedHeldOrForeignParentIsRefused(t *testing.T) {
+	k := newChain(t)
+	vcnAd, _ := k.chainVCN(vcnID)
+
+	// the delete of the VCN is accepted, not closed: the object is held
+	k.d.writeStatus = 202
+	vd := k.deleteDocuments(t, vcnAd, nil)
+	code, out := k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	require.Equal(t, 200, code, "%v", out)
+	dec, apr, scs, abs, ad := k.subnetDocuments(subnetName)
+	k.vcnIn = vcnID
+	_, c := k.subnetCreateRefused(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	assert.Equal(t, "REFERENCE_NOT_BOUND", c, "a parent that is being deleted")
+
+	// closed: the binding ended with the object
+	k.closeVCN(vd)
+	_, c = k.subnetCreateRefused(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	assert.Equal(t, "REFERENCE_NOT_BOUND", c, "a parent whose binding ended")
+
+	// a new VCN under the same name, bound; then the relay runs under another realization: the binding is not of it
+	k.d.writeStatus = 0
+	k.chainVCN(vcnID2)
+	admitRealization(t, sendHost, "/20160919")
+	k.restart(t)
+	_, c = k.subnetCreateRefused(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	assert.Equal(t, "REFERENCE_NOT_BOUND", c, "a binding of another realization")
+}
+
+// A parent keeps being held by its dependent across a restart.
+func TestADependentHoldsItsParentAcrossARestart(t *testing.T) {
+	k := newChain(t)
+	vcnAd, _ := k.chainVCN(vcnID)
+	k.chainSubnet(subnetID)
+	k.restart(t)
+	vd := k.deleteDocuments(t, vcnAd, nil)
+	code, out := k.deleteVCN(vd, k.deleteInput(t, vcnEtagBefore))
+	assert.NotEqual(t, 200, code, "%v", out)
+	assert.Equal(t, "HAS_DEPENDENTS", errCodeOf(out))
+}
+
+// The offline verifier resolves the references from the ledger alone, and refuses what the ledger does not back: a policy that does not pin the
+// reference, pins another parent kind, or pins another member leaves the create unverified.
+func TestTheVerifierRefusesACreateWhoseReferencesTheLedgerDoesNotBack(t *testing.T) {
+	k := newChain(t)
+	k.chainVCN(vcnID)
+	_, subPkg := k.chainSubnet(subnetID)
+	good := subnetPolicy()
+	res, _ := m5evidence.VerifyFacts(m5evidence.KindCreate, os.DirFS(subPkg), *good)
+	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	for name, mut := range map[string]func(c *m5evidence.CreatePins){
+		"the reference is not pinned":   func(c *m5evidence.CreatePins) { c.References = nil },
+		"another parent's operation":    func(c *m5evidence.CreatePins) { c.References = map[string]string{"vcn": "create_subnet"} },
+		"another member":                func(c *m5evidence.CreatePins) { c.References = map[string]string{"cidr": "create_vcn"} },
+		"an operation nothing is bound": func(c *m5evidence.CreatePins) { c.References = map[string]string{"vcn": "create_nothing"} },
+	} {
+		pol := *good
+		cp := *good.Create
+		mut(&cp)
+		pol.Create = &cp
+		r, _ := m5evidence.VerifyFacts(m5evidence.KindCreate, os.DirFS(subPkg), pol)
+		assert.False(t, r.Accepted, "%s must not verify", name)
+	}
+}
+
+// A reference carries only what the approver signed: a "from" on a reference member, or a reference at a member the operator did not pin,
+// is refused with its own code, and nothing is sent.
+func TestAReferenceThatIsNotPinnedOrIsConditionalIsRefusedWithItsOwnCause(t *testing.T) {
+	k := newChain(t)
+	k.chainVCN(vcnID)
+	k.vcnIn = vcnID
+	build := func(mut func(ch map[string]any)) (int, string) {
+		k.subnetMut = mut
+		defer func() { k.subnetMut = nil }()
+		dec, apr, scs, abs, ad := k.subnetDocuments(subnetName)
+		return k.subnetCreateRefused(dec, apr, scs, abs, k.subnetModuleInput(subnetName, ad))
+	}
+	code, c := build(func(ch map[string]any) {
+		ch["vcn"] = map[string]any{"from": vcnID, "to": controlledwrite.RefPrefix + vcnCompartment + ":" + vcnName}
+	})
+	assert.NotEqual(t, 200, code)
+	assert.Equal(t, "REFERENCE_LITERAL", c, "a reference with a from is no plain reference")
+	_, c = build(func(ch map[string]any) {
+		ch["cidr"] = map[string]any{"to": controlledwrite.RefPrefix + vcnCompartment + ":" + vcnName}
+	})
+	assert.Equal(t, "REFERENCE_NOT_PINNED", c, "a reference at a member the operator did not pin")
+}

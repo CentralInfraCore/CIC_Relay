@@ -87,6 +87,21 @@ type beside struct {
 	// instanceContractDigest is the digest of the compute instance contract when newWithInstance configured it.
 	instanceContractDigest string
 	subnetApprovalTag      int
+	// vcnRef and subnetRef, when set, are what the desired state of a subnet and of an instance carries in place of the parent's provider
+	// identifier: a reference to the parent's logical target, which the host resolves from the ledger.
+	vcnRef, subnetRef string
+	// vcnIn and subnetIn are the identifiers the operator builds the module's plan on, as the host's references route answered them.
+	vcnIn, subnetIn string
+	// subnetMut, when set, changes the desired state of the next subnet documents before they are signed.
+	subnetMut func(changes map[string]any)
+}
+
+// parentOr is the value the desired state carries for a parent: its reference when one is set, else the identifier.
+func parentOr(ref, id string) string {
+	if ref != "" {
+		return ref
+	}
+	return id
 }
 
 // newBeside starts the VCN flow of the engine, then configures the subnet beside it: its own documents, its own package policy, the
@@ -150,8 +165,12 @@ func (k *beside) postKind(path, kind string, body map[string]any) (int, map[stri
 func (k *beside) subnetDocuments(name string) (decision, apr, scs, absence []byte, approvalDigest string) {
 	t := k.t
 	k.tag++
-	scs = synthetic.Bytes(t, map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": map[string]any{
-		"compartment": map[string]any{"to": vcnCompartment}, "vcn": map[string]any{"to": vcnID}, "name": map[string]any{"to": name}, "cidr": map[string]any{"to": subnetCIDR}}})
+	changes := map[string]any{
+		"compartment": map[string]any{"to": vcnCompartment}, "vcn": map[string]any{"to": parentOr(k.vcnRef, vcnID)}, "name": map[string]any{"to": name}, "cidr": map[string]any{"to": subnetCIDR}}
+	if k.subnetMut != nil {
+		k.subnetMut(changes)
+	}
+	scs = synthetic.Bytes(t, map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": changes})
 	parsed, err := realizationrel.ParseSCS(scs)
 	require.NoError(t, err)
 	scsDigest, err := parsed.Digest()
@@ -182,7 +201,7 @@ func subnetPayload(id string, data map[string]any) map[string]any {
 // carries the marker (the digest of the Approval).
 func (k *beside) subnetModuleInput(name, marker string) json.RawMessage {
 	t := k.t
-	data := map[string]any{"compartmentId": vcnCompartment, "vcnId": vcnID, "displayName": name, "cidrBlock": subnetCIDR, "freeformTags": map[string]any{"cic_approval": marker}}
+	data := map[string]any{"compartmentId": vcnCompartment, "vcnId": parentOr(k.vcnIn, vcnID), "displayName": name, "cidrBlock": subnetCIDR, "freeformTags": map[string]any{"cic_approval": marker}}
 	desired, observed := subnetPayload("cic:network:subnet-config", data), subnetPayload("cic:network:subnet-state", map[string]any{})
 	target := map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID, "binding_digest": sendBind}
 	planReq, err := json.Marshal(map[string]any{"kind": "cic:network:subnet", "desired": desired, "observed": observed, "target": target})
