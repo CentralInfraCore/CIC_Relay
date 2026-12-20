@@ -798,6 +798,10 @@ func main() {
 	controlledWriteProposer = func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error) {
 		return cabinet.ProposeOperation(ctx, cabinetSvc, moduleID, operation, input)
 	}
+	// and the module's local plan, which is the input of that proposal and sends nothing
+	controlledWritePlanner = func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.LocalResult, error) {
+		return cabinet.RunLocalOperation(ctx, cabinetSvc, moduleID, operation, input)
+	}
 	logger.Info("Cabinet service initialized.")
 
 	// --- Component Loading ---
