@@ -141,6 +141,8 @@ def verify(package, binary, image, extra=(), pinned=True):
         "docker",
         "run",
         "--rm",
+        "--log-driver",
+        "none",
         "--network",
         "none",
         "--read-only",
@@ -161,6 +163,13 @@ def verify(package, binary, image, extra=(), pinned=True):
         *(pins(package) if pinned else []),
         *extra,
     ]
+    if image is None:
+        # the static verifier on this host: no container, so no copy of its report outside the caller's directory
+        command = [
+            a.replace("/p/", f"{package}/", 1) if a.startswith("/p/") else a
+            for a in command[command.index("/o1verify") + 1 :]
+        ]
+        command.insert(0, str(binary))
     run = subprocess.run(command, capture_output=True, text=True, check=False)
     if run.returncode not in (0, 1):
         sys.exit(

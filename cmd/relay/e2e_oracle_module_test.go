@@ -35,6 +35,14 @@ const oracleAnswer = `{"id":"` + sendRes + `","compartmentId":"ocid1.compartment
 // observeOracle runs one observe step of the real module, asking for the resource.
 func observeOracle(t *testing.T, resource string) (*e2eRun, *stubDoer, *stubSigner, *cabinet.SetResponse, error) {
 	t.Helper()
+	sg := &stubSigner{sig: "RAW-SIGNATURE-b64"}
+	run, doer, resp, err := observeOracleWith(t, resource, func(string) (signer, error) { return sg, nil }, false)
+	return run, doer, sg, resp, err
+}
+
+// observeOracleWith runs the same step with the given signer, optionally under an observation-only send policy.
+func observeOracleWith(t *testing.T, resource string, keys keyResolver, observationOnly bool) (*e2eRun, *stubDoer, *cabinet.SetResponse, error) {
+	t.Helper()
 	root := os.Getenv(oracleModuleEnv)
 	if root == "" {
 		t.Skip("SKIPPED: " + oracleModuleEnv + " is not set")
@@ -68,11 +76,12 @@ func observeOracle(t *testing.T, resource string) (*e2eRun, *stubDoer, *stubSign
 		Bindings:   map[string]string{sendRes: sendBind},
 		Limits:     hostsign.Limits{TimeoutMS: 5000, MaxRequestBytes: 4096, MaxResponseBytes: 65536},
 	}
+	policy.ObservationOnly = observationOnly
 	sendCfg, err := loadSendConfigForTest(policy)
 	require.NoError(t, err)
-	sg, doer := &stubSigner{sig: "RAW-SIGNATURE-b64"}, &stubDoer{resp: okResponse(200, oracleAnswer, map[string]string{"etag": "e1", "opc-request-id": "r1"})}
+	doer := &stubDoer{resp: okResponse(200, oracleAnswer, map[string]string{"etag": "e1", "opc-request-id": "r1"})}
 	admitRealization(t, sendHost, "/20160918")
-	reg := newCICFlowRegistry(func(string) (signer, error) { return sg, nil }, doer)
+	reg := newCICFlowRegistry(keys, doer)
 	reg.configureSend(sendCfg)
 
 	profileDoc := profileJSON(t, func(p map[string]any) {
@@ -122,7 +131,7 @@ func observeOracle(t *testing.T, resource string) (*e2eRun, *stubDoer, *stubSign
 	resp, runErr := svc.Setx(callCtx, &cabinet.SetPayload{WorkflowID: wf.ID(), SourceDigest: "git:abc", Payload: input})
 	require.NotNil(t, run.art, "the run is recorded: %v", runErr)
 	run.chain = run.art.ChainHash
-	return run, doer, sg, resp, runErr
+	return run, doer, resp, runErr
 }
 
 func TestRealOracleModule_ObserveThroughTheSendBoundary(t *testing.T) {
