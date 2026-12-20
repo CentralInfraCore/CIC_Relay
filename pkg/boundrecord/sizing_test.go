@@ -87,3 +87,22 @@ func TestTheSizingFieldsAreFormedFromTheReportedValuesOrNotAtAll(t *testing.T) {
 		}
 	}
 }
+
+// The map of a version 4 correspondence is its own, reads references as the map of version 3 does, and no other map does.
+func TestTheMapOfVersionFourIsItsOwnAndReadsReferences(t *testing.T) {
+	for id, want := range map[string]bool{objreqmap.MapID: false, objreqmap.MapID2: false, objreqmap.MapID4: false, objreqmap.MapID5: true, objreqmap.MapID6: true, "": false} {
+		assert.Equal(t, want, mapReadsReferences(id), id)
+	}
+	m := InputMaterial{SchemaYAML: []byte(sizeSchema), ObjectProjection: []byte(sizeProj), Correspondence: []byte(sizeCorr)}
+	_, _, id, err := mapObject(m, instKind)
+	require.NoError(t, err)
+	assert.Equal(t, objreqmap.MapID6, id)
+	reads, err := ReadsReferences(m, instKind)
+	require.NoError(t, err)
+	assert.True(t, reads)
+	m.Correspondence = []byte(subnetCorr)
+	m.SchemaYAML, m.ObjectProjection = []byte(subnetSch), []byte(subnetProj)
+	_, _, id, err = mapObject(m, subnetKind)
+	require.NoError(t, err)
+	assert.Equal(t, objreqmap.MapID5, id, "a version 3 correspondence keeps its map")
+}

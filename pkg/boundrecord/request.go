@@ -48,8 +48,11 @@ func mapObject(m InputMaterial, observedKind string) (*objreqmap.Mapped, *objreq
 // has to close one (the map is of MapID5).
 func ReadsReferences(m InputMaterial, observedKind string) (bool, error) {
 	_, _, id, err := mapObject(m, observedKind)
-	return id == objreqmap.MapID5 || id == objreqmap.MapID6, err
+	return mapReadsReferences(id), err
 }
+
+// mapReadsReferences says whether a mapping contract reads a reference resolution: the maps of versions 3 and 4.
+func mapReadsReferences(id string) bool { return id == objreqmap.MapID5 || id == objreqmap.MapID6 }
 
 // attribute is where the answer holds the value of a plan path: the Relay coverage path of the field itself, or of the
 // provider attribute the correspondence maps it to, with the operation that reads it.

@@ -36,6 +36,9 @@ func TestTheSizingOperationsBelongToVersionFourAndEveryMemberToItsOperation(t *t
 			assert.Error(t, err, older+" "+f)
 		}
 	}
+	two := sizingDoc(CorrespondenceContract4, `{source: a, operation: unprovable, reason: not-reported}`, `{source: b, operation: unprovable, reason: shape-dependent-ratio}`)
+	_, err := ParseCorrespondence([]byte(two))
+	require.NoError(t, err, "fields that read nothing share no target")
 	bad := map[string]string{
 		"a nested without a path":         `{source: a, target: shapeConfig, operation: nested}`,
 		"a path of four names":            `{source: a, target: s, operation: nested, path: [a, b, c, d]}`,
@@ -78,6 +81,8 @@ func TestANestedValueIsAScalarFoundByAPathThroughObjects(t *testing.T) {
 		_, ok := NestedValue(obj, splitPath(path))
 		assert.False(t, ok, path)
 	}
+	_, ok := NestedValue(json.RawMessage(``), nil)
+	assert.False(t, ok, "an empty value has no path")
 	for _, in := range []string{`null`, `[1]`, `"s"`, ``, `1`} {
 		_, ok := NestedValue(json.RawMessage(in), []string{"a"})
 		assert.False(t, ok, in)
@@ -113,7 +118,7 @@ func TestAScaledValueIsAnExactIntegerOrNothing(t *testing.T) {
 	none := []struct{ in, from, to string }{
 		{"0.0001", "GB", "MB"}, {"1.5", "GB", "GB"}, {"-1", "GB", "MB"}, {`"16"`, "GiB", "MiB"}, {"null", "GiB", "MiB"}, {"true", "GiB", "MiB"},
 		{"0x10", "GiB", "MiB"}, {"1/2", "GiB", "MiB"}, {"1e999999999", "GB", "MB"}, {"16", "GB", "MiB"}, {"16", "GiB", "MB"}, {"16", "GB", "GiB"}, {"16", "ocpu", "core"}, {"", "GB", "MB"},
-		{"+1", "GB", "MB"}, {"01", "GB", "MB"}, {"1.", "GB", "MB"}, {".5", "GB", "MB"},
+		{"100000000000000000000000000000000", "GB", "MB"}, {"+1", "GB", "MB"}, {"01", "GB", "MB"}, {"1.", "GB", "MB"}, {".5", "GB", "MB"},
 	}
 	for _, c := range none {
 		_, ok := ScaledValue(json.RawMessage(c.in), c.from, c.to)
