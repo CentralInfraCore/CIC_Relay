@@ -107,7 +107,7 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	// identifier the operator knows beforehand is bound exactly
 	pol.Bindings["ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000001"] = cwBind
 	// the second subnet of the relation controls (the same realization, adopted under its own logical name)
-	pol.Bindings["ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000002"] = cwBind
+	pol.Bindings["ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000002"], pol.Bindings["prod-subnet-b"] = cwBind, cwBind
 	// the companion reads of the instance's observation (the module's own names for them): the VNIC attachments, from which the subnet is derived, and
 	// the boot volume attachments and the one volume the attachment names, from which the size of the boot volume is read. Each is an external
 	// read for the observation, bound to the instance and its scope; the volume is readable only under the identifier the host derived in this step
