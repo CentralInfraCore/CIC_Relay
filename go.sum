@@ -1,5 +1,7 @@
 github.com/CentralInfraCore/cic-primitive-forms/go v0.0.0-20261204192251-f12801700f4d h1:sb2V/28QFvh8BMRFbp6sn9L9scqIjQjpCNG0Sr/p6Qc=
 github.com/CentralInfraCore/cic-primitive-forms/go v0.0.0-20261204192251-f12801700f4d/go.mod h1:gelk3dYb6ryJD6z1MfswQQW3zbB0ufcVZJci7+DeveQ=
+github.com/CentralInfraCore/cic-primitive-forms/go v0.0.0-20261205134208-3656153ca44c h1:z61AD2e/JdnA9wrmBFMoPT419SrwC8BZ08U1lgXrr3U=
+github.com/CentralInfraCore/cic-primitive-forms/go v0.0.0-20261205134208-3656153ca44c/go.mod h1:gelk3dYb6ryJD6z1MfswQQW3zbB0ufcVZJci7+DeveQ=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
 github.com/cenkalti/backoff/v4 v4.3.0/go.mod h1:Y3VNntkOUPxTVeUxJ/G5vcM//AlwfmyYozVcomhLiZE=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
