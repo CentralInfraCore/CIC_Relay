@@ -37,8 +37,8 @@ Manifest digest (sha256 of the `sha256sum` text in path order): `6a188078cce5dcb
 not admitted here**: under the synthetic trust of the tests it is refused. The record the measurement admits is a separate,
 synthetically re-signed one in `pkg/materialization/testdata/acceptance_vectors.json`.
 
-## `forms-pins-f12801700f4d.yaml.fixture`: the pin list of the linked Forms version
+## `forms-pins-3656153ca44c.yaml.fixture`: the pin list of the linked Forms version
 
 `corpus/pins.yaml` of [`cic-primitive-forms`](https://github.com/CentralInfraCore/cic-primitive-forms) at commit
-`f12801700f4d` (git blob `405c60ed`), Apache-2.0. The file is outside the Forms Go module, so what binds it to the linked
+`3656153ca44c` (git blob `405c60ed`, the same bytes as at the previous linked commit `f12801700f4d`: only documentation changed in Forms between the two), Apache-2.0. The file is outside the Forms Go module, so what binds it to the linked
 module is the commit id in the module version, not the module's content hash.

@@ -15,7 +15,7 @@ type Pin struct {
 }
 
 // Pins are the grammar pins this verifier knows, copied from corpus/pins.yaml of cic-primitive-forms at the module
-// version the verifier links (f12801700f4d).
+// version the verifier links (3656153ca44c).
 func Pins() map[string]Pin {
 	return map[string]Pin{
 		"cic-primitives-73ae469-6a188078": {ManifestSHA256: "sha256:6a188078cce5dcbd14576d1ae4391602cd6720d22c6c482c1d78e5a4d9eefca3", Files: map[string]string{
