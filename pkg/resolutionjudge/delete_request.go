@@ -97,19 +97,22 @@ func (j DeleteRequestJudge) Judge(d *approval.ResolutionDecision, evidence []byt
 	id := rest[i+1:]
 	r := doc.Interaction
 	path := strings.Replace(j.PathTemplate, j.Placeholder, id, 1)
-	switch {
-	case r.Decision != "allowed":
+	if r.Decision != "allowed" {
 		return refuse("the host's record is %q, not an allowed request", r.Decision)
-	case r.Method != "DELETE" || r.PathSHA256 != sha([]byte(path)):
+	}
+	if r.Method != "DELETE" || r.PathSHA256 != sha([]byte(path)) {
 		return refuse("the record is not the DELETE of %s", path)
-	case r.RequestBodySHA256 != nil:
+	}
+	if r.RequestBodySHA256 != nil {
 		return refuse("the record carries a request body: a delete has none")
-	case r.Intent.Operation != j.Operation || r.Intent.ResourceID != id || r.Intent.BindingDigest != j.BindingDigest:
+	}
+	if r.Intent.Operation != j.Operation || r.Intent.ResourceID != id || r.Intent.BindingDigest != j.BindingDigest {
 		return refuse("the record is not of the pinned operation, object and binding")
-	case r.Intent.ApprovalDigest == nil || r.Intent.DecisionDigest == nil ||
-		*r.Intent.ApprovalDigest != d.UncertainApprovalDigest || *r.Intent.DecisionDigest != d.UncertainDecisionDigest:
+	}
+	if r.Intent.ApprovalDigest == nil || r.Intent.DecisionDigest == nil || *r.Intent.ApprovalDigest != d.UncertainApprovalDigest || *r.Intent.DecisionDigest != d.UncertainDecisionDigest {
 		return refuse("the record is not linked to the delete the Decision names: another request is no evidence of this one")
-	case r.Status == nil:
+	}
+	if r.Status == nil {
 		return refuse("the record carries no status: no answer of the provider is shown")
 	}
 	digest, err := hostsign.RecordDigest(r)

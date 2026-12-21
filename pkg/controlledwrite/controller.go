@@ -188,15 +188,16 @@ type Controller struct{ cfg Config }
 // New validates a Config and returns a Controller. A missing contract, ledger, view or an unusable target is an error: the
 // controller never starts half-configured.
 func New(cfg Config) (*Controller, error) {
-	switch {
-	case cfg.Contract == nil:
+	if cfg.Contract == nil {
 		return nil, fmt.Errorf("controlled write: no admitted member contract")
-	case cfg.Ledger == nil:
+	}
+	if cfg.Ledger == nil {
 		return nil, fmt.Errorf("controlled write: no consumption ledger")
-	case cfg.View == nil:
+	}
+	if cfg.View == nil {
 		return nil, fmt.Errorf("controlled write: no verification view")
-	case cfg.Target.Operation == "" || cfg.Target.Method == "" || !approvalid.ValidDigest(cfg.Target.BindingDigest) ||
-		!strings.HasPrefix(cfg.Target.PathTemplate, "/") || strings.Count(cfg.Target.PathTemplate, ResourcePlaceholder) != 1:
+	}
+	if cfg.Target.Operation == "" || cfg.Target.Method == "" || !approvalid.ValidDigest(cfg.Target.BindingDigest) || !strings.HasPrefix(cfg.Target.PathTemplate, "/") || strings.Count(cfg.Target.PathTemplate, ResourcePlaceholder) != 1 {
 		return nil, fmt.Errorf("controlled write: the target needs an operation, a method, a binding digest and a path template with exactly one %s", ResourcePlaceholder)
 	}
 	if ct := cfg.CreateTarget; ct != nil {
@@ -483,16 +484,19 @@ func (c *Controller) send(ctx context.Context, req SendRequest) (res SendResult,
 // uncertainReason returns why an answer leaves the outcome unknown, or "" when it is a definite provider answer. A transport
 // error, a status outside 100..599, any 1xx or 3xx, a 408, a 429 and any 5xx are unknown; a 2xx and the other 4xx are definite.
 func uncertainReason(res SendResult, err error) string {
-	switch {
-	case err != nil:
+	if err != nil {
 		return "the sender reported an error: " + clipReason(err.Error())
-	case res.Status < 200 || res.Status > 599:
+	}
+	if res.Status < 200 || res.Status > 599 {
 		return fmt.Sprintf("the status %d is not a final provider answer", res.Status)
-	case res.Status >= 300 && res.Status < 400:
+	}
+	if res.Status >= 300 && res.Status < 400 {
 		return fmt.Sprintf("the provider answered %d (redirect): nothing was confirmed", res.Status)
-	case res.Status == http.StatusRequestTimeout || res.Status == http.StatusTooManyRequests:
+	}
+	if res.Status == http.StatusRequestTimeout || res.Status == http.StatusTooManyRequests {
 		return fmt.Sprintf("the provider answered %d: the write may have been applied", res.Status)
-	case res.Status >= 500:
+	}
+	if res.Status >= 500 {
 		return fmt.Sprintf("the provider answered %d: the write may have been applied", res.Status)
 	}
 	return ""

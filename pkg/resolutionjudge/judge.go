@@ -170,20 +170,25 @@ func ReadRecord(evidence []byte) (hostsign.Record, error) {
 func (j Judge) checkRead(doc *document, body, hdoc []byte) error {
 	r := doc.Interaction
 	wantQuery := sha([]byte(hostsign.CanonicalQuery(map[string]string{j.ScopeQueryKey: doc.ScopeID, j.NameQueryKey: doc.LogicalTarget})))
-	switch {
-	case r.Decision != "allowed" || r.Method != "GET" || r.Status == nil || *r.Status != 200:
+	if r.Decision != "allowed" || r.Method != "GET" || r.Status == nil || *r.Status != 200 {
 		return refuse("the read is not an allowed GET answered 200")
-	case r.Intent.Operation != j.ReadOperation:
+	}
+	if r.Intent.Operation != j.ReadOperation {
 		return refuse("the read is of %q, not the pinned %q", r.Intent.Operation, j.ReadOperation)
-	case r.PathSHA256 != sha([]byte(j.ReadPath)):
+	}
+	if r.PathSHA256 != sha([]byte(j.ReadPath)) {
 		return refuse("the read is not of the pinned path")
-	case r.RecordVersion != hostsign.RecordFormHeaders || r.QuerySHA256 == nil || r.ResponseHeadersSHA256 == nil:
+	}
+	if r.RecordVersion != hostsign.RecordFormHeaders || r.QuerySHA256 == nil || r.ResponseHeadersSHA256 == nil {
 		return refuse("the record is not a form 3 record: the query and the response headers are not bound")
-	case *r.QuerySHA256 != wantQuery:
+	}
+	if *r.QuerySHA256 != wantQuery {
 		return refuse("the read was not made for this scope and name")
-	case r.ResponseBodySHA256 == nil || *r.ResponseBodySHA256 != sha(body):
+	}
+	if r.ResponseBodySHA256 == nil || *r.ResponseBodySHA256 != sha(body) {
 		return refuse("the body is not the response the record digests")
-	case *r.ResponseHeadersSHA256 != sha(hdoc):
+	}
+	if *r.ResponseHeadersSHA256 != sha(hdoc) {
 		return refuse("the headers document is not the one the record digests")
 	}
 	var h struct {
@@ -261,12 +266,13 @@ func (j Judge) Judge(d *approval.ResolutionDecision, evidence []byte) error {
 			marked++
 		}
 	}
-	switch {
-	case named > 1:
+	if named > 1 {
 		return refuse("%d elements carry the name: the scope does not hold one object of it", named)
-	case named == 0:
+	}
+	if named == 0 {
 		return refuse("the listing holds no object of the name: the create is not shown to have taken effect")
-	case marked == 0:
+	}
+	if marked == 0 {
 		return refuse("an object of the name exists but does not carry the correlation of this create: it is not shown to be its result")
 	}
 	return nil

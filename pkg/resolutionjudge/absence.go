@@ -123,14 +123,16 @@ func (j AbsenceJudge) Classify(evidence []byte, scope, logical, resourceID, requ
 		}
 		states = append(states, st)
 	}
-	switch {
-	case len(states) == 0:
+	if len(states) == 0 {
 		return ClassAbsent, nil
-	case len(states) > 1:
+	}
+	if len(states) > 1 {
 		return ClassNotObservable, refuse("%d elements carry the resource id", len(states))
-	case contains(j.TerminalStates, states[0]):
+	}
+	if contains(j.TerminalStates, states[0]) {
 		return ClassAbsent, nil
-	case contains(j.ProgressStates, states[0]):
+	}
+	if contains(j.ProgressStates, states[0]) {
 		return ClassInProgress, nil
 	}
 	return ClassPresent, nil

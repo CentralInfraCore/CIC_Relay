@@ -131,19 +131,22 @@ func (j WriteRequestJudge) Judge(d *approval.ResolutionDecision, evidence []byte
 		path = strings.Replace(j.PathTemplate, j.Placeholder, id, 1)
 	}
 	r := doc.Interaction
-	switch {
-	case r.Decision != "allowed":
+	if r.Decision != "allowed" {
 		return refuse("the host's record is %q, not an allowed request", r.Decision)
-	case r.Method != j.Method || r.PathSHA256 != sha([]byte(path)):
+	}
+	if r.Method != j.Method || r.PathSHA256 != sha([]byte(path)) {
 		return refuse("the record is not the %s of %s", j.Method, path)
-	case r.Intent.Operation != j.Operation || r.Intent.BindingDigest != j.BindingDigest || (!j.Creates && r.Intent.ResourceID != id):
+	}
+	if r.Intent.Operation != j.Operation || r.Intent.BindingDigest != j.BindingDigest || (!j.Creates && r.Intent.ResourceID != id) {
 		return refuse("the record is not of the pinned operation, object and binding")
-	case r.Intent.ApprovalDigest == nil || r.Intent.DecisionDigest == nil ||
-		*r.Intent.ApprovalDigest != d.UncertainApprovalDigest || *r.Intent.DecisionDigest != d.UncertainDecisionDigest:
+	}
+	if r.Intent.ApprovalDigest == nil || r.Intent.DecisionDigest == nil || *r.Intent.ApprovalDigest != d.UncertainApprovalDigest || *r.Intent.DecisionDigest != d.UncertainDecisionDigest {
 		return refuse("the record is not linked to the write the Decision names: another request is no evidence of this one")
-	case r.Status == nil:
+	}
+	if r.Status == nil {
 		return refuse("the record carries no status: no answer of the provider is shown")
-	case r.RequestBodySHA256 == nil:
+	}
+	if r.RequestBodySHA256 == nil {
 		return refuse("the record carries no digest of a request body: a write has one")
 	}
 	if body, ok := j.BodyOf(d.UncertainApprovalDigest); !ok || *r.RequestBodySHA256 != body {
