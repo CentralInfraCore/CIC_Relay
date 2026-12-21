@@ -66,6 +66,24 @@ func editObservation(t *testing.T, request []byte, old, new string) []byte {
 	return []byte(strings.Replace(string(request), old, new, 1))
 }
 
+// The lists of a request are held to the answer under every version of the correspondence contract that reads them (2, 3 and 4): the
+// same object, the same answer, and the record is accepted; the version is the only thing that changes.
+func TestTheListsOfARecordAreVerifiedUnderEveryContractThatReadsThem(t *testing.T) {
+	for _, version := range []string{"2", "3", "4"} {
+		m := networkInput(t, listsObserved)
+		m.Correspondence = []byte(strings.Replace(string(m.Correspondence), "cic-provider-correspondence/2", "cic-provider-correspondence/"+version, 1))
+		m.Receipt = receiptFor(objDigest)
+		m.Evidence = evidenceFor(objDigest, Digest(m.Receipt))
+		request, err := DeriveRequest(m, vcnKind, vcnID)
+		require.NoError(t, err, version)
+		assert.Contains(t, string(request), `"path":"$.tags"`, version)
+		m.Request = request
+		b, err := NewInput(m, meta)
+		require.NoError(t, err, version)
+		assert.NoError(t, VerifyInput(b, m), "version "+version)
+	}
+}
+
 // A request whose list coverage is not what the answer gives is not this binding, although every scalar agrees and the
 // record names the edited bytes: a list left out, one claimed unobserved, and a list claimed observed beside an answer
 // that does not hold its attribute.

@@ -312,9 +312,16 @@ func TestARelationIsReadFromTheEffectiveConfigurationOnlyWhereTheMappingSaysSo(t
 // each element covered by itself, and the observed tags the intent does not name are an element of the request, too. Before this, a plan
 // with a list had a request under version 2 only, so a subnet with its tags was refused with "a list has no coverage".
 func TestAListIsMappedUnderVersionThreeAsUnderVersionTwo(t *testing.T) {
+	for _, version := range []string{"3", "4"} {
+		t.Run("version "+version, func(t *testing.T) { aListIsMappedUnder(t, version) })
+	}
+}
+
+// aListIsMappedUnder is the check of that test for one version of the correspondence contract.
+func aListIsMappedUnder(t *testing.T, version string) {
 	schema := subnetSch + "      - name: tags\n        shape_type: collection\n        collection_variant: list\n        item_fields:\n" +
 		"          - {name: key, shape_type: scalar, scalar_type: string, role: key}\n          - {name: value, shape_type: scalar, scalar_type: string}\n"
-	corr := subnetCorr + "    - {source: tags, target: freeformTags, operation: map-records, require_empty: [definedTags]}\n"
+	corr := strings.Replace(subnetCorr, "cic-provider-correspondence/3", "cic-provider-correspondence/"+version, 1) + "    - {source: tags, target: freeformTags, operation: map-records, require_empty: [definedTags]}\n"
 	proj := strings.Replace(subnetProj, `]}`, `,{"key":"tags","provenance":"authored","value":[{"key":"env","value":"prod"}]}]}`, 1)
 	c, err := objreqmap.ParseCorrespondence([]byte(corr))
 	require.NoError(t, err)
