@@ -1,0 +1,26 @@
+# gitleaks configuration of CIC_Relay: the default rules, unchanged, plus three exact exceptions.
+#
+# Each exception is one synthetic test canary of the SECRET_IN_EVIDENCE refusal tests (pkg/m5evidence): a made-up, keyboard-pattern value that
+# the offline verifier must REFUSE when it finds it in an evidence package. Every exception names the one file AND the one exact value
+# (condition = AND, anchored regex on the secret), so it covers nothing else: no whole file, no commit, no general token pattern. Any other
+# value in the same files, and the same values anywhere else, are still found by the default rules.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "synthetic canary of the SECRET_IN_EVIDENCE test vector: a Vault-token-shaped made-up value"
+condition = "AND"
+paths = ['''^pkg/m5evidence/vectors_test\.go$''']
+regexes = ['''^hvs\.CAESIJlkjhgfdsaqwertyuiop1234567890$''']
+
+[[allowlists]]
+description = "synthetic canary of the SECRET_IN_EVIDENCE refusal test: a Vault-token-shaped made-up value"
+condition = "AND"
+paths = ['''^pkg/m5evidence/refusals_test\.go$''']
+regexes = ['''^hvs\.CAESIJlkjhgfdsaqwertyuiop12345$''']
+
+[[allowlists]]
+description = "synthetic canary of the SECRET_IN_EVIDENCE refusal test: a made-up password"
+condition = "AND"
+paths = ['''^pkg/m5evidence/refusals_test\.go$''']
+regexes = ['''^abcdefghijklmnop0123$''']
