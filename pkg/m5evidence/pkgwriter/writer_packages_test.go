@@ -174,6 +174,18 @@ func TestAResolutionWithItsAttemptIsOfFormatOne(t *testing.T) {
 		mut(&bad)
 		assert.Error(t, pkgwriter.WriteResolution(filepath.Join(t.TempDir(), "x"), pkgwriter.Resolution{Input: in, Attempt: &bad}, x.material(), nil), name)
 	}
+	// the resolution itself must be whole, with or without an attempt
+	bareM := x.material()
+	bareM.History = nil
+	noLedger := x.material()
+	noLedger.LedgerDir = t.TempDir()
+	assert.Error(t, pkgwriter.WriteResolution(filepath.Join(t.TempDir(), "m"), pkgwriter.Resolution{Input: in}, bareM, nil), "no trust bundle")
+	assert.Error(t, pkgwriter.WriteResolution(filepath.Join(t.TempDir(), "l"), pkgwriter.Resolution{Input: in}, noLedger, nil), "no ledger")
+	badApproval, badDecision := in, in
+	badApproval.ApprovalRaw = []byte(`x`)
+	badDecision.DecisionRaw = []byte(`x`)
+	assert.Error(t, pkgwriter.WriteResolution(filepath.Join(t.TempDir(), "p"), pkgwriter.Resolution{Input: badApproval}, x.material(), nil), "an Approval that is none")
+	assert.Error(t, pkgwriter.WriteResolution(filepath.Join(t.TempDir(), "q"), pkgwriter.Resolution{Input: badDecision}, x.material(), nil), "a Decision that is none")
 	noRead := in
 	noRead.Evidence = []byte(`{}`)
 	assert.Error(t, pkgwriter.WriteResolution(filepath.Join(t.TempDir(), "y"), pkgwriter.Resolution{Input: noRead, Attempt: a}, x.material(), nil), "the observation names no read")
@@ -257,6 +269,15 @@ func TestAWriteResolutionPackageOfACreateAndOfAnUpdate(t *testing.T) {
 		"a resolution Decision that is none":        func(p *pkgwriter.WriteResolutionPackage) { p.ResolutionDecision = []byte(`x`) },
 		"a create whose Decision is not a create's": func(p *pkgwriter.WriteResolutionPackage) { p.Decision = []byte(`{}`) },
 		"an update whose Decision is none":          func(p *pkgwriter.WriteResolutionPackage) { *p = upd; p.Decision = []byte(`{}`) },
+		"a closing whose Approval is none": func(p *pkgwriter.WriteResolutionPackage) {
+			*p = upd
+			p.Close = &pkgwriter.WriteClosing{Approval: []byte(`x`), Decision: []byte(`x`)}
+		},
+		"a closing whose Decision is none": func(p *pkgwriter.WriteResolutionPackage) {
+			*p = upd
+			p.Close = &pkgwriter.WriteClosing{Approval: upd.Approval, Decision: []byte(`x`)}
+		},
+		"a closing with nothing in it": func(p *pkgwriter.WriteResolutionPackage) { *p = upd; p.Close = &pkgwriter.WriteClosing{} },
 	} {
 		bad := base
 		mut(&bad)

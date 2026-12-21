@@ -93,3 +93,24 @@ func TestRunPrintsTheFactsOfAnAcceptedPackageOnly(t *testing.T) {
 	require.Equal(t, 1, rc)
 	require.NotContains(t, out.String(), `"approval"`)
 }
+
+// Every package kind has its own verifier, and each refuses a directory that holds no package of its kind with exit code 1 and a verdict
+// that names the refusal; a package of another kind is not read as this one.
+func TestRunKnowsEveryKindAndRefusesAnEmptyDirectoryOfEach(t *testing.T) {
+	pol := filepath.Join(t.TempDir(), "policy.json")
+	require.NoError(t, os.WriteFile(pol, []byte(`{"pinned_current_bundle_digest":"sha256:`+string(bytes.Repeat([]byte("a"), 64))+`"}`), 0o600))
+	for _, kind := range []string{"update", "create", "resolution", "delete", "write-resolution", "adoption", "binding"} {
+		var out, errb bytes.Buffer
+		rc := run([]string{"--kind", kind, "--package", t.TempDir(), "--policy", pol}, &out, &errb)
+		require.Equal(t, 1, rc, "%s: %s %s", kind, out.String(), errb.String())
+		var res m5evidence.Result
+		require.NoError(t, json.Unmarshal(out.Bytes(), &res), kind)
+		require.False(t, res.Accepted, kind)
+		require.NotEmpty(t, res.Code, kind)
+		require.Empty(t, errb.String(), kind)
+	}
+	var out, errb bytes.Buffer
+	require.Equal(t, 2, run([]string{"--kind", "nonsense", "--package", t.TempDir(), "--policy", pol}, &out, &errb))
+	require.Contains(t, errb.String(), `unknown --kind "nonsense"`)
+	require.Empty(t, out.String())
+}
