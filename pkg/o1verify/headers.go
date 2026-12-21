@@ -69,7 +69,7 @@ func headerStates(opt Options, p hostsign.Policy, record map[string]any) (map[st
 			(h.State == hostsign.HeaderPresent) != (len(h.Values) != 0) {
 			return nil, ReasonHeadersMismatch
 		}
-		out[n] = headerObservation{State: h.State, Values: h.Values}
+		out[n] = headerObservation(h)
 	}
 	// the bytes must be exactly what the host writes for these states: nothing hidden in spacing, order or extra members
 	if !bytes.Equal(raw, canonicalHeaders(p.RecordResponseHeaders, out, *doc.Body)) {

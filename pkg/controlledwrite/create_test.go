@@ -25,7 +25,6 @@ type createWorld struct {
 	sent   []controlledwrite.SendRequest
 	answer func() (controlledwrite.SendResult, error)
 	judge  *scriptedJudge
-	n      int
 }
 
 // scriptedJudge is an EvidenceJudge whose answer a test sets; it records what it was asked.

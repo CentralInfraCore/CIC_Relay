@@ -121,15 +121,10 @@ func (wf *writeFiles) commitAttemptDir(final string, files map[string][]byte, ra
 // errNoAttempt is wrapped by every refusal of a resolution for want of the original attempt.
 var errNoAttempt = errors.New("no attempt record binds this resolution to the original attempt")
 
-// checkAttempt verifies that the attempt a resolution names is the one that was kept: the record exists, every file is what the
+// loadAttempt verifies that the attempt a resolution names is the one that was kept: the record exists, every file is what the
 // record digests, it is of this very Approval and Decision, and the Approval and Decision files are the ones those digests name.
-// It is required before the ledger is touched whenever a package directory is configured.
-func (wf *writeFiles) checkAttempt(d *approval.ResolutionDecision) (string, error) {
-	_, digest, err := wf.loadAttempt(d)
-	return digest, err
-}
-
-// loadAttempt is checkAttempt that also returns the attempt as the format 1 resolution package carries it.
+// It is required before the ledger is touched whenever a package directory is configured. It returns the attempt as the format 1
+// resolution package carries it, and the digest of the record.
 func (wf *writeFiles) loadAttempt(d *approval.ResolutionDecision) (*pkgwriter.Attempt, string, error) {
 	dir := filepath.Join(wf.packageDir, attemptDirPrefix+strings.TrimPrefix(d.UncertainApprovalDigest, "sha256:"))
 	raw, err := os.ReadFile(filepath.Join(dir, "attempt.json")) // #nosec G304 -- the operator's package directory plus a digest

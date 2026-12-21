@@ -86,7 +86,6 @@ type beside struct {
 	subnetContractDigest string
 	// instanceContractDigest is the digest of the compute instance contract when newWithInstance configured it.
 	instanceContractDigest string
-	subnetApprovalTag      int
 	// vcnRef and subnetRef, when set, are what the desired state of a subnet and of an instance carries in place of the parent's provider
 	// identifier: a reference to the parent's logical target, which the host resolves from the ledger.
 	vcnRef, subnetRef string
@@ -231,10 +230,6 @@ func (k *beside) createSubnet(decision, apr, scs, absence []byte, input json.Raw
 // subnetListing is a provider listing of one subnet carrying the marker of a create.
 func subnetListing(name, marker, state string) string {
 	return `[{"id":"` + subnetID + `","displayName":"` + name + `","lifecycleState":"` + state + `","freeformTags":{"cic_approval":"` + marker + `"}}]`
-}
-
-func vcnListingMarked(name, marker string) string {
-	return `[{"id":"` + vcnID + `","displayName":"` + name + `","lifecycleState":"AVAILABLE","freeformTags":{"cic_approval":"` + marker + `"}}]`
 }
 
 // A subnet is created through the same route and the same controller as a VCN, beside it in one relay: the create selects its kind by the

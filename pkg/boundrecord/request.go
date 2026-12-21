@@ -66,14 +66,9 @@ func mapDerivesLists(id string) bool {
 	return id == objreqmap.MapID4 || id == objreqmap.MapID5 || id == objreqmap.MapID6
 }
 
-// attribute is where the answer holds the value of a plan path: the Relay coverage path of the field itself, or of the
-// provider attribute the correspondence maps it to, with the operation that reads it.
-func attribute(c *objreqmap.Correspondence, plan string) (relay, operation string, ok bool) {
-	relay, f, ok := mapping(c, plan)
-	return relay, f.Operation, ok
-}
-
-// mapping is attribute with the whole field mapping (the parent schema of a reference is in it).
+// mapping is where the answer holds the value of a plan path: the Relay coverage path of the field itself, or of the provider
+// attribute the correspondence maps it to, with the whole field mapping (the operation that reads it, and the parent schema of a
+// reference).
 func mapping(c *objreqmap.Correspondence, plan string) (relay string, f objreqmap.FieldMapping, ok bool) {
 	relay, ok = relayPath(plan)
 	if !ok || c == nil {

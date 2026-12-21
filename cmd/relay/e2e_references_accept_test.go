@@ -164,20 +164,6 @@ func TestTheRelationOfASubnetToItsVCNIsJudgedThroughTheHostsLedger(t *testing.T)
 	}
 }
 
-// nativeReferences is the host function of the module run natively: the same source, the same document.
-func nativeReferences(t *testing.T, ledger string) bindmodule.References {
-	t.Helper()
-	src := &ledgerReferences{path: ledger, realization: accRealization(), cfg: referenceResolutionConfig{ScopeID: accScope,
-		ParentSchemas: map[string]string{"create_vcn": "cic:network:NetworkSpace"}}}
-	return func() ([]byte, error) {
-		raw, err := src.Resolution(context.Background())
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(map[string]any{"ok": true, "references_b64": raw, "references_sha256": boundrecord.Digest(raw)})
-	}
-}
-
 const (
 	accSubnetParent = "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaaprod"
 	accSubnetOther  = "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaaother"
