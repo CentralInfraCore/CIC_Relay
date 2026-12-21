@@ -96,8 +96,8 @@ def main(argv):
         sys.exit(__doc__)
     vcn_file, subnet_file, registry, commit, out_path = argv[1:6]
     instance_file = argv[6] if len(argv) == 7 else None
-    import make_acceptance_vectors as acceptance  # pylint: disable=import-outside-toplevel
     import m1_real_input as vcn_input  # pylint: disable=import-outside-toplevel
+    import make_acceptance_vectors as acceptance  # pylint: disable=import-outside-toplevel
 
     author = acceptance.m.Signer(b"author")
     trust = acceptance.m.bundle(
