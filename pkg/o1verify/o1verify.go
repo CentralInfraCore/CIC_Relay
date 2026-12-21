@@ -730,7 +730,13 @@ func finish(res *Result, opt Options) Result {
 	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), judgeLinkFull(opt.WriteEvidence, res.writeLinks, res.artifactReads, opt.RequireWriteEvidence), opt.RequireWriteEvidence)
 	if opt.ReferencePolicy != nil && len(opt.ReferencePolicy.Relations) > 0 {
 		// the claim exists only where the operator pinned a relation: a result without one is what it was
-		res.Claims = append(res.Claims, relationClaim(opt.ReferencePolicy, res.relations, res.EvidenceVerdict == VerdictVerified))
+		effective := false
+		for _, c := range res.Claims {
+			if c.ID == ClaimEffectiveConfig && c.Status == ClaimEstablished {
+				effective = true
+			}
+		}
+		res.Claims = append(res.Claims, relationClaim(opt.ReferencePolicy, res.relations, res.EvidenceVerdict == VerdictVerified, effective))
 	}
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res

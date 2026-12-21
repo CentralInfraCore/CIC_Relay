@@ -31,6 +31,9 @@ const (
 	RelationNotVerified = "RELATION_NOT_VERIFIED"
 	// ReasonNoRelationObserved: relations were pinned and no evaluated observation shows one.
 	ReasonNoRelationObserved = "NO_RELATION_OBSERVED"
+	// ReasonRelationNeedsEffectiveConfig: the relation is read from the effective configuration of the observation, and that configuration
+	// is not established (no pinned profile, or a value the profile does not give). A relation read from an unchecked source is not shown.
+	ReasonRelationNeedsEffectiveConfig = "EFFECTIVE_CONFIG_NOT_ESTABLISHED"
 )
 
 // RelationPin is one pinned relation: which observation kind has it, in which member of the effective configuration the provider's answer
@@ -176,13 +179,18 @@ func (e *evalStep) relationLedgers() ([][]byte, map[string][]m5evidence.Role, bo
 }
 
 // relationClaim is the claim over the relations the evaluated observations showed.
-func relationClaim(pin *ReferencePolicy, results []relationResult, verified bool) Claim {
+//
+// The relation is read from the observation's effective configuration, so the claim holds only when that claim is established too
+// (effective): a verifier configured with a pinned relation and no pinned profile cannot establish it.
+func relationClaim(pin *ReferencePolicy, results []relationResult, verified, effective bool) Claim {
 	c := Claim{ID: ClaimRelationConformance, Status: ClaimNotEstablished, Mandatory: pin != nil && len(pin.Relations) > 0, Reason: ReasonNoCheck}
 	switch {
 	case !c.Mandatory:
 		return c
 	case !verified:
 		c.Reason = ReasonEvidenceNotVerified
+	case !effective:
+		c.Reason = ReasonRelationNeedsEffectiveConfig
 	case len(results) == 0:
 		c.Reason = ReasonNoRelationObserved
 	default:

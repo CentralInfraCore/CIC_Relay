@@ -136,19 +136,34 @@ func splitLines(raw []byte) [][]byte {
 
 // The claim exists where a relation is pinned, is mandatory then, holds only when every observed relation is conformant, and says why not.
 func TestTheRelationClaimNamesWhatWasNotShown(t *testing.T) {
-	assert.Equal(t, ClaimNotEstablished, relationClaim(nil, nil, true).Status)
-	assert.False(t, relationClaim(nil, nil, true).Mandatory)
+	assert.Equal(t, ClaimNotEstablished, relationClaim(nil, nil, true, true).Status)
+	assert.False(t, relationClaim(nil, nil, true, true).Mandatory)
 	pin := &ReferencePolicy{Relations: []RelationPin{{ObservedKind: "k"}}}
-	c := relationClaim(pin, nil, true)
+	c := relationClaim(pin, nil, true, true)
 	assert.True(t, c.Mandatory)
 	assert.Equal(t, ReasonNoRelationObserved, c.Reason)
-	assert.Equal(t, ReasonEvidenceNotVerified, relationClaim(pin, []relationResult{{verdict: RelationConformant}}, false).Reason)
-	c = relationClaim(pin, []relationResult{{step: 1, verdict: RelationConformant}}, true)
+	assert.Equal(t, ReasonEvidenceNotVerified, relationClaim(pin, []relationResult{{verdict: RelationConformant}}, false, true).Reason)
+	c = relationClaim(pin, []relationResult{{step: 1, verdict: RelationConformant}}, true, true)
 	assert.Equal(t, ClaimEstablished, c.Status)
-	c = relationClaim(pin, []relationResult{{step: 1, verdict: RelationConformant}, {step: 2, verdict: RelationDrift, detail: "x"}}, true)
+	c = relationClaim(pin, []relationResult{{step: 1, verdict: RelationConformant}, {step: 2, verdict: RelationDrift, detail: "x"}}, true, true)
 	assert.Equal(t, ClaimNotEstablished, c.Status)
 	assert.Contains(t, c.Reason, RelationDrift)
 	assert.Equal(t, AcceptanceNotAccepted, fullAcceptance(AcceptanceAccepted, []Claim{c}), "a mandatory relation claim that is open refuses the full acceptance")
+}
+
+// F-02 (independent review): a conformant relation read from an effective configuration that is not established is not a shown relation.
+// The same observation with the configuration established is the positive control; the claim is mandatory either way.
+func TestARelationReadFromAnUnestablishedEffectiveConfigIsNotShown(t *testing.T) {
+	pin := &ReferencePolicy{Relations: []RelationPin{{ObservedKind: "k"}}}
+	conformant := []relationResult{{step: 1, verdict: RelationConformant}}
+	c := relationClaim(pin, conformant, true, false)
+	assert.Equal(t, ClaimNotEstablished, c.Status)
+	assert.True(t, c.Mandatory)
+	assert.Equal(t, ReasonRelationNeedsEffectiveConfig, c.Reason)
+	assert.Equal(t, AcceptanceNotAccepted, fullAcceptance(AcceptanceAccepted, []Claim{c}), "the full acceptance is refused too")
+	c = relationClaim(pin, conformant, true, true)
+	assert.Equal(t, ClaimEstablished, c.Status, "positive control: the same observation with the configuration established")
+	assert.Equal(t, ReasonEvidenceNotVerified, relationClaim(pin, conformant, false, false).Reason, "unverified evidence is named first")
 }
 
 // relLedgerRecreated is a ledger where the logical name of the production subnet is held by another identifier than the one the instance's
