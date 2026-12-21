@@ -530,12 +530,11 @@ func (r *run) resolveCreateReferences(scs *realizationrel.SCS) (*realizationrel.
 		tok, isStr := ch.To.(string)
 		parentOp, pinned := pins[p]
 		isRef := isStr && strings.HasPrefix(tok, "cic-ref:")
-		switch {
-		case !pinned && !isRef:
+		if !pinned && !isRef {
 			continue
-		case !pinned:
+		} else if !pinned {
 			return nil, refuse(ReasonReferenceNotPinned, "the desired state refers to a parent at %q, which the policy does not pin as a reference", p)
-		case !isRef || !ch.HasTo || ch.HasFrom:
+		} else if !isRef || !ch.HasTo || ch.HasFrom {
 			return nil, refuse(ReasonReferenceLiteral, "%q is a reference to a parent object but the desired state carries something else", p)
 		}
 		scope, logical, ok := strings.Cut(strings.TrimPrefix(tok, "cic-ref:"), ":")

@@ -360,12 +360,11 @@ func (r *run) stepManifest() *refusal {
 		return numberRefusal("manifest.json", err, ReasonEvidenceMalformed)
 	}
 	f, _ := m["format"].(string)
-	switch {
-	case f == r.format:
-	case r.formatV1 != "" && f == r.formatV1:
+	if f != r.format {
+		if r.formatV1 == "" || f != r.formatV1 {
+			return refuse(ReasonFormatUnsupported, "manifest format %v is not %s", m["format"], r.format)
+		}
 		r.withInteraction = true
-	default:
-		return refuse(ReasonFormatUnsupported, "manifest format %v is not %s", m["format"], r.format)
 	}
 	for k := range m {
 		if k != "format" && k != "references" {
@@ -521,14 +520,13 @@ func (r *run) stepApproval() *refusal {
 // verifyApproval runs the normative Approval order of the package's kind over the retained Decision and Approval.
 func (r *run) verifyApproval(view approval.View, at time.Time) *refusal {
 	verify, parse := approval.Verify, func(raw []byte) error { d, err := approval.ParseDecision(raw); r.decision = d; return err }
-	switch {
-	case r.adopt != nil:
+	if r.adopt != nil {
 		verify, parse = approval.VerifyAdopt, func(raw []byte) error { d, err := approval.ParseAdopt(raw); r.adopt = d; return err }
-	case r.ddec != nil:
+	} else if r.ddec != nil {
 		verify, parse = approval.VerifyDelete, func(raw []byte) error { d, err := approval.ParseDeleteDecision(raw); r.ddec = d; return err }
-	case r.cdec != nil || r.creates:
+	} else if r.cdec != nil || r.creates {
 		verify, parse = approval.VerifyCreate, func(raw []byte) error { d, err := approval.ParseCreateDecision(raw); r.cdec = d; return err }
-	case r.rdec != nil:
+	} else if r.rdec != nil {
 		verify, parse = approval.VerifyResolution, func(raw []byte) error { d, err := approval.ParseResolutionDecision(raw); r.rdec = d; return err }
 	}
 	ref, err := verify(r.files["approval.json"], r.files["decision.json"], view, at)

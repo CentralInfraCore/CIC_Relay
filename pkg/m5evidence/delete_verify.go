@@ -416,16 +416,19 @@ func (r *run) stepDeleteRequest() *refusal {
 	}
 	d, pins := r.ddec, r.pol.Delete
 	path := strings.Replace(pins.PathTemplate, controlledwrite.ResourcePlaceholder, d.Target.ResourceID, 1)
-	switch {
-	case rec.Decision != "allowed" || rec.Method != "DELETE":
+	if rec.Decision != "allowed" || rec.Method != "DELETE" {
 		return refuse(ReasonRequestMismatch, "the request record is not an allowed DELETE")
-	case rec.PathSHA256 != sha256Hex([]byte(path)):
+	}
+	if rec.PathSHA256 != sha256Hex([]byte(path)) {
 		return refuse(ReasonRequestMismatch, "the request record is not of the path the Decision derives (%s)", path)
-	case rec.RequestBodySHA256 != nil:
+	}
+	if rec.RequestBodySHA256 != nil {
 		return refuse(ReasonRequestMismatch, "the request record carries a body: a delete has none")
-	case rec.Intent.Operation != pins.Operation || rec.Intent.ResourceID != d.Target.ResourceID || rec.Intent.BindingDigest != pins.BindingDigest:
+	}
+	if rec.Intent.Operation != pins.Operation || rec.Intent.ResourceID != d.Target.ResourceID || rec.Intent.BindingDigest != pins.BindingDigest {
 		return refuse(ReasonRequestMismatch, "the request record is not of the pinned operation, the object and the binding of the Decision")
-	case rec.Intent.ApprovalDigest == nil || *rec.Intent.ApprovalDigest != r.apRef.ApprovalDigest || rec.Intent.DecisionDigest == nil || *rec.Intent.DecisionDigest != r.apRef.DecisionDigest:
+	}
+	if rec.Intent.ApprovalDigest == nil || *rec.Intent.ApprovalDigest != r.apRef.ApprovalDigest || rec.Intent.DecisionDigest == nil || *rec.Intent.DecisionDigest != r.apRef.DecisionDigest {
 		return refuse(ReasonRequestMismatch, "the request record does not carry the write link of this Approval and Decision")
 	}
 	r.reqRec, r.reqDigest = rec, dg
@@ -644,18 +647,17 @@ func (r *run) stepDeleteLedger() *refusal {
 		if e.approval != r.apRef.ApprovalDigest {
 			continue
 		}
-		switch {
-		case e.state == "RESERVED":
+		if e.state == "RESERVED" {
 			res = e
-		case e.state == "REQUESTED" && !r.resolved:
+		} else if e.state == "REQUESTED" && !r.resolved {
 			req = e
-		case e.state == "UNCERTAIN" && r.resolved:
+		} else if e.state == "UNCERTAIN" && r.resolved {
 			unc = e
-		case e.state == "RESOLVED" && r.resolved:
+		} else if e.state == "RESOLVED" && r.resolved {
 			rsv = e
-		case e.state == "RELEASED":
+		} else if e.state == "RELEASED" {
 			rel = e
-		default:
+		} else {
 			return refuse(ReasonChainGap, "the ledger records the delete as %s", e.state)
 		}
 	}

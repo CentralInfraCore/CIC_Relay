@@ -48,8 +48,7 @@ func checkNumberToken(tok string) error {
 func scanRawNumbers(raw []byte) error {
 	for i := 0; i < len(raw); {
 		c := raw[i]
-		switch {
-		case c == '"':
+		if c == '"' {
 			i++
 			for i < len(raw) && raw[i] != '"' {
 				if raw[i] == '\\' {
@@ -58,7 +57,7 @@ func scanRawNumbers(raw []byte) error {
 				i++
 			}
 			i++
-		case c == '-' || (c >= '0' && c <= '9'):
+		} else if c == '-' || (c >= '0' && c <= '9') {
 			j := i
 			for j < len(raw) && !bytes.ContainsRune([]byte(" \t\r\n,]}"), rune(raw[j])) {
 				j++
@@ -67,7 +66,7 @@ func scanRawNumbers(raw []byte) error {
 				return err
 			}
 			i = j
-		default:
+		} else {
 			i++
 		}
 	}

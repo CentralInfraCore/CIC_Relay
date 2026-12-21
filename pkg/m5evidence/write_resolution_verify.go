@@ -86,31 +86,29 @@ func parseWriteRequestPins(v any) (*WriteRequestPins, error) {
 			return nil, fmt.Errorf("policy: write_request: %q must be create or update, an object", k)
 		}
 		for sk, sv := range sub {
-			switch {
-			case sk == "accepted_statuses" || sk == "refused_statuses":
+			if sk == "accepted_statuses" || sk == "refused_statuses" {
 				l, err := intList(sv)
 				if err != nil {
 					return nil, fmt.Errorf("policy: write_request.%s.%s: %v", k, sk, err)
 				}
-				switch {
-				case k == "create" && sk == "accepted_statuses":
+				if k == "create" && sk == "accepted_statuses" {
 					w.CreateAccepted = l
-				case k == "create":
+				} else if k == "create" {
 					w.CreateRefused = l
-				case sk == "accepted_statuses":
+				} else if sk == "accepted_statuses" {
 					w.UpdateAccepted = l
-				default:
+				} else {
 					w.UpdateRefused = l
 				}
-			case k == "update" && sk == "operation":
+			} else if k == "update" && sk == "operation" {
 				w.UpdateOperation, _ = sv.(string)
-			case k == "update" && sk == "method":
+			} else if k == "update" && sk == "method" {
 				w.UpdateMethod, _ = sv.(string)
-			case k == "update" && sk == "path_template":
+			} else if k == "update" && sk == "path_template" {
 				w.UpdatePathTemplate, _ = sv.(string)
-			case k == "update" && sk == "binding_digest":
+			} else if k == "update" && sk == "binding_digest" {
 				w.UpdateBindingDigest, _ = sv.(string)
-			default:
+			} else {
 				return nil, fmt.Errorf("policy: write_request.%s: unknown member %q", k, sk)
 			}
 		}
@@ -335,18 +333,22 @@ func (r *run) stepWriteRequest() *refusal {
 	if g["Effect"] != "external-write" || g["HostBoundary"] != "sign+send" || g["Operation"] != op {
 		return refuse(ReasonCreateTargetMismatch, "the request's authority is not an external-write sign+send grant of the pinned operation")
 	}
-	switch {
-	case rec.Decision != "allowed" || rec.Method != method:
+	if rec.Decision != "allowed" || rec.Method != method {
 		return refuse(ReasonRequestMismatch, "the request record is not an allowed %s", method)
-	case rec.PathSHA256 != sha256Hex([]byte(path)):
+	}
+	if rec.PathSHA256 != sha256Hex([]byte(path)) {
 		return refuse(ReasonRequestMismatch, "the request record is not of the path the Decision derives (%s)", path)
-	case rec.RequestBodySHA256 == nil || *rec.RequestBodySHA256 != sha256Hex(r.files["sent_body.bin"]):
+	}
+	if rec.RequestBodySHA256 == nil || *rec.RequestBodySHA256 != sha256Hex(r.files["sent_body.bin"]) {
 		return refuse(ReasonBodyBytesMismatch, "the request record digests another request body than the retained, re-derived sent bytes")
-	case rec.Intent.Operation != op || rec.Intent.BindingDigest != binding:
+	}
+	if rec.Intent.Operation != op || rec.Intent.BindingDigest != binding {
 		return refuse(ReasonRequestMismatch, "the request record is not of the pinned operation and binding")
-	case rec.Intent.ApprovalDigest == nil || *rec.Intent.ApprovalDigest != r.apRef.ApprovalDigest || rec.Intent.DecisionDigest == nil || *rec.Intent.DecisionDigest != r.apRef.DecisionDigest:
+	}
+	if rec.Intent.ApprovalDigest == nil || *rec.Intent.ApprovalDigest != r.apRef.ApprovalDigest || rec.Intent.DecisionDigest == nil || *rec.Intent.DecisionDigest != r.apRef.DecisionDigest {
 		return refuse(ReasonRequestMismatch, "the request record does not carry the write link of this Approval and Decision")
-	case rec.Status == nil:
+	}
+	if rec.Status == nil {
 		return refuse(ReasonRequestMismatch, "the request record carries no status: no answer of the provider is shown")
 	}
 	if !r.wr.creates && rec.Intent.ResourceID != r.decision.Target.ResourceID {
@@ -571,12 +573,11 @@ func (r *run) stepWriteLedger() *refusal {
 	if !(res.seq < unc.seq && unc.seq < rsv.seq) {
 		return refuse(ReasonChainGap, "the ledger entries of the write are not in the order reserve, uncertain, resolved")
 	}
-	switch {
-	case r.wr.closed && rel == nil:
+	if r.wr.closed && rel == nil {
 		return refuse(ReasonWriteHeldNotClosed, "the package has a closing the ledger does not hold: the object is still held")
-	case !r.wr.closed && rel != nil:
+	} else if !r.wr.closed && rel != nil {
 		return refuse(ReasonWriteHeldNotClosed, "the ledger released the object, the package holds no closing that shows why")
-	case r.wr.closed:
+	} else if r.wr.closed {
 		if rel.evidence != r.ucdec.EvidenceDigest || rel.resolution != r.clRef.DecisionDigest || rel.resolver != r.clRef.ApprovalDigest {
 			return refuse(ReasonChainGap, "the ledger released the object on another evidence or closing than the ones verified")
 		}
@@ -584,7 +585,7 @@ func (r *run) stepWriteLedger() *refusal {
 			return refuse(ReasonChainGap, "the ledger entries of the write are not in the order resolved, released")
 		}
 		r.completed = rel.seq
-	default:
+	} else {
 		r.completed = rsv.seq
 	}
 	return nil
