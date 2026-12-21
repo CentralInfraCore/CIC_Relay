@@ -32,6 +32,7 @@ const (
 	demoResourceEnv = "CIC_DEMO_RESOURCE"
 	demoExpectEnv   = "CIC_DEMO_EXPECT"
 	demoParentEnv   = "CIC_DEMO_PARENT"
+	demoNameEnv     = "CIC_DEMO_NAME"
 )
 
 // demoKind is what one kind needs that differs from the others: names of the module's schemas and operations, and how the desired state and
@@ -230,6 +231,10 @@ func (r *demoRun) adopt(kindName string) {
 	ct := r.target(kindName, "create-target.json")
 	resource := os.Getenv(demoResourceEnv)
 	require.NotEmpty(r.t, resource)
+	// the logical name of the object is the scenario's default of the kind, unless the scenario names another object of the kind (a second subnet)
+	if name := os.Getenv(demoNameEnv); name != "" {
+		k.name = name
+	}
 	code, obs := r.c.post("/v1/controlled-write/adopt-observe", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "scope_id": r.scope, "logical_target": k.name,
 		"resource_id": resource})
 	if code != 200 {
