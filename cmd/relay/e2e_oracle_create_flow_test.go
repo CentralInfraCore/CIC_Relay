@@ -39,6 +39,8 @@ type vcnFlow struct {
 	*cwCreate
 	o        *oracleProposer
 	approval string
+	// hermetic is a flow with no module behind it: the request the module would build is named in the module input instead (see hermetic_delete_test.go).
+	hermetic bool
 }
 
 // newVCNFlow builds the relay for the VCN variant with the REAL cabinet and module behind the route's authorizer and proposer. The
@@ -91,6 +93,9 @@ func vcnPayload(id string, data map[string]any) map[string]any {
 // through the same cabinet), for the desired state that carries the marker the operator was told: the digest of the Approval.
 func (f *vcnFlow) moduleInput(t *testing.T, marker string) json.RawMessage {
 	t.Helper()
+	if f.hermetic {
+		return f.createInput(t, marker)
+	}
 	data := map[string]any{"compartmentId": vcnCompartment, "displayName": vcnName, "cidrBlocks": []any{"10.0.0.0/16"}, "freeformTags": map[string]any{"cic_approval": marker}}
 	desired, observed := vcnPayload("cic:network:vcn-config", data), vcnPayload("cic:network:vcn-state", map[string]any{})
 	target := map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID, "binding_digest": sendBind}
@@ -244,6 +249,9 @@ func (f *vcnFlow) updateInput(t *testing.T, name string) json.RawMessage {
 // updateInputRev is updateInput for a module whose observed revision is rev.
 func (f *vcnFlow) updateInputRev(t *testing.T, name, rev string) json.RawMessage {
 	t.Helper()
+	if f.hermetic {
+		return testRequest(t, "PUT", "/20160918/vcns/"+vcnID, map[string]string{"content-type": "application/json", "if-match": rev}, []byte(`{"displayName":"`+name+`"}`))
+	}
 	desired := vcnPayload("cic:network:vcn-config", map[string]any{"displayName": name})
 	observed := vcnPayload("cic:network:vcn-state", map[string]any{"displayName": vcnName})
 	target := map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID, "binding_digest": sendBind, "resource_id": vcnID, "revision": rev}

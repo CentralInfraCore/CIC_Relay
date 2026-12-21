@@ -54,7 +54,7 @@ func newHermeticDeleteFlow(t *testing.T) *engineFlow {
 	controlledWriteProposer = func(ctx context.Context, _, operation string, input []byte) (*cabinet.Proposal, error) {
 		return cwProposer(ctx, cwModule, operation, input)
 	}
-	f := &vcnFlow{cwCreate: x, o: fakeOracle(t)}
+	f := &vcnFlow{cwCreate: x, o: fakeOracle(t), hermetic: true}
 	f.write("delete-target.json", synthetic.Bytes(t, deleteTargetDocument()))
 	t.Setenv(controlledWriteDeleteTargetEnv, f.dir+"/delete-target.json")
 	f.write("request-pins.json", synthetic.Bytes(t, map[string]any{
@@ -69,11 +69,11 @@ func newHermeticDeleteFlow(t *testing.T) *engineFlow {
 
 // createInput is the request the module builds for the create: the POST of the collection with the body the host derives (the desired
 // state with the marker, the digest of the Approval).
-func (e *engineFlow) createInput(t *testing.T) json.RawMessage {
+func (e *vcnFlow) createInput(t *testing.T, marker string) json.RawMessage {
 	t.Helper()
 	scs, err := realizationrel.ParseSCS(e.scsRaw)
 	require.NoError(t, err)
-	marked, err := scs.WithCorrelation("tags.cic_approval", e.approval)
+	marked, err := scs.WithCorrelation("tags.cic_approval", marker)
 	require.NoError(t, err)
 	exp, err := realizationrel.DeriveCreate(e.contract, marked)
 	require.NoError(t, err)
@@ -98,7 +98,7 @@ func testRequest(t *testing.T, method, path string, headers map[string]string, b
 func (e *engineFlow) hermeticCreated(t *testing.T) string {
 	t.Helper()
 	e.documents()
-	code, body := e.create(t, e.createInput(t))
+	code, body := e.create(t, e.createInput(t, e.approval))
 	require.Equal(t, http.StatusOK, code, "%v", body)
 	return e.approval
 }
@@ -128,7 +128,7 @@ func TestAHermeticDeleteIsRequestedAndOnlyAVerifiedAbsenceFreesTheName(t *testin
 
 	// the name is held: not by the create, not by a second delete
 	e.documents()
-	code, _ = e.create(t, e.createInput(t))
+	code, _ = e.create(t, e.createInput(t, e.approval))
 	assert.NotEqual(t, http.StatusOK, code)
 	d2 := e.deleteDocuments(t, marker, nil)
 	code, _ = e.deleteVCN(d2, hermeticDeleteInput(t, vcnEtagBefore))
@@ -176,7 +176,7 @@ func TestAHermeticDeleteIsRequestedAndOnlyAVerifiedAbsenceFreesTheName(t *testin
 	// the name is free: a new create is accepted
 	e.d.writeStatus = 0
 	e.documents()
-	code, body = e.create(t, e.createInput(t))
+	code, body = e.create(t, e.createInput(t, e.approval))
 	require.Equal(t, http.StatusOK, code, "%v", body)
 	assert.Equal(t, "COMPLETED", body["state"])
 }
@@ -209,7 +209,7 @@ func TestAHermeticDeleteTheEngineLostBlocksTheObjectAcrossARestart(t *testing.T)
 	code, _ = e.deleteVCN(d2, hermeticDeleteInput(t, vcnEtagBefore))
 	assert.NotEqual(t, http.StatusOK, code)
 	e.documents()
-	code, _ = e.create(t, e.createInput(t))
+	code, _ = e.create(t, e.createInput(t, e.approval))
 	assert.NotEqual(t, http.StatusOK, code)
 	assert.Len(t, e.d.seen, sent)
 	// an absence cannot be observed for a delete the provider never accepted

@@ -137,6 +137,9 @@ func (e *engineFlow) deleteDocuments(t *testing.T, marker string, mut func(map[s
 // deleteInput is what the operator hands the module's delete: the resource and the revision it is made against.
 func (e *engineFlow) deleteInput(t *testing.T, rev string) json.RawMessage {
 	t.Helper()
+	if e.hermetic {
+		return hermeticDeleteInput(t, rev)
+	}
 	in, err := json.Marshal(map[string]any{"kind": "cic:network:vcn", "binding": map[string]any{"host": sendHost, "base_path": "/20160918", "key_id": vcnKeyID,
 		"binding_digest": sendBind, "resource_id": vcnID, "revision": rev}})
 	require.NoError(t, err)
