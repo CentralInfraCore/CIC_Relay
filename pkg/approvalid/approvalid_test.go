@@ -25,6 +25,7 @@ func TestRefValidity(t *testing.T) {
 	assert.False(t, Ref{ApprovalDigest: d, DecisionDigest: d}.Valid(), "no target")
 	assert.False(t, Ref{ApprovalDigest: "x", DecisionDigest: d, Target: "t"}.Valid())
 	assert.False(t, Ref{ApprovalDigest: d, DecisionDigest: "x", Target: "t"}.Valid())
+	assert.True(t, Ref{ApprovalDigest: d, DecisionDigest: d, Target: strings.Repeat("t", 512)}.Valid(), "the longest target is 512 bytes")
 	assert.False(t, Ref{ApprovalDigest: d, DecisionDigest: d, Target: strings.Repeat("t", 513)}.Valid())
 }
 

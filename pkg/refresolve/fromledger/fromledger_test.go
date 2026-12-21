@@ -45,6 +45,7 @@ func TestAResolutionIsTheStateOfTheBindingAtOnePositionOfTheLedger(t *testing.T)
 		require.NoError(t, err)
 		require.Len(t, d.Entries, c.entries, "through %d", c.through)
 		if c.entries == 1 {
+			assert.Equal(t, refresolve.OriginCreated, d.Entries[0].BindingOrigin, "an object a create made is not an adopted one")
 			assert.Equal(t, c.state, d.Entries[0].BindingState, "through %d", c.through)
 			assert.Equal(t, "cic-ref:"+testScope+":prod-vcn", d.Entries[0].SemanticRef)
 			assert.Equal(t, testVCN, d.Entries[0].ProviderID)
@@ -91,4 +92,29 @@ func TestAResolutionLeavesOutWhatIsNotOfTheRealization(t *testing.T) {
 	cut[len(cut)/2] ^= 1
 	_, err = Make(Source{Ledger: cut, ScopeID: testScope})
 	assert.Error(t, err, "a ledger that is not intact is never read")
+}
+
+// A resolution that reads the ledger to its end names the number of its entries as its position.
+func TestAResolutionToTheEndOfTheLedgerNamesTheLengthOfTheLedger(t *testing.T) {
+	raw, err := Make(src(t, 0))
+	require.NoError(t, err)
+	d, err := refresolve.Parse(raw)
+	require.NoError(t, err)
+	assert.Equal(t, uint64(6), d.LedgerSeq, "the real ledger holds six entries")
+	last, err := Make(src(t, 6))
+	require.NoError(t, err)
+	assert.Equal(t, last, raw, "reading to the end and reading through the last entry are the same document")
+}
+
+// An object an adoption bound is an adopted one, not a created one.
+func TestAnAdoptedObjectIsMarkedAsAdopted(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "o1verify", "testdata", "e5-adopt", "adoption", "ledger.log"))
+	require.NoError(t, err)
+	out, err := Make(Source{Ledger: raw, ScopeID: testScope, ParentSchemas: map[string]string{"create_vcn": "cic:network:NetworkSpace"}})
+	require.NoError(t, err)
+	d, err := refresolve.Parse(out)
+	require.NoError(t, err)
+	require.Len(t, d.Entries, 1)
+	assert.Equal(t, refresolve.OriginAdopted, d.Entries[0].BindingOrigin)
+	assert.Equal(t, refresolve.StateHeld, d.Entries[0].BindingState)
 }

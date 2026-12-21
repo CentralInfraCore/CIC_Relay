@@ -16,6 +16,7 @@ import (
 
 	"centralrelay/pkg/boundrecord"
 	"centralrelay/pkg/evalhost"
+	"centralrelay/pkg/refresolve"
 )
 
 const (
@@ -257,4 +258,94 @@ func TestAMappedBindingHandsTheCorrespondenceOn(t *testing.T) {
 	_, err = Bind(networkInput(t, func(m map[string]any) { delete(m, "correspondence_b64") }), honest(t, &calls, nil), holding(nil), nil)
 	require.NotNil(t, err)
 	assert.Equal(t, boundrecord.CodeCoverage, err.Code)
+}
+
+const (
+	subnetID  = "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaaexample"
+	parentVCN = "ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaparent"
+	subnetSch = "spec:\n  identity: {namespace: \"cic:network\", kind: SubnetOracleCloud, version: v0.1.0}\n  config_surface:\n    nodes:\n" +
+		"      - {name: network_space_ref, shape_type: scalar, scalar_type: string, semantic_type: cic-reference, reference_target: \"cic:network:NetworkSpace\"}\n" +
+		"      - {name: cidr_block, shape_type: scalar, scalar_type: string}\n" +
+		"      - {name: public_access, shape_type: scalar, scalar_type: boolean}\n"
+	subnetCorr = "spec:\n  kind: ProviderCorrespondence\n  contract: cic-provider-correspondence/3\n  source: {schema: \"cic:network:SubnetOracleCloud\", version: v0.1.0}\n" +
+		"  target: {representation: \"oci:core:Subnet\", observed_kind: \"cic:network:subnet\"}\n  fields:\n" +
+		"    - {source: network_space_ref, target: vcnId, operation: reference, parent: \"cic:network:NetworkSpace\"}\n" +
+		"    - {source: cidr_block, target: cidrBlock, operation: direct}\n" +
+		"    - {source: public_access, target: prohibitPublicIpOnVnic, operation: invert}\n"
+	subnetProj = `{"fields":[{"key":"network_space_ref","provenance":"authored","value":"prod-vcn"},{"key":"cidr_block","provenance":"authored","value":"10.0.1.0/24"},` +
+		`{"key":"public_access","provenance":"authored","value":false}]}`
+)
+
+// subnetInput is a subnet whose parent is a semantic reference: its correspondence maps the reference through the host's resolution.
+func subnetInput(t *testing.T) []byte {
+	t.Helper()
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	return input(t, func(m map[string]any) {
+		m["schema_b64"], m["object_projection_b64"], m["correspondence_b64"] = b64(subnetSch), b64(subnetProj), b64(subnetCorr)
+		m["observed_kind"], m["requested_resource_id"] = "cic:network:subnet", subnetID
+		m["verifiers"].(map[string]any)["references"] = map[string]any{"id": "test", "version": "1", "source_pin": "test@1"}
+		m["observation_b64"] = b64(`{"state":{"id":"` + subnetID + `","compartmentId":"` + vcnScope + `","vcnId":"` + parentVCN + `","cidrBlock":"10.0.1.0/24",` +
+			`"prohibitPublicIpOnVnic":true},"effective_config":{},"provider_metadata":{"resource_id":"` + subnetID + `"}}`)
+	})
+}
+
+// hostReferences answers as the host does: the resolution the ledger makes, with the digest the answer names it by.
+func hostReferences(doc []byte) References {
+	return func() ([]byte, error) {
+		return json.Marshal(map[string]any{"ok": true, "references_b64": doc, "references_sha256": boundrecord.Digest(doc)})
+	}
+}
+
+// heldParent is a reference resolution that holds the parent network under the name the subnet's projection gives it.
+func heldParent(t *testing.T) []byte {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"kind": refresolve.Kind, "contract": refresolve.Contract, "scope_id": vcnScope, "ledger_seq": 3,
+		"ledger_head": "sha256:" + strings.Repeat("a", 64), "entries": []refresolve.Entry{{ProviderID: parentVCN, ParentSchema: "cic:network:NetworkSpace",
+			SemanticRef: "cic-ref:" + vcnScope + ":prod-vcn", BindingDigest: pin, BindingOrigin: refresolve.OriginAdopted, BindingState: refresolve.StateHeld,
+			EvidenceDigest: pin}}})
+	require.NoError(t, err)
+	return raw
+}
+
+// A map that reads a reference closes the host's resolution into the input as one more link: the contract is the references one, the link is
+// the resolution's own bytes, and the mapped input without it is never asked.
+func TestAReferenceReadingBindingTakesTheHostsResolution(t *testing.T) {
+	doc := heldParent(t)
+	var calls []map[string]string
+	bound, err := Bind(subnetInput(t), honest(t, &calls, nil), holding(nil), hostReferences(doc))
+	require.Nil(t, err)
+	require.Len(t, calls, 1)
+	assert.Equal(t, ReferencesContractID, calls[0]["contract_id"])
+	var record boundrecord.Record
+	require.NoError(t, json.Unmarshal(bound.Objects[len(bound.Objects)-1], &record))
+	assert.Equal(t, boundrecord.Digest(doc), record.Input.References.Digest, "the link is the resolution the host gave")
+
+	// a map that does not read a reference asks under the plain contract and carries no such link
+	calls = nil
+	plain, err := Bind(input(t, nil), honest(t, &calls, nil), holding(nil), hostReferences(doc))
+	require.Nil(t, err)
+	assert.Equal(t, ContractID, calls[0]["contract_id"])
+	var plainRecord boundrecord.Record
+	require.NoError(t, json.Unmarshal(plain.Objects[len(plain.Objects)-1], &plainRecord))
+	assert.Nil(t, plainRecord.Input.References, "no reference is read, no resolution is closed in")
+
+	// the resolution the host does not give, or gives wrongly, is never bound
+	calls = nil
+	for name, host := range map[string]References{
+		"no resolution function": nil,
+		"the host fails":         func() ([]byte, error) { return nil, errors.New("gone") },
+		"not JSON":               func() ([]byte, error) { return []byte("x"), nil },
+		"refused":                func() ([]byte, error) { return []byte(`{"ok":false,"code":"NOT_AVAILABLE"}`), nil },
+		"empty": func() ([]byte, error) {
+			return []byte(`{"ok":true,"references_b64":"","references_sha256":"` + boundrecord.Digest(nil) + `"}`), nil
+		},
+		"another digest": func() ([]byte, error) {
+			return []byte(`{"ok":true,"references_b64":"` + base64.StdEncoding.EncodeToString(doc) + `","references_sha256":"` + pin + `"}`), nil
+		},
+	} {
+		_, err := Bind(subnetInput(t), honest(t, &calls, nil), holding(nil), host)
+		require.NotNil(t, err, name)
+		assert.Equal(t, CodeHost, err.Code, name)
+	}
+	assert.Empty(t, calls, "nothing is asked of the engine without the resolution")
 }

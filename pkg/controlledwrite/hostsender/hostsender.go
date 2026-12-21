@@ -166,12 +166,13 @@ func (s *Sender) Observe(ctx context.Context, req ObserveRequest) (*Observation,
 		_ = json.Unmarshal(out, &inv)
 		return nil, &Error{Outcome: "invalid", Code: inv.Code}
 	}
-	switch {
-	case resp.Denial != nil:
+	if resp.Denial != nil {
 		return nil, &Error{Outcome: "denied", Code: resp.Denial.Code, Interaction: resp.InteractionDigest}
-	case resp.Failure != nil:
+	}
+	if resp.Failure != nil {
 		return nil, &Error{Outcome: "failed", Code: resp.Failure.Code, Interaction: resp.InteractionDigest}
-	case resp.Outcome != "completed" || resp.HTTP == nil:
+	}
+	if resp.Outcome != "completed" || resp.HTTP == nil {
 		return nil, &Error{Outcome: resp.Outcome}
 	}
 	body, err := base64.StdEncoding.Strict().DecodeString(resp.HTTP.BodyBase64)
@@ -233,12 +234,13 @@ func (s *Sender) Send(ctx context.Context, req controlledwrite.SendRequest) (con
 		// send is an error either way, so a failure to keep changes nothing for the controller
 		_ = s.keep(ctx, resp.InteractionDigest)
 	}
-	switch {
-	case resp.Outcome == "completed" && resp.HTTP != nil:
+	if resp.Outcome == "completed" && resp.HTTP != nil {
 		return controlledwrite.SendResult{InteractionDigest: resp.InteractionDigest, Date: resp.HTTP.Headers["date"], Status: resp.HTTP.Status, ETag: resp.HTTP.Headers["etag"], OpcRequestID: resp.HTTP.Headers["opc-request-id"]}, nil
-	case resp.Denial != nil:
+	}
+	if resp.Denial != nil {
 		return controlledwrite.SendResult{}, &Error{Outcome: "denied", Code: resp.Denial.Code, Interaction: resp.InteractionDigest, BeforeTransport: !reached}
-	case resp.Failure != nil:
+	}
+	if resp.Failure != nil {
 		return controlledwrite.SendResult{}, &Error{Outcome: "failed", Code: resp.Failure.Code, Interaction: resp.InteractionDigest, BeforeTransport: !reached}
 	}
 	return controlledwrite.SendResult{}, &Error{Outcome: resp.Outcome}
