@@ -3,8 +3,12 @@ name: mutation-pr
 # Diff-mode mutation gate of a pull request.
 #
 # What is mutated is discovered from the diff, never listed by hand (scripts/mutation_plan.py):
-#   Go:   every package of the root module whose non-test source changed, spread over at most
-#         6 jobs (gremlins, per-package ratchet: >= 90%, or not worse than the recorded baseline).
+#   Go:   every package of the root module whose non-test source changed. The work is cut into shards of
+#         about the same measured time (scripts/go_shards.py: a package that is longer than a shard is
+#         cut by file; the number of shards follows scripts/shard_budget.json and the cost table
+#         scripts/mutation-costs.json). A shard measures; it judges nothing. The per-package ratchet
+#         (>= 90%, or not worse than the recorded baseline) is applied by the completeness job, after the
+#         planned mutants are proven to be exactly the measured ones.
 #   Rust: only the lines the pull request changes (cargo mutants --in-diff), split over
 #         a number of shards chosen from the number of mutants (about 40 per shard, at most 8).
 # New code is therefore gated by default; nothing has to be added to a list.
@@ -32,14 +36,14 @@ jobs:
   plan:
     runs-on: ubuntu-latest
     outputs:
-      go: ${{ steps.plan.outputs.go }}
+      go_shards: ${{ steps.goplan.outputs.go_shards }}
+      go_shard_count: ${{ steps.goplan.outputs.go_shard_count }}
       rust: ${{ steps.plan.outputs.rust }}
       rust_full: ${{ steps.plan.outputs.rust_full }}
       rust_shards: ${{ steps.count.outputs.shards }}
       rust_matrix: ${{ steps.count.outputs.matrix }}
       rust_plan_digest: ${{ steps.rustplan.outputs.digest }}
-      go_plan_digest: ${{ steps.goplan.outputs.digest }}
-      go_chunks: ${{ steps.goplan.outputs.chunks }}
+      go_plan_digest: ${{ steps.goplan.outputs.go_plan_digest }}
     steps:
       - name: Checkout (full history for the diff)
         uses: actions/checkout@v4
@@ -137,20 +141,41 @@ jobs:
             || { echo "::error::the plan record holds $planned mutants, the count step $COUNTED"; exit 1; }
           echo "digest=$(python3 -c "import json; print(json.load(open('plan/rust-plan.json'))['digest'])")" >> "$GITHUB_OUTPUT"
 
-      - name: Record the Go plan
+      # The Go work is planned from the mutants themselves (gremlins --dry-run lists every mutant of a package
+      # with its file, line and column), so the plan is a list of mutant ids and the shards are cut from it.
+      - name: Setup Go (to list the mutants of the planned packages)
+        if: ${{ steps.plan.outputs.go_pkgs != '' }}
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+
+      - name: Install gremlins
+        if: ${{ steps.plan.outputs.go_pkgs != '' }}
+        run: |
+          go mod download || true
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+
+      - name: Check the measuring tools of the Go plan (fail closed)
+        if: ${{ steps.plan.outputs.go_pkgs != '' }}
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-go \
+            --tool "go=$(go version | awk '{print $3}')" \
+            --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
+
+      - name: Plan the Go shards
         id: goplan
         env:
-          GO: ${{ steps.plan.outputs.go }}
           GO_PKGS: ${{ steps.plan.outputs.go_pkgs }}
-          GO_FULL: ${{ steps.plan.outputs.go_full }}
+          GOFLAGS: "-mod=readonly -trimpath"
         run: |
           set -e
           mkdir -p plan
-          mode=diff
-          [ "$GO_FULL" = "true" ] && mode=full
-          python3 scripts/quality_gate.py plan-go --out plan/go-plan.json --mode "$mode" --pkgs "$GO_PKGS"
-          echo "digest=$(python3 -c "import json; print(json.load(open('plan/go-plan.json'))['digest'])")" >> "$GITHUB_OUTPUT"
-          echo "chunks=$(python3 -c "import json,sys; print(len(json.loads(sys.argv[1])))" "$GO")" >> "$GITHUB_OUTPUT"
+          # an empty package list is an empty plan, written with its reason (PLAN_VALID_EMPTY), never a missing file
+          python3 scripts/go_shards.py plan --pkgs $GO_PKGS --source mutation_plan.py \
+            --out plan/go-shards-plan.json --github-output "$GITHUB_OUTPUT"
+          grep -q '^go_shard_count=' "$GITHUB_OUTPUT" || { echo "::error::the Go plan gave no shard count"; exit 1; }
 
       - name: Keep the plan
         uses: actions/upload-artifact@v4
@@ -160,14 +185,15 @@ jobs:
           if-no-files-found: error
 
   go:
-    name: go (chunk ${{ matrix.chunk.id }})
+    name: go (shard ${{ matrix.shard }}/${{ needs.plan.outputs.go_shard_count }})
     needs: plan
-    if: ${{ needs.plan.outputs.go != '[]' }}
+    if: ${{ needs.plan.outputs.go_shard_count != '0' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        chunk: ${{ fromJSON(needs.plan.outputs.go) }}
+        shard: ${{ fromJSON(needs.plan.outputs.go_shards) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -196,26 +222,30 @@ jobs:
             --tool "go=$(go version | awk '{print $3}')" \
             --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
 
-      # Per-package ratchet (scripts/gremlins_gate.py, .mutation-baseline.json): a package
-      # needs efficacy and mutant coverage >= 90, or, if it was below 90 when the baseline
-      # was taken, must not get worse than that baseline. All packages are run and judged.
-      - name: Mutation of the changed packages (ratchet)
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      # One shard: the packages (or the files of a large package) the plan gave it. Before a unit runs, a dry run
+      # proves that it selects exactly the planned mutants. The shard judges nothing: the ratchet is applied to the
+      # sum over all shards by the completeness job. Progress lines (shard, package, every mutant) go to the log as they come.
+      - name: Mutation of this shard of the planned Go mutants
         env:
           GOFLAGS: "-mod=readonly -trimpath"
         run: |
-          python3 scripts/gremlins_gate.py \
-            --report chunk-${{ matrix.chunk.id }}.json --chunk ${{ matrix.chunk.id }} \
-            --plan-digest ${{ needs.plan.outputs.go_plan_digest }} \
-            ${{ matrix.chunk.pkgs }}
+          python3 scripts/go_shards.py run --plan plan/go-shards-plan.json \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} --out go-shard-${{ matrix.shard }}.json
 
-      # The report is handed in even when the ratchet failed (the job stays red); a chunk that
-      # produced no report is a missing chunk for the completeness check.
-      - name: Hand in the chunk report
+      # The report is handed in even when the shard failed (the job stays red); a shard that produced no report is a
+      # missing shard for the completeness check.
+      - name: Hand in the shard report
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
-          name: go-chunk-${{ matrix.chunk.id }}
-          path: chunk-${{ matrix.chunk.id }}.json
+          name: go-shard-${{ matrix.shard }}
+          path: go-shard-${{ matrix.shard }}.json
           if-no-files-found: warn
 
   rust:
@@ -313,10 +343,10 @@ jobs:
           merge-multiple: true
           path: reports/rust
 
-      - name: Download the Go chunk reports
+      - name: Download the Go shard reports
         uses: actions/download-artifact@v4
         with:
-          pattern: go-chunk-*
+          pattern: go-shard-*
           merge-multiple: true
           path: reports/go
 
@@ -324,9 +354,13 @@ jobs:
         run: |
           python3 scripts/quality_gate.py verify \
             --rust-plan plan/rust-plan.json --rust-reports reports/rust \
-            --rust-shards ${{ needs.plan.outputs.rust_shards }} \
-            --go-plan plan/go-plan.json --go-reports reports/go \
-            --go-chunks ${{ needs.plan.outputs.go_chunks }}
+            --rust-shards ${{ needs.plan.outputs.rust_shards }}
+          # Go: the plan is the starting point (every planned mutant exactly once, in the shard that owns it), and
+          # only then the per-package ratchet on the summed counts (.mutation-baseline.json, unchanged thresholds).
+          python3 scripts/go_shards.py verify \
+            --plan plan/go-shards-plan.json --reports reports/go \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} \
+            --costs scripts/mutation-costs.json --budget scripts/shard_budget.json
 
   # The ratchet baseline may only get stricter (scripts/baseline_guard.py). The guard and
   # the thresholds function it imports are taken from the BASE commit, so a pull request

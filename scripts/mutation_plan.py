@@ -79,6 +79,10 @@ RUST_FULL_PREFIXES = (".cargo/",)
 GATE_LOGIC_PATHS = {
     "scripts/mutation_plan.py",
     "scripts/gremlins_gate.py",
+    "scripts/go_shards.py",
+    "scripts/shard_budget.json",
+    "scripts/mutation-costs.json",
+    "scripts/nightly_last_full.py",
     "scripts/baseline_guard.py",
     "scripts/count_mutants.py",
     "scripts/quality_gate.py",

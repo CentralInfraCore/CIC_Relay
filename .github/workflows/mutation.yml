@@ -1,8 +1,9 @@
 name: mutation
 
 # The FULL mutation run, without history: every Go package of the root module (discovered,
-# not listed, so new packages are included; scripts/gremlins_gate.py, per-package ratchet
-# against .mutation-baseline.json) and the whole Rust workspace (cargo-mutants, no surviving
+# not listed, so new packages are included; cut into shards of about the same measured time by
+# scripts/go_shards.py, per-package ratchet against .mutation-baseline.json applied to the summed,
+# proven-complete counts) and the whole Rust workspace (cargo-mutants, no surviving
 # mutant, four parallel shards).
 #
 # It runs weekly on Tuesday daytime and on demand (workflow_dispatch, and locally with
@@ -12,8 +13,8 @@ name: mutation
 # A failed weekly run opens one issue (label weekly-failure) or comments on the open one;
 # the next green week closes it (scripts/ci_report.sh).
 #
-# The Go packages are spread over parallel jobs (chunks) and the Rust run over shards; the
-# wall time is that of the slowest job, not their sum.
+# The Go mutants are spread over parallel shards (a package longer than a shard is cut by file) and the
+# Rust run over shards; the wall time is that of the slowest job, not their sum.
 #
 # NOTE: because this does not run on pull_request, it must not be a required status check.
 on:
@@ -29,29 +30,72 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # What to mutate: every Go package of the root module, spread over at most 6 jobs by
-  # the cost hints in .mutation-cost.json so that the heavy packages do not share a job.
+  # What to mutate: every Go package of the root module, listed mutant by mutant (gremlins --dry-run) and
+  # cut into shards by the measured costs (scripts/mutation-costs.json, scripts/shard_budget.json).
   plan:
     runs-on: ubuntu-latest
     outputs:
-      go: ${{ steps.plan.outputs.go }}
+      go_shards: ${{ steps.goplan.outputs.go_shards }}
+      go_shard_count: ${{ steps.goplan.outputs.go_shard_count }}
+      go_plan_digest: ${{ steps.goplan.outputs.go_plan_digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Plan - every Go package, spread over parallel jobs
+      - name: Plan - every Go package
         id: plan
         run: python3 scripts/mutation_plan.py --all --head HEAD
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+
+      - name: Install gremlins
+        run: |
+          go mod download || true
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+
+      - name: Resolve the measurement reference (pins from the base, not the pull request)
+        uses: ./.github/actions/measurement-reference
+
+      - name: Check the measuring tools (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-go \
+            --tool "go=$(go version | awk '{print $3}')" \
+            --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
+
+      - name: Plan the Go shards
+        id: goplan
+        env:
+          GO_PKGS: ${{ steps.plan.outputs.go_pkgs }}
+          GOFLAGS: "-mod=readonly -trimpath"
+        run: |
+          set -e
+          mkdir -p plan
+          python3 scripts/go_shards.py plan --pkgs $GO_PKGS --source mutation_plan.py \
+            --out plan/go-shards-plan.json --github-output "$GITHUB_OUTPUT"
+          grep -q '^go_shard_count=' "$GITHUB_OUTPUT" || { echo "::error::the Go plan gave no shard count"; exit 1; }
+
+      - name: Keep the plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan/
+          if-no-files-found: error
+
   mutation-go:
-    name: mutation-go (chunk ${{ matrix.chunk.id }})
+    name: mutation-go (shard ${{ matrix.shard }}/${{ needs.plan.outputs.go_shard_count }})
     needs: plan
-    if: ${{ needs.plan.outputs.go != '[]' }}
+    if: ${{ needs.plan.outputs.go_shard_count != '0' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        chunk: ${{ fromJSON(needs.plan.outputs.go) }}
+        shard: ${{ fromJSON(needs.plan.outputs.go_shards) }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -78,11 +122,55 @@ jobs:
             --tool "go=$(go version | awk '{print $3}')" \
             --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
 
-      - name: Mutation of this chunk (ratchet)
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      - name: Mutation of this shard of the planned Go mutants
         env:
           GOFLAGS: "-mod=readonly -trimpath"
-          PKGS: ${{ matrix.chunk.pkgs }}
-        run: python3 scripts/gremlins_gate.py $PKGS
+        run: |
+          python3 scripts/go_shards.py run --plan plan/go-shards-plan.json \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} --out go-shard-${{ matrix.shard }}.json
+
+      - name: Hand in the shard report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-shard-${{ matrix.shard }}
+          path: go-shard-${{ matrix.shard }}.json
+          if-no-files-found: warn
+
+  # Planned = measured, then the per-package ratchet on the summed counts. Starts from the plan, not from the reports.
+  go-complete:
+    needs: [plan, mutation-go]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      - name: Download the Go shard reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: go-shard-*
+          merge-multiple: true
+          path: reports/go
+
+      - name: Planned equals measured, then the ratchet
+        run: |
+          python3 scripts/go_shards.py verify \
+            --plan plan/go-shards-plan.json --reports reports/go \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} \
+            --costs scripts/mutation-costs.json --budget scripts/shard_budget.json
 
   # Rust mutation testing (cargo-mutants). Fails if any viable mutant survives.
   # The mutants are split over parallel shards (cargo-mutants --shard k/n, round-robin):
@@ -121,7 +209,7 @@ jobs:
         run: cargo mutants --workspace --shard ${{ matrix.shard }}/4
 
   report:
-    needs: [plan, mutation-go, mutation-rust]
+    needs: [plan, mutation-go, go-complete, mutation-rust]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
@@ -136,6 +224,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PLAN: ${{ needs.plan.result }}
           GO: ${{ needs.mutation-go.result }}
+          GO_COMPLETE: ${{ needs.go-complete.result }}
           RUST: ${{ needs.mutation-rust.result }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -145,4 +234,6 @@ jobs:
           for r in "$PLAN" "$GO" "$RUST"; do
             case "$r" in failure|cancelled) status=failure ;; esac
           done
-          bash scripts/ci_report.sh weekly-failure "Weekly mutation FULL failed" "$status" "plan=$PLAN go=$GO rust=$RUST"
+          # the Go verdict is the completeness job: a skipped one is not a pass
+          [ "$GO_COMPLETE" = "success" ] || status=failure
+          bash scripts/ci_report.sh weekly-failure "Weekly mutation FULL failed" "$status" "plan=$PLAN go=$GO go-complete=$GO_COMPLETE rust=$RUST"

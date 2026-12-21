@@ -256,7 +256,7 @@ def test_no_rust_change_is_an_empty_plan_with_a_reason(workdir, workflow, job, e
     assert plan["state"] == "PLAN_VALID_EMPTY" and plan["skipped"]
 
 
-@pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS)
+@pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS[:1])  # the nightly is always the FULL
 def test_the_diff_mode_lists_with_the_diff(workdir, workflow, job, extra):
     tmp_path, bindir = workdir
     r, _ = rust_plan_step(
@@ -267,26 +267,43 @@ def test_the_diff_mode_lists_with_the_diff(workdir, workflow, job, extra):
     assert plan["mode"] == "diff" and "--in-diff" in plan["listing"]["command"]
 
 
-@pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS)
-def test_the_go_plan_record(workdir, workflow, job, extra):
-    tmp_path, _ = workdir
+FAKE_GREMLINS_FAIL = "#!/bin/sh\necho boom\nexit 1\n"
+
+
+def go_plan_step(workflow, job, tmp_path, pkgs, **env):
+    """Run the `Plan the Go shards` step with the given package list; (result, outputs)."""
     s = step(workflow, job, "id", "goplan")
     out = tmp_path / "gh_out"
     out.write_text("")
-    env = {
-        "GO": '[{"id": 0, "pkgs": "./b ./a"}, {"id": 1, "pkgs": "./c"}]',
-        "GO_PKGS": "./b ./a ./c",
-        "GO_FULL": "false",
-        "GITHUB_OUTPUT": str(out),
-    }
-    r = run_script(s["run"], str(tmp_path), env)
-    assert r.returncode == 0, r.stdout + r.stderr
-    plan = json.loads((tmp_path / "plan/go-plan.json").read_text())
-    assert plan["ids"] == ["./a", "./b", "./c"]
+    e = {"GO_PKGS": pkgs, "GITHUB_OUTPUT": str(out), **env}
+    r = run_script(s["run"], str(tmp_path), e, str(tmp_path / "bin"))
     outputs = dict(
         line.split("=", 1) for line in out.read_text().splitlines() if "=" in line
     )
-    assert outputs["chunks"] == "2" and outputs["digest"] == plan["digest"]
+    return r, outputs
+
+
+@pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS)
+def test_no_go_package_is_an_empty_go_plan_with_zero_shards(workdir, workflow, job, extra):
+    tmp_path, _ = workdir
+    r, outputs = go_plan_step(workflow, job, tmp_path, "")
+    assert r.returncode == 0, r.stdout + r.stderr
+    plan = json.loads((tmp_path / "plan/go-shards-plan.json").read_text())
+    assert plan["state"] == "PLAN_VALID_EMPTY" and plan["shards"] == []
+    assert outputs["go_shard_count"] == "0" and outputs["go_shards"] == "[]"
+    assert outputs["go_plan_digest"] == plan["digest"]
+
+
+@pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS)
+def test_a_failed_go_listing_fails_the_plan_and_leaves_no_plan(workdir, workflow, job, extra):
+    tmp_path, bindir = workdir
+    g = tmp_path / "bin" / "gremlins"
+    g.write_text(FAKE_GREMLINS_FAIL)
+    g.chmod(g.stat().st_mode | stat.S_IEXEC)
+    r, outputs = go_plan_step(workflow, job, tmp_path, "./pkg/a")
+    assert r.returncode != 0
+    assert not (tmp_path / "plan/go-shards-plan.json").exists()
+    assert "go_plan_digest" not in outputs
 
 
 # ----------------------------------------------------------------------- the wiring
@@ -305,7 +322,7 @@ def test_the_reports_are_handed_in_and_collected_under_matching_names(workflow):
         for job in ("plan", "go", "rust")
     }
     assert uploads["plan"] == ["mutation-plan"]
-    assert uploads["go"] == ["go-chunk-${{ matrix.chunk.id }}"]
+    assert uploads["go"] == ["go-shard-${{ matrix.shard }}"]
     assert uploads["rust"] == ["rust-shard-${{ matrix.shard }}"]
     downloads = [
         s["with"]
@@ -315,7 +332,7 @@ def test_the_reports_are_handed_in_and_collected_under_matching_names(workflow):
     assert {d.get("name") or d.get("pattern") for d in downloads} == {
         "mutation-plan",
         "rust-shard-*",
-        "go-chunk-*",
+        "go-shard-*",
     }
     # the report steps run even when the mutation step failed, but never hide its failure
     for job in ("go", "rust"):

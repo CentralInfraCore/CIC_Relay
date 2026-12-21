@@ -1,0 +1,103 @@
+"""When the nightly FULL runs (scripts/nightly_last_full.py): only a successful measurement of the head skips a night."""
+
+import os
+import sys
+
+sys.path.insert(
+    0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../scripts"))
+)
+
+import nightly_last_full as n  # noqa: E402
+
+
+def run(i, sha, status="completed"):
+    """A workflow run record."""
+    return {"id": i, "head_sha": sha, "status": status}
+
+
+def jobs(conclusion):
+    """The jobs of a run in which the joining job ended as given (None: it is not there)."""
+    return lambda _i: ([] if conclusion is None else [{"name": "plan", "conclusion": "success"}, {"name": n.FULL_JOB, "conclusion": conclusion}])
+
+
+def table(mapping):
+    """jobs_of for several runs: {run id: conclusion of the joining job}."""
+    return lambda i: jobs(mapping[i])(i)
+
+
+def test_a_success_of_the_head_skips_the_night():
+    last = n.last_full([run(2, "aaa")], table({2: "success"}), 9)
+    assert last == "aaa" and n.decide(last, "aaa") is False
+
+
+def test_a_failed_night_does_not_hide_the_commit():
+    # the newest run failed on bbb; the older success measured aaa: bbb is still unmeasured
+    runs = [run(3, "bbb"), run(2, "aaa")]
+    last = n.last_full(runs, table({3: "failure", 2: "success"}), 9)
+    assert last == "aaa" and n.decide(last, "bbb") is True
+
+
+def test_a_failed_only_history_means_the_next_night_runs():
+    last = n.last_full([run(3, "bbb")], table({3: "failure"}), 9)
+    assert last is None and n.decide(last, "bbb") is True
+
+
+def test_a_cancelled_or_skipped_joining_job_does_not_count():
+    for c in ("cancelled", "skipped", None, "timed_out"):
+        assert n.last_full([run(3, "bbb")], table({3: c}), 9) is None
+
+
+def test_a_run_that_is_not_completed_does_not_count():
+    assert n.last_full([run(3, "bbb", "in_progress")], table({3: "success"}), 9) is None
+
+
+def test_the_current_run_is_not_its_own_reference():
+    assert n.last_full([run(9, "bbb")], table({9: "success"}), 9) is None
+
+
+def test_a_night_that_did_not_run_leaves_the_reference_where_it_was():
+    runs = [run(4, "ccc"), run(3, "bbb"), run(2, "aaa")]  # 4 and 3 decided "nothing to do": no joining job ran
+    last = n.last_full(runs, table({4: None, 3: None, 2: "success"}), 9)
+    assert last == "aaa" and n.decide(last, "ccc") is True
+
+
+def test_no_history_runs():
+    assert n.decide(n.last_full([], table({}), 9), "aaa") is True
+
+
+def test_an_api_error_answers_run_true(monkeypatch, capsys):
+    def boom(_path):
+        raise OSError("no network")
+    monkeypatch.setattr(n, "gh", boom)
+    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"])
+    assert n.main() == 0
+    assert capsys.readouterr().out.strip() == "run=true"
+
+
+def test_an_unreadable_answer_answers_run_true(monkeypatch, capsys):
+    monkeypatch.setattr(n, "gh", lambda _p: {"unexpected": []})
+    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"])
+    assert n.main() == 0
+    assert capsys.readouterr().out.strip() == "run=true"
+
+
+def test_the_whole_decision_through_main(monkeypatch, capsys):
+    def fake(path):
+        if "/runs?" in path:
+            return {"workflow_runs": [run(5, "bbb"), run(4, "aaa")]}
+        i = int(path.split("/runs/")[1].split("/")[0])
+        return {"jobs": [{"name": n.FULL_JOB, "conclusion": {5: "failure", 4: "success"}[i]}]}
+    monkeypatch.setattr(n, "gh", fake)
+    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"])
+    assert n.main() == 0
+    assert capsys.readouterr().out.strip() == "run=false"
+    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "bbb", "--current", "9"])
+    assert n.main() == 0
+    assert capsys.readouterr().out.strip() == "run=true"
+
+
+def test_the_jobs_of_a_matrix_run_are_read_over_all_pages(monkeypatch):
+    pages = {1: [{"name": "x%d" % i} for i in range(n.PAGE)], 2: [{"name": n.FULL_JOB, "conclusion": "success"}]}
+    monkeypatch.setattr(n, "gh", lambda p: {"jobs": pages[int(p.rsplit("page=", 1)[1])]})
+    got = n.jobs_of_run("o/r", 1)
+    assert len(got) == n.PAGE + 1 and got[-1]["name"] == n.FULL_JOB
