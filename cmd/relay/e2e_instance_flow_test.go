@@ -535,12 +535,13 @@ func TestAInstanceIsUpdatedBesideTheVCN(t *testing.T) {
 	assert.Equal(t, "/20160918/instances/"+instanceID, rec["path"])
 	assert.Equal(t, "update_instance", body["module"].(map[string]any)["Operation"])
 	assert.JSONEq(t, `{"displayName":"renamed-instance"}`, k.d.bodies[len(k.d.bodies)-1])
+	// the state after the write is the host's own read of the object, not the operator's word that it looks as asked. This synthetic relay's
+	// observe policy names the VCN's path only, so the host has no read to stand on here: the package is refused. The positive path of this kind's
+	// update package is measured on the live relay (measure/kind-recovery.sh, three-objects.sh), whose observe operation covers every kind.
 	after := instanceBefore(instanceRenamed, "sha256:"+strings.Repeat("c", 64))
 	code, ev := k.postKind("/v1/controlled-write/update-evidence", instanceKind, map[string]any{"approval_digest": rec["approval_digest"], "observed_after": after, "etag_after": "etag-after-1"})
-	require.Equal(t, 200, code, "%v", ev)
-	pkg := ev["package"].(map[string]any)
-	res := m5evidence.Verify(os.DirFS(pkg["path"].(string)), *instancePolicy())
-	assert.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
+	assert.Equal(t, 422, code, "%v", ev)
+	assert.Equal(t, "OBSERVED_AFTER_NOT_HOST_READ", errCodeOf(ev))
 }
 
 // instanceUncertainUpdate makes an update of the instance the provider answered with status, whose answer the controller lost, restarts the

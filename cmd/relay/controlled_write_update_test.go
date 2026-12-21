@@ -81,39 +81,44 @@ func TestAModuleThatAimsAtAnotherHostIsNoticed(t *testing.T) {
 	assert.Empty(t, string(st), "and nothing was reserved")
 }
 
-// The evidence package of an update is written from the attempt and the state after the write, and only when the verifier accepts it.
+// The evidence package of an update is written from the attempt and the state after the write, and only when the verifier accepts it. The state
+// after is the host's own read of the object: the object as the provider shows it, not as a caller says it looks.
 func TestTheUpdateEvidenceNeedsTheStateAfterTheWriteToBeTheStateTheWriteWasToProduce(t *testing.T) {
-	x := newCWCreate(t, true)
-	code, body := x.execute()
+	e := newHermeticDeleteFlow(t)
+	e.hermeticCreated(t)
+	e.d.writeStatus = 200
+	u := e.updateDocuments(t, renameChange(vcnRenamed))
+	code, body := e.update(u, hermeticUpdateInput(t, vcnRenamed))
 	require.Equal(t, http.StatusOK, code, "%v", body)
 	ad := body["record"].(map[string]any)["approval_digest"].(string)
-	after := x.afterTheUpdate(t)
+	pkgDir := controlledWriteFiles.packageDir
+	evidence := func(digest string, observed json.RawMessage, etag string) (int, map[string]any) {
+		return e.post("/v1/controlled-write/update-evidence", map[string]any{"approval_digest": digest, "observed_after": observed, "etag_after": etag})
+	}
+	after, afterEtag := e.hostReadAfter(t, afterProviderBody(vcnRenamed), "etag-after-1")
 
 	// an Approval nothing was attempted under
-	code, body2 := x.evidence("sha256:"+strings.Repeat("0", 64), after, "etag-after")
+	code, body2 := evidence("sha256:"+strings.Repeat("0", 64), after, afterEtag)
 	assert.Equal(t, http.StatusConflict, code)
 	assert.Equal(t, "ATTEMPT_EVIDENCE_MISSING", errCode(body2))
-	// a state after that is not the one the write was to produce: refused, nothing published
-	wrong := map[string]any{}
-	for k, v := range after {
-		wrong[k] = v
-	}
-	wrong["tags.env"] = "something-else"
-	code, body2 = x.evidence(ad, wrong, "etag-after")
+	// a state after that the host read, but that is not the one the write was to produce: refused, nothing published
+	wrongBody := strings.Replace(afterProviderBody(vcnRenamed), `"freeformTags":{`, `"freeformTags":{"env":"something-else",`, 1)
+	wrong, wrongEtag := e.hostReadAfter(t, wrongBody, "etag-after-wrong")
+	code, body2 = evidence(ad, wrong, wrongEtag)
 	assert.Equal(t, http.StatusUnprocessableEntity, code, "%v", body2)
 	assert.Equal(t, "UPDATE_PACKAGE_NOT_WRITTEN", errCode(body2))
-	assert.NoDirExists(t, filepath.Join(x.pkgDir, "update-"+strings.TrimPrefix(ad, "sha256:")))
+	assert.NoDirExists(t, filepath.Join(pkgDir, "update-"+strings.TrimPrefix(ad, "sha256:")))
 	// the attempt record is altered on disk: it is no longer the attempt
-	attDir := filepath.Join(x.pkgDir, updateAttemptPrefix+strings.TrimPrefix(ad, "sha256:"))
+	attDir := filepath.Join(pkgDir, updateAttemptPrefix+strings.TrimPrefix(ad, "sha256:"))
 	orig, err := os.ReadFile(filepath.Join(attDir, "scs.json"))
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(attDir, "scs.json"), append([]byte(" "), orig...), 0o600))
-	code, body2 = x.evidence(ad, after, "etag-after")
+	code, body2 = evidence(ad, after, afterEtag)
 	assert.Equal(t, http.StatusConflict, code)
 	assert.Equal(t, "ATTEMPT_EVIDENCE_MISSING", errCode(body2))
 	require.NoError(t, os.WriteFile(filepath.Join(attDir, "scs.json"), orig, 0o600))
 	// the state after the write
-	code, body2 = x.evidence(ad, after, "etag-after")
+	code, body2 = evidence(ad, after, afterEtag)
 	require.Equal(t, http.StatusOK, code, "%v", body2)
 	pkg := body2["package"].(map[string]any)
 	require.Equal(t, true, pkg["written"], "%v", pkg)

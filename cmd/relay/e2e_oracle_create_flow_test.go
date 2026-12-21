@@ -299,17 +299,13 @@ func TestAVCNUpdateRunsFromTheObservedStateToTheOfflineVerifier(t *testing.T) {
 	att := body["attempt"].(map[string]any)
 	require.Equal(t, true, att["written"], "%v", att)
 
-	// the state after the write, as the operator observed it
+	// the state after the write is the host's own read of the object; a sender that keeps no host record has none, and the operator's word
+	// that the object looks as asked is not a state after (the engine flow, TestAVCNUpdateIsSignedAndSentAsTheHostDerivedIt, runs the package)
 	after := vcnBefore()
 	after["name"] = vcnRenamed
 	code, ev := f.evidence(rec["approval_digest"].(string), after, "etag-after-1")
-	require.Equal(t, http.StatusOK, code, "%v", ev)
-	pkg := ev["package"].(map[string]any)
-	res := m5evidence.Verify(os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
-	assert.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
-	sent, err := os.ReadFile(pkg["path"].(string) + "/sent_body.bin")
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"displayName":"renamed-vcn"}`, string(sent), "an update sends the changed field and nothing of the create-only ones")
+	assert.Equal(t, http.StatusUnprocessableEntity, code, "%v", ev)
+	assert.Equal(t, "OBSERVED_AFTER_NOT_HOST_READ", errCode(ev))
 }
 
 // What the host derives binds the update: a module whose body is not that, whose revision is not the Decision's etag, or whose

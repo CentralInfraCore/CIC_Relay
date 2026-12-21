@@ -33,11 +33,13 @@ func vcnEnginePolicy() hostsign.Policy {
 		Operations: map[string]hostsign.OperationPolicy{
 			"create_vcn": {Methods: []string{"POST"}, PathTemplate: "/20160918/vcns", Collection: true},
 			"update_vcn": {Methods: []string{"PUT"}, PathTemplate: "/20160918/vcns/{resource_id}"},
+			// the host's own read of the object: the state before an update, and the state after it
+			"observe": {Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true},
 		},
 		Bindings:                map[string]string{vcnName: cwBind, vcnID: cwBind},
 		ResponseHeaderAllowlist: []string{"date", "etag", "opc-request-id"},
 		Limits:                  hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 4096},
-		RecordVersion:           hostsign.RecordFormHeaders, RecordWriteLink: true, RecordResponseHeaders: []string{"opc-next-page"},
+		RecordVersion:           hostsign.RecordFormHeaders, RecordWriteLink: true, RecordResponseHeaders: []string{"opc-next-page", "etag"},
 	}
 }
 
@@ -155,20 +157,20 @@ func TestAVCNUpdateIsSignedAndSentAsTheHostDerivedIt(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, dg, rec["interaction_digest"], "the controller's proof record names the engine's record")
 
-	after := vcnBefore()
-	after["name"] = vcnRenamed
-	code, ev := e.evidence(rec["approval_digest"].(string), after, "etag-after-1")
+	// the state after is the host's own read of the object after the write
+	after, afterEtag := e.hostReadAfter(t, afterProviderBody(vcnRenamed), "etag-after-1")
+	code, ev := e.evidence(rec["approval_digest"].(string), after, afterEtag)
 	require.Equal(t, http.StatusOK, code, "%v", ev)
 	pkg := ev["package"].(map[string]any)
 	res, facts := m5evidence.VerifyFacts(m5evidence.KindUpdate, os.DirFS(pkg["path"].(string)), *controlledWriteFiles.policy)
 	require.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
 	assert.Equal(t, dg, facts.InteractionDigest, "the package is tied to the host's record of this send")
 
-	// a second execution of the same Approval reaches nothing
+	// a second execution of the same Approval reaches nothing: the write and the host's read after it are all the provider saw
 	code, _ = e.update(d, e.updateInput(t, vcnRenamed))
 	assert.NotEqual(t, http.StatusOK, code)
-	assert.Len(t, e.d.seen, 1)
-	assert.Len(t, engineRecords(t), 1)
+	assert.Len(t, e.d.seen, 2)
+	assert.Len(t, engineRecords(t), 2)
 }
 
 // An update whose condition is not the Decision's, or whose state is not the observed one, is refused before the key is used.

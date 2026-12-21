@@ -54,7 +54,7 @@ func TestTheEvidenceOfAnUpdateIsMadeOnlyForACompletedOneWithAStateAfterIt(t *tes
 	m["observed_after"] = json.RawMessage(`{"not":"the state the update asked for"}`)
 	code, out = evidence(m)
 	assert.Equal(t, http.StatusUnprocessableEntity, code, "%v", out)
-	assert.Equal(t, "UPDATE_PACKAGE_NOT_WRITTEN", errCode(out), "a state that is not the one the update asked for gives no package")
+	assert.Equal(t, "OBSERVED_AFTER_NOT_HOST_READ", errCode(out), "a state nobody read gives no package, whatever it says")
 	code, out = evidence(good())
 	assert.Less(t, code, 500, "the whole request is not a server error: %v", out)
 

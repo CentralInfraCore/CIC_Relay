@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"centralrelay/core/cabinet"
+	"centralrelay/pkg/approval"
 	"centralrelay/pkg/controlledwrite"
 	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/m5evidence/pkgwriter"
@@ -151,6 +152,10 @@ func (s *relayServer) controlledWriteUpdateEvidenceHandler(w http.ResponseWriter
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: "evidence", Code: "OBSERVED_AFTER_INVALID", Detail: err.Error()}})
 		return
 	}
+	if code, detail := wf.requireHostReadAfter(att.ApprovalDigest, files["decision.json"], req.ObservedAfter, req.ETagAfter); code != "" {
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]any{"error": controlledWriteError{Stage: "evidence", Code: code, Detail: detail}})
+		return
+	}
 	observation := func(etag string, observed json.RawMessage) ([]byte, error) {
 		return json.Marshal(map[string]any{"kind": "CICObservationEvidenceV0", "etag": etag, "observed": observed})
 	}
@@ -184,4 +189,44 @@ func (s *relayServer) controlledWriteUpdateEvidenceHandler(w http.ResponseWriter
 		return
 	}
 	writeJSONStatus(w, http.StatusOK, map[string]any{"package": rep, "approval_digest": att.ApprovalDigest})
+}
+
+// requireHostReadAfter refuses a state after the write that the host did not itself read after the write: the state is the host's read of the
+// object, of the object and binding the Decision names, at the revision given, kept in the host's record log after the record of the write.
+// The caller's word that the object now looks as it was asked to is not a state after.
+func (wf *writeFiles) requireHostReadAfter(approvalDigest string, decisionRaw []byte, observedAfter json.RawMessage, etagAfter string) (code, detail string) {
+	dec, err := approval.ParseDecision(decisionRaw)
+	if err != nil {
+		return "OBSERVED_AFTER_NOT_HOST_READ", err.Error()
+	}
+	parsed, err := realizationrel.ParseObserved(observedAfter)
+	if err != nil {
+		return "OBSERVED_AFTER_INVALID", err.Error()
+	}
+	digest, err := realizationrel.ObservedDigest(parsed)
+	if err != nil {
+		return "OBSERVED_AFTER_INVALID", err.Error()
+	}
+	recs, err := wf.hostObservedFor(digest)
+	if err != nil {
+		return "OBSERVED_AFTER_NOT_HOST_READ", err.Error()
+	}
+	written, ok := wf.writeRecordOf(approvalDigest)
+	if !ok || wf.hostlog == nil {
+		return "OBSERVED_AFTER_NOT_HOST_READ", "the host kept no record of the write: nothing is known to have come after it"
+	}
+	at, member, err := wf.hostlog.Member(written)
+	if err != nil || !member {
+		return "OBSERVED_AFTER_NOT_HOST_READ", "the record of the write is not in the host's record log"
+	}
+	for _, rec := range recs {
+		if rec.ResourceID != dec.Target.ResourceID || rec.BindingDigest != dec.Target.BindingDigest || rec.Revision != etagAfter || rec.ContractDigest != dec.MemberContractDigest {
+			continue
+		}
+		read, member, err := wf.hostlog.Member(rec.InteractionDigest)
+		if err == nil && member && read.Seq > at.Seq {
+			return "", ""
+		}
+	}
+	return "OBSERVED_AFTER_NOT_HOST_READ", "no read of the host after the write produced this state for this object, binding, revision and contract"
 }

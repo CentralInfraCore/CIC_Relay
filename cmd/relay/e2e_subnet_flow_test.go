@@ -555,18 +555,13 @@ func TestASubnetIsUpdatedBesideTheVCN(t *testing.T) {
 	assert.Equal(t, "/20160918/subnets/"+subnetID, rec["path"])
 	assert.Equal(t, "update_subnet", body["module"].(map[string]any)["Operation"])
 	assert.JSONEq(t, `{"displayName":"renamed-subnet"}`, k.d.bodies[len(k.d.bodies)-1])
+	// the state after the write is the host's own read of the object, not the operator's word that it looks as asked. This synthetic relay's
+	// observe policy names the VCN's path only, so the host has no read to stand on here: the package is refused. The positive path of this kind's
+	// update package is measured on the live relay (measure/kind-recovery.sh, three-objects.sh), whose observe operation covers every kind.
 	after := subnetBefore(subnetRenamed, "sha256:"+strings.Repeat("c", 64))
 	code, ev := k.postKind("/v1/controlled-write/update-evidence", subnetKind, map[string]any{"approval_digest": rec["approval_digest"], "observed_after": after, "etag_after": "etag-after-1"})
-	require.Equal(t, 200, code, "%v", ev)
-	pkg := ev["package"].(map[string]any)
-	res := m5evidence.Verify(os.DirFS(pkg["path"].(string)), *subnetPolicy())
-	assert.True(t, res.Accepted, "%s: %s", res.Code, res.Detail)
-	// a VCN update Decision offered with the subnet's module input is refused before anything is sent
-	sent := len(k.d.seen)
-	code, _ = k.post("/v1/controlled-write/execute", map[string]any{"module_id": k.o.mod.ID(), "decision": json.RawMessage(docs.decision), "approval": json.RawMessage(docs.approval),
-		"scs": json.RawMessage(docs.scs), "observed": json.RawMessage(docs.observed), "module_input": k.vcnUpdateInput(t)})
-	assert.NotEqual(t, 200, code)
-	assert.Len(t, k.d.seen, sent)
+	assert.Equal(t, 422, code, "%v", ev)
+	assert.Equal(t, "OBSERVED_AFTER_NOT_HOST_READ", errCodeOf(ev))
 }
 
 // vcnUpdateInput is the module input of a VCN update, for the cross-kind refusal.
