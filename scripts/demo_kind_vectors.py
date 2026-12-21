@@ -52,9 +52,18 @@ KINDS = {
         "correspondence": "pkg/materialization/testdata/demo-kinds/instance.correspondence.yaml",
         "resource_id": r"ocid1\.instance\.oc1\.[a-z0-9-]*\.[a-z0-9]{8,}",
         "observed_kind": "cic:compute:instance",
-        "document": ("cpu_cores: 4\nmemory_mb: 16384\ndisk_gb: 50\nos_image: ocid1.image.oc1.eu-frankfurt-1.demoimage00000001\n"
-                     "availability_zone: AD-1\ntags:\n  - key: env\n    value: prod\n"),
-        "fields": ("cpu_cores", "memory_mb", "disk_gb", "os_image", "availability_zone", "tags"),
+        "document": (
+            "cpu_cores: 4\nmemory_mb: 16384\ndisk_gb: 50\nos_image: ocid1.image.oc1.eu-frankfurt-1.demoimage00000001\n"
+            "availability_zone: AD-1\ntags:\n  - key: env\n    value: prod\n"
+        ),
+        "fields": (
+            "cpu_cores",
+            "memory_mb",
+            "disk_gb",
+            "os_image",
+            "availability_zone",
+            "tags",
+        ),
     },
 }
 
@@ -72,7 +81,8 @@ def target_of(kind, given):
         "base_path": "/20160918",
         "resource_id": given["resource_id"],
         "scope_id": given["scope_id"],
-        "key_id": "%s/%s/%s" % (given["tenancy_id"], given["user_id"], given["fingerprint"]),
+        "key_id": "%s/%s/%s"
+        % (given["tenancy_id"], given["user_id"], given["fingerprint"]),
         "binding_digest": given["binding_digest"],
         "observed_kind": KINDS[kind]["observed_kind"],
         # a correspondence of version 3 reads a reference: its approved input names the verifier of the reference resolution
@@ -90,42 +100,106 @@ def main(argv):
     import m1_real_input as vcn_input  # pylint: disable=import-outside-toplevel
 
     author = acceptance.m.Signer(b"author")
-    trust = acceptance.m.bundle([{"key_id": author.key_id, "roles": ["artifact:sign"], "approves": ["cic-materialization-manifest/2"]}])
+    trust = acceptance.m.bundle(
+        [
+            {
+                "key_id": author.key_id,
+                "roles": ["artifact:sign"],
+                "approves": ["cic-materialization-manifest/2"],
+            }
+        ]
+    )
     record, members = acceptance.resigned_record()
     cases = {}
     # the VCN: the published network schema, exactly as the acceptance vectors build it
-    acceptance.m.TARGET = vcn_input.target_of(json.loads(pathlib.Path(vcn_file).read_text()))
-    schema = acceptance.r.signed_file(acceptance.published_content((acceptance.NETWORK / "oracle-cloud.schema.yaml").read_bytes()))
+    acceptance.m.TARGET = vcn_input.target_of(
+        json.loads(pathlib.Path(vcn_file).read_text())
+    )
+    schema = acceptance.r.signed_file(
+        acceptance.published_content(
+            (acceptance.NETWORK / "oracle-cloud.schema.yaml").read_bytes()
+        )
+    )
     mapping = acceptance.correspondence("NetworkSpaceOracleCloud")
-    cases["oracle"] = acceptance.m.case(schema, acceptance.DOCUMENT, {f: "implemented" for f in acceptance.FIELDS}, author, mapping, members_of_release=members)
+    cases["oracle"] = acceptance.m.case(
+        schema,
+        acceptance.DOCUMENT,
+        {f: "implemented" for f in acceptance.FIELDS},
+        author,
+        mapping,
+        members_of_release=members,
+    )
     cases["oracle"]["correspondence"] = mapping.decode()
     # the subnet: the schema of the pinned registry commit
     spec = KINDS["subnet"]
-    acceptance.m.TARGET = target_of("subnet", json.loads(pathlib.Path(subnet_file).read_text()))
-    raw = subprocess.run(["git", "-C", registry, "show", "%s:%s" % (commit, spec["schema"])], check=True, capture_output=True).stdout
+    acceptance.m.TARGET = target_of(
+        "subnet", json.loads(pathlib.Path(subnet_file).read_text())
+    )
+    raw = subprocess.run(
+        ["git", "-C", registry, "show", "%s:%s" % (commit, spec["schema"])],
+        check=True,
+        capture_output=True,
+    ).stdout
     schema = acceptance.r.signed_file(acceptance.published_content(raw))
-    mapping = acceptance.r.signed_file(pathlib.Path(ROOT / spec["correspondence"]).read_bytes())
+    mapping = acceptance.r.signed_file(
+        pathlib.Path(ROOT / spec["correspondence"]).read_bytes()
+    )
     document = spec["document"].format(scope=acceptance.m.TARGET["scope_id"]).encode()
-    cases["subnet"] = acceptance.m.case(schema, document, {f: "implemented" for f in spec["fields"]}, author, mapping, members_of_release=members)
+    cases["subnet"] = acceptance.m.case(
+        schema,
+        document,
+        {f: "implemented" for f in spec["fields"]},
+        author,
+        mapping,
+        members_of_release=members,
+    )
     cases["subnet"]["correspondence"] = mapping.decode()
     if instance_file:
         spec = KINDS["instance"]
-        acceptance.m.TARGET = target_of("instance", json.loads(pathlib.Path(instance_file).read_text()))
-        raw = subprocess.run(["git", "-C", registry, "show", "%s:%s" % (commit, spec["schema"])], check=True, capture_output=True).stdout
+        acceptance.m.TARGET = target_of(
+            "instance", json.loads(pathlib.Path(instance_file).read_text())
+        )
+        raw = subprocess.run(
+            ["git", "-C", registry, "show", "%s:%s" % (commit, spec["schema"])],
+            check=True,
+            capture_output=True,
+        ).stdout
         # a working copy carries no release block: the whole file is the content that is signed again
         schema = acceptance.r.signed_file(raw)
-        mapping = acceptance.r.signed_file(pathlib.Path(ROOT / spec["correspondence"]).read_bytes())
+        mapping = acceptance.r.signed_file(
+            pathlib.Path(ROOT / spec["correspondence"]).read_bytes()
+        )
         document = spec["document"].encode()
         import yaml  # pylint: disable=import-outside-toplevel
-        nodes = [n["name"] for n in yaml.safe_load(raw)["spec"]["config_surface"]["nodes"]
-                 if n["name"] in spec["fields"] or "default" in n]
-        cases["instance"] = acceptance.m.case(schema, document, {f: "implemented" for f in nodes}, author, mapping, members_of_release=members)
+
+        nodes = [
+            n["name"]
+            for n in yaml.safe_load(raw)["spec"]["config_surface"]["nodes"]
+            if n["name"] in spec["fields"] or "default" in n
+        ]
+        cases["instance"] = acceptance.m.case(
+            schema,
+            document,
+            {f: "implemented" for f in nodes},
+            author,
+            mapping,
+            members_of_release=members,
+        )
         cases["instance"]["correspondence"] = mapping.decode()
-    out = {"forms": acceptance.m.forms_identity(), "bundle": trust.decode(), "policy": acceptance.r.policy(), "primitive_record": record, "cases": cases}
+    out = {
+        "forms": acceptance.m.forms_identity(),
+        "bundle": trust.decode(),
+        "policy": acceptance.r.policy(),
+        "primitive_record": record,
+        "cases": cases,
+    }
     handle = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(handle, "w") as stream:
         stream.write(json.dumps(out, indent=1, sort_keys=True) + "\n")
-    print("signed for the VCN and the subnet, synthetic signers; subnet schema %s@%s sha256 %s" % (spec["schema"], commit, hashlib.sha256(raw).hexdigest()[:16]))
+    print(
+        "signed for the VCN and the subnet, synthetic signers; subnet schema %s@%s sha256 %s"
+        % (spec["schema"], commit, hashlib.sha256(raw).hexdigest()[:16])
+    )
 
 
 if __name__ == "__main__":
