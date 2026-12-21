@@ -194,6 +194,7 @@ func TestDemoWriteRelease(t *testing.T) {
 	if sem != nil {
 		sem.restateContract(t, read(filepath.Join(tmpl, "config", "contract.json")))
 		sem.restateKindContract(t, "subnet-contract.json", read(filepath.Join(tmpl, "config", "subnet-contract.json")))
+		sem.restateKindContract(t, "instance-contract.json", read(filepath.Join(tmpl, "config", "instance-contract.json")))
 	}
 	entries, err := os.ReadDir(filepath.Join(tmpl, "config"))
 	require.NoError(t, err)

@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,6 +43,8 @@ type demoSemantic struct {
 	// the digests of the exported one and of it.
 	contract             []byte
 	oldDigest, newDigest string
+	// hasInstance is whether the vectors carry the instance's material.
+	hasInstance bool
 	// kinds are the restated contracts of the further kinds.
 	kinds []restatedKind
 }
@@ -103,8 +106,28 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	// the same for the subnet the operator names: its observation is the one the independent verifier binds to the pinned policy, and an
 	// identifier the operator knows beforehand is bound exactly
 	pol.Bindings["ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000001"] = cwBind
+	// the companion reads of the instance's observation (the module's own names for them): the VNIC attachments, from which the subnet is derived, and
+	// the boot volume attachments and the one volume the attachment names, from which the size of the boot volume is read. Each is an external
+	// read for the observation, bound to the instance and its scope; the volume is readable only under the identifier the host derived in this step
+	pol.Operations["observe-attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vnicAttachments", Collection: true, RetainResponse: true,
+		QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
+	pol.Operations["observe-boot-attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumeAttachments", Collection: true, RetainResponse: true,
+		QueryKeys: []string{"compartmentId", "availabilityDomain", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"},
+		QueryPin: map[string][]string{"availabilityDomain": {"AD-1"}}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
+	pol.Operations["observe-boot-volume"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumes/{related_id}", RetainResponse: true, ReadsFor: "observe",
+		RelatedFrom: "observe-boot-attachments", RelatedPick: "bootVolumeId", RelatedWhere: map[string]string{"instanceId": "$resource_id", "lifecycleState": "ATTACHED"},
+		RelatedPattern: `^ocid1\.bootvolume\.[A-Za-z0-9._-]+$`}
 	pol.HeldBindings = map[string]string{"ocid1.vcn.": d.binding, "ocid1.subnet.": cwBind, "ocid1.instance.": cwBind}
-	pol.RecordResponseHeaders = append(pol.RecordResponseHeaders, "etag") // the revision of a read is recorded with the read
+	// the revision of a read is recorded with the read, and so is the paging header of a list read (the proof that a list is the whole of it)
+	pol.RecordVersion = hostsign.RecordFormHeaders
+	for _, header := range []string{"etag", "opc-next-page"} {
+		if !slices.Contains(pol.RecordResponseHeaders, header) {
+			pol.RecordResponseHeaders = append(pol.RecordResponseHeaders, header)
+		}
+		if !slices.Contains(pol.ResponseHeaderAllowlist, header) {
+			pol.ResponseHeaderAllowlist = append(pol.ResponseHeaderAllowlist, header)
+		}
+	}
 	out, err := json.Marshal(pol)
 	require.NoError(t, err)
 	d.sendPolicy = pol.Digest()
@@ -179,7 +202,7 @@ func demoSemanticRelease(t *testing.T, mods *m1Modules, write func(string, []byt
 	write("request.json", request)
 	// the other kinds of the demonstration: their own request (the same workflow, the approved input of the kind) and the three files of the
 	// verifier's material that are the kind's own (the release policy, the trust and the primitive release are the same for all)
-	for _, kind := range []string{"subnet"} {
+	for _, kind := range []string{"subnet", "instance"} {
 		if !acceptanceHas(t, kind) {
 			continue
 		}
@@ -190,6 +213,7 @@ func demoSemanticRelease(t *testing.T, mods *m1Modules, write func(string, []byt
 		write("verify/kinds/"+kind+"/materialization-manifest.json", kc.material.supplied.Manifest)
 		write("verify/kinds/"+kind+"/materialization-signature.json", kc.material.supplied.Signature)
 		write("verify/kinds/"+kind+"/authored-document.yaml", kc.material.supplied.Document)
+		d.hasInstance = d.hasInstance || kind == "instance"
 		require.Equal(t, string(c.policy), string(kc.policy), "the kinds share the one release policy")
 		require.Equal(t, string(c.record), string(kc.record), "the kinds share the one primitive release")
 	}
@@ -234,6 +258,23 @@ func (d *demoSemantic) finish(t *testing.T, write func(string, []byte), realizat
 	require.NoError(t, err)
 	write("verify/reference-policy.json", refPolicy)
 	d.pins["reference_policy"] = sha256Of(refPolicy)
+	// the instance's observation is judged for the relation to its subnet too: the operator's pin of that relation (the member of the answer
+	// that names the parent, and the create operation of the parent) is the instance's own, so that the other kinds' runs are not judged for it
+	if d.hasInstance {
+		withRel, err := json.Marshal(map[string]any{"realization_digest": boundrecord.Digest(realization), "scope_id": d.scope,
+			"parent_schemas": map[string]string{"create_vcn": "cic:network:NetworkSpace", "create_subnet": "cic:network:Subnet"},
+			"relations":      []map[string]string{{"observed_kind": "cic:compute:instance", "member": "subnetId", "parent_operation": "create_subnet"}}})
+		require.NoError(t, err)
+		write("verify/kinds/instance/reference-policy.json", withRel)
+		instancePins := map[string]any{}
+		for k, v := range d.pins {
+			instancePins[k] = v
+		}
+		instancePins["reference_policy"] = sha256Of(withRel)
+		raw, err := json.Marshal(instancePins)
+		require.NoError(t, err)
+		write("verify/kinds/instance/pins.json", raw)
+	}
 	out, err := json.Marshal(d.pins)
 	require.NoError(t, err)
 	write("verify/pins.json", out)

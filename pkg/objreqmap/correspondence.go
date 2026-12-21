@@ -98,6 +98,10 @@ var unitFactors = map[[2]string][2]int64{
 	{"GiB", "GiB"}: {1, 1},
 	{"MB", "MB"}:   {1, 1},
 	{"MiB", "MiB"}: {1, 1},
+	// A SYNTHETIC pair, for a provider simulation that declares its own CPU ratio (one synthetic OCPU is two synthetic cores). The names are
+	// not those of any real provider's unit, and no real "ocpu" or "core" is in the table: the pair says nothing about a real service, and a
+	// correspondence that uses it is a statement about the simulation only.
+	{"synthetic-ocpu", "synthetic-core"}: {2, 1},
 }
 
 // The operations of a field mapping.
@@ -312,13 +316,34 @@ func checkV4Members(f FieldMapping, v4 bool) error {
 	return nil
 }
 
+// disjointMembers says whether the mappings read members of one object attribute and no member is the same as another or inside it: each is a
+// nested or a scaled, on the same side of the answer, and no path is a prefix of another.
+func disjointMembers(group []FieldMapping) bool {
+	for i, a := range group {
+		if (a.Operation != OperationNested && a.Operation != OperationScaled) || a.Read != group[0].Read {
+			return false
+		}
+		for _, b := range group[i+1:] {
+			n := min(len(a.Path), len(b.Path))
+			if slices.Equal(a.Path[:n], b.Path[:n]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // checkTargets requires every attribute to be read by one mapping, except a first-element and a rest-records, which
-// read one attribute together and cover it whole; an attribute required empty is read by no mapping.
+// read one attribute together and cover it whole, and the nested and scaled reads of one object attribute, which read
+// members of it that do not contain one another (the attribute is one answer, covered once); an attribute required empty
+// is read by no mapping.
 func checkTargets(fields []FieldMapping) error {
 	read := map[string][]string{}
+	members := map[string][]FieldMapping{}
 	for _, f := range fields {
 		if f.Operation != OperationUnprovable {
 			read[f.Target] = append(read[f.Target], f.Operation)
+			members[f.Target] = append(members[f.Target], f)
 		}
 	}
 	for _, f := range fields {
@@ -327,7 +352,7 @@ func checkTargets(fields []FieldMapping) error {
 		}
 		ops := read[f.Target]
 		pair := len(ops) == 2 && slices.Contains(ops, OperationFirstElement) && slices.Contains(ops, OperationRestRecords)
-		if len(ops) > 1 && !pair {
+		if len(ops) > 1 && !pair && !disjointMembers(members[f.Target]) {
 			return fail(CodeCorrespondenceInvalid, "two fields are read from %s", f.Target)
 		}
 		if f.Operation == OperationRestRecords && !pair {

@@ -39,6 +39,20 @@ func TestTheSizingOperationsBelongToVersionFourAndEveryMemberToItsOperation(t *t
 	two := sizingDoc(CorrespondenceContract4, `{source: a, operation: unprovable, reason: not-reported}`, `{source: b, operation: unprovable, reason: shape-dependent-ratio}`)
 	_, err := ParseCorrespondence([]byte(two))
 	require.NoError(t, err, "fields that read nothing share no target")
+	// two members of one object attribute that do not contain one another are two reads of one answer; the same member twice, a member inside
+	// another, a read of another operation and a read from the other side of the answer are not
+	_, err = ParseCorrespondence([]byte(sizingDoc(CorrespondenceContract4, `{source: a, target: shapeConfig, operation: nested, path: [ocpus]}`,
+		`{source: b, target: shapeConfig, operation: scaled, path: [memoryInGBs], from_unit: GiB, to_unit: MiB}`)))
+	require.NoError(t, err, "two disjoint members of one attribute")
+	for name, pair := range map[string][2]string{
+		"the same member twice":        {`{source: a, target: s, operation: nested, path: [x]}`, `{source: b, target: s, operation: nested, path: [x]}`},
+		"a member inside another":      {`{source: a, target: s, operation: nested, path: [x]}`, `{source: b, target: s, operation: nested, path: [x, y]}`},
+		"a direct beside a nested":     {`{source: a, target: s, operation: direct}`, `{source: b, target: s, operation: nested, path: [x]}`},
+		"the other side of the answer": {`{source: a, target: s, operation: nested, path: [x]}`, `{source: b, target: s, operation: nested, path: [y], read: effective_config}`},
+	} {
+		_, err = ParseCorrespondence([]byte(sizingDoc(CorrespondenceContract4, pair[0], pair[1])))
+		assert.Error(t, err, name)
+	}
 	bad := map[string]string{
 		"a nested without a path":         `{source: a, target: shapeConfig, operation: nested}`,
 		"a path of four names":            `{source: a, target: s, operation: nested, path: [a, b, c, d]}`,
@@ -109,6 +123,7 @@ func TestAScaledValueIsAnExactIntegerOrNothing(t *testing.T) {
 		{"16", "GiB", "MiB", "16384"}, {"16", "GB", "MB", "16000"}, {"0.5", "GiB", "MiB", "512"}, {"0.5", "GB", "MB", "500"}, {"1e1", "GB", "MB", "10000"},
 		{"50", "GiB", "GiB", "50"}, {"50", "GB", "GB", "50"}, {"64", "MB", "MB", "64"}, {"64.0", "MiB", "MiB", "64"}, {"0", "GB", "MB", "0"},
 		{"0.001", "GB", "MB", "1"}, {"0.0009765625", "GiB", "MiB", "1"},
+		{"2", "synthetic-ocpu", "synthetic-core", "4"}, {"0.5", "synthetic-ocpu", "synthetic-core", "1"},
 	}
 	for _, c := range cases {
 		got, ok := ScaledValue(json.RawMessage(c.in), c.from, c.to)
@@ -118,6 +133,7 @@ func TestAScaledValueIsAnExactIntegerOrNothing(t *testing.T) {
 	none := []struct{ in, from, to string }{
 		{"0.0001", "GB", "MB"}, {"1.5", "GB", "GB"}, {"-1", "GB", "MB"}, {`"16"`, "GiB", "MiB"}, {"null", "GiB", "MiB"}, {"true", "GiB", "MiB"},
 		{"0x10", "GiB", "MiB"}, {"1/2", "GiB", "MiB"}, {"1e999999999", "GB", "MB"}, {"16", "GB", "MiB"}, {"16", "GiB", "MB"}, {"16", "GB", "GiB"}, {"16", "ocpu", "core"}, {"", "GB", "MB"},
+		{"2", "synthetic-core", "synthetic-ocpu"}, {"2", "synthetic-ocpu", "core"}, {"2", "ocpu", "synthetic-core"}, {"0.25", "synthetic-ocpu", "synthetic-core"},
 		{"100000000000000000000000000000000", "GB", "MB"}, {"+1", "GB", "MB"}, {"01", "GB", "MB"}, {"1.", "GB", "MB"}, {".5", "GB", "MB"},
 	}
 	for _, c := range none {

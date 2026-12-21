@@ -1,0 +1,31 @@
+# The correspondence of the demonstration's instance, for the original schema ComputeResourceOracleCloud (the working copy of the schema
+# registry, signed again with the synthetic keys of the demonstration).
+#
+# SYNTHETIC CONTRACT. The units and the CPU statement below are declared for the demonstration's own provider simulation and are NOT a
+# statement about the real OCI service:
+#   - memory_mb: the simulation reports shapeConfig.memoryInGBs in GiB (binary), so GiB -> MiB (x1024) is declared;
+#   - disk_gb: the boot volume's sizeInGBs is declared to be in GiB, and the schema's disk_gb in GiB (identity);
+#   - cpu_cores: the simulation declares ITS OWN ratio, one synthetic-ocpu is two synthetic-cores, and reports shapeConfig.ocpus in synthetic
+#     OCPUs. The unit names are synthetic on purpose: the closed unit table has no pair for a real "ocpu" and a real "core", because the
+#     number of cores of a real shape is a ratio the answer does not give. This pair is a statement about the simulation only.
+#   - spot: the schema's default (false) is projected, and the simulated answer carries no preemptibleInstanceConfig; the contract has no
+#     operation that forms a boolean from the presence of a member, so the field is declared unprovable (not-reported). It is never
+#     compared, and no verdict rests on it.
+# Not mapped, a named gap of the original schema: network_interfaces (optional, not authored in the demonstration's document).
+spec:
+  kind: ProviderCorrespondence
+  contract: cic-provider-correspondence/4
+  source:
+    schema: cic:compute:ComputeResourceOracleCloud
+    version: v0.1.dev
+  target:
+    representation: oci:core:Instance
+    observed_kind: cic:compute:instance
+  fields:
+    - {source: cpu_cores, target: shapeConfig, operation: scaled, path: [ocpus], from_unit: synthetic-ocpu, to_unit: synthetic-core}
+    - {source: memory_mb, target: shapeConfig, operation: scaled, path: [memoryInGBs], from_unit: GiB, to_unit: MiB}
+    - {source: disk_gb, target: bootVolume, operation: scaled, path: [sizeInGBs], from_unit: GiB, to_unit: GiB, read: effective_config}
+    - {source: spot, operation: unprovable, reason: not-reported}
+    - {source: os_image, target: sourceDetails, operation: nested, path: [imageId]}
+    - {source: availability_zone, target: availabilityDomain, operation: direct}
+    - {source: tags, target: freeformTags, operation: map-records, require_empty: [definedTags]}

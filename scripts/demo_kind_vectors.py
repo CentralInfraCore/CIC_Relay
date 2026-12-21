@@ -8,7 +8,7 @@ author key. The correspondence and the authored document are the demonstration's
 
 Both kinds are signed in one run, so that they share the one release policy and the one primitive release record the verifier is given.
 
-usage: demo_kind_vectors.py <vcn-target.json> <subnet-target.json> <registry-tree> <registry-commit> <new-vectors.json>
+usage: demo_kind_vectors.py <vcn-target.json> <subnet-target.json> <registry-tree> <registry-commit> <new-vectors.json> [<instance-target.json>]
   vcn-target.json: as m1_real_input.py takes it; subnet-target.json: the same with the subnet's "resource_id" and a "binding_digest"
 """
 
@@ -46,6 +46,16 @@ KINDS = {
         "document": "network_space_ref: cic-ref:{scope}:prod-vcn\ncidr_block: 10.0.1.0/24\npublic_access: false\ntags:\n  - key: env\n    value: prod\n",
         "fields": ("network_space_ref", "cidr_block", "public_access", "tags"),
     },
+    "instance": {
+        # the original schema of the instance is a working copy in the registry (no release file exists): its content at the pinned commit
+        "schema": "providers/oracle-cloud/compute/compute-resource/compute-resource.yaml",
+        "correspondence": "pkg/materialization/testdata/demo-kinds/instance.correspondence.yaml",
+        "resource_id": r"ocid1\.instance\.oc1\.[a-z0-9-]*\.[a-z0-9]{8,}",
+        "observed_kind": "cic:compute:instance",
+        "document": ("cpu_cores: 4\nmemory_mb: 16384\ndisk_gb: 50\nos_image: ocid1.image.oc1.eu-frankfurt-1.demoimage00000001\n"
+                     "availability_zone: AD-1\ntags:\n  - key: env\n    value: prod\n"),
+        "fields": ("cpu_cores", "memory_mb", "disk_gb", "os_image", "availability_zone", "tags"),
+    },
 }
 
 
@@ -72,9 +82,10 @@ def target_of(kind, given):
 
 def main(argv):
     """Write the vectors of the VCN and of the subnet."""
-    if len(argv) != 6:
+    if len(argv) not in (6, 7):
         sys.exit(__doc__)
-    vcn_file, subnet_file, registry, commit, out_path = argv[1:]
+    vcn_file, subnet_file, registry, commit, out_path = argv[1:6]
+    instance_file = argv[6] if len(argv) == 7 else None
     import make_acceptance_vectors as acceptance  # pylint: disable=import-outside-toplevel
     import m1_real_input as vcn_input  # pylint: disable=import-outside-toplevel
 
@@ -97,6 +108,19 @@ def main(argv):
     document = spec["document"].format(scope=acceptance.m.TARGET["scope_id"]).encode()
     cases["subnet"] = acceptance.m.case(schema, document, {f: "implemented" for f in spec["fields"]}, author, mapping, members_of_release=members)
     cases["subnet"]["correspondence"] = mapping.decode()
+    if instance_file:
+        spec = KINDS["instance"]
+        acceptance.m.TARGET = target_of("instance", json.loads(pathlib.Path(instance_file).read_text()))
+        raw = subprocess.run(["git", "-C", registry, "show", "%s:%s" % (commit, spec["schema"])], check=True, capture_output=True).stdout
+        # a working copy carries no release block: the whole file is the content that is signed again
+        schema = acceptance.r.signed_file(raw)
+        mapping = acceptance.r.signed_file(pathlib.Path(ROOT / spec["correspondence"]).read_bytes())
+        document = spec["document"].encode()
+        import yaml  # pylint: disable=import-outside-toplevel
+        nodes = [n["name"] for n in yaml.safe_load(raw)["spec"]["config_surface"]["nodes"]
+                 if n["name"] in spec["fields"] or "default" in n]
+        cases["instance"] = acceptance.m.case(schema, document, {f: "implemented" for f in nodes}, author, mapping, members_of_release=members)
+        cases["instance"]["correspondence"] = mapping.decode()
     out = {"forms": acceptance.m.forms_identity(), "bundle": trust.decode(), "policy": acceptance.r.policy(), "primitive_record": record, "cases": cases}
     handle = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(handle, "w") as stream:
