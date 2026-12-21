@@ -402,10 +402,16 @@ func loadReferencePolicy(path, pin string) (*o1verify.ReferencePolicy, error) {
 		return nil, errors.New("a realization digest, a scope and at least one create operation with its schema are required")
 	}
 	policy := &o1verify.ReferencePolicy{Realization: in.Realization, ScopeID: in.ScopeID, ParentSchemas: in.ParentSchemas}
+	kinds := map[string]bool{}
 	for _, r := range in.Relations {
 		if r.ObservedKind == "" || r.Member == "" || r.ParentOperation == "" {
 			return nil, errors.New("a relation names the observed kind, the member of the answer and the create operation of the parent")
 		}
+		// the verifier judges one relation per observed kind; a second one would be admitted and never judged
+		if kinds[r.ObservedKind] {
+			return nil, fmt.Errorf("two relations are pinned for the observed kind %q: the verifier judges one relation per kind", r.ObservedKind)
+		}
+		kinds[r.ObservedKind] = true
 		policy.Relations = append(policy.Relations, o1verify.RelationPin{ObservedKind: r.ObservedKind, Member: r.Member, ParentOperation: r.ParentOperation})
 	}
 	return policy, nil
