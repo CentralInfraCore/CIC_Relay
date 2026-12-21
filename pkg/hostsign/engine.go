@@ -24,9 +24,15 @@ const zeroDigest = "sha256:00000000000000000000000000000000000000000000000000000
 type Marker struct {
 	// Header is the form of the record.
 	Header string
-	// Seal writes the record for the position seq it is given.
-	Seal func(ctx context.Context, seq int) ([]byte, error)
+	// Take reads the host's position BEFORE the read is sent and hands it to Seal. The position is the state the host had when the read
+	// began: a change that happens while the read is in flight is after the position, not part of it.
+	Take func(ctx context.Context) (any, error)
+	// Seal writes the record for the position seq it is given, from what Take read before the request went out.
+	Seal func(ctx context.Context, seq int, taken any) ([]byte, error)
 }
+
+// takenKey carries what Marker.Take read before a request was sent to the record that is appended after the answer.
+type takenKey struct{}
 
 // Config is everything one Engine needs. The guest supplies none of it.
 type Config struct {
@@ -498,6 +504,14 @@ func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 		httpReq.Header.Set(k, v)
 	}
 	httpReq.Header.Set("authorization", prep.Authorize(key.KeyID, sig))
+	if m := e.cfg.Marker; m != nil && httpReq.Method == http.MethodGet {
+		// the position is read before the request leaves, not after the answer: see Marker.Take
+		taken, terr := m.Take(ctx)
+		if terr != nil {
+			return invalid("the position of the host's ledger could not be read")
+		}
+		ctx = context.WithValue(ctx, takenKey{}, taken)
+	}
 	*reached = true
 	resp, err := e.cfg.Doer.Do(httpReq)
 	if err != nil {
@@ -584,7 +598,8 @@ func (e *Engine) retention(ctx context.Context) (Collector, error) {
 func (e *Engine) finish(ctx context.Context, rec Record, fill func(Response) Response) []byte {
 	if m := e.cfg.Marker; m != nil && rec.Decision == "allowed" && rec.Method == "GET" {
 		// the host's own position at this read, in the list immediately before the record of the read: the order is the list's
-		if err := e.logFor(ctx).AppendSealed(m.Header, func(seq int) ([]byte, error) { return m.Seal(ctx, seq) }); err != nil {
+		taken := ctx.Value(takenKey{})
+		if err := e.logFor(ctx).AppendSealed(m.Header, func(seq int) ([]byte, error) { return m.Seal(ctx, seq, taken) }); err != nil {
 			return invalid("the position of the host's ledger could not be recorded")
 		}
 	}

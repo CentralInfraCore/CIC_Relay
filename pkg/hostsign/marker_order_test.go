@@ -31,9 +31,11 @@ func TestThePositionRecordedBesideAReadIsTheOneBeforeTheReadNotAfterIt(t *testin
 	var state atomic.Int64
 	state.Store(7)
 	r := newRig(t, func(c *Config) {
-		c.Marker = &Marker{Header: ledgerpos.Header, Seal: func(_ context.Context, seq int) ([]byte, error) {
-			return ledgerpos.Bytes(ledgerpos.Record{Seq: seq, LedgerSeq: uint64(state.Load()), LedgerHead: "sha256:" + strings.Repeat("a", 64)})
-		}}
+		c.Marker = &Marker{Header: ledgerpos.Header,
+			Take: func(context.Context) (any, error) { return uint64(state.Load()), nil },
+			Seal: func(_ context.Context, seq int, taken any) ([]byte, error) {
+				return ledgerpos.Bytes(ledgerpos.Record{Seq: seq, LedgerSeq: taken.(uint64), LedgerHead: "sha256:" + strings.Repeat("a", 64)})
+			}}
 	})
 	r.e.cfg.Doer = changingDoer{inner: r.dc, state: &state}
 	resp, raw := r.do(t, baseReq())

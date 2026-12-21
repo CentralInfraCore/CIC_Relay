@@ -125,23 +125,38 @@ func referenceMarker() *hostsign.Marker {
 	if strings.TrimSpace(os.Getenv(referenceResolutionEnv)) == "" {
 		return nil
 	}
-	return &hostsign.Marker{Header: ledgerpos.Header, Seal: func(ctx context.Context, seq int) ([]byte, error) {
-		src := referenceSource.Load()
-		id, recorded := cabinet.ExecutionIDFrom(ctx)
-		if src == nil || !recorded {
-			return nil, errors.New("no reference source or no recorded execution")
-		}
-		n, head, err := src.position()
-		if err != nil {
-			return nil, err
-		}
-		rec := ledgerpos.Record{Seq: seq, LedgerSeq: n, LedgerHead: head}
-		b, err := ledgerpos.Bytes(rec)
-		if err == nil {
-			observedAt.Store(id, rec)
-		}
-		return b, err
-	}}
+	return &hostsign.Marker{Header: ledgerpos.Header,
+		// the position is the ledger's state when the read began, read before the request leaves
+		Take: func(context.Context) (any, error) {
+			src := referenceSource.Load()
+			if src == nil {
+				return nil, errors.New("no reference source")
+			}
+			n, head, err := src.position()
+			if err != nil {
+				return nil, err
+			}
+			return takenPosition{seq: n, head: head}, nil
+		},
+		Seal: func(ctx context.Context, seq int, taken any) ([]byte, error) {
+			id, recorded := cabinet.ExecutionIDFrom(ctx)
+			at, ok := taken.(takenPosition)
+			if !recorded || !ok {
+				return nil, errors.New("no recorded execution or no position taken before the read")
+			}
+			rec := ledgerpos.Record{Seq: seq, LedgerSeq: at.seq, LedgerHead: at.head}
+			b, err := ledgerpos.Bytes(rec)
+			if err == nil {
+				observedAt.Store(id, rec)
+			}
+			return b, err
+		}}
+}
+
+// takenPosition is the ledger position read before a read was sent.
+type takenPosition struct {
+	seq  uint64
+	head string
 }
 
 // referenceSource is the source the host function reads; it is set once the controlled write is loaded.

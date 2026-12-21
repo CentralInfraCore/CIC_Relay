@@ -159,12 +159,17 @@ func TestAReadLeavesTheLedgersPositionOnlyForAnExecutionWithASource(t *testing.T
 	require.NotNil(t, m)
 	assert.Equal(t, ledgerpos.Header, m.Header)
 	referenceSource.Store(nil)
-	referenceSource.Store(nil)
-	_, err := m.Seal(context.Background(), 1)
-	assert.Error(t, err, "no source and no recorded execution")
+	_, err := m.Take(context.Background())
+	assert.Error(t, err, "no source: nothing to take the position from")
+	_, err = m.Seal(context.Background(), 1, nil)
+	assert.Error(t, err, "no recorded execution and no position taken")
 	referenceSource.Store(&ledgerReferences{path: path, realization: "sha256:" + strings.Repeat("a", 64), cfg: referencesConfig()})
-	_, err = m.Seal(context.Background(), 1)
-	assert.Error(t, err, "a source, but no recorded execution: the cabinet records one, a caller cannot")
+	taken, err := m.Take(context.Background())
+	require.NoError(t, err, "a source: the position is taken before the read")
+	_, err = m.Seal(context.Background(), 1, taken)
+	assert.Error(t, err, "a position, but no recorded execution: the cabinet records one, a caller cannot")
+	_, err = m.Seal(context.Background(), 1, "not a position")
+	assert.Error(t, err, "what was taken is not a position of the ledger")
 }
 
 // Before the controlled write is loaded the host's source refuses; after, it is the loaded source's.
