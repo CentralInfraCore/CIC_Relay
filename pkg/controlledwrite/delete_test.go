@@ -533,3 +533,21 @@ func TestTheDeleteTargetNeedsItsPinnedAnswers(t *testing.T) {
 		assert.Error(t, err, name)
 	}
 }
+
+// F-04 (independent review), measured at the delete gate: what the dependents pin does with the observed state it is given. Dependents listed
+// are refused and an empty list is allowed (the pinned mechanism works). The field being ABSENT is allowed too: the gate does not tell "the host
+// read no dependents" from "nothing read dependents", so a kind whose observation carries no dependents read is not protected by this pin. This
+// test states that limit; closing it needs a producer of the dependents read (a companion observation), which is a decision of the owner.
+func TestTheDependentsPinProtectsOnlyWhereTheObservationCarriesTheList(t *testing.T) {
+	d := newDeleteWorld(t)
+	marker := d.createdVCN("vcn-main", "1")
+	d.answer = func() (controlledwrite.SendResult, error) { return controlledwrite.SendResult{Status: 202}, nil }
+	// negative control: a listed dependent is refused before anything is sent
+	sentBefore := len(d.sent)
+	d.refusedDelete(d.deleteInput("vcn-main", "thing-1", "2", approval.OriginCreate, marker, nil, func(o map[string]any) { o["dependents"] = []any{"subnet-1"} }, nil), controlledwrite.CodeDependentsPresent)
+	assert.Len(t, d.sent, sentBefore)
+	// measured limit: the same observation without the dependents field is not refused for it
+	out, _, err := d.del(d.deleteInput("vcn-main", "thing-1", "3", approval.OriginCreate, marker, nil, func(o map[string]any) { delete(o, "dependents") }, nil))
+	require.NoError(t, err)
+	assert.Equal(t, controlledwrite.StateRequested, out.State, "an absent dependents list is not read as unproven")
+}
