@@ -562,6 +562,12 @@ func TestASubnetIsUpdatedBesideTheVCN(t *testing.T) {
 	code, ev := k.postKind("/v1/controlled-write/update-evidence", subnetKind, map[string]any{"approval_digest": rec["approval_digest"], "observed_after": after, "etag_after": "etag-after-1"})
 	assert.Equal(t, 422, code, "%v", ev)
 	assert.Equal(t, "OBSERVED_AFTER_NOT_HOST_READ", errCodeOf(ev))
+	// a VCN update Decision offered with the subnet's module input is refused before anything is sent
+	sent := len(k.d.seen)
+	code, _ = k.post("/v1/controlled-write/execute", map[string]any{"module_id": k.o.mod.ID(), "decision": json.RawMessage(docs.decision), "approval": json.RawMessage(docs.approval),
+		"scs": json.RawMessage(docs.scs), "observed": json.RawMessage(docs.observed), "module_input": k.vcnUpdateInput(t)})
+	assert.NotEqual(t, 200, code)
+	assert.Len(t, k.d.seen, sent)
 }
 
 // vcnUpdateInput is the module input of a VCN update, for the cross-kind refusal.
