@@ -43,8 +43,10 @@ type cwDoer struct {
 	attachments, attachmentsNext string
 	// writeStatus is the status a write is answered with; 0 is 201.
 	writeStatus int
-	seen        []*http.Request
-	bodies      []string
+	// getStatus is the status a GET (other than the VNIC attachments) is answered with; 0 is 200.
+	getStatus int
+	seen      []*http.Request
+	bodies    []string
 }
 
 func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
@@ -67,7 +69,11 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 		if d.getETag != "" {
 			h.Set("Etag", d.getETag)
 		}
-		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(d.list))}, nil
+		status := 200
+		if d.getStatus != 0 {
+			status = d.getStatus
+		}
+		return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(d.list))}, nil
 	}
 	status := 201
 	if d.writeStatus != 0 {

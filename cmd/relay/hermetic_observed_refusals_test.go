@@ -72,3 +72,25 @@ func TestTheObservedReadRefusesWhatIsNotAnObjectOfThisScopeAndIdentity(t *testin
 	assert.Equal(t, "observation_not_configured", errCode(out))
 	require.NotNil(t, e)
 }
+
+// A read the provider answers with something other than 200 is not a state: the projection route refuses it, and the evidence routes carry it as
+// evidence that decides nothing (no absence is confirmed, no object is shown).
+func TestAReadTheProviderAnswersWithAnErrorStatusShowsNothing(t *testing.T) {
+	e := observedFlowOn(t, newHermeticVCNUpdateFlow(t))
+	e.d.list, e.d.getETag, e.d.getStatus = vcnObject(vcnID, "dev"), "etag-1", http.StatusInternalServerError
+	code, out := e.post("/v1/controlled-write/observed", map[string]any{"module_id": cwModule, "resource_id": vcnID, "scope_id": vcnCompartment})
+	assert.Equal(t, http.StatusBadGateway, code, "%v", out)
+	assert.Equal(t, "READ_NOT_COMPLETE", errCode(out))
+
+	r, d := requestedDelete(t)
+	r.d.getStatus = http.StatusNotFound
+	r.d.list = ``
+	code, abs := r.absence(d.approvalDigest)
+	require.Equal(t, http.StatusOK, code, "%v", abs)
+	assert.NotEqual(t, "ABSENT_CONFIRMED", abs["class"], "a 404 is not a listing that shows the object gone")
+	code, obs := r.post("/v1/controlled-write/adopt-observe", map[string]any{"module_id": cwModule, "scope_id": vcnCompartment, "logical_target": vcnName, "resource_id": vcnID})
+	require.Equal(t, http.StatusOK, code, "%v", obs)
+	assert.Equal(t, false, obs["shown"])
+	code, obs = r.post("/v1/controlled-write/observe", map[string]any{"module_id": cwModule, "scope_id": vcnCompartment, "logical_target": vcnName})
+	assert.Equal(t, http.StatusOK, code, "%v", obs)
+}
