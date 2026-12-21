@@ -52,7 +52,7 @@ func TestThePlanRouteAnswersWhatThePlannerAnswersAndRefusesWhatItRefuses(t *test
 	code, out = e.post("/v1/controlled-write/plan", map[string]any{"module_id": "m"})
 	assert.Equal(t, http.StatusBadRequest, code)
 	assert.Equal(t, "PLAN_INPUT_REQUIRED", errCode(out))
-	code, out = e.post("/v1/controlled-write/plan", map[string]any{"input": in})
+	code, _ = e.post("/v1/controlled-write/plan", map[string]any{"input": in})
 	assert.Equal(t, http.StatusBadRequest, code)
 	controlledWritePlanner = nil
 	code, out = e.post("/v1/controlled-write/plan", map[string]any{"module_id": "m", "input": in})
