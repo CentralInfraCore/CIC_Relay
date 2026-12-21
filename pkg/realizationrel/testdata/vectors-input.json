@@ -1,0 +1,62 @@
+[
+ {
+  "name": "whole-map-special-characters",
+  "contract": {"kind":"CICMemberContractV2","contract_id":"synthetic-rr","version":"1.0.0","serializer_id":"cic-canonical-json-v1","measured":"synthetic",
+   "members":[{"body_member":"labels","covers":["tags.*"],"semantics":"replace-whole-map","unchanged":"carry","mutable":["labels.env"],"carried":["labels.*"],"reserved":["labels.managed"],"volatile":["tags.stamp"]}]},
+  "observed": {"tags.env":"drift","tags.team":"net <&> é    tab\t quote\" back\\ ctl\u0001 bs\b ff\f del\u007f astral😀","tags.extra":{"z":[1,"b",null,true,false],"a":-9007199254740991},"tags.stamp":"t1","other.unrelated":"u"},
+  "scs": {"kind":"CICSCSV1","changes":{"tags.env":{"from":"drift","to":"prod <&>"}},"preserve":{"tags.team":"net <&> é    tab\t quote\" back\\ ctl\u0001 bs\b ff\f del\u007f astral😀","tags.extra":{"z":[1,"b",null,true,false],"a":-9007199254740991},"tags.stamp":"t1"}}
+ },
+ {
+  "name": "merge-keys-add-and-change",
+  "contract": {"kind":"CICMemberContractV2","contract_id":"synthetic-rr","version":"1.0.0","serializer_id":"cic-canonical-json-v1","measured":"synthetic",
+   "members":[{"body_member":"options","covers":["opts.*"],"semantics":"merge-keys","unchanged":"omit","mutable":["options.*"],"carried":[],"reserved":["options.locked"],"volatile":[]}]},
+  "observed": {"opts.a":1,"opts.c":3,"opts.locked":"L"},
+  "scs": {"kind":"CICSCSV1","changes":{"opts.a":{"from":1,"to":2},"opts.b":{"to":"new"}},"preserve":{"opts.c":3}}
+ },
+ {
+  "name": "replace-scalar-large-integer",
+  "contract": {"kind":"CICMemberContractV2","contract_id":"synthetic-rr","version":"1.0.0","serializer_id":"cic-canonical-json-v1","measured":"synthetic",
+   "members":[{"body_member":"size","covers":["capacity"],"semantics":"replace-scalar","unchanged":"omit","mutable":["size"],"carried":[],"reserved":[],"volatile":[]}]},
+  "observed": {"capacity":9007199254740990},
+  "scs": {"kind":"CICSCSV1","changes":{"capacity":{"from":9007199254740990,"to":9007199254740991}},"preserve":{}}
+ },
+ {
+  "name": "whole-map-removal-to-empty-map",
+  "contract": {"kind":"CICMemberContractV2","contract_id":"synthetic-rr","version":"1.0.0","serializer_id":"cic-canonical-json-v1","measured":"synthetic",
+   "members":[{"body_member":"labels","covers":["tags.*"],"semantics":"replace-whole-map","unchanged":"carry","mutable":["labels.*"],"carried":[],"reserved":[],"volatile":[]}]},
+  "observed": {"tags.only":"x"},
+  "scs": {"kind":"CICSCSV1","changes":{"tags.only":{"from":"x"}},"preserve":{}}
+ },
+ {
+  "name": "three-members-provider-measured-unordered",
+  "contract": {"serializer_id":"cic-canonical-json-v1","members":[
+    {"volatile":[],"reserved":[],"carried":[],"mutable":["size"],"semantics":"replace-scalar","unchanged":"omit","covers":["capacity"],"body_member":"size"},
+    {"body_member":"labels","covers":["tags.*"],"semantics":"replace-whole-map","unchanged":"carry","mutable":["labels.env"],"carried":["labels.*"],"reserved":["labels.managed"],"volatile":["tags.stamp"]},
+    {"body_member":"options","covers":["opts.*"],"semantics":"merge-keys","unchanged":"omit","mutable":["options.*"],"carried":[],"reserved":["options.locked"],"volatile":[]}],
+   "measured":"provider-measured","measurement_evidence_digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+   "version":"2.3.4","contract_id":"synthetic-rr-3","kind":"CICMemberContractV2"},
+  "observed": {"tags.env":"drift","tags.team":"net","opts.a":1,"capacity":10},
+  "scs": {"kind":"CICSCSV1","changes":{"tags.env":{"from":"drift","to":"prod"},"opts.a":{"from":1,"to":2},"capacity":{"from":10,"to":20}},"preserve":{"tags.team":"net"}}
+ },
+ {
+  "name": "unchanged-carry-for-all-three-semantics",
+  "contract": {"kind":"CICMemberContractV2","contract_id":"synthetic-rr-carry","version":"1.0.0","serializer_id":"cic-canonical-json-v1","measured":"synthetic",
+   "members":[
+    {"body_member":"labels","covers":["tags.*"],"semantics":"replace-whole-map","unchanged":"carry","mutable":["labels.env"],"carried":["labels.team"],"reserved":[],"volatile":[]},
+    {"body_member":"options","covers":["opts.*"],"semantics":"merge-keys","unchanged":"carry","mutable":["options.m"],"carried":["options.keep"],"reserved":["options.locked"],"volatile":[]},
+    {"body_member":"size","covers":["capacity"],"semantics":"replace-scalar","unchanged":"carry","mutable":[],"carried":["size"],"reserved":[],"volatile":[]},
+    {"body_member":"zone","covers":["area"],"semantics":"replace-scalar","unchanged":"carry","mutable":["zone"],"carried":[],"reserved":[],"volatile":[]}]},
+  "observed": {"tags.env":"drift","tags.team":"net","opts.keep":"k<","opts.m":1,"opts.locked":"L","capacity":9007199254740991,"area":"z"},
+  "scs": {"kind":"CICSCSV1","changes":{"tags.env":{"from":"drift","to":"prod"}},"preserve":{"tags.team":"net","opts.keep":"k<","capacity":9007199254740991}}
+ },
+ {
+  "name": "unchanged-omit-for-merge-and-scalar",
+  "contract": {"kind":"CICMemberContractV2","contract_id":"synthetic-rr-omit","version":"1.0.0","serializer_id":"cic-canonical-json-v1","measured":"synthetic",
+   "members":[
+    {"body_member":"labels","covers":["tags.*"],"semantics":"replace-whole-map","unchanged":"carry","mutable":["labels.env"],"carried":["labels.team"],"reserved":[],"volatile":[]},
+    {"body_member":"options","covers":["opts.*"],"semantics":"merge-keys","unchanged":"omit","mutable":["options.m"],"carried":["options.keep"],"reserved":[],"volatile":[]},
+    {"body_member":"size","covers":["capacity"],"semantics":"replace-scalar","unchanged":"omit","mutable":[],"carried":["size"],"reserved":[],"volatile":[]}]},
+  "observed": {"tags.env":"drift","tags.team":"net","opts.keep":"k","opts.m":1,"capacity":10},
+  "scs": {"kind":"CICSCSV1","changes":{"opts.m":{"from":1,"to":2}},"preserve":{"tags.team":"net"}}
+ }
+]

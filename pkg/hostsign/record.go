@@ -17,6 +17,11 @@ type RecordIntent struct {
 	Operation     string `json:"operation"`
 	ResourceID    string `json:"resource_id"`
 	BindingDigest string `json:"binding_digest"`
+	// ApprovalDigest and DecisionDigest name the Approval and the Decision a write was authorised by. They are written only by a
+	// policy that records the write link (record_write_link), only for a write, and always together; a record without them
+	// digests as before.
+	ApprovalDigest *string `json:"approval_digest,omitempty"`
+	DecisionDigest *string `json:"decision_digest,omitempty"`
 }
 
 // Record is one host-interaction record (wire: host-interaction-record.schema.json, contract SS-04).
@@ -36,7 +41,30 @@ type Record struct {
 	ProfileDigest        string       `json:"profile_digest"`
 	SigningProfileDigest string       `json:"signing_profile_digest"`
 	Intent               RecordIntent `json:"intent"`
+	// SignedAt is the host clock's time at which the request was signed, RFC 3339 in UTC: the instant the request's date
+	// header names. It is not evidence that the request was sent or received. Written only under a policy with record_signed_at; absent, the record's bytes are what they were before the
+	// member existed. It is the relay's own clock, not an independent time.
+	SignedAt *string `json:"signed_at,omitempty"`
+	// RecordVersion names the record form: absent for the form every record had before, RecordFormQuery for the form that carries
+	// QuerySHA256. It is written exactly when the pinned policy has the same record_version, so a verifier compares the two and a
+	// record of one form is never read under the other's rules.
+	RecordVersion int `json:"record_version,omitempty"`
+	// QuerySHA256 is the digest of the canonical query of the request that was signed (CanonicalQuery, "" for none), the query
+	// counterpart of PathSHA256. It is part of form 2 and only of it. The values themselves never enter the record: a verifier
+	// recomputes the digest from the request the execution made.
+	QuerySHA256 *string `json:"query_sha256,omitempty"`
+	// ResponseHeadersSHA256 is the digest of the response-headers document (ResponseHeadersDocument) of this interaction: for each
+	// header the pinned policy names, present, absent or unobservable, bound to the body digest of the same response. Form 3 only.
+	ResponseHeadersSHA256 *string `json:"response_headers_sha256,omitempty"`
 }
+
+// The record forms. Form 1 is the absence of record_version.
+const (
+	// RecordFormQuery is record_version 2: record_version and the digest of the request's query.
+	RecordFormQuery = 2
+	// RecordFormHeaders is record_version 3: form 2 and the digest of the response-headers document.
+	RecordFormHeaders = 3
+)
 
 // ErrSeqGapOrOrder is returned by InteractionsDigest for a list that is not contiguous from 0.
 var ErrSeqGapOrOrder = errors.New("SEQ_GAP_OR_ORDER")
@@ -79,6 +107,23 @@ func RecordBytes(r Record) ([]byte, error) {
 		{"profile_digest", r.ProfileDigest}, {"signing_profile_digest", r.SigningProfileDigest},
 		{"intent.operation", r.Intent.Operation}, {"intent.resource_id", r.Intent.ResourceID},
 		{"intent.binding_digest", r.Intent.BindingDigest},
+	}
+	if r.Intent.ApprovalDigest != nil && r.Intent.DecisionDigest != nil {
+		pairs = append(pairs, [2]string{"intent.approval_digest", *r.Intent.ApprovalDigest}, [2]string{"intent.decision_digest", *r.Intent.DecisionDigest})
+	} else if r.Intent.ApprovalDigest != nil || r.Intent.DecisionDigest != nil {
+		return nil, ErrBadValue
+	}
+	if r.SignedAt != nil {
+		pairs = append(pairs, [2]string{"signed_at", *r.SignedAt})
+	}
+	switch {
+	case r.RecordVersion == RecordFormQuery && r.QuerySHA256 != nil && r.ResponseHeadersSHA256 == nil:
+		pairs = append(pairs, [2]string{"record_version", strconv.Itoa(r.RecordVersion)}, [2]string{"query_sha256", *r.QuerySHA256})
+	case r.RecordVersion == RecordFormHeaders && r.QuerySHA256 != nil && r.ResponseHeadersSHA256 != nil:
+		pairs = append(pairs, [2]string{"record_version", strconv.Itoa(r.RecordVersion)}, [2]string{"query_sha256", *r.QuerySHA256},
+			[2]string{"response_headers_sha256", *r.ResponseHeadersSHA256})
+	case r.RecordVersion != 0 || r.QuerySHA256 != nil || r.ResponseHeadersSHA256 != nil:
+		return nil, ErrBadValue // a form is its version and its member together, or neither
 	}
 	var b strings.Builder
 	for _, kv := range pairs {
@@ -178,6 +223,11 @@ func ItemsDigest(items []Item) (string, error) {
 type Log struct {
 	mu    sync.Mutex
 	items []Item
+	// related holds, by related operation and object, the identifier the host derived in this step from a single-page list answer (see
+	// OperationPolicy.RelatedFrom); a later list answer that proves nothing removes it.
+	related map[string]string
+	// base is the position of the first item: a log that continues the numbering of an earlier life of the same host starts above it.
+	base int
 }
 
 // logScopeKey is the context key of a scoped log.
@@ -197,11 +247,21 @@ func LogFrom(ctx context.Context) (*Log, bool) {
 // NewLog returns an empty log.
 func NewLog() *Log { return &Log{} }
 
+// NewLogFrom returns an empty log whose first record takes the position base. A host that keeps its records durably continues the
+// numbering after a restart, so that the position of a record says which came first across the restart too. Such a log is not a
+// run's list: InteractionsDigest and ItemsDigest, which count from 0, are not defined over it.
+func NewLogFrom(base int) *Log {
+	if base < 0 {
+		base = 0
+	}
+	return &Log{base: base}
+}
+
 // Append assigns seq and interaction_id, stores the record and returns it with its digest.
 func (l *Log) Append(r Record) (Record, string, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	r.Seq = len(l.items)
+	r.Seq = l.base + len(l.items)
 	r.InteractionID = fmt.Sprintf("i-%04d", r.Seq+1)
 	d, err := RecordDigest(r)
 	if err != nil {
@@ -217,7 +277,7 @@ func (l *Log) Append(r Record) (Record, string, error) {
 func (l *Log) AppendSealed(header string, seal func(seq int) ([]byte, error)) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	b, err := seal(len(l.items))
+	b, err := seal(l.base + len(l.items))
 	if err != nil {
 		return err
 	}

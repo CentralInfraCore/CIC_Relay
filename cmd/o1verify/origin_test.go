@@ -35,7 +35,7 @@ func verifyRecorded(t *testing.T, extra ...string) map[string]any {
 	result := resultOf(doc)
 	assert.Equal(t, "ACCEPTED", result["acceptance"])
 	assert.Equal(t, "NOT_ACCEPTED", result["full_acceptance"])
-	assert.Equal(t, "15", result["verifier"].(map[string]any)["version"])
+	assert.Equal(t, "19", result["verifier"].(map[string]any)["version"])
 	return result
 }
 
@@ -163,4 +163,47 @@ func TestARunOfTheEarlierVerdictContractIsNotAccepted(t *testing.T) {
 	assert.NotEqual(t, 0, code)
 	assert.NotEqual(t, "ACCEPTED", resultOf(doc)["acceptance"])
 	assert.Contains(t, fmt.Sprint(doc), "verdict_schema_version 4")
+}
+
+func TestTheEffectiveConfigClaimIsMandatoryOnlyWhenRequired(t *testing.T) {
+	effective := func(extra ...string) map[string]any {
+		return claimNamed(t, verifyRecorded(t, extra...), "observation_effective_config")
+	}
+	plain := effective()
+	assert.Equal(t, "NO_CHECK_IMPLEMENTED", plain["reason"])
+	assert.Equal(t, false, plain["mandatory"], "advisory unless the operator requires it")
+	required := effective("--require-effective-config")
+	assert.Equal(t, "NO_CHECK_IMPLEMENTED", required["reason"])
+	assert.Equal(t, true, required["mandatory"], "required: NO_CHECK is then a mandatory claim that is open")
+}
+
+func TestTheWriteEvidenceClaimFollowsTheSuppliedPackages(t *testing.T) {
+	claim := func(extra ...string) map[string]any {
+		return claimNamed(t, verifyRecorded(t, extra...), "write_evidence_chain")
+	}
+	none := claim()
+	assert.Equal(t, "NO_WRITE_EVIDENCE", none["reason"])
+	assert.Equal(t, false, none["mandatory"])
+	required := claim("--require-write-evidence")
+	assert.Equal(t, true, required["mandatory"])
+	// a package that is not one: refused, and named
+	pol := filepath.Join(t.TempDir(), "policy.json")
+	require.NoError(t, os.WriteFile(pol, []byte(`{"pinned_current_bundle_digest":"sha256:`+strings.Repeat("a", 64)+`"}`), 0o600))
+	refused := claim("--write-package", "create:"+t.TempDir()+":"+pol, "--require-write-evidence")
+	assert.Equal(t, "NOT_ESTABLISHED", refused["status"])
+	assert.Equal(t, "WRITE_EVIDENCE_REFUSED", refused["reason"])
+	assert.Equal(t, true, refused["mandatory"])
+	assert.Equal(t, []any{"kind=create", "refusal=EVIDENCE_NOT_RETAINED"}, refused["basis"])
+	unknown := claim("--write-package", "frobnicate:"+t.TempDir()+":"+pol)
+	assert.Equal(t, "WRITE_KIND_UNKNOWN", unknown["reason"])
+	for _, kind := range []string{"delete", "write-resolution", "adoption"} {
+		known := claim("--write-package", kind+":"+t.TempDir()+":"+pol)
+		assert.Equal(t, "WRITE_EVIDENCE_REFUSED", known["reason"], kind+" is a kind of the chain; an empty directory is no package")
+	}
+}
+
+func TestAMalformedWritePackageSpecIsAnInputError(t *testing.T) {
+	code, _, errs := exec(t, "--write-package", "create-only")
+	assert.NotEqual(t, 0, code)
+	assert.Contains(t, errs, "kind:directory:policyfile")
 }

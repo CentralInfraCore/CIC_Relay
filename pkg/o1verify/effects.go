@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"centralrelay/pkg/evalrecord"
+	"centralrelay/pkg/ledgerpos"
 	"centralrelay/pkg/principal"
 )
 
@@ -24,6 +25,9 @@ func sentRecords(records []map[string]any, fail func(string, ...any), pos int) m
 	for i, r := range records {
 		if _, sealed := r[evalrecord.Header]; sealed {
 			continue // an evaluation, checked on its own
+		}
+		if _, marker := r[ledgerpos.Header]; marker {
+			continue // the host's own record of the ledger position before a read: it sent nothing, and its form is checked with the list's digest
 		}
 		if str(r, "decision") != "denied" {
 			out[i] = r
@@ -68,7 +72,7 @@ func checkEffects(steps []any, opt Options, fail func(string, ...any)) {
 			if !ok {
 				continue
 			}
-			if op := str(r, "intent.operation"); op != v["operation"] {
+			if op := str(r, "intent.operation"); op != v["operation"] && !companionRead(opt, r, op, v) {
 				fail("HOST_INTERACTION_OPERATION_MISMATCH: step %d: interaction %d is for %q, the decision allows %q", pos, i, op, v["operation"])
 			}
 			if m := str(r, "method"); !slices.Contains(allowed, m) {
@@ -79,6 +83,21 @@ func checkEffects(steps []any, opt Options, fail func(string, ...any)) {
 			}
 		}
 	}
+}
+
+// companionRead says whether an interaction under another operation than its step's is a companion read the step may make: the
+// record's own send policy (retained under the digest the record names) declares that operation a companion of the step's operation
+// (reads_for), and the step is an external read. A policy that is not retained, or does not say so, leaves it a mismatch.
+func companionRead(opt Options, r map[string]any, op string, decision map[string]string) bool {
+	if decision["effect"] != "external-read" {
+		return false
+	}
+	raw, reason := retained(opt, str(r, "policy_digest"))
+	if reason != "" {
+		return false
+	}
+	p, ok := parsePolicy(raw)
+	return ok && p.Operations[op].ReadsFor != "" && p.Operations[op].ReadsFor == decision["operation"]
 }
 
 // effectfulNative are the native components of the relay known to have an effect outside the process. None of them

@@ -1,0 +1,58 @@
+[
+ {
+  "decision": {
+   "bundle_version": 7,
+   "derivation_id": "derive-v1",
+   "etag": "7f3a9c",
+   "kind": "CICDecisionV1",
+   "member_contract_digest": "sha256:f4fb1c943441e4efed1f78287ef7b12c0bb7ac23c1e78fdc78fcb723150c1a73",
+   "not_after": "2026-12-11T11:00:00Z",
+   "not_before": "2026-12-11T10:00:00Z",
+   "observe_digest": "sha256:dcb229817486f995e507b3135b2ca0fc3406453c27c69c05c2dec959276847c7",
+   "scs_digest": "sha256:fd8d4b0c743c4ecf70f9e094e56107fd17bbd91d6340c77b363eedeef0d374b4",
+   "target": {
+    "binding_digest": "sha256:8af51a2a675476512b62af23f7142219ea221ee76a559ede6d4a212dca15fa3c",
+    "operation": "update-vcn",
+    "resource_id": "ocid1.vcn.oc1.iad.exampleuniqueid"
+   }
+  },
+  "name": "replace-whole-map",
+  "payload": {
+   "approver_key_id": "sha256:42814ec7050e7794517939c89b5fd925e9f547753762ef61851de32da89aa4c0",
+   "bundle_digest": "sha256:2b232be355b2a69776f3bda4360eb7f87594fdd9ac0e031a739d24e9089d731b",
+   "bundle_version": 7,
+   "decision_digest": "sha256:a5669f4b32b7a911f9c3e0a5619311d2d693d8be561069138e892554a6fb9777",
+   "nonce": "n0nce-AAAAAAAAAAAA",
+   "not_after": "2026-12-11T10:55:00Z",
+   "not_before": "2026-12-11T10:05:00Z"
+  }
+ },
+ {
+  "decision": {
+   "bundle_version": 9007199254740993,
+   "derivation_id": "derive-v2",
+   "etag": "W~abc=",
+   "kind": "CICDecisionV1",
+   "member_contract_digest": "sha256:23b6ceaf44ad3542804afa74c3643a4bbde32086dbe3b4863c35390a12ad78b9",
+   "not_after": "2026-12-12T00:10:00Z",
+   "not_before": "2026-12-12T00:00:00Z",
+   "observe_digest": "sha256:a29a69fa02d8720de5426f2d37a6c88987ca24d3bacc1e82acd2ff18b9fb3237",
+   "scs_digest": "sha256:3b72fb066429ebaa69542b95f0b91cad892e4b0ca63811d8dbb4134138d80bcf",
+   "target": {
+    "binding_digest": "sha256:608b1a1dc072d8440522a0f44fdecdb4548fee80a92d7298776c53ec066cddcf",
+    "operation": "merge-tags",
+    "resource_id": "ocid1.vcn.oc1.eu-frankfurt-1.other"
+   }
+  },
+  "name": "merge-keys-large-version",
+  "payload": {
+   "approver_key_id": "sha256:6efbc9b740f1c3de3c16177e55fdf0e239f8790bdf1f041aa5c765a4278ba450",
+   "bundle_digest": "sha256:40f764659327c6b80280384718842a5fe187237a1608ab57d5353b8bd141e7cd",
+   "bundle_version": 9007199254740993,
+   "decision_digest": "sha256:da5b0d39387abbb8973ed36e64fcd7a598ef8e958b8228f65ac51123a73b7f3a",
+   "nonce": "zzzzzzzzzzzzzzzz_-",
+   "not_after": "2026-12-12T00:10:00Z",
+   "not_before": "2026-12-12T00:00:00Z"
+  }
+ }
+]

@@ -15,8 +15,10 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -31,6 +33,7 @@ import (
 
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/grammarrelease"
+	"centralrelay/pkg/m5evidence"
 	"centralrelay/pkg/materialization"
 	"centralrelay/pkg/o1verify"
 	"centralrelay/pkg/o1verify/attest"
@@ -84,6 +87,24 @@ func primitiveRelease(record, dir string, m *o1verify.Materialization) (*o1verif
 	return &o1verify.PrimitiveRelease{Record: raw, Files: files}, nil
 }
 
+// writePackage reads one --write-package value, "kind:directory:policyfile": the package, and the operator's policy it is
+// verified under. A resolution package needs a judge of its evidence, which is code: the command has none, so one is refused.
+func writePackage(spec string) (o1verify.WritePackage, error) {
+	parts := strings.SplitN(spec, ":", 3)
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return o1verify.WritePackage{}, fmt.Errorf("--write-package %q is not kind:directory:policyfile", spec)
+	}
+	raw, err := os.ReadFile(parts[2]) // #nosec G304 -- operator-supplied policy path
+	if err != nil {
+		return o1verify.WritePackage{}, err
+	}
+	pol, err := m5evidence.ParsePolicy(raw)
+	if err != nil {
+		return o1verify.WritePackage{}, err
+	}
+	return o1verify.WritePackage{Kind: parts[0], FS: os.DirFS(parts[1]), Policy: pol}, nil
+}
+
 // run executes the command; it returns the exit code.
 func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	fs := flag.NewFlagSet("o1verify", flag.ContinueOnError)
@@ -101,6 +122,18 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	evidence := fs.String("evidence", "", "the content-addressed evidence directory of evaluated steps (the trace directory's objects/)")
 	claims := fs.String("claims", "", "execution identities verified before (JSON list of {execution_id, chain_hash}); a reuse fails")
 	signKey := fs.String("sign-key", "", "a PKCS#8 PEM ed25519 key to sign the result with (it must hold verifier:attest in the bundle)")
+	requireEffective := fs.Bool("require-effective-config", false, "make the effective-configuration claim mandatory (NO_CHECK is then a failure of the full acceptance)")
+	var writePkgs []o1verify.WritePackage
+	fs.Func("write-package", "a write evidence package as kind:directory:policyfile (kind update, create, resolution, delete, write-resolution, adoption or binding); repeatable", func(v string) error {
+		p, err := writePackage(v)
+		if err != nil {
+			return err
+		}
+		writePkgs = append(writePkgs, p)
+		return nil
+	})
+	requireWrite := fs.Bool("require-write-evidence", false, "make the write evidence claim mandatory (no package, a refused one or forking ledgers fail the full acceptance)")
+	effectiveProfiles := fs.String("accept-effective-config-profile", "", "comma-separated effective-configuration profile digests the operator pinned")
 	sendPolicies := fs.String("accept-send-policy", "", "comma-separated send policy digests the operator pinned (observation binding)")
 	realizations := fs.String("accept-realization-context", "", "comma-separated realization context digests the operator pinned (observation binding)")
 	stepTexts := fs.String("accept-step-text", "", "comma-separated sha256 digests of the step texts the operator pinned (input composition)")
@@ -115,6 +148,8 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	grammarDir := fs.String("grammar-dir", "", "the directory holding the grammar files under their paths in that record")
 	primitivePolicy := fs.String("primitive-release-policy", "", "the operator's trust policy of primitive releases")
 	primitivePin := fs.String("primitive-release-policy-digest", "", "the sha256:<hex> of the exact policy bytes the operator pinned")
+	referencePolicy := fs.String("reference-policy", "", "the operator's pin of how a reference resolution is recomputed from the ledger of the write evidence ({realization_digest, scope_id, parent_schemas})")
+	referencePin := fs.String("reference-policy-digest", "", "the sha256:<hex> of the exact reference policy bytes the operator pinned")
 	pinned := fs.String("pinned-implementation", "", "comma-separated implementation digests the operator pinned")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -132,10 +167,13 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 	if err != nil {
 		return fail("cannot compute the implementation digest: %v", err)
 	}
-	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "15", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
+	opt := o1verify.Options{Verifier: o1verify.VerifierInfo{ID: "o1verify", Version: "19", ImplementationDigest: impl}, PolicyDigest: *policy, PersistenceRequired: *requirePersist}
 
 	opt.AcceptedSendPolicies, opt.AcceptedRealizationContexts = list(*sendPolicies), list(*realizations)
 	opt.AcceptedStepTexts = list(*stepTexts)
+	opt.AcceptedEffectiveConfigProfiles = list(*effectiveProfiles)
+	opt.RequireEffectiveConfig = *requireEffective
+	opt.WriteEvidence, opt.RequireWriteEvidence = writePkgs, *requireWrite
 	opt.Now = now // the time of this process, never one the artifact states
 	if *releasePolicy != "" || *releasePin != "" {
 		raw, err := os.ReadFile(*releasePolicy) // #nosec G304 -- operator-supplied trust-domain path
@@ -145,6 +183,14 @@ func run(args []string, stdout, stderr io.Writer, now time.Time) int {
 		if opt.ReleasePolicy, err = registryrelease.AdmitPolicy(raw, *releasePin); err != nil {
 			return fail("the release policy is not admitted: %v", err)
 		}
+	}
+
+	if *referencePolicy != "" || *referencePin != "" {
+		rp, err := loadReferencePolicy(*referencePolicy, *referencePin)
+		if err != nil {
+			return fail("the reference policy is not admitted: %v", err)
+		}
+		opt.ReferencePolicy = rp
 	}
 
 	// the Forms implementation is the one linked into this process, as its own build information names it
@@ -325,4 +371,48 @@ func list(v string) []string {
 		return nil
 	}
 	return strings.Split(v, ",")
+}
+
+// loadReferencePolicy reads the operator's reference policy and admits it only if its exact bytes are the ones pinned.
+func loadReferencePolicy(path, pin string) (*o1verify.ReferencePolicy, error) {
+	raw, err := os.ReadFile(path) // #nosec G304 -- operator-supplied trust-domain path
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(raw)
+	if got := "sha256:" + hex.EncodeToString(sum[:]); pin == "" || got != pin {
+		return nil, fmt.Errorf("the policy is %s, the pin is %q", got, pin)
+	}
+	var in struct {
+		Realization   string            `json:"realization_digest"`
+		ScopeID       string            `json:"scope_id"`
+		ParentSchemas map[string]string `json:"parent_schemas"`
+		Relations     []struct {
+			ObservedKind    string `json:"observed_kind"`
+			Member          string `json:"member"`
+			ParentOperation string `json:"parent_operation"`
+		} `json:"relations"`
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		return nil, err
+	}
+	if in.Realization == "" || in.ScopeID == "" || len(in.ParentSchemas) == 0 {
+		return nil, errors.New("a realization digest, a scope and at least one create operation with its schema are required")
+	}
+	policy := &o1verify.ReferencePolicy{Realization: in.Realization, ScopeID: in.ScopeID, ParentSchemas: in.ParentSchemas}
+	kinds := map[string]bool{}
+	for _, r := range in.Relations {
+		if r.ObservedKind == "" || r.Member == "" || r.ParentOperation == "" {
+			return nil, errors.New("a relation names the observed kind, the member of the answer and the create operation of the parent")
+		}
+		// the verifier judges one relation per observed kind; a second one would be admitted and never judged
+		if kinds[r.ObservedKind] {
+			return nil, fmt.Errorf("two relations are pinned for the observed kind %q: the verifier judges one relation per kind", r.ObservedKind)
+		}
+		kinds[r.ObservedKind] = true
+		policy.Relations = append(policy.Relations, o1verify.RelationPin{ObservedKind: r.ObservedKind, Member: r.Member, ParentOperation: r.ParentOperation})
+	}
+	return policy, nil
 }

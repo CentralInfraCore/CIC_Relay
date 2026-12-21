@@ -54,6 +54,12 @@ type originCase struct {
 	pinContext  bool
 	scope       string
 	resource    string
+	// more are further records of the read step's interactions, after the first
+	more []map[string]any
+	// profiles are effective-configuration profile documents the operator pinned and the evidence retains
+	profiles [][]byte
+	// extraPolicies are further send policies the operator pinned and the evidence retains
+	extraPolicies []hostsign.Policy
 	// after changes the evidence once it is complete
 	after func(c *originCase, ev originEvidence)
 }
@@ -89,14 +95,26 @@ func (c *originCase) run() observationOrigin {
 		c.evalContext = contextDigest
 	}
 	ev := originEvidence{c.policy.Digest(): policy, contextDigest: []byte(c.context), sha([]byte(c.body)): []byte(c.body)}
+	for _, raw := range c.profiles {
+		ev[sha(raw)] = raw
+	}
+	for _, p := range c.extraPolicies {
+		ev[p.Digest()] = p.Bytes()
+	}
 	if c.after != nil {
 		c.after(c, ev)
 	}
 	c.sendStep["references"] = map[string]any{"execution_context": map[string]any{"digest": "send"}, "host_interactions": map[string]any{"digest": "list"}}
-	opt := Options{Evidence: ev, HostInteractions: map[string][]map[string]any{"list": {c.record}},
+	opt := Options{Evidence: ev, HostInteractions: map[string][]map[string]any{"list": append([]map[string]any{c.record}, c.more...)},
 		ExecutionContexts: map[string]map[string]any{"send": {"realization_context_digest": contextDigest}, "eval": {"realization_context_digest": c.evalContext}}}
+	for _, raw := range c.profiles {
+		opt.AcceptedEffectiveConfigProfiles = append(opt.AcceptedEffectiveConfigProfiles, sha(raw))
+	}
 	if c.pinPolicy {
 		opt.AcceptedSendPolicies = []string{c.policy.Digest()}
+		for _, p := range c.extraPolicies {
+			opt.AcceptedSendPolicies = append(opt.AcceptedSendPolicies, p.Digest())
+		}
 	}
 	if c.pinContext {
 		opt.AcceptedRealizationContexts = []string{contextDigest}
@@ -110,6 +128,30 @@ func TestAnObservationOfTheRecordedResponseIsBound(t *testing.T) {
 	got := c.run()
 	assert.Empty(t, got.reason)
 	assert.Equal(t, []string{"realization_context=" + realization.Digest([]byte(c.context)), "send_policy=" + c.policy.Digest()}, got.basis)
+}
+
+// positive control of the signed_at cases: the same recording policy with a well-formed member binds.
+func TestARecordingPolicyWithAWellFormedSignedAtBinds(t *testing.T) {
+	c := goodOrigin()
+	c.policy.RecordSignedAt = true
+	c.record["signed_at"] = "2026-12-11T19:00:06Z"
+	assert.Empty(t, c.run().reason)
+}
+
+// a policy that does not record the time does not require it (the evidence made before the member existed).
+func TestAPolicyThatDoesNotRecordTheTimeDoesNotRequireIt(t *testing.T) {
+	c := goodOrigin()
+	assert.Empty(t, c.run().reason)
+}
+
+// positive control of the query cases: the same recording policy with the digest of the empty query (a read of one object takes
+// no query) binds.
+func TestARecordingPolicyWithTheEmptyQueryDigestBinds(t *testing.T) {
+	c := goodOrigin()
+	c.policy.RecordVersion = 2
+	c.record["record_version"] = json.Number("2")
+	c.record["query_sha256"] = sha([]byte(""))
+	assert.Empty(t, c.run().reason)
 }
 
 func TestEveryBrokenLinkLeavesTheObservationUnbound(t *testing.T) {
@@ -155,22 +197,74 @@ func TestEveryBrokenLinkLeavesTheObservationUnbound(t *testing.T) {
 		"the reading step was not allowed": {func(c *originCase) {
 			c.sendStep["outcome"] = map[string]any{"execution": "SUCCEEDED", "authorization": "DENIED"}
 		}, ReasonNoSendRecord},
-		"an unpinned send policy":            {func(c *originCase) { c.pinPolicy = false }, ReasonSendPolicyNotPinned},
-		"an unpinned context":                {func(c *originCase) { c.pinContext = false }, ReasonRealizationNotPinned},
-		"two contexts in one workflow":       {func(c *originCase) { c.evalContext = "sha256:" + strings.Repeat("0", 64) }, ReasonRealizationNotPinned},
-		"a context that is not one":          {func(c *originCase) { c.context = `{"kind":"x"}` }, ReasonTargetMismatch},
-		"another host":                       {func(c *originCase) { c.record["host"] = "evil.example.com" }, ReasonTargetMismatch},
-		"another path":                       {func(c *originCase) { c.record["path_sha256"] = sha([]byte("/20160918/vcns/x")) }, ReasonTargetMismatch},
-		"a path outside the context":         {func(c *originCase) { c.context = strings.Replace(c.context, `"/20160918"`, `"/20200101"`, 1) }, ReasonTargetMismatch},
-		"a request with a body":              {func(c *originCase) { c.record["request_body_sha256"] = originBind }, ReasonTargetMismatch},
-		"an operation the policy has not":    {func(c *originCase) { c.record["intent"].(map[string]any)["operation"] = "other" }, ReasonTargetMismatch},
-		"another binding":                    {func(c *originCase) { c.record["intent"].(map[string]any)["binding_digest"] = "sha256:x" }, ReasonTargetMismatch},
-		"an object the policy has not bound": {func(c *originCase) { c.policy.Bindings = map[string]string{} }, ReasonTargetMismatch},
+		"a recording policy and no signed_at": {func(c *originCase) { c.policy.RecordSignedAt = true }, ReasonSignedAtMissing},
+		"a signed_at that is no text": {func(c *originCase) {
+			c.policy.RecordSignedAt = true
+			c.record["signed_at"] = json.Number("1")
+		}, ReasonSignedAtMissing},
+		"a signed_at with a space": {func(c *originCase) {
+			c.policy.RecordSignedAt = true
+			c.record["signed_at"] = "2026-12-11 19:00:06"
+		}, ReasonSignedAtMissing},
+		"a signed_at with an offset": {func(c *originCase) {
+			c.policy.RecordSignedAt = true
+			c.record["signed_at"] = "2026-12-11T20:00:06+01:00"
+		}, ReasonSignedAtMissing},
+		"a form 2 policy and a form 1 record": {func(c *originCase) { c.policy.RecordVersion = 2 }, ReasonQueryMismatch},
+		"a form 2 policy, the version but no query": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
+		}, ReasonQueryMismatch},
+		"a form 2 policy, the query but no version": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
+		"a form 2 policy and another version": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("3")
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
+		"a form 2 policy and a version that is text": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = "2"
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
+		"a query digest of another query": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
+			c.record["query_sha256"] = sha([]byte("compartmentId=x"))
+		}, ReasonQueryMismatch},
+		"a query digest that is malformed": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
+			c.record["query_sha256"] = "sha256:x"
+		}, ReasonQueryMismatch},
+		"a query digest that is no text": {func(c *originCase) {
+			c.policy.RecordVersion = 2
+			c.record["record_version"] = json.Number("2")
+			c.record["query_sha256"] = json.Number("1")
+		}, ReasonQueryMismatch},
+		"a query digest under a form 1 policy": {func(c *originCase) {
+			c.record["record_version"] = json.Number("2")
+			c.record["query_sha256"] = sha([]byte(""))
+		}, ReasonQueryMismatch},
+		"a version alone under a form 1 policy": {func(c *originCase) { c.record["record_version"] = json.Number("2") }, ReasonQueryMismatch},
+		"an unpinned send policy":               {func(c *originCase) { c.pinPolicy = false }, ReasonSendPolicyNotPinned},
+		"an unpinned context":                   {func(c *originCase) { c.pinContext = false }, ReasonRealizationNotPinned},
+		"two contexts in one workflow":          {func(c *originCase) { c.evalContext = "sha256:" + strings.Repeat("0", 64) }, ReasonRealizationNotPinned},
+		"a context that is not one":             {func(c *originCase) { c.context = `{"kind":"x"}` }, ReasonTargetMismatch},
+		"another host":                          {func(c *originCase) { c.record["host"] = "evil.example.com" }, ReasonTargetMismatch},
+		"another path":                          {func(c *originCase) { c.record["path_sha256"] = sha([]byte("/20160918/vcns/x")) }, ReasonTargetMismatch},
+		"a path outside the context":            {func(c *originCase) { c.context = strings.Replace(c.context, `"/20160918"`, `"/20200101"`, 1) }, ReasonTargetMismatch},
+		"a request with a body":                 {func(c *originCase) { c.record["request_body_sha256"] = originBind }, ReasonTargetMismatch},
+		"an operation the policy has not":       {func(c *originCase) { c.record["intent"].(map[string]any)["operation"] = "other" }, ReasonTargetMismatch},
+		"another binding":                       {func(c *originCase) { c.record["intent"].(map[string]any)["binding_digest"] = "sha256:x" }, ReasonTargetMismatch},
+		"an object the policy has not bound":    {func(c *originCase) { c.policy.Bindings = map[string]string{} }, ReasonTargetMismatch},
 		"a policy that allows a query": {func(c *originCase) {
 			op := c.policy.Operations["observe"]
 			op.QueryKeys = []string{"lifecycleState"}
 			c.policy.Operations["observe"] = op
-		}, ReasonTargetMismatch},
+		}, ReasonQueryMismatch},
 	}
 	for name, tc := range cases {
 		c := goodOrigin()
@@ -225,4 +319,35 @@ func TestTheLatestReadIsTheOneTheObservationIsBoundTo(t *testing.T) {
 		opt.Evidence = refusingEvidence{}
 		assert.Equal(t, ReasonEvidenceAltered, bindObservations(steps, opt, []int{1}, []observed{one}).reason)
 	})
+}
+
+// A read the module makes under one operation name for several kinds of object has one template for each kind: the observation of an object
+// of the second kind is bound by the template of its own kind, and the first kind's template is no path of it.
+func TestAnObservationUnderAnOperationOfSeveralKindsIsBoundByTheTemplateOfItsKind(t *testing.T) {
+	const subnet = "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaaexample"
+	multi := func(c *originCase) {
+		c.policy.Bindings[subnet] = originBind
+		c.policy.Operations["observe"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", IDPrefix: "ocid1.vcn.", RetainResponse: true,
+			AlsoPaths: []hostsign.AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}}}
+	}
+	c := goodOrigin()
+	multi(c)
+	ofSubnet := func(c *originCase, path string) {
+		c.resource = subnet
+		c.body = `{"id":"` + subnet + `","compartmentId":"` + originScope + `","displayName":"prod"}`
+		c.result = `{"state":` + c.body + `,"effective_config":{"anything":1},"provider_metadata":{"resource_id":"x"}}`
+		c.record["intent"] = map[string]any{"operation": "observe", "resource_id": subnet, "binding_digest": originBind}
+		c.record["path_sha256"] = sha([]byte(path))
+	}
+	ofSubnet(c, "/20160918/subnets/"+subnet)
+	assert.Empty(t, c.run().reason, "the subnet's own template binds")
+
+	other := goodOrigin()
+	multi(other)
+	ofSubnet(other, "/20160918/vcns/"+subnet)
+	assert.Equal(t, ReasonTargetMismatch, other.run().reason, "a subnet read on the VCN's path is not a read of this object")
+
+	vcn := goodOrigin()
+	multi(vcn)
+	assert.Empty(t, vcn.run().reason, "the first kind keeps its template")
 }

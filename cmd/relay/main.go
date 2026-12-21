@@ -790,6 +790,18 @@ func main() {
 		logger.WithField("error", err).Fatal("FATAL: Failed to create cabinet service")
 	}
 	defer cabinetSvc.Close(context.Background()) // Ensure WASM runtime is closed
+	// the controlled write asks the cabinet, by the rules of the profile gate, whether a module may write or observe
+	controlledWriteAuthorizer = func(moduleID, operation, effect string) (*cabinet.OperationGrant, error) {
+		return cabinet.AuthorizeOperation(cabinetSvc, moduleID, operation, effect)
+	}
+	// and runs the module's write operation as a proposal, under the same gate: the request of a create is what the module builds
+	controlledWriteProposer = func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.Proposal, error) {
+		return cabinet.ProposeOperation(ctx, cabinetSvc, moduleID, operation, input)
+	}
+	// and the module's local plan, which is the input of that proposal and sends nothing
+	controlledWritePlanner = func(ctx context.Context, moduleID, operation string, input []byte) (*cabinet.LocalResult, error) {
+		return cabinet.RunLocalOperation(ctx, cabinetSvc, moduleID, operation, input)
+	}
 	logger.Info("Cabinet service initialized.")
 
 	// --- Component Loading ---
@@ -817,15 +829,21 @@ func main() {
 	if err := loadTrustBundle(pkiAssets, logger, time.Now()); err != nil {
 		logger.WithError(err).Fatal("FATAL: trust bundle admission failed")
 	}
+	// G-3: the operator's pinned realization context (absent: the records say none). Before the controlled write, whose sender is
+	// bound to the host and base path it names.
+	if err := loadRealizationContext(); err != nil {
+		logger.WithError(err).Fatal("FATAL: realization context admission failed")
+	}
+	// M5 WP5: the controlled write, when configured, verifies Approvals against the bundle admitted just above.
+	if err := loadControlledWrite(logger, time.Now); err != nil {
+		logger.WithError(err).Fatal("FATAL: controlled write configuration failed")
+	}
+	defer closeControlledWrite()
 	// WP4: the evaluator policy, accepted only if the pinned trust bundle lists it. Before any module is loaded.
 	if p, err := installEvaluatorPolicy(cabinetSvc, pkiAssets.EvaluatorPolicies); err != nil {
 		logger.WithError(err).Fatal("FATAL: evaluator policy admission failed")
 	} else if p != nil {
 		logger.WithField("digest", p.Digest()).Info("evaluator policy admitted")
-	}
-	// G-3: the operator's pinned realization context (absent: the records say none).
-	if err := loadRealizationContext(); err != nil {
-		logger.WithError(err).Fatal("FATAL: realization context admission failed")
 	}
 	// INT-05: the operator's schema registry and limit caps for ABI-profile admission (absent: profile admission fails closed).
 	if err := loadProfileOperatorConfig(); err != nil {

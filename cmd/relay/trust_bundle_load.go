@@ -9,6 +9,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 
+	"centralrelay/pkg/approval"
 	"centralrelay/pkg/trustbundle"
 )
 
@@ -29,6 +30,29 @@ const (
 
 // admittedTrustBundle holds the bytes of the trust bundle admitted at startup; nil without one.
 var admittedTrustBundle []byte
+
+// retainedBundlesSuffix is appended to the trust-bundle state path to name the directory that keeps the exact bytes of every
+// bundle this relay admitted (M5 WP5): the issuance-time authority of an Approval is re-verified against them.
+const retainedBundlesSuffix = ".bundles"
+
+// approvalTrust is what approval verification needs of the admission: the bundle admitted at startup, the persisted state
+// after its Commit (which holds the admission history) and the store of retained bundle bytes. It is built only by
+// loadTrustBundle, after every admission check passed.
+type approvalTrust struct {
+	adm   *trustbundle.Admitted
+	state trustbundle.State
+	store *trustbundle.RetainedStore
+}
+
+// admittedApprovalTrust is the approval-verification state of the admitted trust bundle; nil without a trust bundle.
+var admittedApprovalTrust *approvalTrust
+
+// view builds the verification view of the admitted bundle with trustbundle.ViewFrom: the current roles, revocations and
+// generation floor come from the admitted bundle, the issuance-time roles of an older bundle come from its retained bytes
+// checked against the digest the admission history recorded, and a state without a history entry proves nothing.
+func (a *approvalTrust) view(verifier approval.Verifier, writerKeyID string) approval.View {
+	return trustbundle.ViewFrom(a.adm, a.state, a.store.Lookup, verifier, writerKeyID)
+}
 
 // loadTrustBundle admits the operator-pinned trust bundle into pkiAssets. Unset (CIC_TRUST_BUNDLE empty): nothing
 // changes and the standalone authority file (CIC_MODULE_SIGN_AUTHORITIES) stays the source. Set: the pin and the state
@@ -82,9 +106,20 @@ func loadTrustBundle(pkiAssets *PKIAssets, logger *logrus.Logger, now time.Time)
 	if err != nil {
 		return err
 	}
-	if _, err := trustbundle.Commit(statePath, st, adm); err != nil {
+	// The exact admitted bytes are retained before the history entry is committed: an entry whose bytes are missing would make
+	// every Approval issued under it unprovable, while retained bytes without an entry prove nothing.
+	store, err := trustbundle.NewRetainedStore(statePath + retainedBundlesSuffix)
+	if err != nil {
 		return err
 	}
+	if err := store.Put(adm, raw); err != nil {
+		return err
+	}
+	committed, err := trustbundle.Commit(statePath, st, adm)
+	if err != nil {
+		return err
+	}
+	admittedApprovalTrust = &approvalTrust{adm: adm, state: committed, store: store}
 	pkiAssets.ModuleSignAuthorities = adm.ModuleSign
 	pkiAssets.AcceptedProfiles = adm.Profiles
 	pkiAssets.EvaluatorPolicies = adm.EvaluatorPolicies

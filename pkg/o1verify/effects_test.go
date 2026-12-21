@@ -2,6 +2,8 @@ package o1verify
 
 import (
 	"bytes"
+	"centralrelay/pkg/hostsign"
+	"centralrelay/pkg/ledgerpos"
 	"encoding/json"
 	"os"
 	"strings"
@@ -71,6 +73,15 @@ func TestCheckEffects(t *testing.T) {
 	assert.Contains(t, strings.Join(none, "\n"), "HOST_INTERACTION_UNAUTHORIZED", "a send of a step without any decision")
 }
 
+// The host's record of the ledger position before a read is not a request: a list that holds it next to the allowed read has no problem, and
+// the read after it is still judged (a delete there is still a mismatch).
+func TestAPositionRecordBeforeAReadIsNoSentRequest(t *testing.T) {
+	marker := map[string]any{ledgerpos.Header: "CICLEDGERPOS\nseq=0\n"}
+	assert.Empty(t, effectProblems(t, nil, marker, sentRec("allowed", "GET", "observe")), "the marker is no sent request")
+	assert.Contains(t, effectProblems(t, nil, marker, sentRec("allowed", "DELETE", "observe")), "HOST_INTERACTION_EFFECT_MISMATCH", "the read after it is judged as before")
+	assert.Contains(t, effectProblems(t, nil, marker, sentRec("allowed", "GET", "destroy")), "HOST_INTERACTION_OPERATION_MISMATCH")
+}
+
 // The artifact the relay produced before the host was bound to the step: an observe step of an authenticated caller whose
 // guest deleted. Every digest in it is right, and the verifier of that version accepted it.
 func TestVerifyRefusesADeleteSealedUnderAnObserveStep(t *testing.T) {
@@ -133,4 +144,35 @@ func TestANativeHTTPStepIsNeverCovered(t *testing.T) {
 	assert.Contains(t, strings.Join(res.UnresolvedReferences, "\n"), "NATIVE_EFFECT_NOT_COVERED")
 	assert.NotEqual(t, VerdictVerified, res.EvidenceVerdict)
 	assert.NotEqual(t, AcceptanceAccepted, res.Acceptance)
+}
+
+// A companion read is accepted inside a step only where the record's own retained policy declares it a companion of the step's operation and
+// the step reads: not under a write step's decision, not of another operation, not for an operation the policy does not declare so, and not
+// when the policy is not retained.
+func TestACompanionReadIsAcceptedOnlyWhereTheRetainedPolicyDeclaresIt(t *testing.T) {
+	pol := hostsign.Policy{Hosts: []string{"h"}, Bindings: map[string]string{}, Operations: map[string]hostsign.OperationPolicy{
+		"observe":             {Methods: []string{"GET"}, PathTemplate: "/x/{resource_id}"},
+		"observe-attachments": {Methods: []string{"GET"}, PathTemplate: "/y", Collection: true, ReadsFor: "observe"},
+		"plain-list":          {Methods: []string{"GET"}, PathTemplate: "/z", Collection: true},
+	}}
+	raw := pol.Bytes()
+	store := originEvidence{pol.Digest(): raw}
+	rec := map[string]any{"policy_digest": pol.Digest()}
+	read := map[string]string{"effect": "external-read", "operation": "observe"}
+	for name, c := range map[string]struct {
+		opt  Options
+		op   string
+		dec  map[string]string
+		want bool
+	}{
+		"the declared companion of a read step": {Options{Evidence: store}, "observe-attachments", read, true},
+		"under a write step":                    {Options{Evidence: store}, "observe-attachments", map[string]string{"effect": "external-write", "operation": "observe"}, false},
+		"of another operation":                  {Options{Evidence: store}, "observe-attachments", map[string]string{"effect": "external-read", "operation": "poll"}, false},
+		"an operation that is no companion":     {Options{Evidence: store}, "plain-list", read, false},
+		"an operation the policy does not know": {Options{Evidence: store}, "nothing", read, false},
+		"a policy that is not retained":         {Options{Evidence: originEvidence{}}, "observe-attachments", read, false},
+		"no evidence at all":                    {Options{}, "observe-attachments", read, false},
+	} {
+		assert.Equal(t, c.want, companionRead(c.opt, rec, c.op, c.dec), name)
+	}
 }

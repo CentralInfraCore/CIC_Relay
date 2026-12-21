@@ -60,7 +60,8 @@ const (
 	ClaimCorrespondence = "provider_correspondence"
 	// ClaimObservationResponse: the observed state is that of a provider response recorded by this execution, in scope.
 	ClaimObservationResponse = "observation_response_binding"
-	// ClaimEffectiveConfig: the effective configuration of the observation follows from the response.
+	// ClaimEffectiveConfig: the effective configuration of the observation is the one a pinned profile gives from the recorded
+	// response: its declared fields copied, the others derived by the profile's rules, and nothing else.
 	ClaimEffectiveConfig = "observation_effective_config"
 	// ClaimResponseHeaders: response header values of the observation (etag, request id) are the provider's.
 	ClaimResponseHeaders = "observation_response_headers"
@@ -99,7 +100,7 @@ type Claim struct {
 }
 
 // claims derives the claim list from the verdict and from the successful evaluated steps this verifier checked.
-func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome) []Claim {
+func claims(verdict string, evaluated []int, origin observationOrigin, composed inputComposition, schemas schemaAdmission, material materialOutcome, requireEffective bool, write, link writeOutcome, requireWrite bool) []Claim {
 	verified := verdict == VerdictVerified
 	fromEvidence := func(id string) Claim {
 		if !verified {
@@ -128,6 +129,39 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		} else {
 			observation = open(ClaimObservationResponse, true, origin.reason)
 		}
+	}
+	// The effective configuration is optional unless the operator requires it (the full acceptance does): then a claim that
+	// was not checked (no profile pinned) or not established is a mandatory claim that is open, never a pass.
+	effective := open(ClaimEffectiveConfig, requireEffective, ReasonNoCheck)
+	if observation.Status == ClaimEstablished && origin.effective.checked {
+		effective = fromEvaluation(ClaimEffectiveConfig)
+		effective.Mandatory = requireEffective
+		if origin.effective.reason == "" {
+			effective.Basis = origin.effective.basis
+		} else {
+			effective = open(ClaimEffectiveConfig, requireEffective, origin.effective.reason)
+		}
+	}
+	writeClaim := Claim{ID: ClaimWriteEvidence, Status: ClaimNotEstablished, Mandatory: requireWrite, Reason: write.reason, Basis: write.basis}
+	switch {
+	case !verified:
+		writeClaim.Reason, writeClaim.Basis = ReasonEvidenceNotVerified, nil
+	case write.supplied && write.reason == "":
+		writeClaim.Status, writeClaim.Reason = ClaimEstablished, ""
+	case write.reason == "":
+		writeClaim.Reason = ReasonNoWriteEvidence
+	}
+	// the link is judged on the same supplied packages; it is established only with the chain, which it reads
+	linkClaim := Claim{ID: ClaimWriteLink, Status: ClaimNotEstablished, Mandatory: requireWrite, Reason: link.reason, Basis: link.basis}
+	switch {
+	case !verified:
+		linkClaim.Reason, linkClaim.Basis = ReasonEvidenceNotVerified, nil
+	case link.supplied && link.reason == "" && writeClaim.Status == ClaimEstablished:
+		linkClaim.Status, linkClaim.Reason = ClaimEstablished, ""
+	case link.reason == "" && !link.supplied:
+		linkClaim.Reason = ReasonNoWriteEvidence
+	case link.reason == "":
+		linkClaim.Reason = writeClaim.Reason
 	}
 	admission := fromEvaluation(ClaimSchemaAdmission)
 	if admission.Status == ClaimEstablished && schemas.reason != "" {
@@ -174,11 +208,13 @@ func claims(verdict string, evaluated []int, origin observationOrigin, composed 
 		authored(ClaimGrammarRelease, material.grammar),
 		open(ClaimClientBytes, false, ReasonNoRawEvidence),
 		open(ClaimSourceTokens, false, ReasonNoRawEvidence),
-		open(ClaimEffectiveConfig, false, ReasonNoCheck),
+		effective,
 		open(ClaimResponseHeaders, false, ReasonNoCheck),
 		open(ClaimObservationTime, false, ReasonNoCheck),
 		open(ClaimProviderAttestation, false, ReasonNeverClaimed),
 		open(ClaimIndependentTime, false, ReasonOwnerDecision),
+		writeClaim,
+		linkClaim,
 	}
 }
 

@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"centralrelay/pkg/evalrecord"
+	"centralrelay/pkg/ledgerpos"
 )
 
 // Dimension values of a VerificationResult.
@@ -103,6 +104,11 @@ type Result struct {
 	// FullAcceptance is Acceptance with every mandatory claim required. Acceptance alone says nothing about the origin of
 	// the inputs.
 	FullAcceptance string `json:"full_acceptance"`
+	// writeLinks are the interactions of the run that carry a write link, from the lists the artifact's steps reference and that verified.
+	writeLinks []writeInteraction
+	// artifactReads are the digests of every interaction record of the verified lists the artifact's steps reference: what an adoption's read
+	// must be among to belong to this run.
+	artifactReads map[string]bool
 	// evaluated are the positions of the successful evaluated steps the evidence was checked for.
 	evaluated []int
 	// origin is the outcome of the observation binding over the evaluated steps
@@ -113,6 +119,8 @@ type Result struct {
 	admission schemaAdmission
 	// material is the outcome of the materialisation claims
 	material materialOutcome
+	// relations are the judgements of the pinned relations the evaluated observations showed
+	relations []relationResult
 }
 
 // Attestation is the persistence attestation as carried by the persistence object.
@@ -168,6 +176,20 @@ type Options struct {
 	// AcceptedRealizationContexts are the realization context digests the operator pinned (ORIGIN-1); none: no observation
 	// is bound.
 	AcceptedRealizationContexts []string
+	// AcceptedEffectiveConfigProfiles are the digests of the effective-configuration profiles the operator pinned; none: the
+	// effective configuration is not checked (and its claim says so).
+	AcceptedEffectiveConfigProfiles []string
+	// RequireEffectiveConfig makes the effective-configuration claim mandatory: with no pinned profile (NO_CHECK), or with a value
+	// the profile does not give, the full acceptance fails. The full v0 acceptance sets it; without it the claim stays advisory.
+	RequireEffectiveConfig bool
+	// ReferencePolicy is the operator's pin of how a reference resolution is recomputed from the ledger of the verified write evidence; nil:
+	// a resolution cannot be verified, and an evaluation that closes one is refused (never passed on its digest).
+	ReferencePolicy *ReferencePolicy
+	// WriteEvidence are the write evidence packages of the run (update, create, resolution) and the policies they are verified under.
+	WriteEvidence []WritePackage
+	// RequireWriteEvidence makes the write evidence claim mandatory: with no package, a refused one or ledgers that fork, the full
+	// acceptance fails. A package is not bound to a step of the artifact by this claim.
+	RequireWriteEvidence bool
 	// AcceptedStepTexts are the sha256:<hex> digests of the step texts the operator accepts as a data flow (IC-9); none: no
 	// input composition is established.
 	AcceptedStepTexts []string
@@ -363,14 +385,47 @@ func evaluationDigest(want int, raw any, members int) (string, error) {
 	return sha([]byte(text)), nil
 }
 
+// positionDigest reads one archived ledger position record, {"CICLEDGERPOSv1": "<exact bytes>"}, at position want and returns the digest
+// of its bytes.
+func positionDigest(want int, raw any, members int) (string, error) {
+	text, ok := raw.(string)
+	if !ok || members != 1 {
+		return "", fmt.Errorf("record %d: an archived %s record is that one member holding its bytes", want, ledgerpos.Header)
+	}
+	rec, err := ledgerpos.Parse([]byte(text))
+	if err != nil {
+		return "", fmt.Errorf("record %d: %w", want, err)
+	}
+	if rec.Seq != want {
+		return "", fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
+	}
+	return sha([]byte(text)), nil
+}
+
 // InteractionsDigest recomputes the CICHOSTINTv1 list digest from the records (sequence contiguous from 0).
 func InteractionsDigest(records []map[string]any) (string, error) {
+	d, _, err := interactionDigests(records)
+	return d, err
+}
+
+// interactionDigests is InteractionsDigest that also returns the digest of every record: "" for an evaluation, the sha256 of the
+// record's fixed-order lines otherwise (the digest the host's interaction record carries elsewhere, REFUSED ledger entries included).
+func interactionDigests(records []map[string]any) (string, []string, error) {
+	per := make([]string, len(records))
 	lines := []string{"CICHOSTINTv1", "count=" + strconv.Itoa(len(records))}
 	for want, r := range records {
+		if raw, sealed := r[ledgerpos.Header]; sealed {
+			d, err := positionDigest(want, raw, len(r))
+			if err != nil {
+				return "", nil, err
+			}
+			lines = append(lines, fmt.Sprintf("%d:%s", want, d))
+			continue
+		}
 		if raw, sealed := r[evalrecord.Header]; sealed {
 			d, err := evaluationDigest(want, raw, len(r))
 			if err != nil {
-				return "", err
+				return "", nil, err
 			}
 			lines = append(lines, fmt.Sprintf("%d:%s", want, d))
 			continue
@@ -378,14 +433,14 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 		seq, _ := walk(r, "seq")
 		s, err := scalar(seq, seq != nil)
 		if err != nil || s != strconv.Itoa(want) {
-			return "", fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
+			return "", nil, fmt.Errorf("record %d: the sequence is not contiguous from 0", want)
 		}
 		var b strings.Builder
 		for _, f := range recordFld {
 			v, ok := walk(r, f)
 			sv, err := scalar(v, ok)
 			if err != nil {
-				return "", fmt.Errorf("record %d: %s: %v", want, f, err)
+				return "", nil, fmt.Errorf("record %d: %s: %v", want, f, err)
 			}
 			b.WriteString(f + "=" + sv + "\n")
 		}
@@ -393,13 +448,74 @@ func InteractionsDigest(records []map[string]any) (string, error) {
 			v, ok := walk(r, "intent."+f)
 			sv, err := scalar(v, ok)
 			if err != nil {
-				return "", fmt.Errorf("record %d: intent.%s: %v", want, f, err)
+				return "", nil, fmt.Errorf("record %d: intent.%s: %v", want, f, err)
 			}
 			b.WriteString("intent." + f + "=" + sv + "\n")
 		}
-		lines = append(lines, fmt.Sprintf("%d:%s", want, sha([]byte(b.String()))))
+		// the write link: both digests or neither, written only for a write under a policy that records it
+		av, hasApproval := walk(r, "intent.approval_digest")
+		dv, hasDecision := walk(r, "intent.decision_digest")
+		if hasApproval != hasDecision {
+			return "", nil, fmt.Errorf("record %d: intent.approval_digest and intent.decision_digest go together", want)
+		}
+		if hasApproval {
+			for _, f := range [][2]any{{"approval_digest", av}, {"decision_digest", dv}} {
+				sv, err := scalar(f[1], true)
+				if err != nil || !digestRE.MatchString(sv) {
+					return "", nil, fmt.Errorf("record %d: intent.%s is not sha256:<64 lowercase hex>", want, f[0])
+				}
+				b.WriteString("intent." + f[0].(string) + "=" + sv + "\n")
+			}
+		}
+		// written only by a policy that records it; a record without the member digests as before
+		if v, ok := walk(r, "signed_at"); ok {
+			sv, err := scalar(v, ok)
+			if err != nil {
+				return "", nil, fmt.Errorf("record %d: signed_at: %v", want, err)
+			}
+			if !validSignedAt(sv) {
+				return "", nil, fmt.Errorf("record %d: signed_at is not RFC 3339 in UTC", want)
+			}
+			b.WriteString("signed_at=" + sv + "\n")
+		}
+		// record forms 2 and 3: record_version with the members of its form, written only under a policy that says so; a record with
+		// none of them digests as before
+		rv, hasVersion := walk(r, "record_version")
+		qv, hasQuery := walk(r, "query_sha256")
+		hv, hasHeaders := walk(r, "response_headers_sha256")
+		if hasVersion != hasQuery {
+			return "", nil, fmt.Errorf("record %d: record_version and query_sha256 are one form: both or neither", want)
+		}
+		if hasVersion {
+			vs, err := scalar(rv, true)
+			if err != nil || (vs != "2" && vs != "3") {
+				return "", nil, fmt.Errorf("record %d: record_version is not a record form this verifier reads", want)
+			}
+			if hasHeaders != (vs == "3") {
+				return "", nil, fmt.Errorf("record %d: response_headers_sha256 belongs to record_version 3 and only to it", want)
+			}
+			qs, err := scalar(qv, true)
+			if err != nil {
+				return "", nil, fmt.Errorf("record %d: query_sha256: %v", want, err)
+			}
+			if !digestRE.MatchString(qs) {
+				return "", nil, fmt.Errorf("record %d: query_sha256 is not sha256:<64 lowercase hex>", want)
+			}
+			b.WriteString("record_version=" + vs + "\nquery_sha256=" + qs + "\n")
+			if hasHeaders {
+				hs, err := scalar(hv, true)
+				if err != nil || !digestRE.MatchString(hs) {
+					return "", nil, fmt.Errorf("record %d: response_headers_sha256 is not sha256:<64 lowercase hex>", want)
+				}
+				b.WriteString("response_headers_sha256=" + hs + "\n")
+			}
+		} else if hasHeaders {
+			return "", nil, fmt.Errorf("record %d: response_headers_sha256 without a record_version", want)
+		}
+		per[want] = sha([]byte(b.String()))
+		lines = append(lines, fmt.Sprintf("%d:%s", want, per[want]))
 	}
-	return sha([]byte(strings.Join(lines, "\n") + "\n")), nil
+	return sha([]byte(strings.Join(lines, "\n") + "\n")), per, nil
 }
 
 // Verify checks one artifact document and returns the VerificationResult. It never panics on hostile input: every
@@ -456,7 +572,18 @@ func Verify(doc []byte, opt Options) Result {
 			res.UnresolvedReferences = append(res.UnresolvedReferences, "host_interactions:"+r.digest)
 			continue
 		}
-		got, err := InteractionsDigest(recs)
+		got, per, err := interactionDigests(recs)
+		if err == nil && got == r.digest && len(recs) == r.count {
+			res.writeLinks = appendWriteLinks(res.writeLinks, r.digest, recs, per)
+			if res.artifactReads == nil {
+				res.artifactReads = map[string]bool{}
+			}
+			for _, d := range per {
+				if d != "" {
+					res.artifactReads[d] = true
+				}
+			}
+		}
 		if err != nil {
 			fail("HOST_INTERACTIONS_INVALID: %v", err)
 		} else if got != r.digest {
@@ -600,7 +727,23 @@ func finish(res *Result, opt Options) Result {
 			res.Acceptance = AcceptanceNotAccepted
 		}
 	}
-	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material)
+	res.Claims = claims(res.EvidenceVerdict, res.evaluated, res.origin, res.composition, res.admission, res.material, opt.RequireEffectiveConfig, judgeWrite(opt.WriteEvidence), judgeLinkFull(opt.WriteEvidence, res.writeLinks, res.artifactReads, opt.RequireWriteEvidence), opt.RequireWriteEvidence)
+	if opt.ReferencePolicy != nil && len(opt.ReferencePolicy.Relations) > 0 {
+		// the claim exists only where the operator pinned a relation: a result without one is what it was
+		effective := false
+		for _, c := range res.Claims {
+			if c.ID == ClaimEffectiveConfig && c.Status == ClaimEstablished {
+				effective = true
+			}
+		}
+		res.Claims = append(res.Claims, relationClaim(opt.ReferencePolicy, res.relations, res.EvidenceVerdict == VerdictVerified, effective))
+	}
 	res.FullAcceptance = fullAcceptance(res.Acceptance, res.Claims)
 	return *res
+}
+
+// validSignedAt accepts only the form the host writes: RFC 3339, UTC, second precision.
+func validSignedAt(s string) bool {
+	t, err := time.Parse(time.RFC3339, s)
+	return err == nil && t.UTC().Format(time.RFC3339) == s && strings.HasSuffix(s, "Z")
 }

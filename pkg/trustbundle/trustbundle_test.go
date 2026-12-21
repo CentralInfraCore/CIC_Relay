@@ -328,9 +328,14 @@ func TestCommitFlushesTheFileBeforeAndTheDirectoryAfterTheRename(t *testing.T) {
 	assert.Equal(t, []string{"file-final", "dir+final"}, events)
 
 	events = nil
-	_, err = Commit(path, State{HighWatermark: 3, HighWatermarkDigest: pd}, &Admitted{Version: 3, Digest: pd})
+	_, err = Commit(path, State{HighWatermark: 3, HighWatermarkDigest: pd, History: []HistoryEntry{{Version: 3, Digest: pd}}}, &Admitted{Version: 3, Digest: pd})
 	require.NoError(t, err)
 	assert.Empty(t, events, "nothing to persist: nothing is flushed")
+
+	// the one exception: the same bundle with no history entry yet (admitted before WP2c) is recorded, and flushed like any write
+	_, err = Commit(path, State{HighWatermark: 3, HighWatermarkDigest: pd}, &Admitted{Version: 3, Digest: pd})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"file+final", "dir+final"}, events, "the file already exists here: the old state is replaced")
 }
 
 func TestAFailedFlushIsNotSwallowed(t *testing.T) {

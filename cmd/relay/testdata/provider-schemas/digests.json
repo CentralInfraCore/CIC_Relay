@@ -2,5 +2,17 @@
  "describe-request": "sha256:5bb566f270277f1eb09761e050b044685f4158e3dbc4f7ea63d90633a7d05170",
  "module-manifest": "sha256:a02315d6a1d3790c0747ff5d93ab662ad8a8349ce7347f4a6fa2d3866f08109e",
  "observe-request": "sha256:ee1cc266b72a68d3f9a01a9245cf35362c5998bcf00d7ddbb6a270f3448f3e80",
- "observation": "sha256:9a12df3a8f8185ded89e523505caad4789ff13310edad69a52cb413facbe8c9f"
+ "observation": "sha256:9a12df3a8f8185ded89e523505caad4789ff13310edad69a52cb413facbe8c9f",
+ "create-vcn-request": "sha256:c6a186dcba3b1dad9f6dcb78cc358fdb388b2bd0cc2954cb9256305f732c4e14",
+ "proposal": "sha256:0fd7a0475d904a52e08771fdbc0ca88b5cafac17f9c95f8b989a398c88c4ceea",
+ "plan-request": "sha256:f840ce49a186061f727ee1fb948139244481595dee6decf0a0b6f53d4b2d6dea",
+ "plan-response": "sha256:1c60c609b1f2f3d3193f844e79eb772e7c1e2414f3b2b2dca66074369bcfbfd4",
+ "update-vcn-request": "sha256:8d28f08b64665651828a3bdee833670a80bb8a9539a77b0d24482af7aeec9a9d",
+ "delete-vcn-request": "sha256:2231a1da78bdfa81a623e71e615ce8f79f95c7756c5d9eac33423e4305e3ef7d",
+ "create-subnet-request": "sha256:e8f2c5ad37787b4a5778aa477e0a862b5a12f42df9c3e0f7193a1ca62f88fc45",
+ "update-subnet-request": "sha256:193b13e62a284dc6270acb5d04d4f44a7dd7968e879455fcb33b223f7c7f6ef7",
+ "delete-subnet-request": "sha256:d9b5ec59df3a111c0ab85626f33866cea573cb9678ffe4fd63ff88f3e1e07a89",
+ "create-instance-request": "sha256:bdfe2a4d71623b3f9e61985af5dd681ec4d238c85a67b3bdda18f457dbab2830",
+ "update-instance-request": "sha256:c02dcc20781e6103c7ddbd046e51215baaaf22269aca95b91e547eb71253a142",
+ "delete-instance-request": "sha256:d0c7d66808814b1ba065c9a56c077f425a1cb4de767089d682ce187eea9d51b7"
 }

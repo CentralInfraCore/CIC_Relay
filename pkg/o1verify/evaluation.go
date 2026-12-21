@@ -26,8 +26,15 @@ import (
 // WP4-VER: what a step's evaluation record and bound output claim is checked against the evidence, from the bytes alone.
 // Missing evidence is a failure, never a skip.
 
-// EvaluationContract is the one evaluation contract this verifier can read a response of.
-const EvaluationContract = "cic-eval/engine-process@2"
+// EvaluationContract is the evaluation contract of an input that closes no reference resolution, and ReferencesContract the one of an
+// input that closes the resolution the host made from its ledger; these are the two this verifier can read a response of. An earlier run's
+// evidence under the first stays verifiable as it was.
+const (
+	// EvaluationContract is the contract of an input with no reference resolution.
+	EvaluationContract = "cic-eval/engine-process@2"
+	// ReferencesContract is bindmodule's contract of an input with a reference resolution.
+	ReferencesContract = bindmodule.ReferencesContractID
+)
 
 // The codes of WP4-VER-8.2 this file decides; missing and altered evidence carry package evidencestore's codes, a bound
 // record that does not verify package boundrecord's.
@@ -66,6 +73,10 @@ type evalStep struct {
 	workflowID string
 	opt        Options
 	fail       func(string, ...any)
+	// steps are the steps of the artifact: the observation's read is one of the earlier ones.
+	steps []any
+	// relation is the judgement of the relation the step's observation shows, when one is pinned for its kind
+	relation *relationResult
 	// observed is the observation of the step's bound record once the record verified
 	observed *observed
 	// schema is the schema the bound record was recomputed from, once the record verified
@@ -136,7 +147,7 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 		if !ok {
 			continue
 		}
-		e := &evalStep{pos: pos, step: st, workflowID: workflowID, opt: opt, fail: fail}
+		e := &evalStep{steps: steps, pos: pos, step: st, workflowID: workflowID, opt: opt, fail: fail}
 		records := e.records()
 		decision := opt.AuthorizationDecisions[str(st, "references.authorization_decision.digest")]
 		boundary, _ := decision["host_boundary"].(string)
@@ -155,6 +166,9 @@ func checkEvaluations(art map[string]any, steps []any, opt Options, res *Result,
 			materials = append(materials, materialStep{pos: pos, step: e.material})
 			if e.observed != nil {
 				observations = append(observations, *e.observed)
+			}
+			if e.relation != nil {
+				res.relations = append(res.relations, *e.relation)
 			}
 		}
 	}
@@ -254,7 +268,7 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 	if str(e.step, "executed.trust_state") != "authenticated" || module.EnvelopeDigest == "" || !policy.MayEvaluate(module) {
 		e.refuse(codeModule, "the module release is not authenticated and granted by the policy")
 	}
-	if r.ContractID != EvaluationContract {
+	if r.ContractID != EvaluationContract && r.ContractID != ReferencesContract {
 		e.refuse(codeBinding, "the contract %q is not one this verifier reads", r.ContractID)
 		return
 	}
@@ -274,6 +288,16 @@ func (e *evalStep) supports(r evalrecord.Record, outputDigest string) {
 		}
 		return
 	}
+	// the data path of a reference resolution is the contract's: one that has a resolution is of the contract that closes it, one that has
+	// none is not, so a resolution cannot ride under the contract the policy admitted for no resolution
+	if !contractFitsInput(r.ContractID, rec.Input.References != nil) {
+		e.refuse(codeBinding, "the contract %q and the input binding's reference resolution (present: %v) do not belong together", r.ContractID, rec.Input.References != nil)
+		return
+	}
+	if rec.Input.References != nil && !e.resolutionHolds(material, rec.Input.Observation.RequestedScope, rec.Input.Observation.RequestedResourceID) {
+		return
+	}
+	e.relation = e.relationOf(rec.Input.Observation.ObservedKind, rec.Input.Observation.RequestedResourceID, material.OracleResponse)
 	e.schema = material.SchemaYAML
 	e.material = materialization.Step{Schema: material.SchemaYAML, Projection: material.ObjectProjection, Receipt: material.Receipt, Evidence: material.Evidence,
 		Correspondence: material.Correspondence}
@@ -383,6 +407,9 @@ func (e *evalStep) bound(outputDigest string) (rec boundrecord.Record, m boundre
 		return rec, m, nil, false
 	}
 	m.Rules = parsed
+	if in.References != nil {
+		m.References = link("the reference resolution", in.References.Locator)
+	}
 	return rec, m, verdict, ok
 }
 
@@ -397,4 +424,10 @@ func strictOutput(raw []byte, out *bindmodule.Output) error {
 		return fmt.Errorf("kind %q version %d", out.Kind, out.Version)
 	}
 	return nil
+}
+
+// contractFitsInput says whether the evaluation contract is the one that belongs to an input binding with (or without) a reference
+// resolution: the contract that closes a resolution closes one, and the other closes none.
+func contractFitsInput(contract string, hasReferences bool) bool {
+	return hasReferences == (contract == ReferencesContract)
 }

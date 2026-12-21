@@ -51,7 +51,7 @@ func TestTheCorrespondenceIsReadWholeAndClosed(t *testing.T) {
 	text := string(raw)
 	for name, change := range map[string][2]string{
 		"kind":           {"kind: ProviderCorrespondence", "kind: Other"},
-		"contract":       {"cic-provider-correspondence/1", "cic-provider-correspondence/3"},
+		"contract":       {"cic-provider-correspondence/1", "cic-provider-correspondence/9"},
 		"unknown member": {"  contract: cic", "  extra: 1\n  contract: cic"},
 		"unknown inside": {"operation: direct", "operation: direct\n      default: x"},
 		"no source id":   {"version: v0.1.0\n  target", "version: \"\"\n  target"},
@@ -138,4 +138,37 @@ func TestASchemaWithAListHasNoMapping(t *testing.T) {
 	plain, err := Map([]byte(withList), []byte(listed))
 	require.NoError(t, err, "version 1 maps the intent as before")
 	assert.Equal(t, []string{"$.blocks"}, plain.Lists())
+}
+
+// Invert negates an explicit boolean and refuses everything else.
+func TestInvertIsDefinedOnlyForExplicitBooleans(t *testing.T) {
+	for in, want := range map[string]string{"true": "false", "false": "true", " true\n": "false"} {
+		got, err := Invert(json.RawMessage(in))
+		require.NoError(t, err, in)
+		assert.Equal(t, want, string(got), in)
+	}
+	for _, in := range []string{"null", `"true"`, "1", "0", "{}", "[]", "", "True"} {
+		_, err := Invert(json.RawMessage(in))
+		assert.Equal(t, CodeInput, refused(t, err), in)
+	}
+}
+
+// Where the attribute is read from is named by a reference of version 3 and by nothing else, and only as the effective configuration.
+func TestAReadSourceBelongsToAVersionThreeReferenceOnly(t *testing.T) {
+	doc := func(contract, field string) string {
+		return "spec:\n  kind: ProviderCorrespondence\n  contract: " + contract + "\n  source: {schema: \"cic:compute:X\", version: v0.1.0}\n" +
+			"  target: {representation: \"oci:core:Instance\", observed_kind: \"cic:compute:instance\"}\n  fields:\n    - " + field + "\n"
+	}
+	ref := `{source: a, target: subnetId, operation: reference, parent: "cic:network:Subnet", read: effective_config}`
+	_, err := ParseCorrespondence([]byte(doc(CorrespondenceContract3, ref)))
+	require.NoError(t, err)
+	for name, raw := range map[string]string{
+		"another source":             doc(CorrespondenceContract3, `{source: a, target: subnetId, operation: reference, parent: "cic:network:Subnet", read: state}`),
+		"a direct read":              doc(CorrespondenceContract3, `{source: a, target: subnetId, operation: direct, read: effective_config}`),
+		"an invert":                  doc(CorrespondenceContract3, `{source: a, target: subnetId, operation: invert, read: effective_config}`),
+		"a version 2 correspondence": doc(CorrespondenceContract2, `{source: a, target: subnetId, operation: direct, read: effective_config}`),
+	} {
+		_, err := ParseCorrespondence([]byte(raw))
+		assert.Error(t, err, name)
+	}
 }

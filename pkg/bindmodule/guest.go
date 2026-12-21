@@ -66,7 +66,7 @@ func HostAnswer(n int32, out []byte) ([]byte, error) {
 }
 
 // Serve runs one call of the module and returns the guest result document.
-func Serve(op string, input []byte, evaluate Evaluate, keep Keep) []byte {
+func Serve(op string, input []byte, evaluate Evaluate, keep Keep, references References) []byte {
 	var result struct {
 		Data  any `json:"data"`
 		Error any `json:"error"`
@@ -74,7 +74,7 @@ func Serve(op string, input []byte, evaluate Evaluate, keep Keep) []byte {
 	fail := func(code, detail string) { result.Error = map[string]string{"code": code, "detail": detail} }
 	if op != Operation {
 		fail(CodeInputInvalid, "the module has the operation "+Operation+" only")
-	} else if bound, err := Bind(input, evaluate, keep); err != nil {
+	} else if bound, err := Bind(input, evaluate, keep, references); err != nil {
 		fail(err.Code, err.Detail)
 	} else {
 		result.Data = bound.Output

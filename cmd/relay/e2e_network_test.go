@@ -138,7 +138,7 @@ func TestWP4E2E_RealEngineNetworkBindingModule(t *testing.T) {
 	require.NoError(t, err)
 	native, berr := bindmodule.Bind(raw, evaluateNatively(t, pin), func(o []byte) ([]byte, error) {
 		return json.Marshal(keepAnswer{OK: true, Digest: boundrecord.Digest(o)})
-	})
+	}, nil)
 	require.Nil(t, berr)
 	assert.Equal(t, "CONFORMANT", native.Output.VerdictObject)
 }

@@ -57,6 +57,20 @@ func StepAuthorityFrom(ctx context.Context) StepAuthority {
 	return a
 }
 
+// companionDenial returns the denial of a send made under a companion read of the policy (an operation with reads_for) inside the authorized
+// step, or "". A companion belongs to one operation: the step must be that operation, and its effect an external read, so a companion is never
+// a way for a step that writes to read more, nor for a read to reach a path the step's own operation does not name. The request is a GET or
+// HEAD without a body, and no header may change the meaning of its method.
+func companionDenial(a StepAuthority, reads string, method string, hasBody bool, headers map[string]string) (code, detail string) {
+	if a.HostBoundary != BoundarySignSend || a.Operation == "" || a.Operation != reads {
+		return CodeStepOperation, "the intent names a companion read of another operation than the authorized step"
+	}
+	if a.Effect != EffectExternalRead {
+		return CodeStepEffect, "a companion read belongs to an external-read step"
+	}
+	return stepDenial(a, a.Operation, method, hasBody, headers)
+}
+
 // methodOverrideHeaders let a request mean another method than the one it is sent with.
 var methodOverrideHeaders = []string{"x-http-method", "x-http-method-override", "x-method-override"}
 

@@ -1,0 +1,1 @@
+{"ModuleID":"oracle-cloud@0.1.0","EnvelopeDigest":"sha256:1212121212121212121212121212121212121212121212121212121212121212","ProfileID":"cic:provider@0.1.0","ProfileDigest":"sha256:c668b8b90dac597d8b538852d9fd319eda646afb161831e8567b960aaf944002","Operation":"update_vcn","HostBoundary":"sign+send","Effect":"external-write"}

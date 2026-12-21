@@ -115,7 +115,7 @@ func TestWP4E2E_RealEngineBindingModule(t *testing.T) {
 			require.NoError(t, err)
 			native, berr := bindmodule.Bind(raw, evaluateNatively(t, pin), func(o []byte) ([]byte, error) {
 				return json.Marshal(keepAnswer{OK: true, Digest: boundrecord.Digest(o)})
-			})
+			}, nil)
 			require.Nil(t, berr)
 			assert.Equal(t, want, native.Output.VerdictObject)
 			assert.Equal(t, *rec.BindingDigest, recordOf(t, native).Input.Digest())
@@ -182,7 +182,7 @@ func TestWP4E2E_RealEngineAnotherInputWithTheSameVerdict(t *testing.T) {
 		input["observation_b64"] = base64.StdEncoding.EncodeToString(append(observation, spaced...))
 		raw, err := json.Marshal(input)
 		require.NoError(t, err)
-		bound, berr := bindmodule.Bind(raw, evaluateNatively(t, pin), keep)
+		bound, berr := bindmodule.Bind(raw, evaluateNatively(t, pin), keep, nil)
 		require.Nil(t, berr)
 		records = append(records, recordOf(t, bound))
 	}

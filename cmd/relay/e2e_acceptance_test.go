@@ -32,17 +32,42 @@ import (
 
 const grammarName = "cic-primitives-73ae469-6a188078"
 
+// m1VectorsEnv names vectors signed for another provider object than the committed placeholders.
+const m1VectorsEnv = "CIC_M1_VECTORS"
+
 // acceptanceCase is one network schema of the measurement with everything signed for it.
 type acceptanceCase struct {
 	schema, correspondence []byte
 	material               *e2eMaterial
 	policy, record         []byte
+	approved               []byte // the whole workflow input the manifest approves
+}
+
+// acceptanceHas reports whether the vectors hold a case of this name.
+func acceptanceHas(t *testing.T, name string) bool {
+	t.Helper()
+	path := os.Getenv(m1VectorsEnv)
+	if path == "" {
+		path = "../../pkg/materialization/testdata/acceptance_vectors.json"
+	}
+	raw, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var v struct {
+		Cases map[string]json.RawMessage
+	}
+	require.NoError(t, json.Unmarshal(raw, &v))
+	_, ok := v.Cases[name]
+	return ok
 }
 
 // loadAcceptance reads the case of the vectors that were written without Forms and without this repository's Go code.
 func loadAcceptance(t *testing.T, name string) acceptanceCase {
 	t.Helper()
-	raw, err := os.ReadFile("../../pkg/materialization/testdata/acceptance_vectors.json")
+	path := os.Getenv(m1VectorsEnv)
+	if path == "" {
+		path = "../../pkg/materialization/testdata/acceptance_vectors.json"
+	}
+	raw, err := os.ReadFile(path)
 	require.NoError(t, err)
 	var v struct {
 		Forms          materialization.Implementation
@@ -50,12 +75,13 @@ func loadAcceptance(t *testing.T, name string) acceptanceCase {
 		Record         string `json:"primitive_record"`
 		Cases          map[string]struct {
 			Schema, Correspondence, Manifest, Signature, Document, Projection, Receipt, Evidence string
+			Approved                                                                             string `json:"workflow_input"`
 		}
 	}
 	require.NoError(t, json.Unmarshal(raw, &v))
 	c, ok := v.Cases[name]
 	require.True(t, ok, name)
-	return acceptanceCase{schema: []byte(c.Schema), correspondence: []byte(c.Correspondence), policy: []byte(v.Policy), record: []byte(v.Record),
+	return acceptanceCase{schema: []byte(c.Schema), correspondence: []byte(c.Correspondence), policy: []byte(v.Policy), record: []byte(v.Record), approved: []byte(c.Approved),
 		material: &e2eMaterial{supplied: o1verify.Materialization{Manifest: []byte(c.Manifest), Signature: []byte(c.Signature), Document: []byte(c.Document)},
 			bundle: []byte(v.Bundle), forms: v.Forms,
 			products: map[string]string{"object_projection_b64": c.Projection, "receipt_b64": c.Receipt, "evidence_b64": c.Evidence}}}
@@ -100,7 +126,7 @@ func networkState(blocks, free, defined string) string {
 }
 
 const (
-	heldBlocks  = `["10.0.0.0/16","10.1.0.0/16","10.2.0.0/16"]`
+	heldBlocks  = `["10.0.0.0/16","10.1.0.0/16"]`
 	heldTags    = `{"env":"prod","team":"net"}`
 	noDefined   = `,"definedTags":{}`
 	someDefined = `,"definedTags":{"ns":{"k":"v"}}`
@@ -132,7 +158,7 @@ func fullAcceptanceOf(t *testing.T, name string) {
 	}
 	for _, verdict := range []struct{ name, blocks, free, want string }{
 		{"conformant", heldBlocks, heldTags, "CONFORMANT"},
-		{"drift", `["10.0.0.0/16","10.1.0.0/16","10.2.0.0/16","10.3.0.0/16"]`, heldTags, "DRIFT"},
+		{"drift", `["10.0.0.0/16","10.1.0.0/16","10.2.0.0/16"]`, heldTags, "DRIFT"},
 	} {
 		t.Run(verdict.want, func(t *testing.T) {
 			run, resp, err := runSteps(t, root, host, pin, wasm, networkState(verdict.blocks, verdict.free, noDefined), mappedBind, c.input(t))

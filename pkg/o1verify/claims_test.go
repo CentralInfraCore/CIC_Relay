@@ -43,23 +43,25 @@ func TestTheClaimListOfAVerifiedEvaluation(t *testing.T) {
 		`{"id":"observation_time","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_CHECK_IMPLEMENTED"}`,
 		`{"id":"provider_attestation","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NOT_CLAIMED"}`,
 		`{"id":"independent_time_evidence","status":"NOT_ESTABLISHED","mandatory":false,"reason":"OWNER_DECISION_PENDING"}`,
-	}, rows(claims(VerdictVerified, []int{0, 2}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged())))
+		`{"id":"write_evidence_chain","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_WRITE_EVIDENCE"}`,
+		`{"id":"write_evidence_link","status":"NOT_ESTABLISHED","mandatory":false,"reason":"NO_WRITE_EVIDENCE"}`,
+	}, rows(claims(VerdictVerified, []int{0, 2}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged(), false, writeOutcome{}, writeOutcome{}, false)))
 }
 
 func TestNothingIsEstablishedFromEvidenceThatIsNotVerified(t *testing.T) {
-	for _, c := range claims(VerdictNotVerified, []int{0}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged()) {
+	for _, c := range claims(VerdictNotVerified, []int{0}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged(), false, writeOutcome{}, writeOutcome{}, false) {
 		assert.Equal(t, ClaimNotEstablished, c.Status, c.ID)
 		assert.Empty(t, c.Steps, c.ID)
 		assert.NotEmpty(t, c.Reason, c.ID)
 	}
-	list := claims(VerdictNotVerified, []int{0}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged())
+	list := claims(VerdictNotVerified, []int{0}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged(), false, writeOutcome{}, writeOutcome{}, false)
 	for _, c := range list[:3] {
 		assert.Equal(t, ReasonEvidenceNotVerified, c.Reason, c.ID)
 	}
 }
 
 func TestWithoutAnEvaluatedStepTheEvaluationClaimsAreNotEstablished(t *testing.T) {
-	list := claims(VerdictVerified, nil, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged())
+	list := claims(VerdictVerified, nil, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged(), false, writeOutcome{}, writeOutcome{}, false)
 	assert.Equal(t, ClaimEstablished, list[0].Status, "the chain does not depend on an evaluation")
 	for _, c := range list[1:3] {
 		assert.Equal(t, Claim{ID: c.ID, Status: ClaimNotEstablished, Mandatory: true, Reason: ReasonNoEvaluatedStep}, c)
@@ -68,7 +70,7 @@ func TestWithoutAnEvaluatedStepTheEvaluationClaimsAreNotEstablished(t *testing.T
 
 func TestTheFullAcceptanceNeedsEveryMandatoryClaim(t *testing.T) {
 	all := func() []Claim {
-		list := claims(VerdictVerified, []int{0}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged())
+		list := claims(VerdictVerified, []int{0}, observationOrigin{reason: ReasonNoSendRecord}, inputComposition{reason: ReasonNoComposition}, schemaAdmission{reason: ReasonNoReleasePolicy}, unjudged(), false, writeOutcome{}, writeOutcome{}, false)
 		for i := range list {
 			if list[i].Mandatory {
 				list[i].Status, list[i].Reason = ClaimEstablished, ""
@@ -97,14 +99,14 @@ func TestAnAcceptedOperationIsNotFullyAccepted(t *testing.T) {
 	r := Verify(doc, o)
 	require.Equal(t, AcceptanceAccepted, r.Acceptance)
 	assert.Equal(t, AcceptanceNotAccepted, r.FullAcceptance)
-	require.Len(t, r.Claims, 19)
+	require.Len(t, r.Claims, 21)
 	assert.Equal(t, ClaimEstablished, r.Claims[0].Status)
 	assert.Equal(t, ReasonNoEvaluatedStep, r.Claims[2].Reason)
 }
 
 func TestAnUnreadableArtifactStillCarriesTheWholeList(t *testing.T) {
 	r := Verify([]byte("{"), opts())
-	require.Len(t, r.Claims, 19)
+	require.Len(t, r.Claims, 21)
 	assert.Equal(t, ReasonEvidenceNotVerified, r.Claims[0].Reason)
 	assert.Equal(t, AcceptanceNotEvaluated, r.FullAcceptance)
 }
@@ -128,9 +130,9 @@ func TestTheRecordedRunEstablishesItsEvaluationAndNoOrigin(t *testing.T) {
 func TestABoundObservationIsEstablishedOnItsPinsAndOnlyFromVerifiedEvidence(t *testing.T) {
 	bound := observationOrigin{basis: []string{"send_policy=p"}}
 	assert.Equal(t, Claim{ID: ClaimObservationResponse, Status: ClaimEstablished, Mandatory: true, Steps: []int{1}, Basis: []string{"send_policy=p"}},
-		claims(VerdictVerified, []int{1}, bound, inputComposition{}, schemaAdmission{}, unjudged())[7])
+		claims(VerdictVerified, []int{1}, bound, inputComposition{}, schemaAdmission{}, unjudged(), false, writeOutcome{}, writeOutcome{}, false)[7])
 	assert.Equal(t, Claim{ID: ClaimObservationResponse, Status: ClaimNotEstablished, Mandatory: true, Reason: ReasonEvidenceNotVerified},
-		claims(VerdictNotVerified, []int{1}, bound, inputComposition{}, schemaAdmission{}, unjudged())[7])
+		claims(VerdictNotVerified, []int{1}, bound, inputComposition{}, schemaAdmission{}, unjudged(), false, writeOutcome{}, writeOutcome{}, false)[7])
 	assert.Equal(t, Claim{ID: ClaimObservationResponse, Status: ClaimNotEstablished, Mandatory: true, Reason: ReasonNoEvaluatedStep},
-		claims(VerdictVerified, nil, bound, inputComposition{}, schemaAdmission{}, unjudged())[7])
+		claims(VerdictVerified, nil, bound, inputComposition{}, schemaAdmission{}, unjudged(), false, writeOutcome{}, writeOutcome{}, false)[7])
 }

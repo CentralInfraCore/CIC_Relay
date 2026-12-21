@@ -12,6 +12,7 @@ import (
 
 	"github.com/tetratelabs/wazero/api"
 
+	"centralrelay/core/cabinet"
 	"centralrelay/pkg/evidencestore"
 	"centralrelay/pkg/hostsign"
 	"centralrelay/pkg/hostsign/ociprofile"
@@ -116,6 +117,8 @@ func (r *cicFlowRegistry) bindSend(m capabilityManifest, projectYAML []byte) (*h
 	}
 	sum := sha256.Sum256(projectYAML)
 	return hostsign.NewEngine(hostsign.Config{
+		Marker:   referenceMarker(),
+		Held:     heldByLedger,
 		Policy:   cfg.policy,
 		Profiles: cfg.profiles,
 		Keys:     keys,
@@ -145,9 +148,32 @@ func makeSendFn(deps cicFlowDeps) func(context.Context, api.Module, uint32, uint
 			return gitWriteError(mod, outPtr, outLen, "bad request memory")
 		}
 		raw := append([]byte(nil), view...)
-		out := deps.send.Handle(ctx, raw)
-		return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(out))
+		return gitWriteJSON(mod, outPtr, outLen, json.RawMessage(routeSend(ctx, deps.send, raw)))
 	}
+}
+
+// proposalIntentOperation is the intent operation of a module's proposal. It names no send policy and no send policy may be given it:
+// a request under it is only ever taken by a proposal run, never handed to the engine, so a proposal cannot become a send by an
+// operator's policy, a workflow step or a module's choice.
+const proposalIntentOperation = "cic.propose"
+
+// routeSend is what the send host function does with a request: in a proposal run the host takes it and sends nothing; anywhere else a
+// request that names the proposal intent is refused before the engine, and every other request is the engine's.
+func routeSend(ctx context.Context, engine interface {
+	Handle(context.Context, []byte) []byte
+}, raw []byte) []byte {
+	if capture, ok := cabinet.ProposalCaptureFrom(ctx); ok {
+		return takeProposal(capture, raw)
+	}
+	var probe struct {
+		Intent struct {
+			Operation string `json:"operation"`
+		} `json:"intent"`
+	}
+	if json.Unmarshal(raw, &probe) == nil && probe.Intent.Operation == proposalIntentOperation {
+		return []byte(`{"v":1,"outcome":"failed","failure":{"code":"PROPOSAL_OUTSIDE_PROPOSAL_RUN"}}`)
+	}
+	return engine.Handle(ctx, raw)
 }
 
 // stepEvidence is the evidence collection of the step a call belongs to.
@@ -166,5 +192,20 @@ func engineRealization() *hostsign.Realization {
 		return &hostsign.Realization{}
 	}
 	c := admittedRealization.Context
-	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath, Document: admittedRealization.Raw}
+	return &hostsign.Realization{Digest: admittedRealization.Digest, Host: c.Host, BasePath: c.BasePath, Document: admittedRealization.Raw, Scope: c.ScopeID}
+}
+
+// takeProposal answers a request of a proposal run: the first request is taken and answered "captured", any other is refused. The
+// answer has the shape of a send answer and no field that says anything about the provider, because nothing was sent.
+func takeProposal(c *cabinet.ProposalCapture, raw []byte) []byte {
+	var probe struct {
+		V int `json:"v"`
+	}
+	if json.Unmarshal(raw, &probe) != nil || probe.V != 1 {
+		return []byte(`{"v":1,"outcome":"failed","failure":{"code":"PROPOSAL_MALFORMED"}}`)
+	}
+	if !c.Take(raw) {
+		return []byte(`{"v":1,"outcome":"failed","failure":{"code":"PROPOSAL_EXTRA"}}`)
+	}
+	return []byte(`{"v":1,"outcome":"captured"}`)
 }

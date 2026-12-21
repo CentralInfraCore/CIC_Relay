@@ -20,8 +20,26 @@ import (
 // (there is no profile to take a digest from; the record schema requires one).
 const zeroDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
+// Marker is a record the host writes before each of its reads: the record's form and its bytes at a position of the list.
+type Marker struct {
+	// Header is the form of the record.
+	Header string
+	// Take reads the host's position BEFORE the read is sent and hands it to Seal. The position is the state the host had when the read
+	// began: a change that happens while the read is in flight is after the position, not part of it.
+	Take func(ctx context.Context) (any, error)
+	// Seal writes the record for the position seq it is given, from what Take read before the request went out.
+	Seal func(ctx context.Context, seq int, taken any) ([]byte, error)
+}
+
+// takenKey carries what Marker.Take read before a request was sent to the record that is appended after the answer.
+type takenKey struct{}
+
 // Config is everything one Engine needs. The guest supplies none of it.
 type Config struct {
+	// Marker, when set, writes a sealed record of the host's own into the list immediately before the record of every allowed GET.
+	Marker *Marker
+	// Held says whether the operator's ledger holds an identifier as a bound object; the policy's HeldBindings apply only to such identifiers.
+	Held     func(resourceID string) bool
 	Policy   Policy
 	Profiles []Profile
 	// Keys resolves a guest-named key_ref to an authorised key of THIS module; false means
@@ -56,11 +74,21 @@ type Realization struct {
 	BasePath string
 	// Document are the bytes of the admitted context, kept as evidence beside a retained response.
 	Document []byte
+	// Scope is the context's scope id (the compartment): what a query key bound to "scope" carries.
+	Scope string
 }
 
 // Collector keeps one object of a step's evidence under its content address; it refuses what exceeds its limits.
 type Collector interface {
 	Add(object []byte) (string, error)
+}
+
+// scope is the realization context's scope, or "" with no context.
+func (e *Engine) scope() string {
+	if e.cfg.Realization == nil {
+		return ""
+	}
+	return e.cfg.Realization.Scope
 }
 
 // Permits reports whether a request to the host and path lies inside the context.
@@ -263,6 +291,14 @@ func parse(raw []byte) (*wireRequest, []byte, error) {
 	if !sha256Re.MatchString(w.Intent.BindingDigest) {
 		return nil, nil, errors.New("intent.binding_digest is required and must be sha256:<hex>")
 	}
+	if (w.Intent.ApprovalDigest == nil) != (w.Intent.DecisionDigest == nil) {
+		return nil, nil, errors.New("intent.approval_digest and intent.decision_digest go together")
+	}
+	for _, d := range []*string{w.Intent.ApprovalDigest, w.Intent.DecisionDigest} {
+		if d != nil && !sha256Re.MatchString(*d) {
+			return nil, nil, errors.New("intent.approval_digest and intent.decision_digest must be sha256:<hex>")
+		}
+	}
 	if len(w.TraceID) > 128 {
 		return nil, nil, errors.New("trace_id too long")
 	}
@@ -290,6 +326,22 @@ func parse(raw []byte) (*wireRequest, []byte, error) {
 // Nothing is signed or sent before the policy steps have passed. Every well-formed request,
 // refused or not, gets exactly one interaction record.
 func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
+	var reached bool
+	return e.handle(ctx, raw, &reached)
+}
+
+// HandleWithPhase is Handle that also says whether the request was handed to the transport. The second result is false exactly
+// when every step that decided the answer ran before the transport's Do was called: a refusal at any earlier step, whatever its
+// code. It is the engine's own statement about its own control flow, so it holds for a code that is used both before and after
+// the transport (EGRESS_BLOCKED is); the code of an answer alone does not say it. A caller that treats a refusal as proof that
+// nothing was sent must use this and not the code.
+func (e *Engine) HandleWithPhase(ctx context.Context, raw []byte) (out []byte, reachedTransport bool) {
+	out = e.handle(ctx, raw, &reachedTransport)
+	return out, reachedTransport
+}
+
+// handle is the body of Handle; *reached is set to true at the moment the request is handed to the transport.
+func (e *Engine) handle(ctx context.Context, raw []byte, reached *bool) []byte {
 	if len(raw) > 2*e.cfg.Policy.Limits.MaxRequestBytes+(64<<10) {
 		return invalid("request too large")
 	}
@@ -314,6 +366,14 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 		d := sha(body)
 		rec.RequestBodySHA256 = &d
 	}
+	if v := e.cfg.Policy.RecordVersion; v == RecordFormQuery || v == RecordFormHeaders {
+		qd := sha([]byte(CanonicalQuery(rq.Query)))
+		rec.RecordVersion, rec.QuerySHA256 = v, &qd
+		if v == RecordFormHeaders { // until a response is observed, nothing can be said of its headers
+			hd := headersDigest(ResponseHeadersDocument(e.cfg.Policy.RecordResponseHeaders, nil, false, nil))
+			rec.ResponseHeadersSHA256 = &hd
+		}
+	}
 	deny := func(code, detail string) []byte {
 		rec.Decision = "denied"
 		rec.Code = &code
@@ -333,7 +393,11 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	}
 
 	// 1a. the authority of the step the call belongs to: no request without one, none outside its operation and effect.
-	if code, detail := stepDenial(StepAuthorityFrom(ctx), w.Intent.Operation, method, rq.Body != nil, rq.Headers); code != "" {
+	if reads := e.cfg.Policy.Operations[w.Intent.Operation].ReadsFor; reads != "" {
+		if code, detail := companionDenial(StepAuthorityFrom(ctx), reads, method, rq.Body != nil, rq.Headers); code != "" {
+			return deny(code, detail)
+		}
+	} else if code, detail := stepDenial(StepAuthorityFrom(ctx), w.Intent.Operation, method, rq.Body != nil, rq.Headers); code != "" {
 		return deny(code, detail)
 	}
 	// 1b. forbidden request headers: refused, nothing signed.
@@ -372,8 +436,22 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	}
 	// 2. policy: operation, host, method, resource, binding digest, path (SS-03). Before any signing.
 	ti := TargetIntent{Operation: w.Intent.Operation, ResourceID: w.Intent.ResourceID, BindingDigest: w.Intent.BindingDigest}
-	if code := e.cfg.Policy.ValidateTarget(ti, method, rq.Host, rq.Path, rq.Query); code != "" {
+	if code := e.cfg.Policy.withHeld(ti.ResourceID, e.cfg.Held).ValidateTargetIn(e.scope(), ti, method, rq.Host, rq.Path, rq.Query); code != "" {
 		return deny(code, "")
+	}
+	// 2-related. a related read names an identifier of its own path: the host admits only the one it derived in this step, for this object
+	// and scope, from a single-page answer of the list read the policy names; nothing the guest or another step supplied.
+	if op := e.cfg.Policy.Operations[w.Intent.Operation]; op.RelatedFrom != "" {
+		id, _ := op.relatedID(rq.Path)
+		if l, scoped := LogFrom(ctx); !scoped || !l.relatedHeld(w.Intent.Operation, w.Intent.ResourceID, id) {
+			return deny(CodePolicyTarget, "the identifier was not derived by the host in this step")
+		}
+	}
+	// 2a. the write link: under a policy that records it a write names its Approval and Decision and a read names none; under
+	// any other policy nothing is recorded, so a link is refused rather than silently dropped.
+	linked := w.Intent.ApprovalDigest != nil
+	if linked != (e.cfg.Policy.RecordWriteLink && method != "GET") {
+		return deny(CodeWriteLinkRequired, "the write link of the request does not match what the pinned policy records")
 	}
 	// 2b. the module manifest egress (manifest ∩ policy).
 	if e.cfg.Egress == nil || !e.cfg.Egress(method, rq.Host, 443, rq.Path) {
@@ -387,7 +465,8 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 		}
 	}
 	// 3. the signing profile builds the canonical string; the date is the host's.
-	date := e.cfg.Now().UTC().Format(http.TimeFormat)
+	now := e.cfg.Now().UTC()
+	date := now.Format(http.TimeFormat)
 	guestHeaders := map[string]string{}
 	for k, v := range rq.Headers {
 		guestHeaders[strings.ToLower(k)] = v
@@ -401,6 +480,11 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	sig, err := key.Signer.Sign(ctx, prep.StringToSign)
 	if err != nil {
 		return fail(CodeSignerError, "signer failed", nil)
+	}
+	// the member is written only once a signature exists: a failed profile or Vault call leaves none
+	if e.cfg.Policy.RecordSignedAt {
+		signed := now.Format(time.RFC3339)
+		rec.SignedAt = &signed
 	}
 	// 5. controlled HTTP.
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(lim.TimeoutMS)*time.Millisecond)
@@ -420,6 +504,15 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 		httpReq.Header.Set(k, v)
 	}
 	httpReq.Header.Set("authorization", prep.Authorize(key.KeyID, sig))
+	if m := e.cfg.Marker; m != nil && httpReq.Method == http.MethodGet {
+		// the position is read before the request leaves, not after the answer: see Marker.Take
+		taken, terr := m.Take(ctx)
+		if terr != nil {
+			return invalid("the position of the host's ledger could not be read")
+		}
+		ctx = context.WithValue(ctx, takenKey{}, taken)
+	}
+	*reached = true
 	resp, err := e.cfg.Doer.Do(httpReq)
 	if err != nil {
 		switch {
@@ -452,7 +545,20 @@ func (e *Engine) Handle(ctx context.Context, raw []byte) []byte {
 	}
 	// 6+7. record, then the response: only allowlisted headers, never a signature or Authorization.
 	rd := sha(rb)
+	if e.cfg.Policy.RecordVersion == RecordFormHeaders { // the response was read to its end: its headers are observed
+		doc := ResponseHeadersDocument(e.cfg.Policy.RecordResponseHeaders, resp.Header, true, &rd)
+		hd := headersDigest(doc)
+		if bag != nil {
+			if _, err := bag.Add(doc); err != nil {
+				return fail(CodeEvidenceNotKept, "the response headers could not be kept as evidence", &status)
+			}
+		}
+		rec.ResponseHeadersSHA256 = &hd // only once the headers are kept: a failure keeps the "nothing observed" digest
+	}
 	rec.Decision, rec.Status, rec.ResponseBodySHA256 = "allowed", &status, &rd
+	if l, scoped := LogFrom(ctx); scoped { // a step's own log only: an identifier is never carried from one step to another
+		e.rememberRelated(l, w.Intent.Operation, w.Intent.ResourceID, status, resp.Header, rb)
+	}
 	hdrs := map[string]string{}
 	for k := range resp.Header {
 		lk := strings.ToLower(k)
@@ -490,6 +596,13 @@ func (e *Engine) retention(ctx context.Context) (Collector, error) {
 
 // finish appends the record and marshals the response that references it.
 func (e *Engine) finish(ctx context.Context, rec Record, fill func(Response) Response) []byte {
+	if m := e.cfg.Marker; m != nil && rec.Decision == "allowed" && rec.Method == "GET" {
+		// the host's own position at this read, in the list immediately before the record of the read: the order is the list's
+		taken := ctx.Value(takenKey{})
+		if err := e.logFor(ctx).AppendSealed(m.Header, func(seq int) ([]byte, error) { return m.Seal(ctx, seq, taken) }); err != nil {
+			return invalid("the position of the host's ledger could not be recorded")
+		}
+	}
 	r, digest, err := e.logFor(ctx).Append(rec)
 	if err != nil {
 		return invalid("interaction could not be recorded")

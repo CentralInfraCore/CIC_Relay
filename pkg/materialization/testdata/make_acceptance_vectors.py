@@ -35,7 +35,7 @@ SCHEMAS = {
 }
 DOCUMENT = (
     b"cidr_block: 10.0.0.0/16\ndns_label: prod\n"
-    b"secondary_cidr_blocks:\n  - cidr: 10.2.0.0/16\n  - cidr: 10.1.0.0/16\n"
+    b"secondary_cidr_blocks:\n  - cidr: 10.1.0.0/16\n"
     b"tags:\n  - key: team\n    value: net\n  - key: env\n    value: prod\n"
 )
 FIELDS = ("cidr_block", "dns_label", "secondary_cidr_blocks", "tags")
@@ -84,8 +84,8 @@ def resigned_record():
     return yaml.safe_dump(record, sort_keys=False, allow_unicode=False), members
 
 
-def main():
-    """Write the vectors."""
+def build():
+    """The vectors, for the provider object named by make_materialization_vectors.TARGET."""
     author = m.Signer(b"author")
     trust = m.bundle(
         [
@@ -110,15 +110,19 @@ def main():
             members_of_release=members,
         )
         cases[name]["correspondence"] = mapping.decode()
-    out = {
+    return {
         "forms": m.forms_identity(),
         "bundle": trust.decode(),
         "policy": r.policy(),
         "primitive_record": record,
         "cases": cases,
     }
+
+
+def main():
+    """Write the vectors."""
     path = HERE / "acceptance_vectors.json"
-    path.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n")
+    path.write_text(json.dumps(build(), indent=1, sort_keys=True) + "\n")
     print("vectors written")
 
 

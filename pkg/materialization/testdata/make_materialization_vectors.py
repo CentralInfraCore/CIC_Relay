@@ -192,19 +192,29 @@ def relay_canonical(value):
     return text.encode()
 
 
+# the provider object the approved input names: placeholders, which a run against a real tenancy replaces
+TARGET = {
+    "host": "iaas.eu-frankfurt-1.oraclecloud.com",
+    "base_path": "/20160918",
+    "resource_id": "ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample",
+    "scope_id": "ocid1.compartment.oc1..bbbbbbbbexample",
+    "binding_digest": "sha256:" + "ab" * 32,
+}
+
+
 def workflow_input(schema, products, correspondence):
     """The whole workflow input of the composed acceptance run, as the author knows it before the run."""
     sample = ROOT / "cmd/relay/testdata/provider-schemas/sample-observe-request.json"
     binding = json.loads(sample.read_text())["binding"]
-    resource = "ocid1.vcn.oc1.eu-frankfurt-1.aaaaaaaaexample"
+    resource = TARGET["resource_id"]
     binding.update(
         {
-            "host": "iaas.eu-frankfurt-1.oraclecloud.com",
-            "base_path": "/20160918",
-            "resource_id": resource,
-            "binding_digest": "sha256:" + "ab" * 32,
+            name: TARGET[name]
+            for name in ("host", "base_path", "resource_id", "binding_digest")
         }
     )
+    if "key_id" in TARGET:
+        binding["key_id"] = TARGET["key_id"]
     links = (
         "schema",
         "object",
@@ -213,7 +223,7 @@ def workflow_input(schema, products, correspondence):
         "map",
         "request",
         "observation",
-    )
+    ) + (("references",) if TARGET.get("references") else ())
     members = {
         "schema_b64": schema,
         **{f"{name}_b64": value for name, value in products.items()},
@@ -223,8 +233,8 @@ def workflow_input(schema, products, correspondence):
     return {
         **{name: base64.b64encode(value).decode() for name, value in members.items()},
         "binding": binding,
-        "scope_id": "ocid1.compartment.oc1..bbbbbbbbexample",
-        "observed_kind": "cic:network:vcn",
+        "scope_id": TARGET["scope_id"],
+        "observed_kind": TARGET.get("observed_kind", "cic:network:vcn"),
         "requested_resource_id": resource,
         "registry_commit": "6db77d4",
         "verifiers": {

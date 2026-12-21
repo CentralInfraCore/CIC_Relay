@@ -1,0 +1,1 @@
+{"etag":"etag-observed-before-1","kind":"CICObservationEvidenceV0","observed":{"cidr":["10.0.0.0/16"],"compartment":"ocid1.compartment.oc1..c","dependents":[],"name":"prod-vcn","tags.cic_approval":"sha256:e9b2721b1538d63a307f4cf3153220e789aa3227f702d57468e1bd1da49357a0"}}

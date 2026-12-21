@@ -61,6 +61,9 @@ const (
 	CodeVerdict = "BOUND_VERDICT_MISMATCH"
 	// CodeEngine: the binary that answered is not the pinned one.
 	CodeEngine = "BOUND_ENGINE_MISMATCH"
+	// CodeReferences: the reference resolution is not the recorded one, is not a document of this contract, is of another realization, or is
+	// carried by a record whose map does not read references.
+	CodeReferences = "BOUND_REFERENCES_MISMATCH"
 	// CodeRecordDigest: the binding digest does not cover the two parts.
 	CodeRecordDigest = "BOUND_RECORD_DIGEST"
 )
@@ -162,6 +165,9 @@ type InputBinding struct {
 	Observation ObservationLink `json:"observation"`
 	// Request is the protocol 2 request bytes.
 	Request Link `json:"request"`
+	// References is the reference resolution the observed side of a reference was taken from (a map of MapID5); nil, and absent from the
+	// canonical bytes, for every record that has none, so that the digest of such a record is what it always was.
+	References *Link `json:"references,omitempty"`
 }
 
 // ResultBinding is closed after the verdict.
@@ -273,6 +279,9 @@ type InputMaterial struct {
 	// Correspondence is the provider correspondence the object is mapped through (objreqmap.MapID2); nil: none, the
 	// schema's names are the provider's. The mapped document, and so the map link, names it by digest.
 	Correspondence []byte
+	// References is the reference resolution (refresolve) a map of MapID5 takes the semantic reference of a provider identifier from;
+	// nil: none, and a reference then has no value and is "unknown".
+	References []byte
 }
 
 // ResultMaterial is every byte and pin the result binding is recomputed from.
@@ -395,6 +404,24 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 	}
 
 	mapped, correspondence, id, err := mapObject(m, o.ObservedKind)
+	refs, rerr := parseReferences(m.References)
+	if rerr != nil {
+		return rerr
+	}
+	if (b.References != nil) != (len(m.References) > 0) {
+		return fail(CodeReferences, "the record's references link and the material's reference resolution do not both exist")
+	}
+	if refs != nil {
+		if !mapReadsReferences(id) {
+			return fail(CodeReferences, "the map %q reads no references", id)
+		}
+		if err := b.References.complete("references"); err != nil {
+			return err
+		}
+		if refs.Digest != b.References.Digest {
+			return fail(CodeReferences, "the resolution digests to %s, the record names %s", refs.Digest, b.References.Digest)
+		}
+	}
 	if b.Map.Verifier.ID != id {
 		return fail(CodeMap, "the map is %q, the material is mapped by %q", b.Map.Verifier.ID, id)
 	}
@@ -442,18 +469,19 @@ func VerifyInput(b InputBinding, m InputMaterial) error {
 	if !sameCanonical(req.Intent, mapped.Intent) || !sameCanonical(req.Plan, mapped.Plan) {
 		return fail(CodeMap, "the request's intent or plan is not what the object maps to")
 	}
-	cov := acc.Coverage()
 	for _, e := range req.Observation {
-		if id == objreqmap.MapID4 && strings.Contains(e.Path, "[") {
+		if mapDerivesLists(id) && strings.Contains(e.Path, "[") {
 			continue // the elements of a list are held to the derived request below, byte for byte
 		}
-		relay, _, ok := attribute(correspondence, e.Path)
-		got, found := cov[relay]
-		if !ok || !found || string(got) != e.Coverage {
-			return fail(CodeCoverage, "the request says %s is %s, the answer gives %q (relay path %q)", e.Path, e.Coverage, got, relay)
+		got, _, _, serr := scalarSide(correspondence, e.Path, acc, refs, m.Scope.ScopeID)
+		if serr != nil {
+			return serr
+		}
+		if got != e.Coverage {
+			return fail(CodeCoverage, "the request says %s is %s, the answer gives %q", e.Path, e.Coverage, got)
 		}
 	}
-	observed, derived, derr := derivedRequest(mapped, correspondence, acc)
+	observed, derived, derr := derivedRequest(mapped, correspondence, acc, refs, m.Scope.ScopeID)
 	if derr != nil {
 		return derr
 	}

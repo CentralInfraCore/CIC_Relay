@@ -57,6 +57,14 @@ func NewInput(m InputMaterial, meta Meta) (InputBinding, error) {
 			RulesDigest: acc.RulesDigest, DerivationDigest: acc.DerivationDigest,
 		},
 	}
+	if len(m.References) > 0 {
+		refs, rerr := parseReferences(m.References)
+		if rerr != nil {
+			return InputBinding{}, rerr
+		}
+		l := meta.link("references", refs.Digest)
+		b.References = &l
+	}
 	if err := VerifyInput(b, m); err != nil {
 		return InputBinding{}, err
 	}

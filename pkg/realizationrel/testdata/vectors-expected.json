@@ -1,0 +1,79 @@
+[
+ {
+  "body_canonical": "{\"labels\":{\"env\":\"prod \\u003c\\u0026\\u003e\",\"extra\":{\"a\":-9007199254740991,\"z\":[1,\"b\",null,true,false]},\"stamp\":\"t1\",\"team\":\"net \\u003c\\u0026\\u003e \u00e9 \\u2028\\u2029 tab\\t quote\\\" back\\\\ ctl\\u0001 bs\\b ff\\f del\u007f astral\ud83d\ude00\"}}",
+  "canonical_prr_digest": "sha256:d5dc11019f0a98b3db8b81f748c843debbcdac03fa591615c409b9ec61d7576c",
+  "contract_canonical": "{\"contract_id\":\"synthetic-rr\",\"kind\":\"CICMemberContractV2\",\"measured\":\"synthetic\",\"members\":[{\"body_member\":\"labels\",\"carried\":[\"labels.*\"],\"covers\":[\"tags.*\"],\"mutable\":[\"labels.env\"],\"reserved\":[\"labels.managed\"],\"semantics\":\"replace-whole-map\",\"unchanged\":\"carry\",\"volatile\":[\"tags.stamp\"]}],\"serializer_id\":\"cic-canonical-json-v1\",\"version\":\"1.0.0\"}",
+  "contract_digest": "sha256:f7ecbdc6d8c092e316f7e4b1237dec107269504b4a21f3144f78ec0c6de040a2",
+  "name": "whole-map-special-characters",
+  "request_body_sha256": "sha256:6d3af8b44d4eca68d8c5896e57857b1fed9fcd758919ec9754b0f89f488d3746",
+  "scs_canonical": "{\"changes\":{\"tags.env\":{\"from\":\"drift\",\"to\":\"prod \\u003c\\u0026\\u003e\"}},\"kind\":\"CICSCSV1\",\"preserve\":{\"tags.extra\":{\"a\":-9007199254740991,\"z\":[1,\"b\",null,true,false]},\"tags.stamp\":\"t1\",\"tags.team\":\"net \\u003c\\u0026\\u003e \u00e9 \\u2028\\u2029 tab\\t quote\\\" back\\\\ ctl\\u0001 bs\\b ff\\f del\u007f astral\ud83d\ude00\"}}",
+  "scs_digest": "sha256:c24036d976a30ab932e2d7909a45360db4ea721df66ba12dac2bb174582c9825",
+  "serializer_id": "cic-canonical-json-v1"
+ },
+ {
+  "body_canonical": "{\"options\":{\"a\":2,\"b\":\"new\"}}",
+  "canonical_prr_digest": "sha256:9d6bce5ae0df41c808e5a808f694467fa005f3ade44c96815fc4e234070e0dc9",
+  "contract_canonical": "{\"contract_id\":\"synthetic-rr\",\"kind\":\"CICMemberContractV2\",\"measured\":\"synthetic\",\"members\":[{\"body_member\":\"options\",\"carried\":[],\"covers\":[\"opts.*\"],\"mutable\":[\"options.*\"],\"reserved\":[\"options.locked\"],\"semantics\":\"merge-keys\",\"unchanged\":\"omit\",\"volatile\":[]}],\"serializer_id\":\"cic-canonical-json-v1\",\"version\":\"1.0.0\"}",
+  "contract_digest": "sha256:1230a794dd086652d60bbe03144631941406218c7aaa3ea2c95df23f2b15f83c",
+  "name": "merge-keys-add-and-change",
+  "request_body_sha256": "sha256:746a7cded572131878bc601080d065209e89f37e79a41620b64ef6ca74d59aeb",
+  "scs_canonical": "{\"changes\":{\"opts.a\":{\"from\":1,\"to\":2},\"opts.b\":{\"to\":\"new\"}},\"kind\":\"CICSCSV1\",\"preserve\":{\"opts.c\":3}}",
+  "scs_digest": "sha256:6518c026ca516164656c7363a44cb79e0ab2dcfb6c71afec9375b2c8291df562",
+  "serializer_id": "cic-canonical-json-v1"
+ },
+ {
+  "body_canonical": "{\"size\":9007199254740991}",
+  "canonical_prr_digest": "sha256:4946e5549d68288db4209a21736abeb0e059e0859cedead76d01e5ed89595915",
+  "contract_canonical": "{\"contract_id\":\"synthetic-rr\",\"kind\":\"CICMemberContractV2\",\"measured\":\"synthetic\",\"members\":[{\"body_member\":\"size\",\"carried\":[],\"covers\":[\"capacity\"],\"mutable\":[\"size\"],\"reserved\":[],\"semantics\":\"replace-scalar\",\"unchanged\":\"omit\",\"volatile\":[]}],\"serializer_id\":\"cic-canonical-json-v1\",\"version\":\"1.0.0\"}",
+  "contract_digest": "sha256:71935b4419c06d2772926424cc84be8de4e4ea2ccf73ee95a2554f4fa87d0dc8",
+  "name": "replace-scalar-large-integer",
+  "request_body_sha256": "sha256:2be2257ff6abba54fd15fe0ec9697e98750a25139a48c03eb00379f8545ed0aa",
+  "scs_canonical": "{\"changes\":{\"capacity\":{\"from\":9007199254740990,\"to\":9007199254740991}},\"kind\":\"CICSCSV1\",\"preserve\":{}}",
+  "scs_digest": "sha256:62f3966c12224e8e73c0678569d4fdb41a09fdd585d63db7bc88052821b589fb",
+  "serializer_id": "cic-canonical-json-v1"
+ },
+ {
+  "body_canonical": "{\"labels\":{}}",
+  "canonical_prr_digest": "sha256:051f337067f30f8e9abfb7b5ea47e9651b7f12cd9cedc6990074900aac789db3",
+  "contract_canonical": "{\"contract_id\":\"synthetic-rr\",\"kind\":\"CICMemberContractV2\",\"measured\":\"synthetic\",\"members\":[{\"body_member\":\"labels\",\"carried\":[],\"covers\":[\"tags.*\"],\"mutable\":[\"labels.*\"],\"reserved\":[],\"semantics\":\"replace-whole-map\",\"unchanged\":\"carry\",\"volatile\":[]}],\"serializer_id\":\"cic-canonical-json-v1\",\"version\":\"1.0.0\"}",
+  "contract_digest": "sha256:05afd0abfdf72022959d62d92b4bae3cb453b0957e212c7f68aa7599f3a0d68f",
+  "name": "whole-map-removal-to-empty-map",
+  "request_body_sha256": "sha256:80fe33d67f23acbe69fa0adcd48c8ea3940f1f7b57849d5a861b46de4172c8be",
+  "scs_canonical": "{\"changes\":{\"tags.only\":{\"from\":\"x\"}},\"kind\":\"CICSCSV1\",\"preserve\":{}}",
+  "scs_digest": "sha256:bc4646ac897837441aaed5c746490ebae242774632f8d78cf8aa73c72ed48493",
+  "serializer_id": "cic-canonical-json-v1"
+ },
+ {
+  "body_canonical": "{\"labels\":{\"env\":\"prod\",\"team\":\"net\"},\"options\":{\"a\":2},\"size\":20}",
+  "canonical_prr_digest": "sha256:1d71e6ccdf8248ce8cbcf6ce32edc9487377f9ef840a6262c2fb8c384a8ff5fa",
+  "contract_canonical": "{\"contract_id\":\"synthetic-rr-3\",\"kind\":\"CICMemberContractV2\",\"measured\":\"provider-measured\",\"measurement_evidence_digest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"members\":[{\"body_member\":\"labels\",\"carried\":[\"labels.*\"],\"covers\":[\"tags.*\"],\"mutable\":[\"labels.env\"],\"reserved\":[\"labels.managed\"],\"semantics\":\"replace-whole-map\",\"unchanged\":\"carry\",\"volatile\":[\"tags.stamp\"]},{\"body_member\":\"options\",\"carried\":[],\"covers\":[\"opts.*\"],\"mutable\":[\"options.*\"],\"reserved\":[\"options.locked\"],\"semantics\":\"merge-keys\",\"unchanged\":\"omit\",\"volatile\":[]},{\"body_member\":\"size\",\"carried\":[],\"covers\":[\"capacity\"],\"mutable\":[\"size\"],\"reserved\":[],\"semantics\":\"replace-scalar\",\"unchanged\":\"omit\",\"volatile\":[]}],\"serializer_id\":\"cic-canonical-json-v1\",\"version\":\"2.3.4\"}",
+  "contract_digest": "sha256:e52dcfaab9d266e123492fbfdaa30817170a417a39b64cd0bd0427b0f33607b6",
+  "name": "three-members-provider-measured-unordered",
+  "request_body_sha256": "sha256:d853e8c473c6ac699004d2f2bb5525134e650ec192c034f101637dae67ebd50b",
+  "scs_canonical": "{\"changes\":{\"capacity\":{\"from\":10,\"to\":20},\"opts.a\":{\"from\":1,\"to\":2},\"tags.env\":{\"from\":\"drift\",\"to\":\"prod\"}},\"kind\":\"CICSCSV1\",\"preserve\":{\"tags.team\":\"net\"}}",
+  "scs_digest": "sha256:068e8a5aa6d4cd9c0075fd677e17de8f3ac33d942f468a4cbfd3c843159c3606",
+  "serializer_id": "cic-canonical-json-v1"
+ },
+ {
+  "body_canonical": "{\"labels\":{\"env\":\"prod\",\"team\":\"net\"},\"options\":{\"keep\":\"k\\u003c\"},\"size\":9007199254740991}",
+  "canonical_prr_digest": "sha256:7c7b6d98ae404d0a6a728ea98624a480e00fa1db8def3b2f504b58592c70f8bf",
+  "contract_canonical": "{\"contract_id\":\"synthetic-rr-carry\",\"kind\":\"CICMemberContractV2\",\"measured\":\"synthetic\",\"members\":[{\"body_member\":\"labels\",\"carried\":[\"labels.team\"],\"covers\":[\"tags.*\"],\"mutable\":[\"labels.env\"],\"reserved\":[],\"semantics\":\"replace-whole-map\",\"unchanged\":\"carry\",\"volatile\":[]},{\"body_member\":\"options\",\"carried\":[\"options.keep\"],\"covers\":[\"opts.*\"],\"mutable\":[\"options.m\"],\"reserved\":[\"options.locked\"],\"semantics\":\"merge-keys\",\"unchanged\":\"carry\",\"volatile\":[]},{\"body_member\":\"size\",\"carried\":[\"size\"],\"covers\":[\"capacity\"],\"mutable\":[],\"reserved\":[],\"semantics\":\"replace-scalar\",\"unchanged\":\"carry\",\"volatile\":[]},{\"body_member\":\"zone\",\"carried\":[],\"covers\":[\"area\"],\"mutable\":[\"zone\"],\"reserved\":[],\"semantics\":\"replace-scalar\",\"unchanged\":\"carry\",\"volatile\":[]}],\"serializer_id\":\"cic-canonical-json-v1\",\"version\":\"1.0.0\"}",
+  "contract_digest": "sha256:8223f7e9be88690ebc16c4c4414b074404e1554aa1b740abd5ebea6c5e365752",
+  "name": "unchanged-carry-for-all-three-semantics",
+  "request_body_sha256": "sha256:6c51afadb80a3c6231c909840b0b882e7f644d2812fbdeff69b35ce51d836eec",
+  "scs_canonical": "{\"changes\":{\"tags.env\":{\"from\":\"drift\",\"to\":\"prod\"}},\"kind\":\"CICSCSV1\",\"preserve\":{\"capacity\":9007199254740991,\"opts.keep\":\"k\\u003c\",\"tags.team\":\"net\"}}",
+  "scs_digest": "sha256:e867e16590d00f58331a6f7a0e1eb9230a8ee87ca34516492ace63c9e6e544bf",
+  "serializer_id": "cic-canonical-json-v1"
+ },
+ {
+  "body_canonical": "{\"labels\":{\"env\":\"drift\",\"team\":\"net\"},\"options\":{\"m\":2}}",
+  "canonical_prr_digest": "sha256:59d3bb675e8422cf474d632d2f815866a90c7a4c01dccf2b04afeab08c3cdc6f",
+  "contract_canonical": "{\"contract_id\":\"synthetic-rr-omit\",\"kind\":\"CICMemberContractV2\",\"measured\":\"synthetic\",\"members\":[{\"body_member\":\"labels\",\"carried\":[\"labels.team\"],\"covers\":[\"tags.*\"],\"mutable\":[\"labels.env\"],\"reserved\":[],\"semantics\":\"replace-whole-map\",\"unchanged\":\"carry\",\"volatile\":[]},{\"body_member\":\"options\",\"carried\":[\"options.keep\"],\"covers\":[\"opts.*\"],\"mutable\":[\"options.m\"],\"reserved\":[],\"semantics\":\"merge-keys\",\"unchanged\":\"omit\",\"volatile\":[]},{\"body_member\":\"size\",\"carried\":[\"size\"],\"covers\":[\"capacity\"],\"mutable\":[],\"reserved\":[],\"semantics\":\"replace-scalar\",\"unchanged\":\"omit\",\"volatile\":[]}],\"serializer_id\":\"cic-canonical-json-v1\",\"version\":\"1.0.0\"}",
+  "contract_digest": "sha256:6833aa7bb3c08989fd7fac768df9f630dddf23416631f47d4d2786b716a5f537",
+  "name": "unchanged-omit-for-merge-and-scalar",
+  "request_body_sha256": "sha256:bade56a80f32492ca51041e43e62ca78ee2c466ab59b18dfd029ca1da52396d8",
+  "scs_canonical": "{\"changes\":{\"opts.m\":{\"from\":1,\"to\":2}},\"kind\":\"CICSCSV1\",\"preserve\":{\"tags.team\":\"net\"}}",
+  "scs_digest": "sha256:67fc552f90d9f3af5a1ceb290e2b6d50fd6a6de079405a61abc5c49b38daefc0",
+  "serializer_id": "cic-canonical-json-v1"
+ }
+]
