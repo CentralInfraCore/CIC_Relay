@@ -20,9 +20,11 @@ import (
 )
 
 // observedFlow is an engine flow whose send policy also holds the host's read of one object by its identifier, with the entity tag recorded.
-func observedFlow(t *testing.T) *engineFlow {
+func observedFlow(t *testing.T) *engineFlow { return observedFlowOn(t, newVCNUpdateFlow(t)) }
+
+// observedFlowOn is observedFlow on the flow f, with or without a module behind it.
+func observedFlowOn(t *testing.T, f *vcnFlow) *engineFlow {
 	t.Helper()
-	f := newVCNUpdateFlow(t)
 	e := &engineFlow{vcnFlow: f, d: &cwDoer{}, sg: &cwSigner{}}
 	pol := vcnEnginePolicy()
 	pol.Operations["observe"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true}

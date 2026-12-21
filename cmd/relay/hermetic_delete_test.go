@@ -32,6 +32,26 @@ func fakeOracle(t *testing.T) *oracleProposer {
 	return &oracleProposer{mod: mod, doer: &stubDoer{}, signer: &stubSigner{}}
 }
 
+// newHermeticVCNUpdateFlow is newVCNUpdateFlow without the module: the VCN variant with the update target pinned, the test authorizer and
+// the test proposer behind the route.
+func newHermeticVCNUpdateFlow(t *testing.T) *vcnFlow {
+	return newHermeticFlowOf(t, vcnVariant().withUpdate())
+}
+
+// newHermeticFlowOf is the hermetic flow of the variant v.
+func newHermeticFlowOf(t *testing.T, v *cwVariant) *vcnFlow {
+	t.Helper()
+	x := newCWCreateVariant(t, true, v)
+	// every module id is the one module of the test: the descriptor's identity is not a name the test authorizer knows
+	controlledWriteAuthorizer = func(_, operation, effect string) (*cabinet.OperationGrant, error) {
+		return cwAuthorizer(cwModule, operation, effect)
+	}
+	controlledWriteProposer = func(ctx context.Context, _, operation string, input []byte) (*cabinet.Proposal, error) {
+		return cwProposer(ctx, cwModule, operation, input)
+	}
+	return &vcnFlow{cwCreate: x, o: fakeOracle(t), hermetic: true}
+}
+
 // newHermeticDeleteFlow is newEngineDeleteFlow without the module: the same pins, the same policy, the same engine.
 func newHermeticDeleteFlow(t *testing.T) *engineFlow {
 	t.Helper()
@@ -46,15 +66,7 @@ func newHermeticDeleteFlow(t *testing.T) *engineFlow {
 			"update": map[string]any{"operation": "update_vcn", "method": "PUT", "path_template": "/20160918/vcns/{resource_id}", "binding_digest": cwBind,
 				"accepted_statuses": []int{200}, "refused_statuses": []int{412}}},
 		"update_state": map[string]any{"id_field": "id", "projection": map[string]any{"name": "displayName"}}}
-	x := newCWCreateVariant(t, true, v)
-	// every module id is the one module of the test: the descriptor's identity is not a name the test authorizer knows
-	controlledWriteAuthorizer = func(_, operation, effect string) (*cabinet.OperationGrant, error) {
-		return cwAuthorizer(cwModule, operation, effect)
-	}
-	controlledWriteProposer = func(ctx context.Context, _, operation string, input []byte) (*cabinet.Proposal, error) {
-		return cwProposer(ctx, cwModule, operation, input)
-	}
-	f := &vcnFlow{cwCreate: x, o: fakeOracle(t), hermetic: true}
+	f := newHermeticFlowOf(t, v)
 	f.write("delete-target.json", synthetic.Bytes(t, deleteTargetDocument()))
 	t.Setenv(controlledWriteDeleteTargetEnv, f.dir+"/delete-target.json")
 	f.write("request-pins.json", synthetic.Bytes(t, map[string]any{
