@@ -64,7 +64,7 @@ or never-started night never makes the next night skip the commit. The FULL also
   selects exactly that file's mutants, with the same covered / not covered status; the files together are the whole listing, no mutant twice. Besides
   that, the real run of one shard of `pkg/resolutionjudge` gave the same verdict for each of its 43 mutants as the unsharded run (0 differences).
 * `py-mutation-go_shards.json`, `py-mutation-nightly_last_full.json`: mutation test of the new Python code with `scripts/py_mutation.py` (comparisons,
-  boolean operators, `not`, constants, arithmetic, `raise`). `go_shards.py`: 298 mutants, 274 killed, 24 survived; every survivor is listed with its
+  boolean operators, `not`, constants, arithmetic, `raise`). `go_shards.py`: 297 mutants, 274 killed, 23 survived; every survivor is listed with its
   reason in `scripts/py_mutation_accept.json` (progress text, rounding of reported times, defaults of thread counts, sort keys that cannot tie,
   a defensive check that an earlier check makes unreachable). `nightly_last_full.py`: 23/23 killed. The first round killed 162/292, the gaps found
   (for instance a plan that holds one package in two shards was accepted, a failing tool exit with the text "No results" was read as an empty package)
