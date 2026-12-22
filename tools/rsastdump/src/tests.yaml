@@ -1,0 +1,231 @@
+---
+crate: rsastdump
+module: crate::tests
+description: 'Unit tests: the sample fixture plus the edge shapes it does not cover.'
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: SAMPLE
+  kind: const
+  visibility: private
+  description: The sample source the unit tests dump.
+  references: []
+- name: sample
+  kind: fn
+  visibility: private
+  description: The dump of the sample source; it must have no error.
+  references:
+  - crate::FileDump
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+- name: find
+  kind: fn
+  visibility: private
+  description: The item of `kind` and `name` in a dump; the test panics when there
+    is none.
+  references:
+  - crate::FileDump
+  - crate::Item
+  calls: []
+- name: file_level
+  kind: fn
+  visibility: private
+  description: ''
+  references: []
+  calls:
+  - sample
+  test: true
+- name: kinds_and_order
+  kind: fn
+  visibility: private
+  description: ''
+  references: []
+  calls:
+  - sample
+  test: true
+- name: use_expansion_and_aliases
+  kind: fn
+  visibility: private
+  description: ''
+  references: []
+  calls:
+  - find
+  - sample
+  test: true
+- name: trait_shape
+  kind: fn
+  visibility: private
+  description: ''
+  references: []
+  calls:
+  - find
+  - sample
+  test: true
+- name: impls_and_methods
+  kind: fn
+  visibility: private
+  description: ''
+  references: []
+  calls:
+  - find
+  - sample
+  test: true
+- name: typed_calls_only
+  kind: fn
+  visibility: private
+  description: ''
+  references: []
+  calls:
+  - find
+  - sample
+  test: true
+- name: test_marking
+  kind: fn
+  visibility: private
+  description: ''
+  references: []
+  calls:
+  - find
+  - sample
+  test: true
+- name: macro_visibility
+  kind: fn
+  visibility: private
+  description: ''
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  test: true
+- name: misc_items
+  kind: fn
+  visibility: private
+  description: ''
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  - find
+  test: true
+- name: parse_error_has_position
+  kind: fn
+  visibility: private
+  description: ''
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  test: true
+- name: read_error_and_dump_all
+  kind: fn
+  visibility: private
+  description: ''
+  references:
+  - crate::dump_all
+  - crate::dump_file
+  - serde_json::to_value
+  calls:
+  - crate::dump_all
+  - crate::dump_file
+  - serde_json::to_value
+  test: true
+- name: single_segment_module_name_is_not_prefixed
+  kind: fn
+  visibility: private
+  description: A one-segment path that names a declared module stays as it is; only
+    a longer path gets `self::`.
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  - find
+  test: true
+- name: receiver_types_through_parens_and_references
+  kind: fn
+  visibility: private
+  description: A parenthesized type and a parenthesized reference both carry the type
+    of the receiver.
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  - find
+  test: true
+- name: qualified_path_types_are_not_plain
+  kind: fn
+  visibility: private
+  description: A qualified path (`<T as Trait>::Out`) is not a plain type name, so
+    a call on it is untyped.
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  - find
+  test: true
+- name: grouped_type_is_read_through
+  kind: fn
+  visibility: private
+  description: A type in a none-delimited group (it comes from a macro) is read through,
+    as a parenthesized one is.
+  references:
+  - syn::Type::Group
+  - syn::TypeGroup
+  - syn::token::Group::default
+  - syn::parse_str
+  - syn::Type
+  - crate::Ctx
+  - crate::type_short
+  calls:
+  - crate::Ctx::type_name
+  - crate::type_short
+  - syn::Type::Group
+  - syn::parse_str
+  - syn::token::Group::default
+  test: true
+- name: outer_and_inner_docs_are_kept_apart
+  kind: fn
+  visibility: private
+  description: An outer doc comment is not the inner one of the same module, and the
+    inner one is not the outer.
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  - find
+  test: true
+- name: impl_for_a_qualified_path_keeps_its_text
+  kind: fn
+  visibility: private
+  description: The receiver of an impl for a qualified path is written as it is, not
+    read as a plain path.
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  test: true
+- name: impl_consts_and_types_are_read
+  kind: fn
+  visibility: private
+  description: The constants and types of an impl are read for what they mention.
+  references:
+  - crate::dump_source
+  calls:
+  - crate::dump_source
+  test: true
+- name: the_file_name_is_always_reported
+  kind: fn
+  visibility: private
+  description: The file name is reported on success, on a parse error and on a read
+    error.
+  references:
+  - crate::dump_source
+  - crate::dump_file
+  calls:
+  - crate::dump_file
+  - crate::dump_source
+  test: true
