@@ -21,7 +21,8 @@ const DependentsKind = "CICDependentsReadV1"
 type DependentsJudge struct {
 	// ReadOperation and ReadPath are the pinned list read: the operation of the send policy and the path it is made at.
 	ReadOperation, ReadPath string
-	// ScopeQueryKey and ParentQueryKey are the query keys that carry the scope and the parent object; the query is exactly these two.
+	// ScopeQueryKey and ParentQueryKey are the query keys that carry the scope and the parent object; the query is exactly these two. A read
+	// the provider filters by the parent alone has no ScopeQueryKey (""): the query is the parent only, and the evidence still names the scope.
 	ScopeQueryKey, ParentQueryKey string
 	// PagingHeader is the response header whose presence says another page exists; it must be verifiably absent.
 	PagingHeader string
@@ -33,7 +34,7 @@ type DependentsJudge struct {
 // Judge returns the identifiers of the dependents the evidence shows for the parent in the scope, sorted, and nil; an empty list only
 // when the evidence is whole and shows none. Every other outcome is a refusal that wraps ErrEvidence.
 func (j DependentsJudge) Judge(scope, parent string, evidence []byte) ([]string, error) {
-	if j.ReadOperation == "" || j.ReadPath == "" || j.ScopeQueryKey == "" || j.ParentQueryKey == "" || j.PagingHeader == "" ||
+	if j.ReadOperation == "" || j.ReadPath == "" || j.ParentQueryKey == "" || j.PagingHeader == "" ||
 		j.IDField == "" || j.ParentField == "" || scope == "" || parent == "" {
 		return nil, refuse("the dependents judge, the scope or the parent is not set")
 	}

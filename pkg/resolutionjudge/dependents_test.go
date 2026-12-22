@@ -201,7 +201,7 @@ func TestTheDependentsJudgeRefusesWhatItCannotRead(t *testing.T) {
 		require.Error(t, err, name)
 	}
 	for _, mut := range []func(*DependentsJudge){func(x *DependentsJudge) { x.ReadOperation = "" }, func(x *DependentsJudge) { x.ReadPath = "" },
-		func(x *DependentsJudge) { x.ScopeQueryKey = "" }, func(x *DependentsJudge) { x.ParentQueryKey = "" }, func(x *DependentsJudge) { x.PagingHeader = "" },
+		func(x *DependentsJudge) { x.ParentQueryKey = "" }, func(x *DependentsJudge) { x.PagingHeader = "" },
 		func(x *DependentsJudge) { x.IDField = "" }, func(x *DependentsJudge) { x.ParentField = "" }} {
 		c := dj
 		mut(&c)
@@ -265,4 +265,23 @@ func TestAnIdentifierThatIsNotValidUTF8IsNotTakenForAnother(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrEvidence)
 	assert.Contains(t, err.Error(), "UTF-8")
+}
+
+// A provider that filters by the parent alone is read with a query that is the parent only: the judge without a scope key accepts exactly
+// that query, and the judge with one does not accept it (and the other way round).
+func TestAReadThatCarriesNoScopeIsJudgedByItsParentOnlyQuery(t *testing.T) {
+	scopeless := dj
+	scopeless.ScopeQueryKey = ""
+	r := newDepRead(`[]`)
+	parentOnly := sha([]byte(hostsign.CanonicalQuery(map[string]string{"subnetId": depParent})))
+	r.rec.QuerySHA256 = &parentOnly
+	ids, err := scopeless.Judge(depScope, depParent, r.evidence(t))
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+	_, err = dj.Judge(depScope, depParent, r.evidence(t))
+	require.Error(t, err, "a judge that expects the scope in the query refuses a parent-only read")
+	_, err = scopeless.Judge(depScope, depParent, newDepRead(`[]`).evidence(t))
+	require.Error(t, err, "a judge that expects the parent alone refuses a read that carried the scope")
+	_, err = scopeless.Judge(depScope, "other", r.evidence(t))
+	require.Error(t, err, "and the parent is still the one the evidence names")
 }

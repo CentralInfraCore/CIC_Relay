@@ -24,7 +24,8 @@ type dependentsDoc struct {
 	Operation     string `json:"operation"`
 	Path          string `json:"path"`
 	BindingDigest string `json:"binding_digest"`
-	// ScopeQueryKey and ParentQueryKey carry the scope and the parent object in the query; the query is exactly these two.
+	// ScopeQueryKey and ParentQueryKey carry the scope and the parent object in the query; the query is exactly these two. ScopeQueryKey may be
+	// "" (the member stays, empty) for a read the provider filters by the parent alone.
 	ScopeQueryKey  string `json:"scope_query_key"`
 	ParentQueryKey string `json:"parent_query_key"`
 	// PagingHeader is the response header whose presence says another page exists.
@@ -41,10 +42,19 @@ type dependentsPins struct {
 	operation, path, scopeKey, parentKey, bindingDigest string
 }
 
+// dependentsQuery is the query of the host's dependents read: the parent, and the scope when the pinned read carries it.
+func dependentsQuery(p *dependentsPins, scope, parent string) map[string]string {
+	q := map[string]string{p.parentKey: parent}
+	if p.scopeKey != "" {
+		q[p.scopeKey] = scope
+	}
+	return q
+}
+
 // pinDependents reads the dependents pins of the delete target document and builds the judge of the host's read. A half pinned read
 // stops the start-up: it must not look like none.
 func (c *deleteConfig) pinDependents(d *dependentsDoc, scopes []string) error {
-	for name, v := range map[string]string{"operation": d.Operation, "path": d.Path, "binding_digest": d.BindingDigest, "scope_query_key": d.ScopeQueryKey,
+	for name, v := range map[string]string{"operation": d.Operation, "path": d.Path, "binding_digest": d.BindingDigest,
 		"parent_query_key": d.ParentQueryKey, "paging_header": d.PagingHeader, "id_field": d.IDField, "parent_field": d.ParentField, "digest_path": d.DigestPath} {
 		if v == "" {
 			return fmt.Errorf("dependents: %s is required", name)
@@ -113,7 +123,7 @@ func (s *relayServer) controlledWriteDependentsHandler(w http.ResponseWriter, r 
 		return
 	}
 	o, err := obs.Observe(r.Context(), hostsender.ObserveRequest{Operation: pins.operation, Path: pins.path,
-		Query:      map[string]string{pins.scopeKey: req.ScopeID, pins.parentKey: req.ResourceID},
+		Query:      dependentsQuery(pins, req.ScopeID, req.ResourceID),
 		ResourceID: req.ResourceID, BindingDigest: pins.bindingDigest})
 	if err != nil {
 		code := "observation_failed"

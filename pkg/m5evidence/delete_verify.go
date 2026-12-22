@@ -89,7 +89,8 @@ type DeletePins struct {
 type DependentsPins struct {
 	// Operation and Path are the pinned list read: the operation of the send policy and the path it is made at.
 	Operation, Path string
-	// ScopeQueryKey and ParentQueryKey are the query keys that carry the scope and the parent object; PagingHeader is the response header
+	// ScopeQueryKey and ParentQueryKey are the query keys that carry the scope and the parent object (ScopeQueryKey "" for a read the provider
+	// filters by the parent alone); PagingHeader is the response header
 	// whose presence says another page exists.
 	ScopeQueryKey, ParentQueryKey, PagingHeader string
 	// IDField is the member of a listed element that holds its identifier and ParentField the member that names the parent.
@@ -100,7 +101,7 @@ type DependentsPins struct {
 
 // complete reports whether every pin of the dependents read is set.
 func (d *DependentsPins) complete() bool {
-	return d != nil && d.Operation != "" && strings.HasPrefix(d.Path, "/") && d.ScopeQueryKey != "" && d.ParentQueryKey != "" && d.ScopeQueryKey != d.ParentQueryKey &&
+	return d != nil && d.Operation != "" && strings.HasPrefix(d.Path, "/") && d.ParentQueryKey != "" && d.ScopeQueryKey != d.ParentQueryKey &&
 		d.PagingHeader != "" && d.IDField != "" && d.ParentField != "" && d.DigestPath != ""
 }
 
