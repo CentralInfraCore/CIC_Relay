@@ -347,11 +347,11 @@ func deleteRun(fsys fs.FS, pol Policy) (*run, Result) {
 	})
 }
 
-// DependentsEvidenceFile and DependentsAuthzFile are the files of a delete package that retain the host's own dependents read and the
-// authority it was made under; DependentsProofSteps are their steps of the proof chain, which follow the observation.
 const (
+	// DependentsEvidenceFile is the file of a delete package that retains the host's own dependents read.
 	DependentsEvidenceFile = "dependents.bin"
-	DependentsAuthzFile    = "dependents_authz.json"
+	// DependentsAuthzFile is the file that retains the authority that read was made under; both follow the observation in the proof chain.
+	DependentsAuthzFile = "dependents_authz.json"
 )
 
 // withDependentsFiles adds the dependents files to the required files and, right after the observation, to the proof chain. The input
