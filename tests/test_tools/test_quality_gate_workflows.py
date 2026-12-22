@@ -97,24 +97,54 @@ def nightly_report_status(tmp_path, **over):
     """Run the report step of the nightly with the given job results; the status handed to ci_report.sh."""
     scripts = tmp_path / "scripts"
     scripts.mkdir(exist_ok=True)
-    (scripts / "ci_report.sh").write_text('#!/usr/bin/env bash\necho "$3" > "$PWD/status"\n')
-    s = step("nightly.yml", "report", "name", "Report (open or update the issue on failure, close it on success)")
-    base = {"SECURITY": "success", "CHANGED": "success", "RUN": "true", "PLAN": "success", "GO": "success",
-            "RUST": "success", "COMPLETENESS": "success", "FULL": "success", "TEST": "", "EVENT": "schedule", "GH_TOKEN": "x"}
+    (scripts / "ci_report.sh").write_text(
+        '#!/usr/bin/env bash\necho "$3" > "$PWD/status"\n'
+    )
+    s = step(
+        "nightly.yml",
+        "report",
+        "name",
+        "Report (open or update the issue on failure, close it on success)",
+    )
+    base = {
+        "SECURITY": "success",
+        "CHANGED": "success",
+        "RUN": "true",
+        "PLAN": "success",
+        "GO": "success",
+        "RUST": "success",
+        "COMPLETENESS": "success",
+        "FULL": "success",
+        "TEST": "",
+        "EVENT": "schedule",
+        "GH_TOKEN": "x",
+    }
     r = run_script(s["run"], str(tmp_path), {**base, **over})
     assert r.returncode == 0, r.stderr
     return (tmp_path / "status").read_text().strip()
 
 
-def test_nightly_report_is_a_failure_when_the_full_was_due_and_did_not_succeed(tmp_path):
+def test_nightly_report_is_a_failure_when_the_full_was_due_and_did_not_succeed(
+    tmp_path,
+):
     assert nightly_report_status(tmp_path) == "success"
     for result in ("failure", "cancelled", "skipped", ""):
         assert nightly_report_status(tmp_path, FULL=result) == "failure", result
 
 
 def test_nightly_report_is_a_success_on_a_night_without_change(tmp_path):
-    assert nightly_report_status(tmp_path, RUN="false", PLAN="skipped", GO="skipped", RUST="skipped",
-                                 COMPLETENESS="skipped", FULL="skipped") == "success"
+    assert (
+        nightly_report_status(
+            tmp_path,
+            RUN="false",
+            PLAN="skipped",
+            GO="skipped",
+            RUST="skipped",
+            COMPLETENESS="skipped",
+            FULL="skipped",
+        )
+        == "success"
+    )
 
 
 @pytest.mark.parametrize("who", ["SECURITY", "CHANGED", "PLAN", "GO", "RUST"])
@@ -125,13 +155,22 @@ def test_nightly_report_still_fails_on_every_other_failure(tmp_path, who):
 def full_job_status(tmp_path, **over):
     """Run the joining job of the nightly; its exit status."""
     s = step("nightly.yml", "mutation-full", "name", "Everything planned passed")
-    base = {"PLAN": "success", "GO": "success", "RUST": "success", "COMPLETENESS": "success"}
+    base = {
+        "PLAN": "success",
+        "GO": "success",
+        "RUST": "success",
+        "COMPLETENESS": "success",
+    }
     return run_script(s["run"], str(tmp_path), {**base, **over}).returncode
 
 
-def test_the_joining_job_of_the_nightly_succeeds_only_when_everything_planned_passed(tmp_path):
+def test_the_joining_job_of_the_nightly_succeeds_only_when_everything_planned_passed(
+    tmp_path,
+):
     assert full_job_status(tmp_path) == 0
-    assert full_job_status(tmp_path, GO="skipped", RUST="skipped") == 0  # a valid empty plan: the completeness job decides
+    assert (
+        full_job_status(tmp_path, GO="skipped", RUST="skipped") == 0
+    )  # a valid empty plan: the completeness job decides
     for who in ("PLAN", "COMPLETENESS"):
         for result in ("failure", "cancelled", "skipped"):
             assert full_job_status(tmp_path, **{who: result}) != 0, (who, result)
@@ -142,7 +181,9 @@ def test_the_joining_job_of_the_nightly_succeeds_only_when_everything_planned_pa
 
 def test_the_joining_job_runs_only_when_the_full_was_due():
     job = load("nightly.yml")["jobs"]["mutation-full"]
-    assert "always()" in job["if"] and "needs.changed.outputs.run == 'true'" in job["if"]
+    assert (
+        "always()" in job["if"] and "needs.changed.outputs.run == 'true'" in job["if"]
+    )
     assert set(job["needs"]) == {"changed", "plan", "go", "rust", "completeness"}
 
 
@@ -277,7 +318,9 @@ def test_no_rust_change_is_an_empty_plan_with_a_reason(workdir, workflow, job, e
     assert plan["state"] == "PLAN_VALID_EMPTY" and plan["skipped"]
 
 
-@pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS[:1])  # the nightly is always the FULL
+@pytest.mark.parametrize(
+    "workflow, job, extra", PLAN_STEPS[:1]
+)  # the nightly is always the FULL
 def test_the_diff_mode_lists_with_the_diff(workdir, workflow, job, extra):
     tmp_path, bindir = workdir
     r, _ = rust_plan_step(
@@ -305,7 +348,9 @@ def go_plan_step(workflow, job, tmp_path, pkgs, **env):
 
 
 @pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS)
-def test_no_go_package_is_an_empty_go_plan_with_zero_shards(workdir, workflow, job, extra):
+def test_no_go_package_is_an_empty_go_plan_with_zero_shards(
+    workdir, workflow, job, extra
+):
     tmp_path, _ = workdir
     r, outputs = go_plan_step(workflow, job, tmp_path, "")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -316,7 +361,9 @@ def test_no_go_package_is_an_empty_go_plan_with_zero_shards(workdir, workflow, j
 
 
 @pytest.mark.parametrize("workflow, job, extra", PLAN_STEPS)
-def test_a_failed_go_listing_fails_the_plan_and_leaves_no_plan(workdir, workflow, job, extra):
+def test_a_failed_go_listing_fails_the_plan_and_leaves_no_plan(
+    workdir, workflow, job, extra
+):
     tmp_path, bindir = workdir
     g = tmp_path / "bin" / "gremlins"
     g.write_text(FAKE_GREMLINS_FAIL)
@@ -402,16 +449,26 @@ def decide(tmp_path, ref="refs/heads/main", event="schedule", force="", last=Non
         gh.write_text("#!/bin/sh\nexit 1\n")  # the API cannot be read
     else:
         gh.write_text(
-            "#!/bin/sh\ncase \"$2\" in\n"
-            "  *'/runs?'*) echo '{\"workflow_runs\": [{\"id\": 5, \"head_sha\": \"" + last + "\", \"status\": \"completed\"}]}' ;;\n"
-            "  *) echo '{\"jobs\": [{\"name\": \"mutation-full\", \"conclusion\": \"success\"}]}' ;;\nesac\n"
+            '#!/bin/sh\ncase "$2" in\n'
+            '  *\'/runs?\'*) echo \'{"workflow_runs": [{"id": 5, "head_sha": "'
+            + last
+            + '", "status": "completed"}]}\' ;;\n'
+            '  *) echo \'{"jobs": [{"name": "mutation-full", "conclusion": "success"}]}\' ;;\nesac\n'
         )
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     out = tmp_path / "gh_out"
     out.write_text("")
     s = step("nightly.yml", "changed", "id", "c")
-    env = {"GITHUB_REF": ref, "GITHUB_SHA": "headsha", "GITHUB_OUTPUT": str(out), "EVENT": event, "FORCE": force,
-           "GH_TOKEN": "x", "REPO": "o/r", "RUN_ID": "9"}
+    env = {
+        "GITHUB_REF": ref,
+        "GITHUB_SHA": "headsha",
+        "GITHUB_OUTPUT": str(out),
+        "EVENT": event,
+        "FORCE": force,
+        "GH_TOKEN": "x",
+        "REPO": "o/r",
+        "RUN_ID": "9",
+    }
     r = run_script(s["run"], str(tmp_path), env, str(bindir))
     assert r.returncode == 0, r.stdout + r.stderr
     return out.read_text().strip()
@@ -429,23 +486,40 @@ def test_an_unreadable_history_runs_the_full(tmp_path):
     assert decide(tmp_path, last=None) == "run=true"
 
 
-def test_a_push_of_the_gate_and_a_forced_run_run_the_full_even_without_a_change(tmp_path):
+def test_a_push_of_the_gate_and_a_forced_run_run_the_full_even_without_a_change(
+    tmp_path,
+):
     assert decide(tmp_path, event="push", last="headsha") == "run=true"
-    assert decide(tmp_path, event="workflow_dispatch", force="true", last="headsha") == "run=true"
+    assert (
+        decide(tmp_path, event="workflow_dispatch", force="true", last="headsha")
+        == "run=true"
+    )
 
 
 def test_a_run_from_another_branch_measures_nothing(tmp_path):
-    assert decide(tmp_path, ref="refs/heads/feature/x", force="true", last="older") == "run=false"
+    assert (
+        decide(tmp_path, ref="refs/heads/feature/x", force="true", last="older")
+        == "run=false"
+    )
 
 
 def test_the_nightly_is_triggered_by_the_schedule_the_gate_paths_and_by_hand():
     on = load("nightly.yml")[True]  # YAML reads the key `on` as a boolean
     assert on["schedule"][0]["cron"] == "30 1 * * *"
-    assert on["push"]["branches"] == ["main"] and ".github/workflows/mutation-pr.yml" in on["push"]["paths"]
+    assert (
+        on["push"]["branches"] == ["main"]
+        and ".github/workflows/mutation-pr.yml" in on["push"]["paths"]
+    )
     assert set(on["workflow_dispatch"]["inputs"]) == {"force", "report_test"}
 
 
 def test_the_required_check_of_the_pull_request_keeps_its_name():
     gate_job = load("mutation-pr.yml")["jobs"]["gate"]
     assert gate_job["name"] == "mutation-pr"
-    assert set(gate_job["needs"]) == {"plan", "go", "rust", "completeness", "baseline-guard"}
+    assert set(gate_job["needs"]) == {
+        "plan",
+        "go",
+        "rust",
+        "completeness",
+        "baseline-guard",
+    }

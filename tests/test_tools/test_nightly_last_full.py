@@ -17,7 +17,14 @@ def run(i, sha, status="completed"):
 
 def jobs(conclusion):
     """The jobs of a run in which the joining job ended as given (None: it is not there)."""
-    return lambda _i: ([] if conclusion is None else [{"name": "plan", "conclusion": "success"}, {"name": n.FULL_JOB, "conclusion": conclusion}])
+    return lambda _i: (
+        []
+        if conclusion is None
+        else [
+            {"name": "plan", "conclusion": "success"},
+            {"name": n.FULL_JOB, "conclusion": conclusion},
+        ]
+    )
 
 
 def table(mapping):
@@ -56,7 +63,11 @@ def test_the_current_run_is_not_its_own_reference():
 
 
 def test_a_night_that_did_not_run_leaves_the_reference_where_it_was():
-    runs = [run(4, "ccc"), run(3, "bbb"), run(2, "aaa")]  # 4 and 3 decided "nothing to do": no joining job ran
+    runs = [
+        run(4, "ccc"),
+        run(3, "bbb"),
+        run(2, "aaa"),
+    ]  # 4 and 3 decided "nothing to do": no joining job ran
     last = n.last_full(runs, table({4: None, 3: None, 2: "success"}), 9)
     assert last == "aaa" and n.decide(last, "ccc") is True
 
@@ -68,15 +79,20 @@ def test_no_history_runs():
 def test_an_api_error_answers_run_true(monkeypatch, capsys):
     def boom(_path):
         raise OSError("no network")
+
     monkeypatch.setattr(n, "gh", boom)
-    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"])
+    monkeypatch.setattr(
+        sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"]
+    )
     assert n.main() == 0
     assert capsys.readouterr().out.strip() == "run=true"
 
 
 def test_an_unreadable_answer_answers_run_true(monkeypatch, capsys):
     monkeypatch.setattr(n, "gh", lambda _p: {"unexpected": []})
-    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"])
+    monkeypatch.setattr(
+        sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"]
+    )
     assert n.main() == 0
     assert capsys.readouterr().out.strip() == "run=true"
 
@@ -86,19 +102,33 @@ def test_the_whole_decision_through_main(monkeypatch, capsys):
         if "/runs?" in path:
             return {"workflow_runs": [run(5, "bbb"), run(4, "aaa")]}
         i = int(path.split("/runs/")[1].split("/")[0])
-        return {"jobs": [{"name": n.FULL_JOB, "conclusion": {5: "failure", 4: "success"}[i]}]}
+        return {
+            "jobs": [
+                {"name": n.FULL_JOB, "conclusion": {5: "failure", 4: "success"}[i]}
+            ]
+        }
+
     monkeypatch.setattr(n, "gh", fake)
-    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"])
+    monkeypatch.setattr(
+        sys, "argv", ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"]
+    )
     assert n.main() == 0
     assert capsys.readouterr().out.strip() == "run=false"
-    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", "bbb", "--current", "9"])
+    monkeypatch.setattr(
+        sys, "argv", ["x", "--repo", "o/r", "--head", "bbb", "--current", "9"]
+    )
     assert n.main() == 0
     assert capsys.readouterr().out.strip() == "run=true"
 
 
 def test_the_jobs_of_a_matrix_run_are_read_over_all_pages(monkeypatch):
-    pages = {1: [{"name": "x%d" % i} for i in range(n.PAGE)], 2: [{"name": n.FULL_JOB, "conclusion": "success"}]}
-    monkeypatch.setattr(n, "gh", lambda p: {"jobs": pages[int(p.rsplit("page=", 1)[1])]})
+    pages = {
+        1: [{"name": "x%d" % i} for i in range(n.PAGE)],
+        2: [{"name": n.FULL_JOB, "conclusion": "success"}],
+    }
+    monkeypatch.setattr(
+        n, "gh", lambda p: {"jobs": pages[int(p.rsplit("page=", 1)[1])]}
+    )
     got = n.jobs_of_run("o/r", 1)
     assert len(got) == n.PAGE + 1 and got[-1]["name"] == n.FULL_JOB
 
@@ -117,6 +147,7 @@ def test_gh_calls_the_api_with_a_checked_captured_run(monkeypatch):
     def fake_run(cmd, **kw):
         seen["cmd"], seen["kw"] = cmd, kw
         return Done('{"a": 1}')
+
     monkeypatch.setattr(n.subprocess, "run", fake_run)
     assert n.gh("repos/o/r/x") == {"a": 1}
     assert seen["cmd"] == ["gh", "api", "repos/o/r/x"]
@@ -136,7 +167,9 @@ def test_gh_refuses_an_answer_that_is_not_an_object(monkeypatch):
 def main_with(monkeypatch, capsys, fake, head="aaa"):
     """Run main with a fake gh; (stdout, stderr)."""
     monkeypatch.setattr(n, "gh", fake)
-    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", head, "--current", "9"])
+    monkeypatch.setattr(
+        sys, "argv", ["x", "--repo", "o/r", "--head", head, "--current", "9"]
+    )
     assert n.main() == 0
     c = capsys.readouterr()
     return c.out.strip(), c.err
@@ -144,11 +177,13 @@ def main_with(monkeypatch, capsys, fake, head="aaa"):
 
 def history(i_to_conclusion, shas):
     """A fake gh over the given runs: {run id: conclusion}, newest first."""
+
     def fake(path):
         if "/runs?" in path:
             return {"workflow_runs": [run(i, shas[i]) for i in i_to_conclusion]}
         i = int(path.split("/runs/")[1].split("/")[0])
         return {"jobs": [{"name": n.FULL_JOB, "conclusion": i_to_conclusion[i]}]}
+
     return fake
 
 
@@ -158,11 +193,19 @@ def test_the_reasoning_goes_to_stderr_and_the_answer_to_stdout(monkeypatch, caps
     out, err = main_with(monkeypatch, capsys, history({4: "success"}, {4: "zzz"}))
     assert out == "run=true" and "main is at aaa: the FULL runs" in err
     out, err = main_with(monkeypatch, capsys, history({4: "failure"}, {4: "aaa"}))
-    assert out == "run=true" and "no earlier nightly measured the FULL successfully" in err
+    assert (
+        out == "run=true" and "no earlier nightly measured the FULL successfully" in err
+    )
 
 
 def test_the_arguments_are_required(monkeypatch):
-    for argv in (["x"], ["x", "--repo", "o/r"], ["x", "--repo", "o/r", "--head", "a"], ["x", "--head", "a", "--current", "9"], ["x", "--repo", "o/r", "--current", "9"]):
+    for argv in (
+        ["x"],
+        ["x", "--repo", "o/r"],
+        ["x", "--repo", "o/r", "--head", "a"],
+        ["x", "--head", "a", "--current", "9"],
+        ["x", "--repo", "o/r", "--current", "9"],
+    ):
         monkeypatch.setattr(sys, "argv", argv)
         try:
             n.main()

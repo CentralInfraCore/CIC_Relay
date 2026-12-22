@@ -27,7 +27,9 @@ def read_timing(path: str) -> dict[str, tuple[float, int]]:
         if not line or line == "ALLDONE":
             continue
         pkg, secs, result = line.split("\t", 2)
-        m = re.search(r"killed (\d+), timed out (\d+), lived (\d+), not covered (\d+)", result)
+        m = re.search(
+            r"killed (\d+), timed out (\d+), lived (\d+), not covered (\d+)", result
+        )
         if not m:
             continue
         killed, timed_out, lived, _nc = (int(x) for x in m.groups())
@@ -36,21 +38,40 @@ def read_timing(path: str) -> dict[str, tuple[float, int]]:
     return out
 
 
-def build(timing: dict[str, tuple[float, int]], scale: float, setup: float, measured_at: str, source: str) -> dict:
+def build(
+    timing: dict[str, tuple[float, int]],
+    scale: float,
+    setup: float,
+    measured_at: str,
+    source: str,
+) -> dict:
     """The cost table: seconds per runnable mutant after the setup, scaled to the CI runner."""
     packages = {}
     for pkg, (secs, runnable) in sorted(timing.items()):
         scaled = secs * scale
-        packages[pkg] = {"seconds_per_mutant": round(max((scaled - setup) / runnable, FLOOR), 3), "setup_seconds": setup,
-                         "measured_seconds": round(secs, 1), "runnable": runnable}
-    return {"schema": COSTS_SCHEMA, "provenance": {"measured_at": measured_at, "scale": scale, "source": source,
-                                                  "kind": "local timing scaled to a hosted runner; replace by `go_shards.py costs` of a verified CI run"},
-            "packages": packages}
+        packages[pkg] = {
+            "seconds_per_mutant": round(max((scaled - setup) / runnable, FLOOR), 3),
+            "setup_seconds": setup,
+            "measured_seconds": round(secs, 1),
+            "runnable": runnable,
+        }
+    return {
+        "schema": COSTS_SCHEMA,
+        "provenance": {
+            "measured_at": measured_at,
+            "scale": scale,
+            "source": source,
+            "kind": "local timing scaled to a hosted runner; replace by `go_shards.py costs` of a verified CI run",
+        },
+        "packages": packages,
+    }
 
 
 def main() -> int:
     """Write the table; print how many packages it holds."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--timing", required=True)
     ap.add_argument("--scale", type=float, required=True)
     ap.add_argument("--setup", type=float, required=True)
@@ -58,7 +79,9 @@ def main() -> int:
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
     table = build(read_timing(a.timing), a.scale, a.setup, a.measured_at, a.timing)
-    Path(a.out).write_text(json.dumps(table, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    Path(a.out).write_text(
+        json.dumps(table, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+    )
     print(f"{len(table['packages'])} packages")
     return 0
 

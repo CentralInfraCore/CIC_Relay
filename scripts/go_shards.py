@@ -54,6 +54,11 @@ NOT_COVERED = "NOT COVERED"
 RUN_VERDICTS = ("KILLED", "LIVED", "TIMED OUT", "NOT VIABLE")
 VERDICTS = RUN_VERDICTS + (NOT_COVERED,)
 DEFAULT_BASELINE = ".mutation-baseline.json"
+# gremlins exits 0 when it is done, and 10 / 11 when it is done but the efficacy / mutant coverage of THIS run is below the
+# thresholds of .gremlins.yaml (measured on the first CI run: a shard holds only a share of a package, so its own percentage
+# says nothing). Those two are completed runs with a result document; the thresholds are applied to the summed counts by
+# `verify`, never to a shard. Every other exit status is a failed run.
+FINISHED_EXITS = (0, 10, 11)
 
 
 class ShardError(Exception):
@@ -104,7 +109,10 @@ def read_json(path: str | Path, what: str) -> dict:
 
 def gremlins_env() -> dict:
     """The environment of every gremlins run: -count=1, so that the baseline test run is not read from the test cache."""
-    return {**os.environ, "GOFLAGS": (os.environ.get("GOFLAGS", "") + " -count=1").strip()}
+    return {
+        **os.environ,
+        "GOFLAGS": (os.environ.get("GOFLAGS", "") + " -count=1").strip(),
+    }
 
 
 def log(tag: str, text: str) -> None:
@@ -117,11 +125,16 @@ def run_gremlins(args: list[str], tag: str = "") -> tuple[int, str]:
     """Run `gremlins unleash <args>`, passing its lines on as they come (with tag); (exit status, the output without colours)."""
     try:
         proc = subprocess.Popen(
-            ["gremlins", "unleash", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            ["gremlins", "unleash", *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
             env=gremlins_env(),
         )
     except OSError as exc:
-        raise ShardError("TOOL_FAILED", f"gremlins could not be started: {exc}") from exc
+        raise ShardError(
+            "TOOL_FAILED", f"gremlins could not be started: {exc}"
+        ) from exc
     lines = []
     assert proc.stdout is not None
     for raw in proc.stdout:
@@ -142,13 +155,19 @@ def mutants_of(doc: dict, pkg: str) -> list[dict]:
         name = f.get("file_name") if isinstance(f, dict) else None
         muts = f.get("mutations") if isinstance(f, dict) else None
         if not isinstance(name, str) or not name or not isinstance(muts, list):
-            raise ShardError("TOOL_OUTPUT", "a file entry of the gremlins document is malformed")
+            raise ShardError(
+                "TOOL_OUTPUT", "a file entry of the gremlins document is malformed"
+            )
         for m in muts:
             try:
-                mid = mutant_id(pkg, name, str(m["type"]), int(m["line"]), int(m["column"]))
+                mid = mutant_id(
+                    pkg, name, str(m["type"]), int(m["line"]), int(m["column"])
+                )
                 status = str(m["status"])
             except (KeyError, TypeError, ValueError) as exc:
-                raise ShardError("TOOL_OUTPUT", f"a mutant entry of {name} is malformed: {exc}") from exc
+                raise ShardError(
+                    "TOOL_OUTPUT", f"a mutant entry of {name} is malformed: {exc}"
+                ) from exc
             if mid in seen:
                 raise ShardError("ID_DUPLICATE", f"two mutants share the id {mid}")
             seen.add(mid)
@@ -156,7 +175,9 @@ def mutants_of(doc: dict, pkg: str) -> list[dict]:
     return sorted(out, key=lambda m: m["id"])
 
 
-def measure(pkg: str, excluded: list[str], dry: bool, workers: int, tag: str = "") -> list[dict]:
+def measure(
+    pkg: str, excluded: list[str], dry: bool, workers: int, tag: str = ""
+) -> list[dict]:
     """Run gremlins on one package (leaving out the excluded file patterns) and return its mutants with their status.
 
     A dry run lists RUNNABLE and NOT COVERED mutants. A package without any mutant gives an empty list; any other
@@ -170,11 +191,14 @@ def measure(pkg: str, excluded: list[str], dry: bool, workers: int, tag: str = "
         for pat in excluded:
             args += ["-E", pat]
         code, text = run_gremlins(args + [pkg], tag)
-        if code == 0 and out.is_file():
+        if code in FINISHED_EXITS and out.is_file():
             return mutants_of(read_json(out, "gremlins output"), pkg)
         if code == 0 and "No results to report" in text:
             return []
-        raise ShardError("TOOL_FAILED", f"gremlins gave no result for {pkg} (exit {code}): {text[-400:]}")
+        raise ShardError(
+            "TOOL_FAILED",
+            f"gremlins gave no result for {pkg} (exit {code}): {text[-400:]}",
+        )
 
 
 # --------------------------------------------------------------------------- inventory
@@ -208,10 +232,17 @@ def load_budget(path: str) -> dict:
     b = read_json(path, "budget")
     if b.get("schema") != BUDGET_SCHEMA:
         raise ShardError("BUDGET_INVALID", f"{path}: schema is not {BUDGET_SCHEMA}")
-    for key in ("target_seconds", "max_shards", "default_seconds_per_mutant", "default_setup_seconds"):
+    for key in (
+        "target_seconds",
+        "max_shards",
+        "default_seconds_per_mutant",
+        "default_setup_seconds",
+    ):
         v = b.get(key)
         if not isinstance(v, (int, float)) or isinstance(v, bool) or v <= 0:
-            raise ShardError("BUDGET_INVALID", f"{path}: {key} must be a positive number")
+            raise ShardError(
+                "BUDGET_INVALID", f"{path}: {key} must be a positive number"
+            )
     return b
 
 
@@ -229,8 +260,16 @@ def package_cost(costs: dict, budget: dict, pkg: str) -> tuple[float, float, boo
     """(seconds per runnable mutant, setup seconds, known). An unknown package costs the budget's default."""
     row = costs["packages"].get(pkg)
     if isinstance(row, dict) and row.get("seconds_per_mutant", 0) > 0:
-        return float(row["seconds_per_mutant"]), float(row.get("setup_seconds", budget["default_setup_seconds"])), True
-    return float(budget["default_seconds_per_mutant"]), float(budget["default_setup_seconds"]), False
+        return (
+            float(row["seconds_per_mutant"]),
+            float(row.get("setup_seconds", budget["default_setup_seconds"])),
+            True,
+        )
+    return (
+        float(budget["default_seconds_per_mutant"]),
+        float(budget["default_setup_seconds"]),
+        False,
+    )
 
 
 def units_of(inv: dict, costs: dict, budget: dict) -> list[dict]:
@@ -242,16 +281,40 @@ def units_of(inv: dict, costs: dict, budget: dict) -> list[dict]:
         by_file: dict[str, list[dict]] = {}
         for m in inv[pkg]:
             by_file.setdefault(m["file"], []).append(m)
-        runnable = {f: sum(1 for m in ms if m["status"] == RUNNABLE) for f, ms in by_file.items()}
+        runnable = {
+            f: sum(1 for m in ms if m["status"] == RUNNABLE)
+            for f, ms in by_file.items()
+        }
         whole = setup + spm * sum(runnable.values())
         if whole <= target or len(by_file) <= 1:
-            items.append({"pkg": pkg, "files": None, "all_files": sorted(by_file), "runnable": sum(runnable.values()),
-                          "mutants": len(inv[pkg]), "spm": spm, "setup": setup, "known": known, "base": whole})
+            items.append(
+                {
+                    "pkg": pkg,
+                    "files": None,
+                    "all_files": sorted(by_file),
+                    "runnable": sum(runnable.values()),
+                    "mutants": len(inv[pkg]),
+                    "spm": spm,
+                    "setup": setup,
+                    "known": known,
+                    "base": whole,
+                }
+            )
             continue
         for f in sorted(by_file):
-            items.append({"pkg": pkg, "files": [f], "all_files": sorted(by_file), "runnable": runnable[f],
-                          "mutants": len(by_file[f]), "spm": spm, "setup": setup, "known": known,
-                          "base": spm * runnable[f]})
+            items.append(
+                {
+                    "pkg": pkg,
+                    "files": [f],
+                    "all_files": sorted(by_file),
+                    "runnable": runnable[f],
+                    "mutants": len(by_file[f]),
+                    "spm": spm,
+                    "setup": setup,
+                    "known": known,
+                    "base": spm * runnable[f],
+                }
+            )
     return items
 
 
@@ -264,9 +327,15 @@ def deal(items: list[dict], shards: int) -> list[list[dict]]:
     held: list[set[str]] = [set() for _ in range(shards)]
     out: list[list[dict]] = [[] for _ in range(shards)]
     for it in sorted(items, key=lambda i: (-i["base"], i["pkg"], i["files"] or [""])):
+
         def after(s: int, it=it) -> float:
             """The load shard s would have with this item added."""
-            return loads[s] + it["spm"] * it["runnable"] + (0.0 if it["pkg"] in held[s] else it["setup"])
+            return (
+                loads[s]
+                + it["spm"] * it["runnable"]
+                + (0.0 if it["pkg"] in held[s] else it["setup"])
+            )
+
         best = min(range(shards), key=lambda s: (after(s), s))
         loads[best] = after(best)
         held[best].add(it["pkg"])
@@ -276,7 +345,9 @@ def deal(items: list[dict], shards: int) -> list[list[dict]]:
 
 def shard_seconds(sh: list[dict]) -> float:
     """The predicted time of one shard: the runnable mutants of its units, and the setup of each package once."""
-    return sum(i["spm"] * i["runnable"] for i in sh) + sum({i["pkg"]: i["setup"] for i in sh}.values())
+    return sum(i["spm"] * i["runnable"] for i in sh) + sum(
+        {i["pkg"]: i["setup"] for i in sh}.values()
+    )
 
 
 def build_plan(inv: dict, costs: dict, budget: dict, source: dict) -> dict:
@@ -286,7 +357,9 @@ def build_plan(inv: dict, costs: dict, budget: dict, source: dict) -> dict:
         raise ShardError("ID_DUPLICATE", "the inventory holds a duplicated mutant id")
     items = units_of(inv, costs, budget)
     target, top = float(budget["target_seconds"]), int(budget["max_shards"])
-    total = sum(i["base"] + (i["setup"] if i["files"] is not None else 0) for i in items)
+    total = sum(
+        i["base"] + (i["setup"] if i["files"] is not None else 0) for i in items
+    )
     n = max(1, min(top, math.ceil(total / target))) if items else 0
     layout: list[list[dict]] = []
     # a file is never split, so no number of shards makes a shard shorter than the longest file: stop there
@@ -296,13 +369,28 @@ def build_plan(inv: dict, costs: dict, budget: dict, source: dict) -> dict:
         if max(shard_seconds(sh) for sh in layout) <= max(target, floor) or n >= top:
             break
         n += 1
-    layout = [sh for sh in layout if sh]  # an empty shard would be a job that measures nothing
+    layout = [
+        sh for sh in layout if sh
+    ]  # an empty shard would be a job that measures nothing
     shards = []
     for index, sh in enumerate(layout):
         units = []
         for it in sorted(sh, key=lambda i: (i["pkg"], i["files"] or [""])):
-            units.append({"pkg": it["pkg"], "files": it["files"], "mutants": it["mutants"], "runnable": it["runnable"]})
-        shards.append({"index": index, "units": units, "predicted_seconds": round(shard_seconds(sh), 1)})
+            units.append(
+                {
+                    "pkg": it["pkg"],
+                    "files": it["files"],
+                    "mutants": it["mutants"],
+                    "runnable": it["runnable"],
+                }
+            )
+        shards.append(
+            {
+                "index": index,
+                "units": units,
+                "predicted_seconds": round(shard_seconds(sh), 1),
+            }
+        )
     body = {
         "schema": PLAN_SCHEMA,
         "kind": PLAN_KIND,
@@ -324,20 +412,41 @@ def build_plan(inv: dict, costs: dict, budget: dict, source: dict) -> dict:
 def load_plan(path: str) -> dict:
     """Read a plan and check it: schema, contract, digest, that its shards hold every id exactly once. Else PLAN_INVALID."""
     plan = read_json(path, "plan")
-    if plan.get("schema") != PLAN_SCHEMA or plan.get("kind") != PLAN_KIND or plan.get("id_contract") != ID_CONTRACT:
-        raise ShardError("PLAN_INVALID", f"{path}: not a {PLAN_SCHEMA} {PLAN_KIND} plan")
-    if canonical_digest({k: v for k, v in plan.items() if k != "digest"}) != plan.get("digest"):
-        raise ShardError("PLAN_INVALID", f"{path}: the digest does not match the content")
+    if (
+        plan.get("schema") != PLAN_SCHEMA
+        or plan.get("kind") != PLAN_KIND
+        or plan.get("id_contract") != ID_CONTRACT
+    ):
+        raise ShardError(
+            "PLAN_INVALID", f"{path}: not a {PLAN_SCHEMA} {PLAN_KIND} plan"
+        )
+    if canonical_digest({k: v for k, v in plan.items() if k != "digest"}) != plan.get(
+        "digest"
+    ):
+        raise ShardError(
+            "PLAN_INVALID", f"{path}: the digest does not match the content"
+        )
     ids = plan.get("ids")
-    if not isinstance(ids, list) or ids != sorted(set(ids)) or plan.get("count") != len(ids):
-        raise ShardError("PLAN_INVALID", f"{path}: the ids are not sorted, unique and counted")
+    if (
+        not isinstance(ids, list)
+        or ids != sorted(set(ids))
+        or plan.get("count") != len(ids)
+    ):
+        raise ShardError(
+            "PLAN_INVALID", f"{path}: the ids are not sorted, unique and counted"
+        )
     if not ids and plan.get("state") != "PLAN_VALID_EMPTY":
         raise ShardError("PLAN_INVALID", f"{path}: an empty plan has to say so")
-    if not isinstance(plan.get("shards"), list) or any(s.get("index") != i for i, s in enumerate(plan["shards"])):
+    if not isinstance(plan.get("shards"), list) or any(
+        s.get("index") != i for i, s in enumerate(plan["shards"])
+    ):
         raise ShardError("PLAN_INVALID", f"{path}: the shards are not numbered from 0")
     owners = owner_map(plan)
     if sorted(owners) != ids:
-        raise ShardError("PLAN_INVALID", f"{path}: the shards do not hold the planned ids exactly once")
+        raise ShardError(
+            "PLAN_INVALID",
+            f"{path}: the shards do not hold the planned ids exactly once",
+        )
     return plan
 
 
@@ -352,18 +461,24 @@ def owner_map(plan: dict) -> dict[str, int]:
         for u in sh["units"]:
             if u["files"] is None:
                 if u["pkg"] in by_pkg:
-                    raise ShardError("PLAN_INVALID", f"{u['pkg']} is held by two shards")
+                    raise ShardError(
+                        "PLAN_INVALID", f"{u['pkg']} is held by two shards"
+                    )
                 by_pkg[u["pkg"]] = sh["index"]
             else:
                 for f in u["files"]:
                     if (u["pkg"], f) in by_file:
-                        raise ShardError("PLAN_INVALID", f"{u['pkg']} {f} is held by two shards")
+                        raise ShardError(
+                            "PLAN_INVALID", f"{u['pkg']} {f} is held by two shards"
+                        )
                     by_file[(u["pkg"], f)] = sh["index"]
     owners: dict[str, int] = {}
     for mid in plan["ids"]:
         pkg, file = split_id(mid)
         if pkg in by_pkg and (pkg, file) in by_file:
-            raise ShardError("PLAN_INVALID", f"{mid} is held by a whole package and by a file unit")
+            raise ShardError(
+                "PLAN_INVALID", f"{mid} is held by a whole package and by a file unit"
+            )
         owner = by_pkg.get(pkg, by_file.get((pkg, file)))
         if owner is None:
             raise ShardError("PLAN_INVALID", f"{mid} belongs to no shard")
@@ -383,27 +498,51 @@ def exclusion_patterns(pkg: str, keep: list[str], all_files: list[str]) -> list[
 
 def unit_expectation(plan: dict, unit: dict) -> list[str]:
     """The ids a unit has to select."""
-    return [m for m in plan["ids"] if m.split("|")[0] == unit["pkg"]
-            and (unit["files"] is None or m.split("|")[1] in unit["files"])]
+    return [
+        m
+        for m in plan["ids"]
+        if m.split("|")[0] == unit["pkg"]
+        and (unit["files"] is None or m.split("|")[1] in unit["files"])
+    ]
 
 
 def run_unit(plan: dict, index: int, unit: dict, workers: int) -> list[dict]:
     """Measure one unit. Before anything is run, a dry run has to select exactly the planned mutants of the unit."""
     expected = unit_expectation(plan, unit)
-    all_files = sorted({m.split("|")[1] for m in plan["ids"] if m.split("|")[0] == unit["pkg"]})
-    excluded = [] if unit["files"] is None else exclusion_patterns(unit["pkg"], unit["files"], all_files)
-    tag = f"shard {index} {unit['pkg']}" + (f" {','.join(unit['files'])}" if unit["files"] else "")
+    all_files = sorted(
+        {m.split("|")[1] for m in plan["ids"] if m.split("|")[0] == unit["pkg"]}
+    )
+    excluded = (
+        []
+        if unit["files"] is None
+        else exclusion_patterns(unit["pkg"], unit["files"], all_files)
+    )
+    tag = f"shard {index} {unit['pkg']}" + (
+        f" {','.join(unit['files'])}" if unit["files"] else ""
+    )
     listed = sorted(m["id"] for m in measure(unit["pkg"], excluded, True, 1))
     if listed != expected:
-        raise ShardError("SELECTION_MISMATCH", f"{unit['pkg']}: the exclusion selects {len(listed)} mutants, the plan {len(expected)}")
+        raise ShardError(
+            "SELECTION_MISMATCH",
+            f"{unit['pkg']}: the exclusion selects {len(listed)} mutants, the plan {len(expected)}",
+        )
     log(tag, f"selection proven: {len(expected)} planned mutants; measuring")
     started = time.monotonic()
     muts = measure(unit["pkg"], excluded, False, workers, tag)
-    if sum(1 for m in muts if m["status"] == "TIMED OUT") > max(3, 0.2 * len(muts)) and workers > 1:
+    if (
+        sum(1 for m in muts if m["status"] == "TIMED OUT") > max(3, 0.2 * len(muts))
+        and workers > 1
+    ):
         log(tag, "timed-out mutants dominate; repeating with one worker")
-        muts = measure(unit["pkg"], excluded, False, 1, tag)  # more workers than the machine serves slow the tests down
+        muts = measure(
+            unit["pkg"], excluded, False, 1, tag
+        )  # more workers than the machine serves slow the tests down
     counts = {st: sum(1 for m in muts if m["status"] == st) for st in VERDICTS}
-    log(tag, f"unit done in {time.monotonic() - started:.0f} s: " + ", ".join(f"{k} {v}" for k, v in counts.items() if v))
+    log(
+        tag,
+        f"unit done in {time.monotonic() - started:.0f} s: "
+        + ", ".join(f"{k} {v}" for k, v in counts.items() if v),
+    )
     return muts
 
 
@@ -411,23 +550,43 @@ def run_shard(plan: dict, index: int, workers: int) -> dict:
     """Measure shard `index` and return its report (mutation-shard-report/2). A failed unit makes a report with an error."""
     if not 0 <= index < len(plan["shards"]):
         raise ShardError("SHARD_RANGE", f"shard {index} of {len(plan['shards'])}")
-    report = {"schema": REPORT_SCHEMA, "plan_digest": plan["digest"], "shard": index, "shards": len(plan["shards"]),
-              "mutants": [], "units": [], "error": None}
+    report = {
+        "schema": REPORT_SCHEMA,
+        "plan_digest": plan["digest"],
+        "shard": index,
+        "shards": len(plan["shards"]),
+        "mutants": [],
+        "units": [],
+        "error": None,
+    }
     started = time.monotonic()
-    log(f"shard {index}", f"start: {len(plan['shards'][index]['units'])} units, predicted {plan['shards'][index]['predicted_seconds']} s")
+    log(
+        f"shard {index}",
+        f"start: {len(plan['shards'][index]['units'])} units, predicted {plan['shards'][index]['predicted_seconds']} s",
+    )
     try:
         for unit in plan["shards"][index]["units"]:
             t0 = time.monotonic()
             muts = run_unit(plan, index, unit, workers)
             report["mutants"] += [{"id": m["id"], "status": m["status"]} for m in muts]
             # the measured time of the unit: evidence for the cost table, never an input of what is measured
-            report["units"].append({"pkg": unit["pkg"], "files": unit["files"], "runnable": unit["runnable"],
-                                    "seconds": round(time.monotonic() - t0, 1)})
+            report["units"].append(
+                {
+                    "pkg": unit["pkg"],
+                    "files": unit["files"],
+                    "runnable": unit["runnable"],
+                    "seconds": round(time.monotonic() - t0, 1),
+                }
+            )
     except ShardError as exc:
         report["error"] = str(exc)
         log(f"shard {index}", f"FAILED {exc}")
     report["mutants"].sort(key=lambda m: m["id"])
-    log(f"shard {index}", f"end after {time.monotonic() - started:.0f} s: {len(report['mutants'])} mutants" + ("" if not report["error"] else ", INCOMPLETE"))
+    log(
+        f"shard {index}",
+        f"end after {time.monotonic() - started:.0f} s: {len(report['mutants'])} mutants"
+        + ("" if not report["error"] else ", INCOMPLETE"),
+    )
     return report
 
 
@@ -456,23 +615,41 @@ def verify(plan: dict, reports: list[tuple[str, dict]]) -> dict:
         if rep.get("plan_digest") != plan["digest"]:
             raise ShardError("PLAN_DIGEST_MISMATCH", f"{name}: bound to another plan")
         idx = rep.get("shard")
-        if not isinstance(idx, int) or isinstance(idx, bool) or not 0 <= idx < shards or rep.get("shards") != shards:
-            raise ShardError("REPORT_INVALID", f"{name}: shard {idx!r} of {rep.get('shards')!r}, the plan has {shards}")
+        if (
+            not isinstance(idx, int)
+            or isinstance(idx, bool)
+            or not 0 <= idx < shards
+            or rep.get("shards") != shards
+        ):
+            raise ShardError(
+                "REPORT_INVALID",
+                f"{name}: shard {idx!r} of {rep.get('shards')!r}, the plan has {shards}",
+            )
         if idx in seen_shards:
-            raise ShardError("SHARD_DUPLICATE", f"shard {idx} is in {seen_shards[idx]} and in {name}")
+            raise ShardError(
+                "SHARD_DUPLICATE", f"shard {idx} is in {seen_shards[idx]} and in {name}"
+            )
         seen_shards[idx] = name
         if rep.get("error"):
             raise ShardError("SHARD_FAILED", f"{name}: {rep['error']}")
         if not isinstance(rep.get("mutants"), list):
             raise ShardError("REPORT_INVALID", f"{name}: no mutant list")
         for m in rep["mutants"]:
-            mid, status = (m.get("id"), m.get("status")) if isinstance(m, dict) else (None, None)
+            mid, status = (
+                (m.get("id"), m.get("status")) if isinstance(m, dict) else (None, None)
+            )
             if mid not in owners:
-                raise ShardError("MUTANT_UNKNOWN", f"{name}: {mid!r} is not a planned mutant")
+                raise ShardError(
+                    "MUTANT_UNKNOWN", f"{name}: {mid!r} is not a planned mutant"
+                )
             if owners[mid] != idx:
-                raise ShardError("MUTANT_FOREIGN", f"{name}: {mid} belongs to shard {owners[mid]}")
+                raise ShardError(
+                    "MUTANT_FOREIGN", f"{name}: {mid} belongs to shard {owners[mid]}"
+                )
             if status not in VERDICTS:
-                raise ShardError("STATUS_UNKNOWN", f"{name}: {mid} has the status {status!r}")
+                raise ShardError(
+                    "STATUS_UNKNOWN", f"{name}: {mid} has the status {status!r}"
+                )
             if mid in verdicts:
                 raise ShardError("MUTANT_DUPLICATE", f"{mid} is reported twice")
             verdicts[mid] = status
@@ -481,11 +658,18 @@ def verify(plan: dict, reports: list[tuple[str, dict]]) -> dict:
         raise ShardError("SHARD_MISSING", f"no report of shard(s) {missing}")
     lost = [m for m in plan["ids"] if m not in verdicts]
     if lost:
-        raise ShardError("MUTANT_MISSING", f"{len(lost)} planned mutants have no verdict, the first {lost[0]}")
+        raise ShardError(
+            "MUTANT_MISSING",
+            f"{len(lost)} planned mutants have no verdict, the first {lost[0]}",
+        )
     counts: dict[str, list[int]] = {}
     for mid, status in verdicts.items():
         row = counts.setdefault(split_id(mid)[0], [0, 0, 0, 0, 0])
-        row[{"KILLED": 0, "LIVED": 1, NOT_COVERED: 2, "TIMED OUT": 3, "NOT VIABLE": 4}[status]] += 1
+        row[
+            {"KILLED": 0, "LIVED": 1, NOT_COVERED: 2, "TIMED OUT": 3, "NOT VIABLE": 4}[
+                status
+            ]
+        ] += 1
     return counts
 
 
@@ -504,9 +688,15 @@ def judge(counts: dict, baseline_path: str, out=print) -> bool:
         entry = baseline.get(pkg)
         eff_t, mc_t = g.thresholds(entry)
         eff, mc, problems = g.evaluate((k, lived, nc, to), eff_t, mc_t)
-        line = (f"{pkg}: killed {k}, timed out {to}, lived {lived}, not covered {nc}; efficacy {eff:.2f} (need {eff_t}), "
-                f"coverage {mc:.2f} (need {mc_t}) [{'baseline' if entry else 'default'}]")
-        out(("FAIL " + line + " -> " + "; ".join(problems)) if problems else "ok   " + line)
+        line = (
+            f"{pkg}: killed {k}, timed out {to}, lived {lived}, not covered {nc}; efficacy {eff:.2f} (need {eff_t}), "
+            f"coverage {mc:.2f} (need {mc_t}) [{'baseline' if entry else 'default'}]"
+        )
+        out(
+            ("FAIL " + line + " -> " + "; ".join(problems))
+            if problems
+            else "ok   " + line
+        )
         ok = ok and not problems
     return ok
 
@@ -526,8 +716,12 @@ def costs_from_reports(plan: dict, seconds: dict[str, float], setup: float) -> d
     table = {}
     for pkg, secs in sorted(seconds.items()):
         if runnable.get(pkg):
-            table[pkg] = {"seconds_per_mutant": round(max(secs - setup, 0.0) / runnable[pkg], 3), "setup_seconds": setup,
-                          "measured_seconds": round(secs, 1), "runnable": runnable[pkg]}
+            table[pkg] = {
+                "seconds_per_mutant": round(max(secs - setup, 0.0) / runnable[pkg], 3),
+                "setup_seconds": setup,
+                "measured_seconds": round(secs, 1),
+                "runnable": runnable[pkg],
+            }
     return {"schema": COSTS_SCHEMA, "packages": table}
 
 
@@ -536,23 +730,36 @@ def costs_from_reports(plan: dict, seconds: dict[str, float], setup: float) -> d
 
 def write_json(path: str, doc: dict) -> None:
     """Write a JSON document, sorted and indented, with a final newline."""
-    Path(path).write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    Path(path).write_text(
+        json.dumps(doc, indent=1, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def cmd_plan(a: argparse.Namespace) -> int:
     """`plan`: inventory the packages, deal the shards, write the sealed plan; print the matrix."""
     inv = inventory([p for p in a.pkgs if p], a.jobs)
-    plan = build_plan(inv, load_costs(a.costs), load_budget(a.budget), {"planner": a.source})
+    plan = build_plan(
+        inv, load_costs(a.costs), load_budget(a.budget), {"planner": a.source}
+    )
     write_json(a.out, plan)
-    print(f"plan {plan['state']}: {plan['count']} mutants, {len(plan['shards'])} shards, digest {plan['digest']}")
+    print(
+        f"plan {plan['state']}: {plan['count']} mutants, {len(plan['shards'])} shards, digest {plan['digest']}"
+    )
     for sh in plan["shards"]:
-        print(f"  shard {sh['index']}: {sum(u['runnable'] for u in sh['units'])} runnable, predicted {sh['predicted_seconds']} s")
+        print(
+            f"  shard {sh['index']}: {sum(u['runnable'] for u in sh['units'])} runnable, predicted {sh['predicted_seconds']} s"
+        )
     if plan["unknown_cost_packages"]:
-        print("  without a measured cost (the budget default is used): " + ", ".join(plan["unknown_cost_packages"]))
+        print(
+            "  without a measured cost (the budget default is used): "
+            + ", ".join(plan["unknown_cost_packages"])
+        )
     if a.github_output:
         with open(a.github_output, "a", encoding="utf-8") as fh:
-            fh.write(f"go_shards={json.dumps(list(range(len(plan['shards']))))}\ngo_shard_count={len(plan['shards'])}\n"
-                     f"go_plan_digest={plan['digest']}\n")
+            fh.write(
+                f"go_shards={json.dumps(list(range(len(plan['shards']))))}\ngo_shard_count={len(plan['shards'])}\n"
+                f"go_plan_digest={plan['digest']}\n"
+            )
     return 0
 
 
@@ -560,7 +767,10 @@ def load_bound_plan(path: str, expect_digest: str | None) -> dict:
     """Load a plan; if the plan job published a digest, the plan file has to carry exactly that one."""
     plan = load_plan(path)
     if expect_digest and plan["digest"] != expect_digest:
-        raise ShardError("PLAN_DIGEST_MISMATCH", f"the plan file has {plan['digest']}, the plan job published {expect_digest}")
+        raise ShardError(
+            "PLAN_DIGEST_MISMATCH",
+            f"the plan file has {plan['digest']}, the plan job published {expect_digest}",
+        )
     return plan
 
 
@@ -569,7 +779,10 @@ def cmd_run(a: argparse.Namespace) -> int:
     plan = load_bound_plan(a.plan, a.expect_digest)
     rep = run_shard(plan, a.shard, a.workers)
     write_json(a.out, rep)
-    print(f"shard {a.shard}/{len(plan['shards'])}: {len(rep['mutants'])} mutants" + (f"; {rep['error']}" if rep["error"] else ""))
+    print(
+        f"shard {a.shard}/{len(plan['shards'])}: {len(rep['mutants'])} mutants"
+        + (f"; {rep['error']}" if rep["error"] else "")
+    )
     return 1 if rep["error"] else 0
 
 
@@ -577,11 +790,19 @@ def cmd_verify(a: argparse.Namespace) -> int:
     """`verify`: planned = measured, then the per-package judgement; 0 only if both hold."""
     plan = load_bound_plan(a.plan, a.expect_digest)
     if a.budget and canonical_digest(load_budget(a.budget)) != plan["budget_digest"]:
-        raise ShardError("BUDGET_STALE", "the plan was cut with another budget than the committed one")
+        raise ShardError(
+            "BUDGET_STALE",
+            "the plan was cut with another budget than the committed one",
+        )
     if a.costs and canonical_digest(load_costs(a.costs)) != plan["costs_digest"]:
-        raise ShardError("COSTS_STALE", "the plan was cut with another cost table than the committed one")
+        raise ShardError(
+            "COSTS_STALE",
+            "the plan was cut with another cost table than the committed one",
+        )
     counts = verify(plan, load_reports(a.reports))
-    print(f"planned = measured: {plan['count']} mutants in {len(plan['shards'])} shards, plan {plan['digest']}")
+    print(
+        f"planned = measured: {plan['count']} mutants in {len(plan['shards'])} shards, plan {plan['digest']}"
+    )
     return 0 if judge(counts, a.baseline) else 1
 
 
@@ -606,8 +827,16 @@ def file_partition_proof(pkg: str, listing: list[dict]) -> dict:
                 problems.append(f"{mid} selected by two files")
             seen[mid] = st
     if seen != whole:
-        problems.append(f"the files together hold {len(seen)} mutants, the whole package {len(whole)}")
-    return {"pkg": pkg, "files": len(files), "mutants": len(whole), "ok": not problems, "problems": problems}
+        problems.append(
+            f"the files together hold {len(seen)} mutants, the whole package {len(whole)}"
+        )
+    return {
+        "pkg": pkg,
+        "files": len(files),
+        "mutants": len(whole),
+        "ok": not problems,
+        "problems": problems,
+    }
 
 
 def cmd_equiv(a: argparse.Namespace) -> int:
@@ -616,10 +845,21 @@ def cmd_equiv(a: argparse.Namespace) -> int:
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, a.jobs)) as pool:
         rows = list(pool.map(lambda p: file_partition_proof(p, inv[p]), sorted(inv)))
     for r in rows:
-        print(("ok   " if r["ok"] else "FAIL ") + f"{r['pkg']}: {r['files']} files, {r['mutants']} mutants"
-              + ("" if r["ok"] else " -> " + "; ".join(r["problems"])), flush=True)
-    write_json(a.out, {"schema": "file-partition-proof/1", "packages": rows,
-                       "mutants": sum(r["mutants"] for r in rows), "ok": all(r["ok"] for r in rows)})
+        print(
+            ("ok   " if r["ok"] else "FAIL ")
+            + f"{r['pkg']}: {r['files']} files, {r['mutants']} mutants"
+            + ("" if r["ok"] else " -> " + "; ".join(r["problems"])),
+            flush=True,
+        )
+    write_json(
+        a.out,
+        {
+            "schema": "file-partition-proof/1",
+            "packages": rows,
+            "mutants": sum(r["mutants"] for r in rows),
+            "ok": all(r["ok"] for r in rows),
+        },
+    )
     return 0 if all(r["ok"] for r in rows) else 1
 
 
@@ -632,14 +872,21 @@ def cmd_costs(a: argparse.Namespace) -> int:
     for _, rep in reports:
         for u in rep.get("units", []):
             seconds[u["pkg"]] = seconds.get(u["pkg"], 0.0) + float(u["seconds"])
-    write_json(a.out, costs_from_reports(plan, seconds, float(load_budget(a.budget)["default_setup_seconds"])))
+    write_json(
+        a.out,
+        costs_from_reports(
+            plan, seconds, float(load_budget(a.budget)["default_setup_seconds"])
+        ),
+    )
     print(f"cost table of {len(seconds)} packages from the plan {plan['digest']}")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     """Command line entry; a refusal prints its code and exits 2, so a gap is never read as a pass."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan")
     p.add_argument("--pkgs", nargs="*", default=[])
@@ -662,8 +909,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reports", required=True)
     p.add_argument("--baseline", default=DEFAULT_BASELINE)
     p.add_argument("--expect-digest", help="the digest the plan job published")
-    p.add_argument("--budget", help="the committed budget: the plan has to have been cut with it")
-    p.add_argument("--costs", help="the committed cost table: the plan has to have been cut with it")
+    p.add_argument(
+        "--budget", help="the committed budget: the plan has to have been cut with it"
+    )
+    p.add_argument(
+        "--costs",
+        help="the committed cost table: the plan has to have been cut with it",
+    )
     p.set_defaults(fn=cmd_verify)
     p = sub.add_parser("equiv")
     p.add_argument("--pkgs", nargs="+", required=True)

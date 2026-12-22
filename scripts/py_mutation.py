@@ -20,17 +20,26 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 SWAPS = {
-    ast.Eq: ast.NotEq, ast.NotEq: ast.Eq, ast.Lt: ast.LtE, ast.LtE: ast.Lt, ast.Gt: ast.GtE, ast.GtE: ast.Gt,
-    ast.In: ast.NotIn, ast.NotIn: ast.In, ast.Is: ast.IsNot, ast.IsNot: ast.Is,
+    ast.Eq: ast.NotEq,
+    ast.NotEq: ast.Eq,
+    ast.Lt: ast.LtE,
+    ast.LtE: ast.Lt,
+    ast.Gt: ast.GtE,
+    ast.GtE: ast.Gt,
+    ast.In: ast.NotIn,
+    ast.NotIn: ast.In,
+    ast.Is: ast.IsNot,
+    ast.IsNot: ast.Is,
 }
 ARITH = {ast.Add: ast.Sub, ast.Sub: ast.Add, ast.Mult: ast.Div, ast.Div: ast.Mult}
 
 
-def sites(tree: ast.AST, functions: set[str] | None) -> list[tuple[str, int, ast.AST, str]]:
+def sites(tree: ast.AST, functions: set[str] | None) -> list[tuple[str, int, Any, str]]:
     """Every mutation site as (function, index, node, what it becomes), in the order of the source."""
-    found = []
+    found: list[tuple[str, int, Any, str]] = []
     for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
         if functions and fn.name not in functions:
             continue
@@ -38,26 +47,41 @@ def sites(tree: ast.AST, functions: set[str] | None) -> list[tuple[str, int, ast
             if isinstance(node, ast.Compare):
                 for i, op in enumerate(node.ops):
                     if type(op) in SWAPS:
-                        found.append((fn.name, node.lineno, node, f"cmp{i}:{type(op).__name__}->{SWAPS[type(op)].__name__}"))
+                        found.append(
+                            (
+                                fn.name,
+                                node.lineno,
+                                node,
+                                f"cmp{i}:{type(op).__name__}->{SWAPS[type(op)].__name__}",
+                            )
+                        )
             elif isinstance(node, ast.BoolOp):
                 found.append((fn.name, node.lineno, node, "boolop"))
             elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
                 found.append((fn.name, node.lineno, node, "not-removed"))
             elif isinstance(node, ast.Constant) and isinstance(node.value, bool):
                 found.append((fn.name, node.lineno, node, f"bool->{not node.value}"))
-            elif isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
-                found.append((fn.name, node.lineno, node, f"int {node.value}->{node.value + 1}"))
+            elif (
+                isinstance(node, ast.Constant)
+                and isinstance(node.value, int)
+                and not isinstance(node.value, bool)
+            ):
+                found.append(
+                    (fn.name, node.lineno, node, f"int {node.value}->{node.value + 1}")
+                )
             elif isinstance(node, ast.BinOp) and type(node.op) in ARITH:
-                found.append((fn.name, node.lineno, node, f"arith:{type(node.op).__name__}"))
+                found.append(
+                    (fn.name, node.lineno, node, f"arith:{type(node.op).__name__}")
+                )
             elif isinstance(node, ast.Raise):
                 found.append((fn.name, node.lineno, node, "raise-removed"))
     return found
 
 
-def apply(node: ast.AST, what: str) -> None:
+def apply(node: Any, what: str) -> None:
     """Change the node in place the way `what` says."""
     if what.startswith("cmp"):
-        i = int(what[3:what.index(":")])
+        i = int(what[3 : what.index(":")])
         node.ops[i] = SWAPS[type(node.ops[i])]()
     elif what == "boolop":
         node.op = ast.Or() if isinstance(node.op, ast.And) else ast.And()
@@ -69,7 +93,9 @@ def apply(node: ast.AST, what: str) -> None:
         node.op = ARITH[type(node.op)]()
 
 
-def mutate_source(source: str, functions: set[str] | None, index: int) -> tuple[str, str]:
+def mutate_source(
+    source: str, functions: set[str] | None, index: int
+) -> tuple[str, str]:
     """The source with the index-th site mutated, and its description."""
     tree = ast.parse(source)
     site = sites(tree, functions)[index]
@@ -107,8 +133,24 @@ def run_one(job: tuple[str, str, str, str, int, list[str] | None, str]) -> dict:
             shutil.copy(Path(root, rel), dst)
         (tmp / module).write_text(mutated, encoding="utf-8")
         proc = subprocess.run(
-            [sys.executable, "-m", "pytest", tests, "-x", "-q", "--no-cov", "-o", "addopts=", "-p", "no:cacheprovider"],
-            cwd=tmp, capture_output=True, text=True, check=False, timeout=600,
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                tests,
+                "-x",
+                "-q",
+                "--no-cov",
+                "-o",
+                "addopts=",
+                "-p",
+                "no:cacheprovider",
+            ],
+            cwd=tmp,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=600,
         )
         return {"index": index, "mutant": desc, "killed": proc.returncode != 0}
     except subprocess.TimeoutExpired:
@@ -125,7 +167,10 @@ def main() -> int:
     ap.add_argument("--functions", nargs="*")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--report")
-    ap.add_argument("--accept", help="JSON {mutant description: reason} of survivors that were judged equivalent")
+    ap.add_argument(
+        "--accept",
+        help="JSON {mutant description: reason} of survivors that were judged equivalent",
+    )
     ap.add_argument("--root", default=".")
     a = ap.parse_args()
     root = str(Path(a.root).resolve())
@@ -133,17 +178,28 @@ def main() -> int:
     total = len(sites(ast.parse(snapshot), set(a.functions) if a.functions else None))
     accepted = json.loads(Path(a.accept).read_text()) if a.accept else {}
     with tempfile.TemporaryDirectory() as workdir:
-        jobs = [(a.module, a.tests, root, workdir, i, a.functions, snapshot) for i in range(total)]
+        jobs = [
+            (a.module, a.tests, root, workdir, i, a.functions, snapshot)
+            for i in range(total)
+        ]
         with concurrent.futures.ThreadPoolExecutor(max_workers=a.workers) as pool:
             rows = []
             for row in pool.map(run_one, jobs):
                 rows.append(row)
-                print(f"{'killed  ' if row['killed'] else 'SURVIVED'} {row['mutant']}", flush=True)
+                print(
+                    f"{'killed  ' if row['killed'] else 'SURVIVED'} {row['mutant']}",
+                    flush=True,
+                )
     survivors = [r for r in rows if not r["killed"]]
     unaccepted = [r for r in survivors if r["mutant"] not in accepted]
-    print(f"mutants {len(rows)}, killed {len(rows) - len(survivors)}, survived {len(survivors)}, unaccepted {len(unaccepted)}")
+    print(
+        f"mutants {len(rows)}, killed {len(rows) - len(survivors)}, survived {len(survivors)}, unaccepted {len(unaccepted)}"
+    )
     if a.report:
-        Path(a.report).write_text(json.dumps({"module": a.module, "total": len(rows), "rows": rows}, indent=1) + "\n")
+        Path(a.report).write_text(
+            json.dumps({"module": a.module, "total": len(rows), "rows": rows}, indent=1)
+            + "\n"
+        )
     return 1 if unaccepted else 0
 
 

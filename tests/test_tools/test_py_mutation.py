@@ -17,7 +17,7 @@ def gate(n):
     return n + 1
 '''
 
-STRONG = '''
+STRONG = """
 import pytest
 from scripts.toy import gate
 
@@ -31,14 +31,14 @@ def test_boundary():
 def test_above():
     with pytest.raises(ValueError):
         gate(10)
-'''
+"""
 
-WEAK = '''
+WEAK = """
 from scripts.toy import gate
 
 def test_below():
     assert gate(0) == 1
-'''
+"""
 
 
 def run(tmp_path, tests):
@@ -49,8 +49,23 @@ def run(tmp_path, tests):
     (tmp_path / "scripts" / "gremlins_gate.py").write_text("")
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_toy.py").write_text(tests)
-    r = subprocess.run([sys.executable, os.path.join(SCRIPTS, "py_mutation.py"), "--module", "scripts/toy.py", "--tests", "tests/test_toy.py",
-                        "--root", str(tmp_path), "--workers", "2"], capture_output=True, text=True, check=False)
+    r = subprocess.run(
+        [
+            sys.executable,
+            os.path.join(SCRIPTS, "py_mutation.py"),
+            "--module",
+            "scripts/toy.py",
+            "--tests",
+            "tests/test_toy.py",
+            "--root",
+            str(tmp_path),
+            "--workers",
+            "2",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
     return r.returncode, r.stdout
 
 
@@ -61,15 +76,28 @@ def test_a_strong_test_kills_every_mutant(tmp_path):
 
 def test_a_weak_test_leaves_survivors_and_the_exit_status_says_so(tmp_path):
     code, out = run(tmp_path, WEAK)
-    assert code == 1 and "SURVIVED gate:4 cmp0:GtE->Gt" in out and "SURVIVED gate:5 raise-removed" in out
+    assert (
+        code == 1
+        and "SURVIVED gate:4 cmp0:GtE->Gt" in out
+        and "SURVIVED gate:5 raise-removed" in out
+    )
 
 
 def test_the_sites_are_found_and_applied():
     src = MODULE
-    assert [s[3] for s in pm.sites(pm.ast.parse(src), None)] == ["cmp0:GtE->Gt", "raise-removed", "arith:Add", "int 3->4", "int 1->2"]
+    assert [s[3] for s in pm.sites(pm.ast.parse(src), None)] == [
+        "cmp0:GtE->Gt",
+        "raise-removed",
+        "arith:Add",
+        "int 3->4",
+        "int 1->2",
+    ]
     mutated, desc = pm.mutate_source(src, None, 0)
     assert "n > 3" in mutated and desc == "gate:4 cmp0:GtE->Gt"
-    assert "pass" in pm.mutate_source(src, None, 1)[0] and "raise" not in pm.mutate_source(src, None, 1)[0]
+    assert (
+        "pass" in pm.mutate_source(src, None, 1)[0]
+        and "raise" not in pm.mutate_source(src, None, 1)[0]
+    )
     assert "n - 1" in pm.mutate_source(src, None, 2)[0]
     assert "n >= 4" in pm.mutate_source(src, None, 3)[0]
     assert "n + 2" in pm.mutate_source(src, None, 4)[0]

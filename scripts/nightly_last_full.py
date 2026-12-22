@@ -31,14 +31,19 @@ def last_full(runs: list[dict], jobs_of, current: int) -> str | None:
     for r in runs:
         if r["id"] == current or r.get("status") != "completed":
             continue
-        if any(j.get("name") == FULL_JOB and j.get("conclusion") == "success" for j in jobs_of(r["id"])):
+        if any(
+            j.get("name") == FULL_JOB and j.get("conclusion") == "success"
+            for j in jobs_of(r["id"])
+        ):
             return r["head_sha"]
     return None
 
 
 def gh(path: str) -> dict:
     """Call `gh api PATH` and return the decoded JSON object; raises on a failed call or an answer that is not an object."""
-    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=True).stdout
+    out = subprocess.run(
+        ["gh", "api", path], capture_output=True, text=True, check=True
+    ).stdout
     doc = json.loads(out)
     if not isinstance(doc, dict):
         raise ValueError("the answer is not a JSON object")
@@ -50,7 +55,9 @@ def jobs_of_run(repo: str, run_id: int) -> list[dict]:
     jobs: list[dict] = []
     page = 1
     while True:
-        chunk = gh(f"repos/{repo}/actions/runs/{run_id}/jobs?per_page={PAGE}&page={page}")["jobs"]
+        chunk = gh(
+            f"repos/{repo}/actions/runs/{run_id}/jobs?per_page={PAGE}&page={page}"
+        )["jobs"]
         jobs += chunk
         if len(chunk) < PAGE:
             return jobs
@@ -64,24 +71,45 @@ def decide(last: str | None, head: str) -> bool:
 
 def main() -> int:
     """Print `run=false` only when the last successful nightly FULL measured the head of main, else `run=true`."""
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--repo", required=True)
     ap.add_argument("--head", required=True)
     ap.add_argument("--current", required=True, type=int)
     a = ap.parse_args()
     try:
-        runs = gh(f"repos/{a.repo}/actions/workflows/nightly.yml/runs?branch=main&per_page=30")["workflow_runs"]
+        runs = gh(
+            f"repos/{a.repo}/actions/workflows/nightly.yml/runs?branch=main&per_page=30"
+        )["workflow_runs"]
         last = last_full(runs, lambda i: jobs_of_run(a.repo, i), a.current)
-    except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError) as exc:
-        print(f"the last FULL could not be read ({exc}): the FULL runs", file=sys.stderr)
+    except (
+        subprocess.CalledProcessError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ) as exc:
+        print(
+            f"the last FULL could not be read ({exc}): the FULL runs", file=sys.stderr
+        )
         print("run=true")
         return 0
     if last is None:
-        print("no earlier nightly measured the FULL successfully: it runs", file=sys.stderr)
+        print(
+            "no earlier nightly measured the FULL successfully: it runs",
+            file=sys.stderr,
+        )
     elif last == a.head:
-        print(f"the last successful FULL measured {last}, the head of main: nothing to do", file=sys.stderr)
+        print(
+            f"the last successful FULL measured {last}, the head of main: nothing to do",
+            file=sys.stderr,
+        )
     else:
-        print(f"the last successful FULL measured {last}, main is at {a.head}: the FULL runs", file=sys.stderr)
+        print(
+            f"the last successful FULL measured {last}, main is at {a.head}: the FULL runs",
+            file=sys.stderr,
+        )
     print(f"run={'true' if decide(last, a.head) else 'false'}")
     return 0
 
