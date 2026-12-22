@@ -258,3 +258,11 @@ func TestNoSingleByteChangeOfADependentsEvidenceChangesTheAnswerToEmpty(t *testi
 		}
 	}
 }
+
+func TestAnIdentifierThatIsNotValidUTF8IsNotTakenForAnother(t *testing.T) {
+	r := newDepRead(`[{"id":"` + "\xc8" + `","subnet":{"id":"` + depParent + `"}}]`)
+	_, err := depJudge(t, r)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, ErrEvidence)
+	assert.Contains(t, err.Error(), "UTF-8")
+}

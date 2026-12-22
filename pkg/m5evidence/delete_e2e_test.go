@@ -760,7 +760,7 @@ func TestADeleteOfAnAdoptedObjectIsVerifiedOnTheLedgersAdoption(t *testing.T) {
 
 // lastCheckAfter names the check that refused: the one after the last that passed.
 func lastCheckAfter(r m5evidence.Result) string {
-	names := []string{"manifest", "retention", "secrets", "record", "approval-chain", "revocation-monotone", "digests", "delete-gates", "record-claims", "request",
+	names := []string{"manifest", "retention", "secrets", "record", "approval-chain", "revocation-monotone", "digests", "delete-gates", "record-claims", "request", "dependents",
 		"execution", "resolution", "closing", "absence", "ledger", "proof-chain"}
 	if len(r.Checks) >= len(names) {
 		return ""

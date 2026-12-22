@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"sort"
+	"unicode/utf8"
 
 	"centralrelay/pkg/hostsign"
 )
@@ -46,6 +47,9 @@ func (j DependentsJudge) Judge(scope, parent string, evidence []byte) ([]string,
 	read := Judge{ReadOperation: j.ReadOperation, ReadPath: j.ReadPath, ScopeQueryKey: j.ScopeQueryKey, NameQueryKey: j.ParentQueryKey, PagingHeader: j.PagingHeader}
 	if err := read.checkRead(doc, body, hdoc); err != nil {
 		return nil, err
+	}
+	if !utf8.Valid(body) {
+		return nil, refuse("the response body is not valid UTF-8: an identifier would not be the one the provider sent")
 	}
 	var items []json.RawMessage
 	if err := json.Unmarshal(body, &items); err != nil || items == nil {
@@ -95,6 +99,16 @@ func DependentsInteractionDigest(evidence []byte) (string, error) {
 		return "", refuse("the interaction record has no digest: %v", err)
 	}
 	return d, nil
+}
+
+// DependentsRecord returns the host's interaction record the dependents evidence carries, so a verifier can place the read in the host's
+// order. It judges nothing else.
+func DependentsRecord(evidence []byte) (hostsign.Record, error) {
+	doc, _, _, err := decodeKind(evidence, DependentsKind)
+	if err != nil {
+		return hostsign.Record{}, err
+	}
+	return doc.Interaction, nil
 }
 
 // DependentsOrigin makes the dependents judge accept evidence only of a read the host itself made: Known says whether the host holds an

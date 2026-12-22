@@ -1,6 +1,7 @@
 package main
 
 import (
+	"centralrelay/pkg/m5evidence"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -29,6 +30,13 @@ func vcnDependentsDoc() map[string]any {
 		"parent_query_key": "vcnId", "paging_header": "opc-next-page", "id_field": "id", "parent_field": "vcnId", "digest_path": depsDigestPath}
 }
 
+// policyDependents is the dependents read as the verifier's policy pins it (the path of the read, not the host's document's names).
+func policyDependents() map[string]any {
+	d := vcnDependentsDoc()
+	delete(d, "binding_digest")
+	return d
+}
+
 // vcnDependentsPolicy is the delete policy with the read of the subnets of a VCN.
 func vcnDependentsPolicy() hostsign.Policy {
 	p := vcnDeletePolicy()
@@ -45,7 +53,7 @@ func newHermeticDependentsFlow(t *testing.T) *engineFlow {
 	v.policyExtra = map[string]any{
 		"delete_target": map[string]any{"operation": d["operation"], "path_template": d["path_template"], "binding_digest": d["binding_digest"], "effects": d["effects"],
 			"absence_operation": d["absence_operation"], "min_observations": d["min_observations"], "dependents_path": d["dependents_path"], "adopted": d["adopted"],
-			"accepted_statuses": d["accepted_statuses"], "refused_statuses": d["refused_statuses"]},
+			"accepted_statuses": d["accepted_statuses"], "refused_statuses": d["refused_statuses"], "dependents": policyDependents()},
 		"absence_judge": map[string]any{"id_field": d["id_field"], "state_field": d["state_field"], "terminal_states": d["terminal_states"], "progress_states": d["progress_states"]},
 		"write_request": map[string]any{"create": map[string]any{"accepted_statuses": []int{200, 201}, "refused_statuses": []int{400, 409}},
 			"update": map[string]any{"operation": "update_vcn", "method": "PUT", "path_template": "/20160918/vcns/{resource_id}", "binding_digest": cwBind,
@@ -270,4 +278,113 @@ func TestWithoutTheDependentsBlockThereIsNoDependentsRead(t *testing.T) {
 	e.hermeticCreated(t)
 	code, body := e.post("/v1/controlled-write/dependents", map[string]any{"module_id": e.o.mod.ID(), "scope_id": vcnCompartment, "resource_id": vcnID})
 	assert.Equal(t, http.StatusServiceUnavailable, code, "%v", body)
+}
+
+// releasedWithDependents makes the whole delete on a proven empty read and returns the package directory it ended in.
+func releasedWithDependents(t *testing.T) (*engineFlow, string) {
+	e, dir, _ := releasedWithDependentsFrom(t)
+	return e, dir
+}
+
+// releasedWithDependentsFrom is releasedWithDependents that also returns the Approval digest of the create that made the object.
+func releasedWithDependentsFrom(t *testing.T) (*engineFlow, string, string) {
+	t.Helper()
+	e := newHermeticDependentsFlow(t)
+	marker := e.hermeticCreated(t)
+	e.d.writeStatus = 202
+	e.d.dependents = `[]`
+	code, read := e.readDependents()
+	require.Equal(t, http.StatusOK, code, "%v", read)
+	d := e.boundDocs(t, marker, read["evidence_digest"].(string), nil)
+	code, body := e.deleteWith(t, d, read["evidence_base64"].(string))
+	require.Equal(t, http.StatusOK, code, "%v", body)
+	e.d.list = vcnListing("TERMINATED")
+	code, o3 := e.absence(d.approvalDigest)
+	require.Equal(t, http.StatusOK, code, "%v", o3)
+	ev, err := base64.StdEncoding.DecodeString(o3["evidence_base64"].(string))
+	require.NoError(t, err)
+	code, out := e.post("/v1/controlled-write/close", e.closing(t, d, ev, o3["evidence_base64"].(string), nil))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	pkg := out["package"].(map[string]any)
+	require.Equal(t, true, pkg["written"], "%v", pkg)
+	return e, pkg["path"].(string), marker
+}
+
+// The package of a delete that rested on the host's dependents read retains the read and its authority, and the offline verifier accepts it
+// under the policy that pins the read — and refuses it when what the policy pins is not what the package shows.
+func TestTheDeletePackageRetainsTheDependentsReadAndVerifiesOffline(t *testing.T) {
+	e, dir, createApproval := releasedWithDependentsFrom(t)
+	// CIC_F04_FIXTURE_OUT keeps the create package, the delete package, the host's records of the run and the policy for the o1verify measurement
+	if out := os.Getenv("CIC_F04_FIXTURE_OUT"); out != "" {
+		t.Setenv("CIC_E5_FIXTURE_OUT", out)
+		e.fixtureOut(t, dir, dir)
+		require.NoError(t, os.RemoveAll(filepath.Join(out, "adoption")))
+		copyTree(t, filepath.Join(controlledWriteFiles.packageDir, dirName(m5evidence.KindCreate, createApproval)), filepath.Join(out, "create"))
+	}
+	pol := *controlledWriteFiles.policy
+	require.NotNil(t, pol.Delete.Dependents)
+	res := m5evidence.VerifyDelete(os.DirFS(dir), pol)
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	assert.Contains(t, res.Checks, "dependents")
+	for _, f := range []string{m5evidence.DependentsEvidenceFile, m5evidence.DependentsAuthzFile} {
+		_, err := os.Stat(filepath.Join(dir, f))
+		assert.NoError(t, err, f)
+	}
+	// the policy pins another read, another path, another digest member, another parent member: not proven
+	for name, mut := range map[string]func(*m5evidence.DependentsPins){
+		"another operation":     func(p *m5evidence.DependentsPins) { p.Operation = "list_something_else" },
+		"another path":          func(p *m5evidence.DependentsPins) { p.Path = "/20160918/other" },
+		"another scope key":     func(p *m5evidence.DependentsPins) { p.ScopeQueryKey = "other" },
+		"another parent key":    func(p *m5evidence.DependentsPins) { p.ParentQueryKey = "other" },
+		"another paging header": func(p *m5evidence.DependentsPins) { p.PagingHeader = "other" },
+		"another digest path":   func(p *m5evidence.DependentsPins) { p.DigestPath = "other_digest" },
+	} {
+		p := pol
+		dp := *pol.Delete.Dependents
+		mut(&dp)
+		dl := *pol.Delete
+		dl.Dependents = &dp
+		p.Delete = &dl
+		r := m5evidence.VerifyDelete(os.DirFS(dir), p)
+		assert.False(t, r.Accepted, name)
+		assert.Equal(t, m5evidence.ReasonDependentsNotProven, r.Code, "%s: %s", name, r.Detail)
+	}
+	// a policy that pins a list of the caller's as well as the read refuses nothing here (the observed state carries none); one that pins
+	// an incomplete read is refused as such
+	p := pol
+	dl := *pol.Delete
+	dl.Dependents = &m5evidence.DependentsPins{Operation: "x"}
+	p.Delete = &dl
+	assert.Equal(t, m5evidence.ReasonPolicyIncomplete, m5evidence.VerifyDelete(os.DirFS(dir), p).Code)
+}
+
+// A package whose dependents files are removed, edited or swapped is refused by the verifier, whatever else is intact.
+func TestADeletePackageWithoutOrWithEditedDependentsEvidenceIsRefused(t *testing.T) {
+	_, dir := releasedWithDependents(t)
+	pol := *controlledWriteFiles.policy
+	copyTo := func() string {
+		out := filepath.Join(t.TempDir(), "p")
+		require.NoError(t, os.CopyFS(out, os.DirFS(dir)))
+		return out
+	}
+	for _, f := range []string{m5evidence.DependentsEvidenceFile, m5evidence.DependentsAuthzFile} {
+		c := copyTo()
+		require.NoError(t, os.Remove(filepath.Join(c, f)))
+		r := m5evidence.VerifyDelete(os.DirFS(c), pol)
+		assert.False(t, r.Accepted, "%s removed", f)
+	}
+	for _, f := range []string{m5evidence.DependentsEvidenceFile, m5evidence.DependentsAuthzFile} {
+		c := copyTo()
+		raw, err := os.ReadFile(filepath.Join(c, f))
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(filepath.Join(c, f), append(raw, ' '), 0o600))
+		r := m5evidence.VerifyDelete(os.DirFS(c), pol)
+		assert.False(t, r.Accepted, "%s edited", f)
+	}
+	// the evidence of the absence in place of the dependents read
+	c := copyTo()
+	abs, err := os.ReadFile(filepath.Join(c, "absence.bin"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(c, m5evidence.DependentsEvidenceFile), abs, 0o600))
+	assert.False(t, m5evidence.VerifyDelete(os.DirFS(c), pol).Accepted)
 }

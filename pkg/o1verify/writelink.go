@@ -36,6 +36,8 @@ const (
 	// ReasonAdoptionReadNotInRun: the read an adoption rests on is not an interaction record of the artifact: the evidence is missing from the
 	// run, from another run, or substituted.
 	ReasonAdoptionReadNotInRun = "ADOPTION_READ_NOT_IN_RUN"
+	// ReasonDependentsReadNotInRun: the host's own dependents read a delete rests on is not an interaction record of the artifact.
+	ReasonDependentsReadNotInRun = "DEPENDENTS_READ_NOT_IN_RUN"
 	// ReasonBindingReadNotInRun: the read a binding of a create's object rests on is not an interaction record of the artifact.
 	ReasonBindingReadNotInRun = "BINDING_READ_NOT_IN_RUN"
 	// ReasonBindingNotEvidenced: a binding names a create that is no write of the artifact's run: the origin of the object identity is
@@ -248,6 +250,12 @@ func judgeLinkFull(pkgs []WritePackage, links []writeInteraction, reads map[stri
 		}
 		if _, ok := byApproval[f.Approval]; !ok {
 			return fail(ReasonBindingNotEvidenced, "approval="+f.Approval)
+		}
+	}
+	// the dependents reads: a delete that rests on the host's own read of its object's dependents rests on a record of this run
+	for _, f := range facts {
+		if f.Kind == m5evidence.KindDelete && f.DependentsReadDigest != "" && !reads[f.DependentsReadDigest] {
+			return fail(ReasonDependentsReadNotInRun, "delete="+f.Approval)
 		}
 	}
 	for _, f := range facts {

@@ -79,6 +79,9 @@ type Facts struct {
 	// ResolveApproval is, for a delete that was UNCERTAIN, the Approval of the resolution that stated the provider accepted it ("" when the
 	// provider's answer was recorded directly).
 	ResolveApproval string
+	// DependentsReadDigest is, for a delete that rested on the host's own read of its object's dependents, the digest of the interaction
+	// record of that read ("" for a delete that pinned none).
+	DependentsReadDigest string
 	// Outcome, Held and StateInteractionDigest are, for a write-resolution package, the resolution's outcome (EFFECTED: the provider accepted,
 	// NOT_EFFECTED: it refused), whether an accepted update is still HELD (no closing: completion and state not shown), and the digest of the
 	// host's own read that shows the state after an update (when closed).
@@ -145,6 +148,7 @@ func VerifyFacts(kind string, fsys fs.FS, pol Policy) (Result, *Facts) {
 		if r.resolved {
 			f.ResolveApproval = r.delResRef.ApprovalDigest
 		}
+		f.DependentsReadDigest = r.dependentsRead
 		if r.ddec != nil && r.ddec.BindingOrigin == approval.OriginAdopted {
 			f.AdoptionApproval = r.ddec.BindingEvidence
 		}

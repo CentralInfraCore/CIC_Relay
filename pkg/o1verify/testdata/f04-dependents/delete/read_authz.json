@@ -1,0 +1,1 @@
+{"sha256:380d8f2b2faa81923ad323294d6f96dcb499d2efe26e0e6579e22db1132615f6":{"ModuleID":"mod-1","EnvelopeDigest":"sha256:b77349bf1fa9b26d45d545d7d64dad96737e9cfbb3cbb5f5d10fb77b0fcc44ad","ProfileID":"cic:test@1","ProfileDigest":"sha256:1900eab6c028483d7126599ee6f50de0d27907b5c65fa90524580b4b0f9852b0","Operation":"list_vcns","HostBoundary":"sign+send","Effect":"external-read"}}

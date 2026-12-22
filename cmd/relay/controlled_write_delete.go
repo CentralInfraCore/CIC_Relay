@@ -229,6 +229,9 @@ func (wf *writeFiles) writeDeleteAttempt(out *controlledwrite.Outcome, in contro
 		return &attemptReport{Error: "the attempt is not complete"}
 	}
 	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "observed.json": in.ObservedRaw, "contract.json": wf.contract}
+	if len(in.DependentsEvidence) > 0 {
+		files[m5evidence.DependentsEvidenceFile] = in.DependentsEvidence
+	}
 	doc := deleteAttemptDoc{Kind: deleteAttemptKind, State: string(out.State), Reason: out.Reason, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest,
 		AuthorizedAt: wf.now().UTC().Format(time.RFC3339), Record: out.Record, Files: map[string]string{}, Module: grant}
 	for n, b := range files {
@@ -732,6 +735,20 @@ func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string
 	if err != nil {
 		return &packageReport{Error: err.Error()}
 	}
+	var dependents, dependentsAuthz []byte
+	if dependents = files[m5evidence.DependentsEvidenceFile]; len(dependents) > 0 {
+		rd, derr := resolutionjudge.DependentsInteractionDigest(dependents)
+		if derr != nil {
+			return &packageReport{Error: derr.Error()}
+		}
+		az, derr := os.ReadFile(authzFile(wf.packageDir, rd)) // #nosec G304 -- the operator's directory and a digest the host computed
+		if derr != nil {
+			return &packageReport{Error: "no authorization is kept for the dependents read: " + derr.Error()}
+		}
+		if dependentsAuthz, derr = json.Marshal(map[string]json.RawMessage{rd: az}); derr != nil {
+			return &packageReport{Error: derr.Error()}
+		}
+	}
 	state := controlledwrite.StateRequested
 	if res != nil {
 		state = controlledwrite.StateUncertain
@@ -742,7 +759,7 @@ func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string
 		m.AuthorizedAt, m.SignedAt = at, at
 		return pkgwriter.WriteDelete(dir, out, pkgwriter.Delete{
 			Input:    controlledwrite.DeleteInput{DecisionRaw: files["decision.json"], ApprovalRaw: files["approval.json"], ObservedRaw: files["observed.json"]},
-			Contract: files["contract.json"], RequestRecord: reqRaw, Absence: evidence, ReadAuthz: authz, Close: cl, ClosedAt: closedAt.UTC(), Resolution: resolution,
+			Contract: files["contract.json"], RequestRecord: reqRaw, Absence: evidence, ReadAuthz: authz, Dependents: dependents, DependentsAuthz: dependentsAuthz, Close: cl, ClosedAt: closedAt.UTC(), Resolution: resolution,
 		}, m, v)
 	})
 }

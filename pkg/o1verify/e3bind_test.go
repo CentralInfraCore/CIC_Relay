@@ -67,3 +67,56 @@ func TestARealRunsBindingPackageIsVerifiedAloneAndTiedToTheRun(t *testing.T) {
 	assert.Equal(t, ReasonBindingNotEvidenced, judgeLinkFull([]WritePackage{bind}, nil, reads, true).reason, "a binding of a create that is no write of the run")
 	assert.Equal(t, ReasonWriteApprovalReused, judgeLinkFull([]WritePackage{create, bind, bind, del}, links, reads, true).reason, "one create, two bindings")
 }
+
+// A delete that rested on the host's own dependents read is verified from its package and tied to the run: the read is a record of the artifact,
+// and a read the artifact does not hold, or an artifact whose records are unknown, is refused.
+func TestADeleteRestingOnTheHostsDependentsReadIsTiedToTheRun(t *testing.T) {
+	dir := filepath.Join("testdata", "f04-dependents")
+	raw, err := os.ReadFile(filepath.Join(dir, "records.json"))
+	require.NoError(t, err)
+	var recs []map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	require.NoError(t, dec.Decode(&recs))
+	polRaw, err := os.ReadFile(filepath.Join(dir, "policy.json"))
+	require.NoError(t, err)
+	pol, err := m5evidence.ParsePolicy(polRaw)
+	require.NoError(t, err)
+	require.NotNil(t, pol.Delete.Dependents, "the operator pinned the read")
+	create := WritePackage{Kind: WriteCreate, FS: os.DirFS(filepath.Join(dir, "create")), Policy: pol}
+	del := WritePackage{Kind: WriteDelete, FS: os.DirFS(filepath.Join(dir, "delete")), Policy: pol}
+
+	res, f := m5evidence.VerifyFacts(m5evidence.KindDelete, del.FS, pol)
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	require.NotEmpty(t, f.DependentsReadDigest)
+	assert.Contains(t, res.Checks, "dependents")
+	assert.Empty(t, judgeWrite([]WritePackage{create, del}).reason)
+
+	digest, per, err := interactionDigests(recs)
+	require.NoError(t, err)
+	reads := map[string]bool{}
+	for _, d := range per {
+		reads[d] = true
+	}
+	require.True(t, reads[f.DependentsReadDigest], "the artifact holds the record of the read the package names")
+	links := appendWriteLinks(nil, digest, recs, per)
+	assert.Empty(t, judgeLinkFull([]WritePackage{create, del}, links, reads, true).reason)
+	assert.Equal(t, ReasonDependentsReadNotInRun, judgeLinkFull([]WritePackage{create, del}, links, nil, true).reason)
+	other := map[string]bool{}
+	for d := range reads {
+		if d != f.DependentsReadDigest {
+			other[d] = true
+		}
+	}
+	assert.Equal(t, ReasonDependentsReadNotInRun, judgeLinkFull([]WritePackage{create, del}, links, other, true).reason, "the artifact lacks the read")
+
+	// the same package under a policy that pins no read is the older form and carries no digest
+	old := pol
+	dl := *pol.Delete
+	dl.Dependents = nil
+	old.Delete = &dl
+	_, of := m5evidence.VerifyFacts(m5evidence.KindDelete, del.FS, old)
+	if of != nil {
+		assert.Empty(t, of.DependentsReadDigest)
+	}
+}

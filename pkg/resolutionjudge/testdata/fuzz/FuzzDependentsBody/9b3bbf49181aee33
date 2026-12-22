@@ -1,0 +1,2 @@
+go test fuzz v1
+string("[{\"id\":\"\xc8\",\"subnet\":{\"id\":\"ocid1.subnet.b\"}}]")
