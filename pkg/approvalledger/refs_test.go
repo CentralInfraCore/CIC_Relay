@@ -192,3 +192,62 @@ func TestAnAdoptionWithParentsHoldsThemLikeACreate(t *testing.T) {
 	wantCode(t, l2.Release(sd, Closing{EvidenceDigest: dg("abs"), ClosingDigest: dg("cl"), ClosingApprovalDigest: dg("closer")}), "")
 	wantCode(t, l2.ReserveDelete(ctx, del, dv), "")
 }
+
+// What the ledger records as depending on an object can be read, sorted, with the object each record is bound to; reading changes
+// nothing, and a dependent stops being one when its create did not take effect or it is deleted and released.
+func TestTheDependentsTheLedgerRecordsCanBeReadWithoutChangingIt(t *testing.T) {
+	ctx := context.Background()
+	l, dir := openDir(t)
+	bindCreate(t, l, "vcn", "net", "v1")
+	if got := l.DependentsOf("obj|v1"); len(got) != 0 {
+		t.Fatalf("nothing refers to the object yet: %v", got)
+	}
+	// a running create with the parent: a dependent whose object is not yet shown
+	run := mkref("run", "op|create@sc/running")
+	wantCode(t, l.ReserveCreateRefs(ctx, run, []string{"obj|v1"}, rz), "")
+	got := l.DependentsOf("obj|v1")
+	if len(got) != 1 || got[0].Approval != run.ApprovalDigest || got[0].Object != "" {
+		t.Fatalf("a running create is a dependent without an object: %v", got)
+	}
+	// realised and bound: the object is shown
+	wantCode(t, l.Complete(run, 201, "e", "o"), "")
+	wantCode(t, l.BindCreated(run.ApprovalDigest, Binding{Object: "obj|c1", EvidenceDigest: dg("ev-run"), Realization: rz}), "")
+	// an adoption with the same parent
+	ad := mkref("ad", "op|create@sc/adopted")
+	wantCode(t, l.Adopt(ad, Adoption{Object: "obj|a1", Logical: "op|create@sc/adopted", EvidenceDigest: dg("ev-ad"), Realization: rz, Refs: []string{"obj|v1"}}), "")
+	got = l.DependentsOf("obj|v1")
+	if len(got) != 2 {
+		t.Fatalf("a create and an adoption: %v", got)
+	}
+	byApproval := map[string]string{got[0].Approval: got[0].Object, got[1].Approval: got[1].Object}
+	if byApproval[run.ApprovalDigest] != "obj|c1" || byApproval[ad.ApprovalDigest] != "obj|a1" {
+		t.Fatalf("each dependent is bound to its own object: %v", byApproval)
+	}
+	if !(got[0].Approval < got[1].Approval) {
+		t.Fatalf("sorted by approval: %v", got)
+	}
+	if other := l.DependentsOf("obj|other"); len(other) != 0 {
+		t.Fatalf("another object has none: %v", other)
+	}
+	// the read is a read: the head and the file do not move, and the dependents survive a reopen unchanged
+	seq, head := l.Head()
+	l.DependentsOf("obj|v1")
+	if s2, h2 := l.Head(); s2 != seq || h2 != head {
+		t.Fatal("reading the dependents changed the ledger")
+	}
+	l.Close()
+	l2, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again := l2.DependentsOf("obj|v1"); len(again) != 2 || again[0] != got[0] || again[1] != got[1] {
+		t.Fatalf("the dependents after a reopen: %v, before %v", again, got)
+	}
+	// the first is the one the delete refusal names
+	if d := l2.v.dependentOf("obj|v1"); d != got[0].Approval {
+		t.Fatalf("the refusal names the first dependent, got %q", d)
+	}
+	if d := l2.v.dependentOf("obj|none"); d != "" {
+		t.Fatalf("no dependent, no name: %q", d)
+	}
+}

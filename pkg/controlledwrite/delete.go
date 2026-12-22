@@ -28,6 +28,11 @@ const (
 	CodeEffectsMismatch = "DECLARED_EFFECTS_MISMATCH"
 	// CodeDependentsPresent refuses a delete of an object on which independently managed objects depend: no cascade is authorised.
 	CodeDependentsPresent = "DEPENDENTS_PRESENT"
+	// CodeDependentsNotProven refuses a delete of an object whose provider-side dependents are not shown: no evidence, evidence that is
+	// not the host's own whole, bound, unambiguous read, or evidence the observed state does not bind. It is never read as "none".
+	CodeDependentsNotProven = "DEPENDENTS_NOT_PROVEN"
+	// CodeDependentsCallerSupplied refuses an observed state that carries a dependents list of its own: the list is the host's read.
+	CodeDependentsCallerSupplied = "DEPENDENTS_CALLER_SUPPLIED"
 	// CodeBodyForbidden refuses a module request that carries a body on a delete.
 	CodeBodyForbidden = "REQUEST_BODY_FORBIDDEN"
 	// CodeAbsenceNotShown refuses a closing whose evidence does not show the absence the Decision asks for.
@@ -50,8 +55,46 @@ type DeleteTarget struct {
 	// anything, whatever its class: the delete stays UNCERTAIN. Both are required, sorted, unique and disjoint.
 	AcceptedStatuses, RefusedStatuses []int
 	// DependentsPath is the logical path of the observed state that lists the objects that depend on this one; a non-empty value there
-	// refuses the delete (no cascade over objects that are managed on their own). "" pins none.
+	// refuses the delete (no cascade over objects that are managed on their own). "" pins none. It is the list of the CALLER: when
+	// DependentsDigestPath is pinned it must not be present in the observed state at all.
 	DependentsPath string
+	// DependentsDigestPath is the logical path of the observed state that carries the digest of the host's own dependents read (the
+	// evidence of DeleteInput.DependentsEvidence). When it is pinned the delete needs that evidence: a Decision digests the observed
+	// state and so binds the evidence, a missing, partial or foreign read refuses the delete, and the controller needs a
+	// DependentsJudge and a ledger that can say what it records as dependent. "" pins none: the older, weaker check of DependentsPath.
+	DependentsDigestPath string
+}
+
+// DependentsJudge decides what a dependents read shows: the identifiers of the objects that depend, sorted, from evidence that is the
+// host's own whole, bound and unambiguous read; every other outcome is an error and never an empty list.
+type DependentsJudge interface {
+	// Judge returns the dependents the evidence shows for the parent in the scope, or an error when the evidence shows nothing.
+	Judge(scope, parent string, evidence []byte) ([]string, error)
+}
+
+// DependentsLedger is the read-only part of the ledger the dependents comparison needs.
+type DependentsLedger interface {
+	// DependentsOf returns what the ledger records as depending on the object; it changes nothing.
+	DependentsOf(object string) []approvalledger.Dependent
+}
+
+// DependentsObservation is what the controller states about the dependents of an object at the moment of the read: the evidence it
+// judged, the position of the ledger then, what the provider showed and what the ledger recorded. Dependent-free here means free at
+// this observation; a change of the provider after it is not excluded (the conditional DELETE and the provider's own refusal are
+// the only remaining guard).
+type DependentsObservation struct {
+	EvidenceDigest string `json:"evidence_digest"`
+	LedgerSeq      uint64 `json:"ledger_seq"`
+	LedgerHead     string `json:"ledger_head"`
+	// ProviderDependents are the identifiers the provider showed, LedgerDependents the objects the ledger records.
+	ProviderDependents []string `json:"provider_dependents"`
+	LedgerDependents   []string `json:"ledger_dependents"`
+	// ProviderOnly are provider dependents the ledger does not know (external drift, or objects the CIC does not manage); LedgerOnly
+	// are objects the ledger records that the provider did not show.
+	ProviderOnly []string `json:"provider_only"`
+	LedgerOnly   []string `json:"ledger_only"`
+	// UnboundLedger counts ledger dependents whose object is not yet shown (they cannot be compared by identifier).
+	UnboundLedger int `json:"unbound_ledger"`
 }
 
 // Accepts reports whether status is one the operator pinned as the provider's acceptance of the delete.
@@ -118,7 +161,10 @@ type DeleteInput struct {
 	DecisionRaw []byte
 	ApprovalRaw []byte
 	ObservedRaw []byte
-	Module      ModuleRequest
+	// DependentsEvidence is the evidence of the host's own read of the dependents of the object (see DependentsJudge); required when the
+	// delete target pins DependentsDigestPath, ignored otherwise.
+	DependentsEvidence []byte
+	Module             ModuleRequest
 }
 
 // DeleteInfo is what a delete adds to its Outcome.
@@ -127,6 +173,8 @@ type DeleteInfo struct {
 	BindingOrigin, BindingEvidence     string
 	AbsenceOperation                   string
 	MinObservations                    uint64
+	// Dependents is the observation of the dependents, when the delete target pins one; it is also returned with a refusal.
+	Dependents *DependentsObservation `json:"dependents,omitempty"`
 }
 
 // logicalKey is the ledger key of the logical target of a create: the target string of the create that occupies it.
@@ -221,7 +269,13 @@ func (c *Controller) ExecuteDelete(ctx context.Context, in DeleteInput) (*Outcom
 		}
 		creator = dec.BindingEvidence
 	}
-	if dt.DependentsPath != "" {
+	var dependents *DependentsObservation
+	if dt.DependentsDigestPath != "" {
+		var derr error
+		if dependents, derr = c.checkDependents(dt, dl, dec.ScopeID, dec.Target.ResourceID, observed, in.DependentsEvidence); derr != nil {
+			return nil, &DeleteInfo{ScopeID: dec.ScopeID, LogicalTarget: dec.LogicalTarget, ResourceID: dec.Target.ResourceID, Dependents: dependents}, derr
+		}
+	} else if dt.DependentsPath != "" {
 		if v, has := lookup(observed, dt.DependentsPath); has && v != nil {
 			if l, isList := v.([]any); !isList || len(l) > 0 {
 				return nil, nil, denyf(StageBinding, CodeDependentsPresent, "the object has dependents that are managed on their own: a delete does not cascade")
@@ -239,7 +293,7 @@ func (c *Controller) ExecuteDelete(ctx context.Context, in DeleteInput) (*Outcom
 		return nil, nil, fromLedger(StageReservation, err)
 	}
 	info := &DeleteInfo{ScopeID: dec.ScopeID, LogicalTarget: dec.LogicalTarget, ResourceID: dec.Target.ResourceID, BindingOrigin: dec.BindingOrigin,
-		BindingEvidence: dec.BindingEvidence, AbsenceOperation: dec.AbsenceOperation, MinObservations: dec.MinObservations}
+		BindingEvidence: dec.BindingEvidence, AbsenceOperation: dec.AbsenceOperation, MinObservations: dec.MinObservations, Dependents: dependents}
 	rec := Record{
 		DecisionDigest: ref.DecisionDigest, ApprovalDigest: ref.ApprovalDigest, ObserveDigest: observeDigest, MemberContractDigest: dec.MemberContractDigest,
 		DerivationID: dec.DerivationID, Measured: c.cfg.Contract.Measured(), Method: dt.Method, Path: path, IfMatch: dec.ETag,
@@ -369,4 +423,65 @@ func (c *Controller) Close(in CloseInput) error {
 		return fromLedger(StageRecord, err)
 	}
 	return nil
+}
+
+// checkDependents is the gate on the dependents of the object: the evidence is the host's own whole read (the judge), the observed
+// state the Decision digests binds exactly that evidence and carries no list of the caller's, and neither the provider nor the ledger
+// shows a dependent. It reads and compares; it changes nothing, not the ledger and not the provider. The observation is returned with
+// a refusal that follows from it, so that the refusal carries its evidence.
+func (c *Controller) checkDependents(dt *DeleteTarget, dl DeleteLedger, scope, resourceID string, observed map[string]any, evidence []byte) (*DependentsObservation, error) {
+	if dt.DependentsPath != "" {
+		if _, has := lookup(observed, dt.DependentsPath); has {
+			return nil, denyf(StageBinding, CodeDependentsCallerSupplied, "the observed state carries a dependents list: the list is the host's own read, not the caller's")
+		}
+	}
+	bound, has := lookup(observed, dt.DependentsDigestPath)
+	claimed, isString := bound.(string)
+	if !has || !isString || !approvalid.ValidDigest(claimed) {
+		return nil, denyf(StageBinding, CodeDependentsNotProven, "the observed state binds no dependents evidence at %s", dt.DependentsDigestPath)
+	}
+	if len(evidence) == 0 {
+		return nil, denyf(StageBinding, CodeDependentsNotProven, "no dependents evidence was presented: a missing read is not an empty list")
+	}
+	sum := sha256.Sum256(evidence)
+	if digest := "sha256:" + hex.EncodeToString(sum[:]); digest != claimed {
+		return nil, denyf(StageBinding, CodeDependentsNotProven, "the evidence presented is %s, the observed state binds %s", digest, claimed)
+	}
+	if c.cfg.DependentsJudge == nil {
+		return nil, denyf(StageBinding, CodeDependentsNotProven, "no judge of dependents evidence is set")
+	}
+	ids, err := c.cfg.DependentsJudge.Judge(scope, resourceID, evidence)
+	if err != nil {
+		return nil, denyf(StageBinding, CodeDependentsNotProven, "the dependents read does not show the dependents: %v", err)
+	}
+	obs := &DependentsObservation{EvidenceDigest: claimed, ProviderDependents: ids}
+	obs.LedgerSeq, obs.LedgerHead = dl.Head()
+	known := map[string]bool{}
+	for _, d := range dl.(DependentsLedger).DependentsOf(ObjectKey(resourceID)) {
+		if d.Object == "" {
+			obs.UnboundLedger++
+			continue
+		}
+		known[d.Object] = true
+		obs.LedgerDependents = append(obs.LedgerDependents, d.Object)
+	}
+	shown := map[string]bool{}
+	for _, id := range ids {
+		shown[ObjectKey(id)] = true
+		if !known[ObjectKey(id)] {
+			obs.ProviderOnly = append(obs.ProviderOnly, id)
+		}
+	}
+	for _, o := range obs.LedgerDependents {
+		if !shown[o] {
+			obs.LedgerOnly = append(obs.LedgerOnly, o)
+		}
+	}
+	if len(ids) > 0 {
+		return obs, denyf(StageBinding, CodeDependentsPresent, "the provider shows %d object(s) that depend on it (%d unknown to the ledger): a delete does not cascade", len(ids), len(obs.ProviderOnly))
+	}
+	if len(obs.LedgerDependents) > 0 || obs.UnboundLedger > 0 {
+		return obs, denyf(StageBinding, approvalid.CodeHasDependents, "the ledger records %d object(s) that depend on it, the provider read did not show them", len(obs.LedgerDependents)+obs.UnboundLedger)
+	}
+	return obs, nil
 }

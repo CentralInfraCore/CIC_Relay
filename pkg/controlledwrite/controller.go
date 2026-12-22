@@ -165,6 +165,9 @@ type Config struct {
 	DeleteTarget *DeleteTarget
 	// AbsenceJudge decides whether the evidence of a closing shows the absence; nil refuses every closing.
 	AbsenceJudge AbsenceJudge
+	// DependentsJudge decides what the host's read of the dependents of an object shows; required when the delete target pins
+	// DependentsDigestPath.
+	DependentsJudge DependentsJudge
 	// Judge decides whether resolution evidence shows the outcome a ResolutionDecision states; nil refuses every resolution.
 	Judge EvidenceJudge
 	// DeleteJudge decides the same for an UNCERTAIN delete, from the host's record of the request and never from an absence; nil
@@ -233,6 +236,17 @@ func New(cfg Config) (*Controller, error) {
 		}
 		if _, ok := cfg.Ledger.(DeleteLedger); !ok {
 			return nil, fmt.Errorf("controlled write: a delete target needs a ledger that can reserve a delete and release it")
+		}
+		if dt.DependentsDigestPath != "" {
+			if cfg.DependentsJudge == nil {
+				return nil, fmt.Errorf("controlled write: a delete target that pins the dependents evidence needs a judge of it")
+			}
+			if _, ok := cfg.Ledger.(DependentsLedger); !ok {
+				return nil, fmt.Errorf("controlled write: a delete target that pins the dependents evidence needs a ledger that can say what it records as dependent")
+			}
+			if dt.DependentsDigestPath == dt.DependentsPath {
+				return nil, fmt.Errorf("controlled write: the dependents digest and the caller's dependents list are different members of the observed state")
+			}
 		}
 	}
 	if cfg.Now == nil {

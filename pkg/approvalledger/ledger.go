@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -590,9 +591,17 @@ func (v *view) checkParents(parents []string, realization string) error {
 	return nil
 }
 
-// dependentOf returns the approval of a create that refers to object and still holds its logical target (running, unresolved or
-// realised), or "" when there is none.
-func (v *view) dependentOf(object string) string {
+// Dependent is one object the ledger records as depending on another: the approval of the create (or adoption) that refers to the
+// parent and still holds its logical target, and the object that record is bound to ("" while its identity is not shown).
+type Dependent struct {
+	Approval string
+	Object   string
+}
+
+// dependentsOf returns every create or adoption that refers to object and still holds its logical target (running, unresolved or
+// realised), sorted by approval; none when there is none.
+func (v *view) dependentsOf(object string) []Dependent {
+	var out []Dependent
 	for ap, r := range v.byApproval {
 		if !(r.creates || r.adopted) || len(r.refs) == 0 {
 			continue
@@ -606,11 +615,33 @@ func (v *view) dependentOf(object string) string {
 		}
 		for _, o := range r.refs {
 			if o == object {
-				return ap
+				obj := r.boundObject
+				if r.adopted {
+					obj = r.object
+				}
+				out = append(out, Dependent{Approval: ap, Object: obj})
+				break
 			}
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Approval < out[j].Approval })
+	return out
+}
+
+// dependentOf returns the approval of the first create that refers to object and still holds its logical target, or "" when there is none.
+func (v *view) dependentOf(object string) string {
+	if d := v.dependentsOf(object); len(d) > 0 {
+		return d[0].Approval
+	}
 	return ""
+}
+
+// DependentsOf returns what the ledger records as depending on object: a read only, the ledger is not changed. It is a fact of the
+// ledger; it says nothing about the provider.
+func (l *Ledger) DependentsOf(object string) []Dependent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.v.dependentsOf(object)
 }
 
 // clip shortens s to 32 bytes with a trailing "..." so that untrusted text stays bounded in a refusal message.
