@@ -71,7 +71,7 @@ func TestExportDemoConfiguration(t *testing.T) {
 		}
 		b, err := os.ReadFile(filepath.Join(src, name))
 		require.NoError(t, err)
-		body := []byte(scrub(string(b)))
+		body := withDemoDependents(t, name, []byte(scrub(string(b))))
 		for _, leak := range []string{src, writer, bare} {
 			require.NotContains(t, string(body), leak, "%s still names a value of the test's trust world or its directory", name)
 		}
