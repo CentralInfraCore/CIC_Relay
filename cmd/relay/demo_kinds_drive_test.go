@@ -289,11 +289,18 @@ func (r *demoRun) deletion(kindName string) {
 	// the driver states no dependents of its own: when the delete target pins the host's dependents read, the host makes it and its digest is
 	// what the observed state binds; the relay decides what the read shows
 	req := map[string]any{}
-	// CIC_DEMO_DEPENDENTS selects a control: "omit" sends the delete with no dependents evidence at all, "caller" with an evidence of the caller's
-	// own making (a bare empty list, bound by the digest the caller computed). The relay decides what each is worth.
+	// CIC_DEMO_DEPENDENTS selects a control: "omit" sends the delete with no dependents evidence at all, "forged" with an evidence of the caller's
+	// own making (a bare empty list, bound by the digest the caller computed), "list" with the host's evidence and a dependents list of the
+	// caller's own in the observed state. The relay decides what each is worth.
 	switch os.Getenv("CIC_DEMO_DEPENDENTS") {
 	case "omit":
-	case "caller":
+	case "list":
+		if r.hostDependents(dt, kindName, resource, obs, req) {
+			obs[dt["dependents_path"].(string)] = []any{}
+		} else {
+			return
+		}
+	case "forged":
 		own := []byte("[]")
 		sum := sha256.Sum256(own)
 		if path, _ := dt["dependents"].(map[string]any)["digest_path"].(string); path != "" {
