@@ -1205,8 +1205,8 @@ def test_the_cost_table_arithmetic():
         g.costs_from_reports(plan, {"./a": 1.0}, 2.0)["packages"]["./a"][
             "seconds_per_mutant"
         ]
-        == 0.0
-    )  # never negative
+        == g.MIN_SECONDS_PER_MUTANT
+    )  # never below the floor, so never read as unknown
 
 
 def test_json_is_written_sorted_indented_with_a_final_newline(tmp_path):
@@ -1725,3 +1725,72 @@ def test_a_shard_that_ends_below_the_thresholds_is_judged_only_after_the_sum(
     reps = run_all(plan)
     assert all(r["error"] is None for _, r in reps)
     assert g.verify(plan, reps)["./pkg/small"][0] == 2
+
+
+def test_a_fast_package_keeps_a_measured_cost_above_zero():
+    # the first CI run: a package that took less than its setup got 0.0, read as "unknown", and was planned at the default
+    plan = {
+        "shards": [
+            {
+                "units": [
+                    {"pkg": "./fast", "runnable": 100},
+                    {"pkg": "./slow", "runnable": 10},
+                ]
+            }
+        ]
+    }
+    table = g.costs_from_reports(plan, {"./fast": 12.0, "./slow": 130.0}, 30.0)[
+        "packages"
+    ]
+    assert table["./fast"]["seconds_per_mutant"] == g.MIN_SECONDS_PER_MUTANT
+    assert table["./slow"]["seconds_per_mutant"] == 10.0
+    budget = {"default_seconds_per_mutant": 10.0, "default_setup_seconds": 30.0}
+    assert g.package_cost({"packages": table}, budget, "./fast")[2] is True
+
+
+def test_a_file_row_of_the_cost_table_prices_that_file_not_the_package_average():
+    inv = {
+        "./big": [
+            {"id": f"./big|{f}|T|{n}:1", "file": f, "status": g.RUNNABLE}
+            for f in ("a.go", "b.go")
+            for n in range(10)
+        ]
+    }
+    costs = {
+        "packages": {
+            "./big": {
+                "seconds_per_mutant": 1.0,
+                "setup_seconds": 0.0,
+                "files": {"a.go": 9.0},
+            }
+        }
+    }
+    budget = {
+        "target_seconds": 15.0,
+        "default_seconds_per_mutant": 10.0,
+        "default_setup_seconds": 0.0,
+    }
+    by_file = {i["files"][0]: i for i in g.units_of(inv, costs, budget)}
+    assert by_file["a.go"]["spm"] == 9.0 and by_file["a.go"]["base"] == 90.0
+    assert by_file["b.go"]["spm"] == 1.0 and by_file["b.go"]["base"] == 10.0
+
+
+def test_the_cost_table_gets_a_row_per_file_of_a_package_run_file_by_file():
+    plan = {
+        "shards": [
+            {
+                "units": [
+                    {"pkg": "./p", "files": ["a.go"], "runnable": 10},
+                    {"pkg": "./p", "files": ["b.go"], "runnable": 10},
+                ]
+            }
+        ]
+    }
+    out = g.costs_from_reports(
+        plan, {"./p": 150.0}, 10.0, {("./p", "a.go"): 110.0, ("./p", "b.go"): 40.0}
+    )["packages"]["./p"]
+    assert out["files"] == {"a.go": 10.0, "b.go": 3.0}
+    assert (
+        "files"
+        not in g.costs_from_reports(plan, {"./p": 150.0}, 10.0)["packages"]["./p"]
+    )

@@ -40,6 +40,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 
 PLAN_SCHEMA = "mutation-plan/2"
 PLAN_KIND = "go-shards"
@@ -59,6 +60,9 @@ DEFAULT_BASELINE = ".mutation-baseline.json"
 # says nothing). Those two are completed runs with a result document; the thresholds are applied to the summed counts by
 # `verify`, never to a shard. Every other exit status is a failed run.
 FINISHED_EXITS = (0, 10, 11)
+# A measured package never costs less than this per runnable mutant: a row of 0 would read as "no measured cost" and the
+# package would be planned at the budget default (found on the first CI run: a fast package was planned at 10 s a mutant).
+MIN_SECONDS_PER_MUTANT = 0.05
 
 
 class ShardError(Exception):
@@ -301,7 +305,9 @@ def units_of(inv: dict, costs: dict, budget: dict) -> list[dict]:
                 }
             )
             continue
+        file_rows = (costs["packages"].get(pkg) or {}).get("files") or {}
         for f in sorted(by_file):
+            fspm = float(file_rows[f]) if file_rows.get(f, 0) > 0 else spm
             items.append(
                 {
                     "pkg": pkg,
@@ -309,10 +315,10 @@ def units_of(inv: dict, costs: dict, budget: dict) -> list[dict]:
                     "all_files": sorted(by_file),
                     "runnable": runnable[f],
                     "mutants": len(by_file[f]),
-                    "spm": spm,
+                    "spm": fspm,
                     "setup": setup,
                     "known": known,
-                    "base": spm * runnable[f],
+                    "base": fspm * runnable[f],
                 }
             )
     return items
@@ -704,24 +710,42 @@ def judge(counts: dict, baseline_path: str, out=print) -> bool:
 # --------------------------------------------------------------------------- costs
 
 
-def costs_from_reports(plan: dict, seconds: dict[str, float], setup: float) -> dict:
+def costs_from_reports(
+    plan: dict,
+    seconds: dict[str, float],
+    setup: float,
+    file_seconds: dict[tuple[str, str], float] | None = None,
+) -> dict:
     """A cost table from the measured seconds a package took in a verified run: (seconds - setup) per runnable mutant.
 
     The setup (build, the dry run that proves the selection, the baseline test run) is a constant of the budget, paid once
-    per package in a shard. A package without runnable mutants has no row: it costs the budget's default.
+    per package in a shard. A package without runnable mutants has no row: it costs the budget's default. A package that
+    was run file by file also gets a `files` row per file (its own seconds per runnable mutant): the files of one package
+    differ by a factor of several, so the package average would misplace them.
     """
     runnable: dict[str, int] = {}
     for u in (u for sh in plan["shards"] for u in sh["units"]):
         runnable[u["pkg"]] = runnable.get(u["pkg"], 0) + u["runnable"]
-    table = {}
+    table: dict[str, dict[str, Any]] = {}
     for pkg, secs in sorted(seconds.items()):
         if runnable.get(pkg):
             table[pkg] = {
-                "seconds_per_mutant": round(max(secs - setup, 0.0) / runnable[pkg], 3),
+                "seconds_per_mutant": round(
+                    max((secs - setup) / runnable[pkg], MIN_SECONDS_PER_MUTANT), 3
+                ),
                 "setup_seconds": setup,
                 "measured_seconds": round(secs, 1),
                 "runnable": runnable[pkg],
             }
+    file_runnable: dict[tuple[str, str], int] = {}
+    for u in (u for sh in plan["shards"] for u in sh["units"]):
+        if u.get("files") and len(u["files"]) == 1:
+            file_runnable[(u["pkg"], u["files"][0])] = u["runnable"]
+    for (pkg, f), secs in sorted((file_seconds or {}).items()):
+        if pkg in table and file_runnable.get((pkg, f)):
+            table[pkg].setdefault("files", {})[f] = round(
+                max((secs - setup) / file_runnable[(pkg, f)], MIN_SECONDS_PER_MUTANT), 3
+            )
     return {"schema": COSTS_SCHEMA, "packages": table}
 
 
@@ -869,13 +893,19 @@ def cmd_costs(a: argparse.Namespace) -> int:
     reports = load_reports(a.reports)
     verify(plan, reports)  # a table is made only from a run that is proven complete
     seconds: dict[str, float] = {}
+    file_seconds: dict[tuple[str, str], float] = {}
     for _, rep in reports:
         for u in rep.get("units", []):
             seconds[u["pkg"]] = seconds.get(u["pkg"], 0.0) + float(u["seconds"])
+            if u.get("files") and len(u["files"]) == 1:
+                file_seconds[(u["pkg"], u["files"][0])] = float(u["seconds"])
     write_json(
         a.out,
         costs_from_reports(
-            plan, seconds, float(load_budget(a.budget)["default_setup_seconds"])
+            plan,
+            seconds,
+            float(load_budget(a.budget)["default_setup_seconds"]),
+            file_seconds,
         ),
     )
     print(f"cost table of {len(seconds)} packages from the plan {plan['digest']}")
