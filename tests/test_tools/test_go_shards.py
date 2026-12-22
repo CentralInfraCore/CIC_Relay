@@ -1794,3 +1794,85 @@ def test_the_cost_table_gets_a_row_per_file_of_a_package_run_file_by_file():
         "files"
         not in g.costs_from_reports(plan, {"./p": 150.0}, 10.0)["packages"]["./p"]
     )
+
+
+def test_a_file_row_is_written_only_for_a_package_that_ran_file_by_file(fake, tmp_path):
+    plan = make_plan()
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    for name, rep in run_all(plan):
+        g.write_json(str(reports / name), rep)
+    g.write_json(str(tmp_path / "plan.json"), plan)
+    g.write_json(str(tmp_path / "budget.json"), BUDGET)
+    out = tmp_path / "c.json"
+    argv = ["costs", "--plan", str(tmp_path / "plan.json"), "--reports", str(reports)]
+    assert (
+        g.main(argv + ["--budget", str(tmp_path / "budget.json"), "--out", str(out)])
+        == 0
+    )
+    table = json.loads(out.read_text())["packages"]
+    split = {
+        u["files"][0]
+        for sh in plan["shards"]
+        for u in sh["units"]
+        if u["pkg"] == "./pkg/big" and u["files"]
+    }
+    assert split and set(table["./pkg/big"]["files"]) == split
+    assert "files" not in table["./pkg/small"]
+
+
+def test_a_file_row_below_one_second_a_mutant_still_prices_the_file():
+    inv = {
+        "./p": [
+            {"id": f"./p|{f}|T|{n}:1", "file": f, "status": g.RUNNABLE}
+            for f in ("a.go", "b.go")
+            for n in range(10)
+        ]
+    }
+    costs = {
+        "packages": {
+            "./p": {
+                "seconds_per_mutant": 4.0,
+                "setup_seconds": 0.0,
+                "files": {"a.go": 0.5},
+            }
+        }
+    }
+    budget = {
+        "target_seconds": 15.0,
+        "default_seconds_per_mutant": 10.0,
+        "default_setup_seconds": 0.0,
+    }
+    assert {i["files"][0]: i["spm"] for i in g.units_of(inv, costs, budget)} == {
+        "a.go": 0.5,
+        "b.go": 4.0,
+    }
+
+
+def test_file_seconds_of_an_unknown_package_or_a_unit_without_a_count_are_ignored_and_rounded_to_three_digits():
+    plan = {
+        "shards": [
+            {
+                "units": [
+                    {"pkg": "./p", "files": ["a.go"], "runnable": 3},
+                    {"pkg": "./q", "files": ["b.go"], "runnable": 0},
+                ]
+            }
+        ]
+    }
+    out = g.costs_from_reports(
+        plan,
+        {"./p": 40.0},
+        10.0,
+        {("./p", "a.go"): 21.0, ("./ghost", "x.go"): 5.0, ("./q", "b.go"): 5.0},
+    )
+    assert out["packages"]["./p"]["files"] == {"a.go": 3.667}
+    assert set(out["packages"]) == {"./p"}
+    # a file with runnable mutants of a package that has no row (it was not measured) is skipped, not an error
+    plan["shards"][0]["units"].append({"pkg": "./r", "files": ["c.go"], "runnable": 4})
+    assert (
+        "./r"
+        not in g.costs_from_reports(plan, {"./p": 40.0}, 10.0, {("./r", "c.go"): 50.0})[
+            "packages"
+        ]
+    )
