@@ -477,3 +477,37 @@ func TestTheDependentsRouteGivesNoEvidenceForAReadItCouldNotMakeOrKeep(t *testin
 		t.Skipf("the store accepted a write into a read-only directory (running as a user that ignores modes): %d", code)
 	}
 }
+
+// The read is judged again after a restart: the relay is built anew from the files on disk, the evidence kept before the restart is still the
+// host's own and still decides, and evidence of a read the restarted host never made — or one that was edited — still does not.
+func TestTheDependentsEvidenceStillDecidesAfterARestart(t *testing.T) {
+	e := newHermeticDependentsFlow(t)
+	marker := e.hermeticCreated(t)
+	e.d.writeStatus = 202
+	e.d.dependents = `[` + depSubnet("ocid1.subnet.x", vcnID) + `]`
+	code, drift := e.readDependents()
+	require.Equal(t, http.StatusOK, code, "%v", drift)
+	e.d.dependents = `[]`
+	code, read := e.readDependents()
+	require.Equal(t, http.StatusOK, code, "%v", read)
+	ev, dig := read["evidence_base64"].(string), read["evidence_digest"].(string)
+	e.restart(t)
+	// the read that showed a dependent still refuses, with no provider write
+	d := e.boundDocs(t, marker, drift["evidence_digest"].(string), nil)
+	code, body := e.deleteWith(t, d, drift["evidence_base64"].(string))
+	assert.NotEqual(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, "DEPENDENTS_PRESENT", errCode(body))
+	// edited evidence, rebound, is not the host's
+	raw, err := base64.StdEncoding.DecodeString(ev)
+	require.NoError(t, err)
+	edited := strings.Replace(string(raw), `"interaction_id":"`, `"interaction_id":"x`, 1)
+	require.NotEqual(t, string(raw), edited)
+	sum := sha256.Sum256([]byte(edited))
+	code, body = e.deleteWith(t, e.boundDocs(t, marker, "sha256:"+hex.EncodeToString(sum[:]), nil), base64.StdEncoding.EncodeToString([]byte(edited)))
+	assert.NotEqual(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, 0, deletesSeen(e), "no provider write before the proven read")
+	// the proven empty read made before the restart decides after it
+	code, body = e.deleteWith(t, e.boundDocs(t, marker, dig, nil), ev)
+	require.Equal(t, http.StatusOK, code, "%v", body)
+	assert.Equal(t, 1, deletesSeen(e))
+}
