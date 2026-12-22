@@ -1,0 +1,425 @@
+{
+ "packages": {
+  "./cmd/m5verify": {
+   "measured_seconds": 1.0,
+   "runnable": 8,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./cmd/o1verify": {
+   "measured_seconds": 2.0,
+   "runnable": 87,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./cmd/relay": {
+   "measured_seconds": 12.0,
+   "runnable": 1422,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./cmd/wasmcanon": {
+   "measured_seconds": 1.0,
+   "runnable": 12,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/cabinet": {
+   "measured_seconds": 355.0,
+   "runnable": 664,
+   "seconds_per_mutant": 1.238,
+   "setup_seconds": 30.0
+  },
+  "./core/modules/certselfsigned": {
+   "measured_seconds": 1.0,
+   "runnable": 12,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/modules/cibuild": {
+   "measured_seconds": 2.0,
+   "runnable": 7,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/modules/httpcap": {
+   "measured_seconds": 0.0,
+   "runnable": 4,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/modules/schemacompile": {
+   "measured_seconds": 4.0,
+   "runnable": 35,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/modules/schemapipeline": {
+   "measured_seconds": 9.0,
+   "runnable": 81,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/crypto": {
+   "measured_seconds": 48.0,
+   "runnable": 20,
+   "seconds_per_mutant": 4.26,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/drift": {
+   "measured_seconds": 2.0,
+   "runnable": 11,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/git": {
+   "measured_seconds": 27.0,
+   "runnable": 128,
+   "seconds_per_mutant": 0.272,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/iac": {
+   "measured_seconds": 24.0,
+   "runnable": 132,
+   "seconds_per_mutant": 0.209,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/isolation": {
+   "measured_seconds": 3.0,
+   "runnable": 23,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/ois": {
+   "measured_seconds": 1.0,
+   "runnable": 3,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/operator": {
+   "measured_seconds": 6.0,
+   "runnable": 35,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/recorder": {
+   "measured_seconds": 11.0,
+   "runnable": 50,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./core/nexus/sync": {
+   "measured_seconds": 2.0,
+   "runnable": 13,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/approval": {
+   "measured_seconds": 17.0,
+   "runnable": 246,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/approvalid": {
+   "measured_seconds": 1.0,
+   "runnable": 3,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/approvalledger": {
+   "measured_seconds": 51.0,
+   "runnable": 339,
+   "seconds_per_mutant": 0.273,
+   "setup_seconds": 30.0
+  },
+  "./pkg/bindmodule": {
+   "measured_seconds": 6.0,
+   "runnable": 54,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/boundrecord": {
+   "measured_seconds": 11.0,
+   "runnable": 144,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/canonicaljson": {
+   "measured_seconds": 2.0,
+   "runnable": 20,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/cicffi": {
+   "measured_seconds": 0.0,
+   "runnable": 1,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/cidag": {
+   "measured_seconds": 6.0,
+   "runnable": 75,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/controlledwrite": {
+   "measured_seconds": 50.0,
+   "runnable": 369,
+   "seconds_per_mutant": 0.244,
+   "setup_seconds": 30.0
+  },
+  "./pkg/controlledwrite/hostsender": {
+   "measured_seconds": 5.0,
+   "runnable": 38,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/controlledwrite/synthetic": {
+   "measured_seconds": 4.0,
+   "runnable": 58,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/enginecli": {
+   "measured_seconds": 34.0,
+   "runnable": 81,
+   "seconds_per_mutant": 0.637,
+   "setup_seconds": 30.0
+  },
+  "./pkg/evalhost": {
+   "measured_seconds": 5.0,
+   "runnable": 37,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/evalpolicy": {
+   "measured_seconds": 2.0,
+   "runnable": 11,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/evalrecord": {
+   "measured_seconds": 8.0,
+   "runnable": 48,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/evidencestore": {
+   "measured_seconds": 3.0,
+   "runnable": 27,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/grammarrelease": {
+   "measured_seconds": 8.0,
+   "runnable": 15,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/hostrecordlog": {
+   "measured_seconds": 4.0,
+   "runnable": 33,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/hostsign": {
+   "measured_seconds": 71.0,
+   "runnable": 293,
+   "seconds_per_mutant": 0.479,
+   "setup_seconds": 30.0
+  },
+  "./pkg/hostsign/ociprofile": {
+   "measured_seconds": 2.0,
+   "runnable": 22,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/ledgerpos": {
+   "measured_seconds": 1.0,
+   "runnable": 18,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/m5evidence": {
+   "measured_seconds": 1463.0,
+   "runnable": 934,
+   "seconds_per_mutant": 3.727,
+   "setup_seconds": 30.0
+  },
+  "./pkg/materialization": {
+   "measured_seconds": 6.0,
+   "runnable": 59,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/merkle": {
+   "measured_seconds": 3.0,
+   "runnable": 17,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/o1verify": {
+   "measured_seconds": 202.0,
+   "runnable": 663,
+   "seconds_per_mutant": 0.686,
+   "setup_seconds": 30.0
+  },
+  "./pkg/o1verify/attest": {
+   "measured_seconds": 2.0,
+   "runnable": 35,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/objreqmap": {
+   "measured_seconds": 13.0,
+   "runnable": 206,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/obs": {
+   "measured_seconds": 4.0,
+   "runnable": 30,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/observation": {
+   "measured_seconds": 5.0,
+   "runnable": 52,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/principal": {
+   "measured_seconds": 2.0,
+   "runnable": 7,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/realization": {
+   "measured_seconds": 2.0,
+   "runnable": 17,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/realizationrel": {
+   "measured_seconds": 22.0,
+   "runnable": 279,
+   "seconds_per_mutant": 0.082,
+   "setup_seconds": 30.0
+  },
+  "./pkg/refmodule": {
+   "measured_seconds": 1.0,
+   "runnable": 4,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/refresolve": {
+   "measured_seconds": 2.0,
+   "runnable": 36,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/refresolve/fromledger": {
+   "measured_seconds": 2.0,
+   "runnable": 15,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/registryrelease": {
+   "measured_seconds": 13.0,
+   "runnable": 123,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/releaseadmission": {
+   "measured_seconds": 18.0,
+   "runnable": 137,
+   "seconds_per_mutant": 0.096,
+   "setup_seconds": 30.0
+  },
+  "./pkg/resolutionjudge": {
+   "measured_seconds": 20.0,
+   "runnable": 316,
+   "seconds_per_mutant": 0.057,
+   "setup_seconds": 30.0
+  },
+  "./pkg/schemalite": {
+   "measured_seconds": 7.0,
+   "runnable": 83,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/sourcedigest": {
+   "measured_seconds": 1.0,
+   "runnable": 9,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/stepinput": {
+   "measured_seconds": 9.0,
+   "runnable": 84,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/strictjson": {
+   "measured_seconds": 2.0,
+   "runnable": 29,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/trustbundle": {
+   "measured_seconds": 8.0,
+   "runnable": 116,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./pkg/wasmcanon": {
+   "measured_seconds": 1.0,
+   "runnable": 3,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./tools/affected": {
+   "measured_seconds": 2.0,
+   "runnable": 9,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./tools/canonicalize": {
+   "measured_seconds": 1.0,
+   "runnable": 6,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./tools/certutils": {
+   "measured_seconds": 0.0,
+   "runnable": 7,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./tools/cidag": {
+   "measured_seconds": 1.0,
+   "runnable": 25,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./tools/sourcehash": {
+   "measured_seconds": 0.0,
+   "runnable": 3,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  },
+  "./tools/symbolsgen": {
+   "measured_seconds": 1.0,
+   "runnable": 33,
+   "seconds_per_mutant": 0.05,
+   "setup_seconds": 30.0
+  }
+ },
+ "provenance": {
+  "kind": "local timing scaled to a hosted runner; replace by `go_shards.py costs` of a verified CI run",
+  "measured_at": "f2fcf03",
+  "scale": 2.4,
+  "source": "docs/evidence/mutation-sharding/timing-local-f2fcf03.tsv"
+ },
+ "schema": "mutation-costs/1"
+}

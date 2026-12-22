@@ -101,3 +101,71 @@ def test_the_jobs_of_a_matrix_run_are_read_over_all_pages(monkeypatch):
     monkeypatch.setattr(n, "gh", lambda p: {"jobs": pages[int(p.rsplit("page=", 1)[1])]})
     got = n.jobs_of_run("o/r", 1)
     assert len(got) == n.PAGE + 1 and got[-1]["name"] == n.FULL_JOB
+
+
+class Done:
+    """A finished subprocess, as subprocess.run returns it."""
+
+    def __init__(self, stdout):
+        """Keep the output."""
+        self.stdout = stdout
+
+
+def test_gh_calls_the_api_with_a_checked_captured_run(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen["cmd"], seen["kw"] = cmd, kw
+        return Done('{"a": 1}')
+    monkeypatch.setattr(n.subprocess, "run", fake_run)
+    assert n.gh("repos/o/r/x") == {"a": 1}
+    assert seen["cmd"] == ["gh", "api", "repos/o/r/x"]
+    assert seen["kw"] == {"capture_output": True, "text": True, "check": True}
+
+
+def test_gh_refuses_an_answer_that_is_not_an_object(monkeypatch):
+    monkeypatch.setattr(n.subprocess, "run", lambda *a, **k: Done("[1]"))
+    try:
+        n.gh("x")
+    except ValueError as exc:
+        assert "not a JSON object" in str(exc)
+    else:
+        raise AssertionError("a list was accepted")
+
+
+def main_with(monkeypatch, capsys, fake, head="aaa"):
+    """Run main with a fake gh; (stdout, stderr)."""
+    monkeypatch.setattr(n, "gh", fake)
+    monkeypatch.setattr(sys, "argv", ["x", "--repo", "o/r", "--head", head, "--current", "9"])
+    assert n.main() == 0
+    c = capsys.readouterr()
+    return c.out.strip(), c.err
+
+
+def history(i_to_conclusion, shas):
+    """A fake gh over the given runs: {run id: conclusion}, newest first."""
+    def fake(path):
+        if "/runs?" in path:
+            return {"workflow_runs": [run(i, shas[i]) for i in i_to_conclusion]}
+        i = int(path.split("/runs/")[1].split("/")[0])
+        return {"jobs": [{"name": n.FULL_JOB, "conclusion": i_to_conclusion[i]}]}
+    return fake
+
+
+def test_the_reasoning_goes_to_stderr_and_the_answer_to_stdout(monkeypatch, capsys):
+    out, err = main_with(monkeypatch, capsys, history({4: "success"}, {4: "aaa"}))
+    assert out == "run=false" and "nothing to do" in err
+    out, err = main_with(monkeypatch, capsys, history({4: "success"}, {4: "zzz"}))
+    assert out == "run=true" and "main is at aaa: the FULL runs" in err
+    out, err = main_with(monkeypatch, capsys, history({4: "failure"}, {4: "aaa"}))
+    assert out == "run=true" and "no earlier nightly measured the FULL successfully" in err
+
+
+def test_the_arguments_are_required(monkeypatch):
+    for argv in (["x"], ["x", "--repo", "o/r"], ["x", "--repo", "o/r", "--head", "a"], ["x", "--head", "a", "--current", "9"], ["x", "--repo", "o/r", "--current", "9"]):
+        monkeypatch.setattr(sys, "argv", argv)
+        try:
+            n.main()
+        except SystemExit:
+            continue
+        raise AssertionError(argv)

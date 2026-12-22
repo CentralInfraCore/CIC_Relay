@@ -1,0 +1,121 @@
+{
+ "module": "scripts/nightly_last_full.py",
+ "total": 23,
+ "rows": [
+  {
+   "index": 0,
+   "mutant": "last_full:32 boolop",
+   "killed": true
+  },
+  {
+   "index": 1,
+   "mutant": "last_full:32 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 2,
+   "mutant": "last_full:32 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 3,
+   "mutant": "last_full:34 boolop",
+   "killed": true
+  },
+  {
+   "index": 4,
+   "mutant": "last_full:34 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 5,
+   "mutant": "last_full:34 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 6,
+   "mutant": "gh:43 not-removed",
+   "killed": true
+  },
+  {
+   "index": 7,
+   "mutant": "gh:44 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 8,
+   "mutant": "gh:41 bool->False",
+   "killed": true
+  },
+  {
+   "index": 9,
+   "mutant": "gh:41 bool->False",
+   "killed": true
+  },
+  {
+   "index": 10,
+   "mutant": "gh:41 bool->False",
+   "killed": true
+  },
+  {
+   "index": 11,
+   "mutant": "jobs_of_run:51 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 12,
+   "mutant": "jobs_of_run:52 bool->False",
+   "killed": true
+  },
+  {
+   "index": 13,
+   "mutant": "jobs_of_run:55 cmp0:Lt->LtE",
+   "killed": true
+  },
+  {
+   "index": 14,
+   "mutant": "jobs_of_run:57 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 15,
+   "mutant": "decide:62 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 16,
+   "mutant": "main:79 cmp0:Is->IsNot",
+   "killed": true
+  },
+  {
+   "index": 17,
+   "mutant": "main:86 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 18,
+   "mutant": "main:81 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 19,
+   "mutant": "main:68 bool->False",
+   "killed": true
+  },
+  {
+   "index": 20,
+   "mutant": "main:69 bool->False",
+   "killed": true
+  },
+  {
+   "index": 21,
+   "mutant": "main:70 bool->False",
+   "killed": true
+  },
+  {
+   "index": 22,
+   "mutant": "main:78 int 0->1",
+   "killed": true
+  }
+ ]
+}

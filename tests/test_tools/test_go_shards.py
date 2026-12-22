@@ -30,7 +30,14 @@ pkg = a[-1]
 if os.environ.get("FAKE_LOG"):
     with open(os.environ["FAKE_LOG"], "a") as fh:
         fh.write(json.dumps({"dry": dry, "ex": ex, "pkg": pkg, "workers": a[a.index("--workers") + 1]}) + "\\n")
-tmo = int(os.environ.get("FAKE_TIMEOUTS", "0")) if (not dry and a[a.index("--workers") + 1] != "1") else 0
+tmo = int(os.environ.get("FAKE_TIMEOUTS", "0")) if (not dry and (a[a.index("--workers") + 1] != "1" or os.environ.get("FAKE_TIMEOUTS_ALL"))) else 0
+if os.environ.get("FAKE_BLANK"):
+    print("")
+    print("   ")
+    print("a line")
+if os.environ.get("FAKE_NORESULT"):
+    print("No results to report.")
+    sys.exit(1)
 if os.environ.get("FAKE_FAIL"):
     print("boom")
     sys.exit(1)
@@ -937,3 +944,153 @@ def test_the_required_arguments_are_required(argv):
 def test_a_refusal_prints_its_code_and_exits_two(fake, tmp_path, capsys):
     assert g.main(["verify", "--plan", str(tmp_path / "nope.json"), "--reports", str(tmp_path)]) == 2
     assert capsys.readouterr().out.startswith("REFUSED UNREADABLE")
+
+
+# ---- the second round: survivors of the mutation test that were real gaps
+
+
+def test_blank_output_lines_are_not_logged_and_no_tag_logs_nothing(fake, capsys, monkeypatch):
+    monkeypatch.setenv("FAKE_BLANK", "1")
+    g.run_gremlins(["-d", "-o", str(fake / "o.json"), "--workers", "1", "./pkg/small"], "t")
+    lines = [x for x in capsys.readouterr().out.splitlines() if x]
+    assert len(lines) == 1 and lines[0].endswith("[t] a line")
+    g.run_gremlins(["-d", "-o", str(fake / "o.json"), "--workers", "1", "./pkg/small"])
+    assert capsys.readouterr().out == ""
+
+
+def test_no_results_with_a_failing_exit_is_not_an_empty_package(fake, monkeypatch):
+    monkeypatch.setenv("FAKE_NORESULT", "1")
+    assert code_of(g.measure, "./pkg/none", [], True, 1) == "TOOL_FAILED"
+
+
+def test_a_fractional_cost_is_a_known_cost():
+    table = {"schema": g.COSTS_SCHEMA, "packages": {"./a": {"seconds_per_mutant": 0.5}}}
+    assert g.package_cost(table, BUDGET, "./a") == (0.5, 2.0, True)
+
+
+def unit(pkg, f, spm, runnable, setup, whole=None):
+    """A work item as units_of makes it."""
+    return {"pkg": pkg, "files": f, "runnable": runnable, "mutants": runnable, "spm": spm, "setup": setup, "known": True,
+            "base": whole if whole is not None else spm * runnable}
+
+
+def test_the_deal_charges_a_setup_once_per_package_and_adds_loads():
+    out = g.deal([unit("./p1", None, 1.0, 10, 0.0), unit("./p2", ["b"], 1.0, 6, 100.0), unit("./p2", ["c"], 1.0, 5, 100.0)], 2)
+    assert [[(i["pkg"], i["files"]) for i in sh] for sh in out] == [[("./p1", None)], [("./p2", ["b"]), ("./p2", ["c"])]]
+    assert g.shard_seconds(out[1]) == 111.0 and g.shard_seconds(out[0]) == 10.0
+
+
+def test_a_unit_goes_to_the_less_loaded_shard_by_the_loads_so_far():
+    out = g.deal([unit("./a", None, 1.0, 10, 0.0), unit("./b", None, 1.0, 7, 0.0), unit("./c", None, 1.0, 6, 0.0), unit("./d", None, 1.0, 5, 0.0)], 2)
+    assert [sum(i["runnable"] for i in sh) for sh in out] == [15, 13]
+
+
+def inv_of(sizes):
+    """An inventory of whole packages, one file each, with the given numbers of runnable mutants."""
+    return {f"./p{i}": [{"id": f"./p{i}|a.go|T|{j}:1", "file": "a.go", "status": g.RUNNABLE} for j in range(n)] for i, n in enumerate(sizes)}
+
+
+FLAT = {"schema": g.COSTS_SCHEMA, "packages": {f"./p{i}": {"seconds_per_mutant": 1, "setup_seconds": 0} for i in range(8)}}
+
+
+def test_a_shard_exactly_as_long_as_the_target_is_enough():
+    plan = g.build_plan(inv_of([10, 10, 10]), FLAT, dict(BUDGET, target_seconds=20, max_shards=8), {})
+    assert [s["predicted_seconds"] for s in plan["shards"]] == [20.0, 10.0]
+
+
+def test_the_cap_is_never_exceeded():
+    plan = g.build_plan(inv_of([10, 10, 10, 10]), FLAT, dict(BUDGET, target_seconds=5, max_shards=2), {})
+    assert len(plan["shards"]) == 2
+
+
+def test_the_shard_count_grows_by_one_until_the_longest_shard_fits():
+    plan = g.build_plan(inv_of([5, 5, 4, 4, 4]), FLAT, dict(BUDGET, target_seconds=11, max_shards=8), {})
+    assert len(plan["shards"]) == 3 and max(s["predicted_seconds"] for s in plan["shards"]) <= 11
+
+
+def test_the_predicted_seconds_are_rounded_to_a_tenth():
+    third = {"schema": g.COSTS_SCHEMA, "packages": {"./p0": {"seconds_per_mutant": 10 / 3, "setup_seconds": 0}}}
+    plan = g.build_plan(inv_of([10]), third, dict(BUDGET, target_seconds=100), {})
+    assert plan["shards"][0]["predicted_seconds"] == 33.3
+
+
+def test_a_plan_whose_content_changed_without_a_new_digest_is_refused(fake, tmp_path):
+    plan = make_plan()
+    forged = dict(plan, source={"planner": "somebody else"})
+    g.write_json(str(tmp_path / "f.json"), forged)
+    assert code_of(g.load_plan, str(tmp_path / "f.json")) == "PLAN_INVALID"
+
+
+def test_a_whole_package_held_by_two_shards_is_refused(fake):
+    plan = make_plan()
+    plan["shards"][1]["units"].append(copy.deepcopy(next(u for u in plan["shards"][0]["units"] if u["files"] is None)))
+    assert code_of(g.owner_map, plan) == "PLAN_INVALID"
+
+
+def test_a_file_held_by_two_shards_is_refused(fake):
+    plan = make_plan()
+    plan["shards"][1]["units"].append(copy.deepcopy(next(u for u in plan["shards"][0]["units"] if u["files"])))
+    assert code_of(g.owner_map, plan) == "PLAN_INVALID"
+
+
+def test_the_repeat_with_one_worker_needs_more_than_one_worker_and_happens_with_two(fake, monkeypatch):
+    plan = make_plan(budget=dict(BUDGET, target_seconds=10 ** 6))
+    big = {"pkg": "./pkg/big", "files": ["sub/c.go"], "mutants": 11, "runnable": 10}
+    for workers, calls_expected in ((2, 2), (1, 1)):
+        log_file = fake / f"w{workers}.log"
+        monkeypatch.setenv("FAKE_TIMEOUTS", "5")
+        monkeypatch.setenv("FAKE_TIMEOUTS_ALL", "1")
+        monkeypatch.setenv("FAKE_LOG", str(log_file))
+        g.run_unit(plan, 0, big, workers)
+        assert len([x for x in log_file.read_text().splitlines() if not json.loads(x)["dry"]]) == calls_expected
+
+
+@pytest.mark.parametrize("counts", [[3, 0, 3, 0, 0], [1, 1, 0, 0, 0], [0, 2, 0, 0, 0], [1, 0, 0, 0, 0], [0, 0, 0, 1, 0], [0, 0, 1, 0, 0], [0, 1, 1, 0, 0], [0, 0, 1, 1, 0]])
+def test_a_package_with_any_mutant_is_judged_not_skipped(tmp_path, counts):
+    base = tmp_path / "b.json"
+    base.write_text(json.dumps({"packages": {}}))
+    lines = []
+    g.judge({"./p": counts}, str(base), lines.append)
+    assert "no mutants" not in lines[0]
+
+
+def test_the_cost_table_rounds_and_keeps_the_measured_seconds():
+    plan = {"shards": [{"units": [{"pkg": "./a", "runnable": 7}]}]}
+    row = g.costs_from_reports(plan, {"./a": 12.3456}, 2.0)["packages"]["./a"]
+    assert row["seconds_per_mutant"] == 1.478 and row["measured_seconds"] == 12.3
+
+
+def test_the_unit_times_of_a_package_are_summed_over_its_units(fake, tmp_path):
+    plan = make_plan()
+    reps = run_all(plan)
+    for _, r in reps:
+        for u in r["units"]:
+            u["seconds"] = 10.0
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    for name, rep in reps:
+        g.write_json(str(reports / name), rep)
+    g.write_json(str(tmp_path / "plan.json"), plan)
+    g.write_json(str(tmp_path / "budget.json"), BUDGET)
+    g.main(["costs", "--plan", str(tmp_path / "plan.json"), "--reports", str(reports), "--budget", str(tmp_path / "budget.json"), "--out", str(tmp_path / "c.json")])
+    table = json.loads((tmp_path / "c.json").read_text())["packages"]
+    assert table["./pkg/big"]["measured_seconds"] == 30.0  # three file units of ./pkg/big
+    assert table["./pkg/small"]["measured_seconds"] == 10.0
+
+
+def test_a_cost_row_without_a_cost_is_unknown():
+    table = {"schema": g.COSTS_SCHEMA, "packages": {"./a": {"setup_seconds": 9}}}
+    assert g.package_cost(table, BUDGET, "./a") == (1.0, 2.0, False)
+
+
+def test_the_loads_accumulate_by_addition_over_several_items():
+    out = g.deal([unit("./a", None, 1.0, 10, 0.0), unit("./b", None, 1.0, 10, 0.0), unit("./c", None, 1.0, 3, 0.0)], 2)
+    assert [[i["pkg"] for i in sh] for sh in out] == [["./a", "./c"], ["./b"]]
+
+
+def test_a_held_package_is_cheaper_by_exactly_its_setup():
+    # found by comparing the deal with a variant that subtracts the setup: only this kind of instance tells them apart
+    items = [unit("./a", ["f0"], 1.0, 5, 5.0), unit("./b", ["f1"], 1.0, 8, 9.0), unit("./b", ["f2"], 1.0, 4, 9.0)]
+    out = g.deal(items, 2)
+    assert [[i["files"][0] for i in sh] for sh in out] == [["f1", "f2"], ["f0"]]
+    assert [g.shard_seconds(sh) for sh in out] == [21.0, 10.0]
