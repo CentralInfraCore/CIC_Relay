@@ -286,8 +286,19 @@ func (r *demoRun) deletion(kindName string) {
 		r.emit(code, failed)
 		return
 	}
-	if _, has := obs["dependents"]; !has {
-		obs["dependents"] = []any{}
+	// the driver states no dependents of its own: when the delete target pins the host's dependents read, the host makes it and its digest is
+	// what the observed state binds; the relay decides what the read shows
+	req := map[string]any{}
+	if dp, pinned := dt["dependents"].(map[string]any); pinned {
+		code, read := r.c.post("/v1/controlled-write/dependents", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "scope_id": r.scope, "resource_id": resource})
+		if code != 200 {
+			r.emit(code, read)
+			return
+		}
+		path, _ := dp["digest_path"].(string)
+		require.NotEmpty(r.t, path)
+		obs[path] = read["evidence_digest"]
+		req["dependents_evidence_base64"] = read["evidence_base64"]
 	}
 	obsRaw, err := json.Marshal(obs)
 	require.NoError(r.t, err)
@@ -306,8 +317,9 @@ func (r *demoRun) deletion(kindName string) {
 	dd, err := dec.Digest()
 	require.NoError(r.t, err)
 	ap, ad := r.approve(dd, "delete-"+kindName)
-	code, out := r.c.post("/v1/controlled-write/delete", map[string]any{"module_id": "oracle-cloud@0.1.0", "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
-		"observed": json.RawMessage(obsRaw), "module_input": map[string]any{"kind": k.module, "binding": r.binding(resource, rev)}})
+	req["module_id"], req["decision"], req["approval"], req["observed"] = "oracle-cloud@0.1.0", json.RawMessage(decRaw), json.RawMessage(ap), json.RawMessage(obsRaw)
+	req["module_input"] = map[string]any{"kind": k.module, "binding": r.binding(resource, rev)}
+	code, out := r.c.post("/v1/controlled-write/delete", req)
 	r.emit(code, map[string]any{"delete": out, "approval_digest": ad, "decision": json.RawMessage(decRaw)})
 }
 

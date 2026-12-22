@@ -39,6 +39,9 @@ type deleteTargetDoc struct {
 	AbsenceOperation string   `json:"absence_operation"`
 	MinObservations  uint64   `json:"min_observations"`
 	DependentsPath   string   `json:"dependents_path"`
+	// Dependents pins the host's own read of the objects that depend on the object to delete; without it the delete keeps the older,
+	// weaker check of dependents_path (a list the caller's observed state carries).
+	Dependents *dependentsDoc `json:"dependents,omitempty"`
 	// AcceptedStatuses and RefusedStatuses are the answers the provider operation takes and refuses the delete with (its contract's semantics).
 	AcceptedStatuses []int             `json:"accepted_statuses"`
 	RefusedStatuses  []int             `json:"refused_statuses"`
@@ -59,7 +62,11 @@ type deleteConfig struct {
 	adoptJudge controlledwrite.AdoptJudge
 	// bindJudge decides which object a create made, from the host's own list read and the create's marker.
 	bindJudge controlledwrite.BindJudge
-	op        string
+	// dependentsJudge decides what the host's read of the dependents of an object shows, and dependents is the pinned read; both nil
+	// when the delete target pins no dependents read.
+	dependentsJudge controlledwrite.DependentsJudge
+	dependents      *dependentsPins
+	op              string
 }
 
 // loadDeleteConfig reads the optional delete target document. The absence judge shares the list read with the resolution judge, so it
@@ -90,6 +97,12 @@ func loadDeleteConfig(src kindSource, jd *judgeDoc, scopes []string) (*deleteCon
 	cfg.target = &controlledwrite.DeleteTarget{Operation: d.Operation, Method: "DELETE", PathTemplate: d.PathTemplate, BindingDigest: d.BindingDigest, Effects: d.Effects,
 		AbsenceOperation: d.AbsenceOperation, MinObservations: d.MinObservations, DependentsPath: d.DependentsPath,
 		AcceptedStatuses: d.AcceptedStatuses, RefusedStatuses: d.RefusedStatuses}
+	if d.Dependents != nil {
+		if err := cfg.pinDependents(d.Dependents, scopes); err != nil {
+			return nil, fmt.Errorf("%s: %w", controlledWriteDeleteTargetEnv, err)
+		}
+		cfg.target.DependentsDigestPath = d.Dependents.DigestPath
+	}
 	cfg.judge = resolutionjudge.AbsenceJudge{
 		Judge: resolutionjudge.Judge{Operation: jd.Operation, NameField: jd.NameField, CorrelationField: jd.CorrelationField, ReadOperation: jd.ReadOperation,
 			ReadPath: jd.ReadPath, ScopeQueryKey: jd.ScopeQueryKey, NameQueryKey: jd.NameQueryKey, PagingHeader: jd.PagingHeader},
@@ -216,6 +229,9 @@ func (wf *writeFiles) writeDeleteAttempt(out *controlledwrite.Outcome, in contro
 		return &attemptReport{Error: "the attempt is not complete"}
 	}
 	files := map[string][]byte{"decision.json": in.DecisionRaw, "approval.json": in.ApprovalRaw, "observed.json": in.ObservedRaw, "contract.json": wf.contract}
+	if len(in.DependentsEvidence) > 0 {
+		files[m5evidence.DependentsEvidenceFile] = in.DependentsEvidence
+	}
 	doc := deleteAttemptDoc{Kind: deleteAttemptKind, State: string(out.State), Reason: out.Reason, ApprovalDigest: out.Record.ApprovalDigest, DecisionDigest: out.Record.DecisionDigest,
 		AuthorizedAt: wf.now().UTC().Format(time.RFC3339), Record: out.Record, Files: map[string]string{}, Module: grant}
 	for n, b := range files {
@@ -361,6 +377,9 @@ type controlledWriteDeleteRequest struct {
 	Decision json.RawMessage `json:"decision"`
 	Approval json.RawMessage `json:"approval"`
 	Observed json.RawMessage `json:"observed"`
+	// DependentsEvidenceBase64 is the evidence of the host's own dependents read, as /dependents answered it; required when the delete
+	// target pins the dependents read.
+	DependentsEvidenceBase64 string `json:"dependents_evidence_base64"`
 	// ModuleInput is the request of the module's delete operation; the module builds the proposal from it.
 	ModuleInput json.RawMessage `json:"module_input"`
 	// Request is not accepted: a request of the caller's own is refused rather than ignored.
@@ -401,10 +420,23 @@ func (s *relayServer) controlledWriteDeleteHandler(w http.ResponseWriter, r *htt
 	if !ok {
 		return
 	}
-	in := controlledwrite.DeleteInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), ObservedRaw: bytes.Clone(req.Observed), Module: *proposal}
+	var depEvidence []byte
+	if req.DependentsEvidenceBase64 != "" {
+		b, derr := base64.StdEncoding.Strict().DecodeString(req.DependentsEvidenceBase64)
+		if derr != nil {
+			writeError(w, http.StatusBadRequest, "invalid_field", "dependents_evidence_base64 is standard base64")
+			return
+		}
+		depEvidence = b
+	}
+	in := controlledwrite.DeleteInput{DecisionRaw: bytes.Clone(req.Decision), ApprovalRaw: bytes.Clone(req.Approval), ObservedRaw: bytes.Clone(req.Observed), DependentsEvidence: depEvidence, Module: *proposal}
 	out, info, err := k.writer.ExecuteDelete(withWriteGrant(context.WithoutCancel(r.Context()), grant), in)
 	if d, ok := err.(*controlledwrite.Denial); ok && out == nil {
-		writeJSONStatus(w, denialStatus(d), map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}})
+		body := map[string]any{"error": controlledWriteError{Stage: d.Stage, Code: d.Primary(), Realization: string(d.Realization), Detail: d.Detail}}
+		if info != nil && info.Dependents != nil {
+			body["dependents"] = info.Dependents // the refusal carries the evidence it follows from
+		}
+		writeJSONStatus(w, denialStatus(d), body)
 		return
 	}
 	if out == nil {
@@ -703,6 +735,20 @@ func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string
 	if err != nil {
 		return &packageReport{Error: err.Error()}
 	}
+	var dependents, dependentsAuthz []byte
+	if dependents = files[m5evidence.DependentsEvidenceFile]; len(dependents) > 0 {
+		rd, derr := resolutionjudge.DependentsInteractionDigest(dependents)
+		if derr != nil {
+			return &packageReport{Error: derr.Error()}
+		}
+		az, derr := os.ReadFile(authzFile(wf.packageDir, rd)) // #nosec G304 -- the operator's directory and a digest the host computed
+		if derr != nil {
+			return &packageReport{Error: "no authorization is kept for the dependents read: " + derr.Error()}
+		}
+		if dependentsAuthz, derr = json.Marshal(map[string]json.RawMessage{rd: az}); derr != nil {
+			return &packageReport{Error: derr.Error()}
+		}
+	}
 	state := controlledwrite.StateRequested
 	if res != nil {
 		state = controlledwrite.StateUncertain
@@ -713,7 +759,7 @@ func (wf *writeFiles) writeDeletePackage(att *deleteAttemptDoc, files map[string
 		m.AuthorizedAt, m.SignedAt = at, at
 		return pkgwriter.WriteDelete(dir, out, pkgwriter.Delete{
 			Input:    controlledwrite.DeleteInput{DecisionRaw: files["decision.json"], ApprovalRaw: files["approval.json"], ObservedRaw: files["observed.json"]},
-			Contract: files["contract.json"], RequestRecord: reqRaw, Absence: evidence, ReadAuthz: authz, Close: cl, ClosedAt: closedAt.UTC(), Resolution: resolution,
+			Contract: files["contract.json"], RequestRecord: reqRaw, Absence: evidence, ReadAuthz: authz, Dependents: dependents, DependentsAuthz: dependentsAuthz, Close: cl, ClosedAt: closedAt.UTC(), Resolution: resolution,
 		}, m, v)
 	})
 }

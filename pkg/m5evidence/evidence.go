@@ -218,7 +218,9 @@ type run struct {
 	apRef     approvalid.Ref
 	decision  *approval.Decision
 	observed1 map[string]any
-	scs       *realizationrel.SCS
+	// dependentsRead is the digest of the host's interaction record of the dependents read a verified delete rests on ("" when none).
+	dependentsRead string
+	scs            *realizationrel.SCS
 	// adoptParents are the parent objects the host's read shows for an adoption (distinct), and adoptParentObjs/adoptParentOps the object and the
 	// parent kind's create operation of each pinned reference, in member order.
 	adoptParents, adoptParentObjs, adoptParentOps []string

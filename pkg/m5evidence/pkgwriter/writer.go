@@ -97,6 +97,9 @@ type Delete struct {
 	RequestRecord []byte
 	// Absence is the evidence of the absence and ReadAuthz the authority of each of its reads (interaction digest to module grant), as JSON.
 	Absence, ReadAuthz []byte
+	// Dependents is the host's own dependents read the delete rests on and DependentsAuthz the authority it was made under (interaction digest
+	// to module grant), as JSON; both empty for a delete that pinned no such read.
+	Dependents, DependentsAuthz []byte
 	// Close is the closing that released the logical target and ClosedAt the instant its Approval was judged at.
 	Close    controlledwrite.CloseInput
 	ClosedAt time.Time
@@ -347,6 +350,9 @@ func WriteDelete(dir string, out *controlledwrite.Outcome, d Delete, m Material,
 			return err
 		}
 	}
+	if len(d.Dependents) > 0 || len(d.DependentsAuthz) > 0 {
+		files[m5evidence.DependentsEvidenceFile], files[m5evidence.DependentsAuthzFile] = d.Dependents, d.DependentsAuthz
+	}
 	rev, err := revokesDigest(m.Revoked)
 	if err != nil {
 		return err
@@ -383,6 +389,9 @@ func WriteDelete(dir string, out *controlledwrite.Outcome, d Delete, m Material,
 			{"record", "record.json"}, {"resolution_decision", "resolution_decision.json"}, {"resolution_approval", "resolution_approval.json"},
 			{"resolution_evidence", "resolution_evidence.json"}, {"absence", "absence.bin"}, {"read_authz", "read_authz.json"},
 			{"close_decision", "close_decision.json"}, {"close_approval", "close_approval.json"}}
+	}
+	if _, has := files[m5evidence.DependentsEvidenceFile]; has {
+		steps = append(steps[:1:1], append([][2]string{{"dependents", m5evidence.DependentsEvidenceFile}, {"dependents_authz", m5evidence.DependentsAuthzFile}}, steps[1:]...)...)
 	}
 	if files["record.json"], err = js(recMap); err != nil {
 		return err

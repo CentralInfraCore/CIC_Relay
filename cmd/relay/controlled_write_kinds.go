@@ -304,7 +304,7 @@ func loadKind(src kindSource, base *writeFiles, keys map[string][]byte, led *app
 	c, err := controlledwrite.New(controlledwrite.Config{
 		Realization: realizationDigest, Contract: contract, Ledger: led,
 		Target: controlledwrite.Target{Operation: td.Operation, Method: td.Method, PathTemplate: td.PathTemplate, BindingDigest: td.BindingDigest},
-		View:   view, Sender: sender, Now: now, CreateTarget: x.ct, Judge: x.judge, DeleteTarget: deleteTargetOf(x.del), AbsenceJudge: absenceJudgeOf(x.del), DeleteJudge: deleteJudgeOf(x.del),
+		View:   view, Sender: sender, Now: now, CreateTarget: x.ct, Judge: x.judge, DeleteTarget: deleteTargetOf(x.del), AbsenceJudge: absenceJudgeOf(x.del), DependentsJudge: dependentsJudgeOf(x.del), DeleteJudge: deleteJudgeOf(x.del),
 		CreateRequestJudge: createRequestJudgeOf(reqJudges), UpdateRequestJudge: updateRequestJudgeOf(reqJudges), UpdateStateJudge: updateStateJudgeOf(reqJudges), AdoptJudge: adoptJudgeOf(x.del), BindJudge: bindJudgeOf(x.del),
 	})
 	if err != nil {

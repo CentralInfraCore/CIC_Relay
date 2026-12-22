@@ -59,6 +59,9 @@ const (
 	ReasonAbsenceNotShown = "ABSENCE_NOT_SHOWN"
 	// ReasonDeleteNotReleased is a package of a delete the ledger has not released: accepted by the provider, absence not closed.
 	ReasonDeleteNotReleased = "DELETE_NOT_RELEASED"
+	// ReasonDependentsNotProven is a delete package whose dependents evidence is missing, not the host's own read, not bound by the observed
+	// state, not whole, or that shows a dependent: dependency-freedom is not established.
+	ReasonDependentsNotProven = "DEPENDENTS_NOT_PROVEN"
 	// ReasonClosingMismatch is a closing that does not name this delete, its Decision, or this evidence.
 	ReasonClosingMismatch = "CLOSING_MISMATCH"
 )
@@ -76,6 +79,65 @@ type DeletePins struct {
 	DependentsPath string
 	// AcceptedStatuses and RefusedStatuses are the answers the provider operation is pinned to take and to refuse the delete with.
 	AcceptedStatuses, RefusedStatuses []int
+	// Dependents pins the host's own read of the object's dependents. When set, a delete package must retain that read and the authority it
+	// was made under, the observed state must bind its digest at DependentsPins.DigestPath, and it must show no dependent; a list of
+	// dependents the caller supplied (DependentsPath) is refused. nil pins none (the older, caller-supplied form).
+	Dependents *DependentsPins
+}
+
+// DependentsPins is the host's dependents read the operator pinned: the same facts the host is configured with, none of them from a package.
+type DependentsPins struct {
+	// Operation and Path are the pinned list read: the operation of the send policy and the path it is made at.
+	Operation, Path string
+	// ScopeQueryKey and ParentQueryKey are the query keys that carry the scope and the parent object; PagingHeader is the response header
+	// whose presence says another page exists.
+	ScopeQueryKey, ParentQueryKey, PagingHeader string
+	// IDField is the member of a listed element that holds its identifier and ParentField the member that names the parent.
+	IDField, ParentField string
+	// DigestPath is the logical path of the observed state that carries the digest of the evidence.
+	DigestPath string
+}
+
+// complete reports whether every pin of the dependents read is set.
+func (d *DependentsPins) complete() bool {
+	return d != nil && d.Operation != "" && strings.HasPrefix(d.Path, "/") && d.ScopeQueryKey != "" && d.ParentQueryKey != "" && d.ScopeQueryKey != d.ParentQueryKey &&
+		d.PagingHeader != "" && d.IDField != "" && d.ParentField != "" && d.DigestPath != ""
+}
+
+// parseDependentsPins reads the dependents member of the delete_target of a policy file.
+func parseDependentsPins(v any) (*DependentsPins, error) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("policy: delete_target: dependents must be an object")
+	}
+	var d DependentsPins
+	for k, x := range m {
+		s, _ := x.(string)
+		switch k {
+		case "operation":
+			d.Operation = s
+		case "path":
+			d.Path = s
+		case "scope_query_key":
+			d.ScopeQueryKey = s
+		case "parent_query_key":
+			d.ParentQueryKey = s
+		case "paging_header":
+			d.PagingHeader = s
+		case "id_field":
+			d.IDField = s
+		case "parent_field":
+			d.ParentField = s
+		case "digest_path":
+			d.DigestPath = s
+		default:
+			return nil, fmt.Errorf("policy: delete_target: dependents: unknown member %q", k)
+		}
+	}
+	if !d.complete() {
+		return nil, fmt.Errorf("policy: delete_target: dependents must pin operation, path, scope_query_key, parent_query_key, paging_header, id_field, parent_field and digest_path")
+	}
+	return &d, nil
 }
 
 // AbsencePins are the provider's life-cycle semantics the operator pinned for reading an absence.
@@ -128,6 +190,12 @@ func parseDeletePins(v any) (*DeletePins, error) {
 			} else {
 				d.RefusedStatuses = l
 			}
+		case "dependents":
+			dp, err := parseDependentsPins(x)
+			if err != nil {
+				return nil, err
+			}
+			d.Dependents = dp
 		case "adopted":
 			am, ok := x.(map[string]any)
 			if !ok {
@@ -255,6 +323,9 @@ func deleteRun(fsys fs.FS, pol Policy) (*run, Result) {
 	if _, err := fs.Stat(fsys, "resolution_decision.json"); err == nil {
 		r.resolved, r.required, r.proof = true, resolvedRequired, resolvedProof
 	}
+	if pol.Delete != nil && pol.Delete.Dependents != nil {
+		r.required, r.proof = withDependentsFiles(r.required, r.proof)
+	}
 	return r, r.execute(stepList{
 		{"manifest", r.stepManifest},
 		{"retention", r.stepRetention},
@@ -266,6 +337,7 @@ func deleteRun(fsys fs.FS, pol Policy) (*run, Result) {
 		{"delete-gates", r.stepDeleteGates},
 		{"record-claims", r.stepDeleteClaims},
 		{"request", r.stepDeleteRequest},
+		{"dependents", r.stepDeleteDependents},
 		{"execution", r.stepDeleteExecution},
 		{"resolution", r.stepDeleteResolution},
 		{"closing", r.stepDeleteClosing},
@@ -273,6 +345,88 @@ func deleteRun(fsys fs.FS, pol Policy) (*run, Result) {
 		{"ledger", r.stepDeleteLedger},
 		{"proof-chain", r.stepProof},
 	})
+}
+
+const (
+	// DependentsEvidenceFile is the file of a delete package that retains the host's own dependents read.
+	DependentsEvidenceFile = "dependents.bin"
+	// DependentsAuthzFile is the file that retains the authority that read was made under; both follow the observation in the proof chain.
+	DependentsAuthzFile = "dependents_authz.json"
+)
+
+// withDependentsFiles adds the dependents files to the required files and, right after the observation, to the proof chain. The input
+// slices are not changed.
+func withDependentsFiles(required []string, proof []proofStep) ([]string, []proofStep) {
+	req := append(append([]string{}, required...), DependentsEvidenceFile, DependentsAuthzFile)
+	out := make([]proofStep, 0, len(proof)+2)
+	for _, p := range proof {
+		out = append(out, p)
+		if p.step == "observe1" {
+			out = append(out, proofStep{"dependents", DependentsEvidenceFile}, proofStep{"dependents_authz", DependentsAuthzFile})
+		}
+	}
+	return req, out
+}
+
+// stepDeleteDependents shows, from the retained bytes, what the host's own read of the object's dependents showed when the delete was
+// authorized: the evidence is the one the observed state binds, it is a read the host made (its record is the one the authority names),
+// it is whole and shows no dependent, it precedes the delete in the host's order, and the observed state carries no list of the
+// caller's. A package whose policy pins no dependents read is not asked for it. Nothing here removes the risk that a dependent appeared
+// after the read: that is a statement about the moment of the observation only.
+func (r *run) stepDeleteDependents() *refusal {
+	dp := r.pol.Delete.Dependents
+	if dp == nil {
+		return nil
+	}
+	if !dp.complete() {
+		return refuse(ReasonPolicyIncomplete, "the policy pins an incomplete dependents read")
+	}
+	d, pins := r.ddec, r.pol.Delete
+	if _, has := r.observed1[pins.DependentsPath]; pins.DependentsPath != "" && has {
+		return refuse(ReasonDependentsNotProven, "the observed state carries a list of dependents %q: with a pinned read the host's evidence is the only source", pins.DependentsPath)
+	}
+	ev := r.files[DependentsEvidenceFile]
+	bound, _ := r.observed1[dp.DigestPath].(string)
+	if bound == "" || bound != sha256Hex(ev) {
+		return refuse(ReasonDependentsNotProven, "the observed state does not bind the digest of the retained dependents evidence at %q", dp.DigestPath)
+	}
+	rec, err := resolutionjudge.DependentsRecord(ev)
+	if err != nil {
+		return refuse(ReasonDependentsNotProven, "%v", err)
+	}
+	dg, err := resolutionjudge.DependentsInteractionDigest(ev)
+	if err != nil {
+		return refuse(ReasonDependentsNotProven, "%v", err)
+	}
+	am, err := decodeObject(r.files[DependentsAuthzFile])
+	if err != nil {
+		return numberRefusal(DependentsAuthzFile, err, ReasonEvidenceMalformed)
+	}
+	if len(am) != 1 {
+		return refuse(ReasonEvidenceMalformed, "%s holds %d grants for the one read", DependentsAuthzFile, len(am))
+	}
+	g, rf := checkGrant(am[dg], DependentsAuthzFile+" "+dg)
+	if rf != nil {
+		return rf
+	}
+	if g["Effect"] != "external-read" || g["HostBoundary"] != "sign+send" || g["Operation"] != dp.Operation {
+		return refuse(ReasonDependentsNotProven, "the authority of the dependents read is not an external-read sign+send grant of the pinned read")
+	}
+	if rec.Seq >= r.reqRec.Seq {
+		return refuse(ReasonDependentsNotProven, "the dependents read (seq %d) does not precede the delete request (seq %d) in the host's order", rec.Seq, r.reqRec.Seq)
+	}
+	judge := resolutionjudge.DependentsOrigin{Known: func(x string) bool { _, ok := am[x]; return ok },
+		Inner: resolutionjudge.DependentsJudge{ReadOperation: dp.Operation, ReadPath: dp.Path, ScopeQueryKey: dp.ScopeQueryKey, ParentQueryKey: dp.ParentQueryKey,
+			PagingHeader: dp.PagingHeader, IDField: dp.IDField, ParentField: dp.ParentField}}
+	ids, err := judge.Judge(d.ScopeID, d.Target.ResourceID, ev)
+	if err != nil {
+		return refuse(ReasonDependentsNotProven, "%v", err)
+	}
+	if len(ids) > 0 {
+		return refuse(ReasonDependentsPresent, "the host's read shows %d dependents: a delete does not cascade", len(ids))
+	}
+	r.dependentsRead = dg
+	return nil
 }
 
 // stepDeleteRecord parses the delete record strictly.

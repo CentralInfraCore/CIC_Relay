@@ -104,10 +104,18 @@ type deleteDocs struct {
 // deleteDocuments builds the delete of the bound VCN on the state observed with the marker of its create.
 func (e *engineFlow) deleteDocuments(t *testing.T, marker string, mut func(map[string]any)) deleteDocs {
 	t.Helper()
+	return e.deleteDocumentsWith(t, marker, func(o map[string]any) { o["dependents"] = []any{} }, mut)
+}
+
+// deleteDocumentsWith is deleteDocuments with the observed state the caller shapes (obs) and the Decision it changes (mut).
+func (e *engineFlow) deleteDocumentsWith(t *testing.T, marker string, obsMut func(map[string]any), mut func(map[string]any)) deleteDocs {
+	t.Helper()
 	e.tag++
 	obs := vcnBefore()
 	obs["tags.cic_approval"] = marker
-	obs["dependents"] = []any{}
+	if obsMut != nil {
+		obsMut(obs)
+	}
 	d := deleteDocs{observed: synthetic.Bytes(t, obs)}
 	po, err := realizationrel.ParseObserved(d.observed)
 	require.NoError(t, err)

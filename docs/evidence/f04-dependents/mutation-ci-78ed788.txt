@@ -1,0 +1,8 @@
+planned = measured: 4520 mutants in 8 shards, plan sha256:d0248077785f3bb525b6a86546d01ae53b4023e2d8e657fea347a0896f859c16
+ok   ./cmd/relay: killed 1457, timed out 0, lived 0, not covered 73; efficacy 100.00 (need 90.0), coverage 95.23 (need 90.0) [default]
+ok   ./pkg/approvalledger: killed 310, timed out 0, lived 33, not covered 9; efficacy 90.38 (need 90.0), coverage 97.44 (need 90.0) [default]
+ok   ./pkg/controlledwrite: killed 376, timed out 0, lived 13, not covered 10; efficacy 96.66 (need 90.0), coverage 97.49 (need 90.0) [default]
+ok   ./pkg/m5evidence: killed 895, timed out 0, lived 76, not covered 84; efficacy 92.17 (need 90.0), coverage 92.04 (need 90.0) [default]
+ok   ./pkg/m5evidence/pkgwriter: killed 135, timed out 0, lived 0, not covered 2; efficacy 100.00 (need 90.0), coverage 98.54 (need 90.0) [default]
+ok   ./pkg/o1verify: killed 623, timed out 8, lived 35, not covered 38; efficacy 94.74 (need 90.0), coverage 94.60 (need 90.0) [default]
+ok   ./pkg/resolutionjudge: killed 333, timed out 0, lived 7, not covered 3; efficacy 97.94 (need 90.0), coverage 99.13 (need 90.0) [default]

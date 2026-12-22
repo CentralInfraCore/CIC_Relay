@@ -41,6 +41,10 @@ type cwDoer struct {
 	getETag string
 	// attachments is the body the provider answers a GET of the VNIC attachments with, and attachmentsNext the opc-next-page header of that answer.
 	attachments, attachmentsNext string
+	// dependents is the body the provider answers a GET of the subnets of a VCN with (the dependents read), dependentsNext the
+	// opc-next-page header of that answer and dependentsStatus its status (0 is 200).
+	dependents, dependentsNext string
+	dependentsStatus           int
 	// writeStatus is the status a write is answered with; 0 is 201.
 	writeStatus int
 	// getStatus is the status a GET (other than the VNIC attachments) is answered with; 0 is 200.
@@ -56,6 +60,17 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 	d.seen, d.bodies = append(d.seen, r), append(d.bodies, string(b))
 	if d.err != nil {
 		return nil, d.err
+	}
+	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/subnets") {
+		h := http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}
+		if d.dependentsNext != "" {
+			h.Set("opc-next-page", d.dependentsNext)
+		}
+		status := 200
+		if d.dependentsStatus != 0 {
+			status = d.dependentsStatus
+		}
+		return &http.Response{StatusCode: status, Header: h, Body: io.NopCloser(strings.NewReader(d.dependents))}, nil
 	}
 	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/vnicAttachments") {
 		h := http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}
