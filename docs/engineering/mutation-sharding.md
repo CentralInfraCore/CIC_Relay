@@ -91,12 +91,13 @@ Old = package chunks (PR #325, measurement branch, never merged). New = this cha
 | run | wall time | longest Go job | Go runner time | all runner time | planned = measured |
 |---|---|---|---|---|---|
 | old, package chunks (run 50936119201, attempt 1) | 3150 s | 2942 s (chunk 1, `pkg/m5evidence`) | 6121 s | 6913 s | not available |
+| old, package chunks (same run, attempt 2) | 2854 s | 2767 s (chunk 1) | 6062 s | 6846 s | not available |
 | new, estimated cost table, 16 shards (run 50936095561, attempt 1) | 1088 s | 727 s | 6996 s | 7966 s | 8527 / 8527 |
 | new, estimated cost table, 16 shards (same run, attempt 2) | 1035 s | 831 s | 7183 s | 8044 s | 8527 / 8527 |
 | new, cost table measured on CI, 14 shards (run 50945581554) | 923 s | 723 s | 7363 s | 8341 s | 8527 / 8527 |
 
-* The longest Go job fell by 72-75% and the wall time by 65-71%; the total runner time grew by 15-21% (each shard pays the build and the
-  baseline once per package it holds). A second old run (attempt 2 of 50936119201) was started and is added to `ab/ab-stats.json` if it finished.
+* The longest Go job fell by 70-75% and the wall time by 62-71% (mean of the two old runs 3002 s wall and 2855 s longest job, mean of the three new runs 1015 s and 760 s: -66% and -73%); the total runner time grew by 15-21% (each shard pays the build and the
+  baseline once per package it holds).
 * The old method carries 63-74 min of one chunk in the earlier PR #323 run as well; this run is consistent with it.
 * Predicted against measured time per shard of the last run: -45% .. +41% (mean shard 500 s, longest 696 s, `max / mean` = 1.39). The same unit
   differs from run to run (shard 2 of the first run: 289 s in attempt 1, 403 s in attempt 2), so the cost table of ONE run carries that noise. The

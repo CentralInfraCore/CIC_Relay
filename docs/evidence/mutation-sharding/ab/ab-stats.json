@@ -141,5 +141,25 @@
    }
   ]
  },
- "note": "old = PR #325 (package chunks, f2fcf03 + marker), new = PR #324; all runs the same Go code and gremlins v0.6.0; head differs only by the sharding files"
+ "note": "old = PR #325 (package chunks, f2fcf03 + marker), new = PR #324; all runs the same Go code and gremlins v0.6.0; head differs only by the sharding files",
+ "old_package_chunks_attempt2": {
+  "run": "50936119201",
+  "attempt": 2,
+  "head": "de2608c",
+  "wall_s": 2854.0,
+  "go_critical_s": 2767.0,
+  "go_total_s": 6062.0,
+  "go_jobs": 6,
+  "rust_critical_s": 157.0,
+  "all_runner_s": 6846.0,
+  "failed": [],
+  "chunks_s": {
+   "chunk 0": 1097,
+   "chunk 1": 2767,
+   "chunk 2": 523,
+   "chunk 3": 682,
+   "chunk 4": 332,
+   "chunk 5": 661
+  }
+ }
 }
