@@ -225,3 +225,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+# A/B measurement marker: this branch is the package-based (old) method on the same Go code, never to be merged.
