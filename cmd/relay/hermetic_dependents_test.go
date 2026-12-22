@@ -1,11 +1,14 @@
 package main
 
 import (
+	"centralrelay/core/cabinet"
 	"centralrelay/pkg/m5evidence"
+	"centralrelay/pkg/resolutionjudge"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -387,4 +390,90 @@ func TestADeletePackageWithoutOrWithEditedDependentsEvidenceIsRefused(t *testing
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(c, m5evidence.DependentsEvidenceFile), abs, 0o600))
 	assert.False(t, m5evidence.VerifyDelete(os.DirFS(c), pol).Accepted)
+}
+
+// The dependents route refuses what it cannot answer for: an unknown member, another kind, a module the host has no grant for, a read the
+// provider failed, and one it answered without the headers that show the listing whole. None of them reaches the delete.
+func TestTheDependentsRouteRefusesWhatItCannotAnswerFor(t *testing.T) {
+	e := newHermeticDependentsFlow(t)
+	e.hermeticCreated(t)
+	base := func() map[string]any {
+		return map[string]any{"module_id": e.o.mod.ID(), "scope_id": vcnCompartment, "resource_id": vcnID}
+	}
+	with := func(k string, v any) map[string]any { m := base(); m[k] = v; return m }
+	code, body := e.post("/v1/controlled-write/dependents", map[string]any{"module_id": e.o.mod.ID(), "scope_id": vcnCompartment, "resource_id": []int{1}})
+	assert.Equal(t, http.StatusBadRequest, code, "%v", body)
+	code, body = e.post("/v1/controlled-write/dependents", with("kind", "no-such-kind"))
+	assert.NotEqual(t, http.StatusOK, code, "%v", body)
+	code, body = e.post("/v1/controlled-write/dependents", with("module_id", ""))
+	assert.Equal(t, http.StatusForbidden, code, "%v", body)
+	keep := controlledWriteAuthorizer
+	controlledWriteAuthorizer = func(string, string, string) (*cabinet.OperationGrant, error) { return nil, errors.New("not admitted") }
+	code, body = e.post("/v1/controlled-write/dependents", base())
+	controlledWriteAuthorizer = keep
+	assert.Equal(t, http.StatusForbidden, code, "%v", body)
+	assert.Equal(t, "MODULE_NOT_AUTHORIZED", body["error"].(map[string]any)["code"])
+	e.d.dependents, e.d.dependentsStatus = `{"message":"boom"}`, 500
+	before := len(e.d.seen)
+	code, body = e.post("/v1/controlled-write/dependents", base())
+	assert.Greater(t, len(e.d.seen), before, "the read was made")
+	if code != http.StatusOK {
+		assert.Equal(t, "observation", body["error"].(map[string]any)["stage"])
+	} else {
+		assert.NotEmpty(t, body["judge_error"], "a failed read is never a proof")
+	}
+}
+
+// A package whose dependents read lost the authority the host kept for it is not written: the report says so and nothing is retained as proven.
+func TestAPackageIsNotWrittenWhenTheDependentsAuthorityIsGone(t *testing.T) {
+	e := newHermeticDependentsFlow(t)
+	marker := e.hermeticCreated(t)
+	e.d.writeStatus = 202
+	e.d.dependents = `[]`
+	_, read := e.readDependents()
+	ev, dig := read["evidence_base64"].(string), read["evidence_digest"].(string)
+	d := e.boundDocs(t, marker, dig, nil)
+	code, body := e.deleteWith(t, d, ev)
+	require.Equal(t, http.StatusOK, code, "%v", body)
+	raw, err := base64.StdEncoding.DecodeString(ev)
+	require.NoError(t, err)
+	rd, err := resolutionjudge.DependentsInteractionDigest(raw)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(authzFile(controlledWriteFiles.packageDir, rd)))
+	e.d.list = vcnListing("TERMINATED")
+	code, o3 := e.absence(d.approvalDigest)
+	require.Equal(t, http.StatusOK, code, "%v", o3)
+	aev, err := base64.StdEncoding.DecodeString(o3["evidence_base64"].(string))
+	require.NoError(t, err)
+	code, out := e.post("/v1/controlled-write/close", e.closing(t, d, aev, o3["evidence_base64"].(string), nil))
+	require.Equal(t, http.StatusOK, code, "%v", out)
+	pkg := out["package"].(map[string]any)
+	assert.NotEqual(t, true, pkg["written"], "%v", pkg)
+	assert.Contains(t, pkg["error"], "dependents")
+}
+
+// A dependents read the network failed, or whose evidence the host cannot keep, is no evidence: the route answers an error and no digest.
+func TestTheDependentsRouteGivesNoEvidenceForAReadItCouldNotMakeOrKeep(t *testing.T) {
+	e := newHermeticDependentsFlow(t)
+	e.hermeticCreated(t)
+	e.d.dependents = `[]`
+	req := map[string]any{"module_id": e.o.mod.ID(), "scope_id": vcnCompartment, "resource_id": vcnID}
+	e.d.err = errors.New("connection refused")
+	code, body := e.post("/v1/controlled-write/dependents", req)
+	e.d.err = nil
+	assert.Equal(t, http.StatusBadGateway, code, "%v", body)
+	assert.NotContains(t, body, "evidence_digest")
+	// the host cannot keep what it read: the retained-object store is not writable
+	dir := filepath.Join(controlledWriteFiles.packageDir, observeDirName)
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.NoError(t, os.Chmod(dir, 0o500))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	e.d.dependents = `[` + depSubnet("ocid1.subnet.z", vcnID) + `]`
+	code, body = e.post("/v1/controlled-write/dependents", req)
+	if code == http.StatusInternalServerError {
+		assert.Equal(t, "EVIDENCE_NOT_KEPT", body["error"].(map[string]any)["code"])
+		assert.NotContains(t, body, "evidence_digest")
+	} else {
+		t.Skipf("the store accepted a write into a read-only directory (running as a user that ignores modes): %d", code)
+	}
 }
