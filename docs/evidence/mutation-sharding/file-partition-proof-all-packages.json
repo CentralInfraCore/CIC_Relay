@@ -1,0 +1,553 @@
+{
+ "mutants": 8527,
+ "ok": true,
+ "packages": [
+  {
+   "files": 0,
+   "mutants": 0,
+   "ok": true,
+   "pkg": "./cmd/cic-bind-module",
+   "problems": []
+  },
+  {
+   "files": 0,
+   "mutants": 0,
+   "ok": true,
+   "pkg": "./cmd/cic-reference-module",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 8,
+   "ok": true,
+   "pkg": "./cmd/m5verify",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 87,
+   "ok": true,
+   "pkg": "./cmd/o1verify",
+   "problems": []
+  },
+  {
+   "files": 47,
+   "mutants": 1495,
+   "ok": true,
+   "pkg": "./cmd/relay",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 12,
+   "ok": true,
+   "pkg": "./cmd/wasmcanon",
+   "problems": []
+  },
+  {
+   "files": 35,
+   "mutants": 672,
+   "ok": true,
+   "pkg": "./core/cabinet",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 12,
+   "ok": true,
+   "pkg": "./core/modules/certselfsigned",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 8,
+   "ok": true,
+   "pkg": "./core/modules/cibuild",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 4,
+   "ok": true,
+   "pkg": "./core/modules/httpcap",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 35,
+   "ok": true,
+   "pkg": "./core/modules/schemacompile",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 81,
+   "ok": true,
+   "pkg": "./core/modules/schemapipeline",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 20,
+   "ok": true,
+   "pkg": "./core/nexus/crypto",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 11,
+   "ok": true,
+   "pkg": "./core/nexus/drift",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 129,
+   "ok": true,
+   "pkg": "./core/nexus/git",
+   "problems": []
+  },
+  {
+   "files": 15,
+   "mutants": 138,
+   "ok": true,
+   "pkg": "./core/nexus/iac",
+   "problems": []
+  },
+  {
+   "files": 4,
+   "mutants": 23,
+   "ok": true,
+   "pkg": "./core/nexus/isolation",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 3,
+   "ok": true,
+   "pkg": "./core/nexus/ois",
+   "problems": []
+  },
+  {
+   "files": 3,
+   "mutants": 36,
+   "ok": true,
+   "pkg": "./core/nexus/operator",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 50,
+   "ok": true,
+   "pkg": "./core/nexus/recorder",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 13,
+   "ok": true,
+   "pkg": "./core/nexus/sync",
+   "problems": []
+  },
+  {
+   "files": 0,
+   "mutants": 0,
+   "ok": true,
+   "pkg": "./core/nexus/types",
+   "problems": []
+  },
+  {
+   "files": 0,
+   "mutants": 0,
+   "ok": true,
+   "pkg": "./embedded/pki",
+   "problems": []
+  },
+  {
+   "files": 0,
+   "mutants": 0,
+   "ok": true,
+   "pkg": "./pkg/abiprofile",
+   "problems": []
+  },
+  {
+   "files": 6,
+   "mutants": 246,
+   "ok": true,
+   "pkg": "./pkg/approval",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 3,
+   "ok": true,
+   "pkg": "./pkg/approvalid",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 348,
+   "ok": true,
+   "pkg": "./pkg/approvalledger",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 54,
+   "ok": true,
+   "pkg": "./pkg/bindmodule",
+   "problems": []
+  },
+  {
+   "files": 3,
+   "mutants": 146,
+   "ok": true,
+   "pkg": "./pkg/boundrecord",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 20,
+   "ok": true,
+   "pkg": "./pkg/canonicaljson",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 10,
+   "ok": true,
+   "pkg": "./pkg/cicffi",
+   "problems": []
+  },
+  {
+   "files": 4,
+   "mutants": 77,
+   "ok": true,
+   "pkg": "./pkg/cidag",
+   "problems": []
+  },
+  {
+   "files": 12,
+   "mutants": 379,
+   "ok": true,
+   "pkg": "./pkg/controlledwrite",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 38,
+   "ok": true,
+   "pkg": "./pkg/controlledwrite/hostsender",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 59,
+   "ok": true,
+   "pkg": "./pkg/controlledwrite/synthetic",
+   "problems": []
+  },
+  {
+   "files": 3,
+   "mutants": 82,
+   "ok": true,
+   "pkg": "./pkg/enginecli",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 37,
+   "ok": true,
+   "pkg": "./pkg/evalhost",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 11,
+   "ok": true,
+   "pkg": "./pkg/evalpolicy",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 48,
+   "ok": true,
+   "pkg": "./pkg/evalrecord",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 27,
+   "ok": true,
+   "pkg": "./pkg/evidencestore",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 15,
+   "ok": true,
+   "pkg": "./pkg/grammarrelease",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 35,
+   "ok": true,
+   "pkg": "./pkg/hostrecordlog",
+   "problems": []
+  },
+  {
+   "files": 9,
+   "mutants": 304,
+   "ok": true,
+   "pkg": "./pkg/hostsign",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 22,
+   "ok": true,
+   "pkg": "./pkg/hostsign/ociprofile",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 19,
+   "ok": true,
+   "pkg": "./pkg/ledgerpos",
+   "problems": []
+  },
+  {
+   "files": 14,
+   "mutants": 1018,
+   "ok": true,
+   "pkg": "./pkg/m5evidence",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 133,
+   "ok": true,
+   "pkg": "./pkg/m5evidence/pkgwriter",
+   "problems": []
+  },
+  {
+   "files": 4,
+   "mutants": 59,
+   "ok": true,
+   "pkg": "./pkg/materialization",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 17,
+   "ok": true,
+   "pkg": "./pkg/merkle",
+   "problems": []
+  },
+  {
+   "files": 18,
+   "mutants": 701,
+   "ok": true,
+   "pkg": "./pkg/o1verify",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 35,
+   "ok": true,
+   "pkg": "./pkg/o1verify/attest",
+   "problems": []
+  },
+  {
+   "files": 3,
+   "mutants": 209,
+   "ok": true,
+   "pkg": "./pkg/objreqmap",
+   "problems": []
+  },
+  {
+   "files": 4,
+   "mutants": 36,
+   "ok": true,
+   "pkg": "./pkg/obs",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 52,
+   "ok": true,
+   "pkg": "./pkg/observation",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 7,
+   "ok": true,
+   "pkg": "./pkg/principal",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 17,
+   "ok": true,
+   "pkg": "./pkg/realization",
+   "problems": []
+  },
+  {
+   "files": 7,
+   "mutants": 288,
+   "ok": true,
+   "pkg": "./pkg/realizationrel",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 4,
+   "ok": true,
+   "pkg": "./pkg/refmodule",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 38,
+   "ok": true,
+   "pkg": "./pkg/refresolve",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 15,
+   "ok": true,
+   "pkg": "./pkg/refresolve/fromledger",
+   "problems": []
+  },
+  {
+   "files": 5,
+   "mutants": 134,
+   "ok": true,
+   "pkg": "./pkg/registryrelease",
+   "problems": []
+  },
+  {
+   "files": 4,
+   "mutants": 138,
+   "ok": true,
+   "pkg": "./pkg/releaseadmission",
+   "problems": []
+  },
+  {
+   "files": 8,
+   "mutants": 318,
+   "ok": true,
+   "pkg": "./pkg/resolutionjudge",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 83,
+   "ok": true,
+   "pkg": "./pkg/schemalite",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 9,
+   "ok": true,
+   "pkg": "./pkg/sourcedigest",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 86,
+   "ok": true,
+   "pkg": "./pkg/stepinput",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 29,
+   "ok": true,
+   "pkg": "./pkg/strictjson",
+   "problems": []
+  },
+  {
+   "files": 2,
+   "mutants": 128,
+   "ok": true,
+   "pkg": "./pkg/trustbundle",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 3,
+   "ok": true,
+   "pkg": "./pkg/wasmcanon",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 9,
+   "ok": true,
+   "pkg": "./tools/affected",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 6,
+   "ok": true,
+   "pkg": "./tools/canonicalize",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 7,
+   "ok": true,
+   "pkg": "./tools/certutils",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 25,
+   "ok": true,
+   "pkg": "./tools/cidag",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 20,
+   "ok": true,
+   "pkg": "./tools/oci-sign-demo",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 3,
+   "ok": true,
+   "pkg": "./tools/sourcehash",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 30,
+   "ok": true,
+   "pkg": "./tools/statechain-demo",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 37,
+   "ok": true,
+   "pkg": "./tools/symbolsgen",
+   "problems": []
+  },
+  {
+   "files": 1,
+   "mutants": 16,
+   "ok": true,
+   "pkg": "./tools/trustflow-demo",
+   "problems": []
+  }
+ ],
+ "schema": "file-partition-proof/1"
+}

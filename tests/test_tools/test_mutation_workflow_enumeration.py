@@ -168,9 +168,10 @@ def test_every_listing_goes_through_a_checked_wrapper(workflow):
 
 def test_the_shards_follow_the_planned_mode():
     # the listing and the shard run must agree: a FULL plan must not run narrowed shards
-    for workflow in ("mutation-pr.yml", "nightly.yml"):
-        text = open(os.path.join(WORKFLOWS, workflow)).read()
-        assert "rust_full" in text
-        assert re.search(
-            r"RUST_FULL: \$\{\{ needs\.plan\.outputs\.rust_full \}\}", text
-        )
+    text = open(os.path.join(WORKFLOWS, "mutation-pr.yml")).read()
+    assert "rust_full" in text
+    assert re.search(r"RUST_FULL: \$\{\{ needs\.plan\.outputs\.rust_full \}\}", text)
+    # the nightly is always the FULL (it runs only when main changed): it never narrows by a diff
+    nightly = open(os.path.join(WORKFLOWS, "nightly.yml")).read()
+    assert "--in-diff" not in nightly and "rust_full" not in nightly
+    assert "mutation_plan.py --all" in nightly

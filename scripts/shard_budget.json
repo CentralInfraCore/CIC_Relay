@@ -1,0 +1,8 @@
+{
+  "schema": "shard-budget/1",
+  "note": "How the Go mutation work is cut, never what is measured. target_seconds is the time one shard may take to measure (the job adds about 2-3 minutes of checkout, toolchain and tool install); max_shards bounds the matrix; a package without a measured cost is planned at default_seconds_per_mutant and default_setup_seconds, which are deliberately high, so that an unknown package gets a shard of its own rather than hiding a long one.",
+  "target_seconds": 600,
+  "max_shards": 16,
+  "default_seconds_per_mutant": 10,
+  "default_setup_seconds": 30
+}

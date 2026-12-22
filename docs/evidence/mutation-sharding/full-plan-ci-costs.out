@@ -1,0 +1,17 @@
+plan PLAN_VALID_NONEMPTY: 8527 mutants, 14 shards, digest sha256:b0dd6402af01a374ebd73ef0f3394000d3a3148e54e5f0ca1efc4394663d9ffe
+  shard 0: 162 runnable, predicted 697.1 s
+  shard 1: 663 runnable, predicted 489.6 s
+  shard 2: 145 runnable, predicted 494.7 s
+  shard 3: 193 runnable, predicted 518.7 s
+  shard 4: 186 runnable, predicted 518.7 s
+  shard 5: 415 runnable, predicted 489.8 s
+  shard 6: 330 runnable, predicted 497.4 s
+  shard 7: 730 runnable, predicted 519.4 s
+  shard 8: 768 runnable, predicted 524.6 s
+  shard 9: 857 runnable, predicted 518.6 s
+  shard 10: 628 runnable, predicted 496.1 s
+  shard 11: 435 runnable, predicted 518.6 s
+  shard 12: 1827 runnable, predicted 523.8 s
+  shard 13: 808 runnable, predicted 518.6 s
+  without a measured cost (the budget default is used): ./cmd/cic-bind-module, ./cmd/cic-reference-module, ./core/nexus/types, ./embedded/pki, ./pkg/abiprofile, ./tools/oci-sign-demo, ./tools/statechain-demo, ./tools/trustflow-demo
+plan-done

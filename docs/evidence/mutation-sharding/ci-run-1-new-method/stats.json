@@ -1,0 +1,116 @@
+{
+ "run": "50936095561",
+ "head": "212eb20",
+ "plan_digest": "sha256:cceea5fa5daeafde4085f3a75755ffbda37f983a1ed48d09b0161434ecac6699",
+ "summary": {
+  "run": "50936095561",
+  "attempt": 1,
+  "head": "212eb20",
+  "wall_s": 1088.0,
+  "go_critical_s": 727.0,
+  "go_total_s": 6996.0,
+  "go_jobs": 16,
+  "rust_critical_s": 166.0,
+  "all_runner_s": 7966.0,
+  "failed": []
+ },
+ "shards": [
+  {
+   "shard": 0,
+   "predicted_s": 1340.0,
+   "measured_unit_s": 80.6,
+   "deviation_pct": -94.0
+  },
+  {
+   "shard": 1,
+   "predicted_s": 633.8,
+   "measured_unit_s": 697.1,
+   "deviation_pct": 10.0
+  },
+  {
+   "shard": 2,
+   "predicted_s": 555.5,
+   "measured_unit_s": 289.0,
+   "deviation_pct": -48.0
+  },
+  {
+   "shard": 3,
+   "predicted_s": 555.5,
+   "measured_unit_s": 434.5,
+   "deviation_pct": -21.8
+  },
+  {
+   "shard": 4,
+   "predicted_s": 525.7,
+   "measured_unit_s": 188.4,
+   "deviation_pct": -64.2
+  },
+  {
+   "shard": 5,
+   "predicted_s": 557.2,
+   "measured_unit_s": 507.4,
+   "deviation_pct": -8.9
+  },
+  {
+   "shard": 6,
+   "predicted_s": 557.7,
+   "measured_unit_s": 423.0,
+   "deviation_pct": -24.2
+  },
+  {
+   "shard": 7,
+   "predicted_s": 556.9,
+   "measured_unit_s": 376.0,
+   "deviation_pct": -32.5
+  },
+  {
+   "shard": 8,
+   "predicted_s": 557.6,
+   "measured_unit_s": 464.3,
+   "deviation_pct": -16.7
+  },
+  {
+   "shard": 9,
+   "predicted_s": 555.2,
+   "measured_unit_s": 367.2,
+   "deviation_pct": -33.9
+  },
+  {
+   "shard": 10,
+   "predicted_s": 557.2,
+   "measured_unit_s": 675.9,
+   "deviation_pct": 21.3
+  },
+  {
+   "shard": 11,
+   "predicted_s": 558.1,
+   "measured_unit_s": 360.9,
+   "deviation_pct": -35.3
+  },
+  {
+   "shard": 12,
+   "predicted_s": 556.7,
+   "measured_unit_s": 401.1,
+   "deviation_pct": -28.0
+  },
+  {
+   "shard": 13,
+   "predicted_s": 556.5,
+   "measured_unit_s": 424.5,
+   "deviation_pct": -23.7
+  },
+  {
+   "shard": 14,
+   "predicted_s": 556.4,
+   "measured_unit_s": 406.2,
+   "deviation_pct": -27.0
+  },
+  {
+   "shard": 15,
+   "predicted_s": 557.0,
+   "measured_unit_s": 488.6,
+   "deviation_pct": -12.3
+  }
+ ],
+ "cost_table_of_the_plan": "scripts/mutation-costs.json at 94f34c7 (local timing x 2.4)"
+}

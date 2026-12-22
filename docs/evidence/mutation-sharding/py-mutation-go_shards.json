@@ -1,0 +1,1586 @@
+{
+ "module": "scripts/go_shards.py",
+ "total": 316,
+ "rows": [
+  {
+   "index": 0,
+   "mutant": "canonical_digest:84 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 1,
+   "mutant": "canonical_digest:83 bool->False",
+   "killed": true
+  },
+  {
+   "index": 2,
+   "mutant": "canonical_digest:83 bool->True",
+   "killed": true
+  },
+  {
+   "index": 3,
+   "mutant": "split_id:95 boolop",
+   "killed": true
+  },
+  {
+   "index": 4,
+   "mutant": "split_id:96 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 5,
+   "mutant": "split_id:95 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 6,
+   "mutant": "split_id:95 not-removed",
+   "killed": true
+  },
+  {
+   "index": 7,
+   "mutant": "split_id:95 not-removed",
+   "killed": true
+  },
+  {
+   "index": 8,
+   "mutant": "split_id:95 int 4->5",
+   "killed": true
+  },
+  {
+   "index": 9,
+   "mutant": "split_id:97 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 10,
+   "mutant": "split_id:97 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 11,
+   "mutant": "split_id:95 int 3->4",
+   "killed": true
+  },
+  {
+   "index": 12,
+   "mutant": "split_id:95 int 3->4",
+   "killed": false
+  },
+  {
+   "index": 13,
+   "mutant": "read_json:106 not-removed",
+   "killed": true
+  },
+  {
+   "index": 14,
+   "mutant": "read_json:107 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 15,
+   "mutant": "read_json:105 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 16,
+   "mutant": "gremlins_env:118 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 17,
+   "mutant": "log:125 bool->False",
+   "killed": false
+  },
+  {
+   "index": 18,
+   "mutant": "run_gremlins:143 cmp0:IsNot->Is",
+   "killed": true
+  },
+  {
+   "index": 19,
+   "mutant": "run_gremlins:139 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 20,
+   "mutant": "run_gremlins:147 boolop",
+   "killed": true
+  },
+  {
+   "index": 21,
+   "mutant": "run_gremlins:135 bool->False",
+   "killed": true
+  },
+  {
+   "index": 22,
+   "mutant": "mutants_of:156 not-removed",
+   "killed": true
+  },
+  {
+   "index": 23,
+   "mutant": "mutants_of:157 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 24,
+   "mutant": "mutants_of:161 boolop",
+   "killed": true
+  },
+  {
+   "index": 25,
+   "mutant": "mutants_of:162 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 26,
+   "mutant": "mutants_of:161 not-removed",
+   "killed": true
+  },
+  {
+   "index": 27,
+   "mutant": "mutants_of:161 not-removed",
+   "killed": true
+  },
+  {
+   "index": 28,
+   "mutant": "mutants_of:161 not-removed",
+   "killed": true
+  },
+  {
+   "index": 29,
+   "mutant": "mutants_of:175 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 30,
+   "mutant": "mutants_of:176 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 31,
+   "mutant": "mutants_of:172 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 32,
+   "mutant": "measure:202 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 33,
+   "mutant": "measure:191 arith:Div",
+   "killed": true
+  },
+  {
+   "index": 34,
+   "mutant": "measure:198 boolop",
+   "killed": true
+  },
+  {
+   "index": 35,
+   "mutant": "measure:200 boolop",
+   "killed": true
+  },
+  {
+   "index": 36,
+   "mutant": "measure:197 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 37,
+   "mutant": "measure:198 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 38,
+   "mutant": "measure:200 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 39,
+   "mutant": "measure:200 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 40,
+   "mutant": "measure:200 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 41,
+   "mutant": "measure:204 int 400->401",
+   "killed": false
+  },
+  {
+   "index": 42,
+   "mutant": "list_package:216 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 43,
+   "mutant": "list_package:213 bool->False",
+   "killed": true
+  },
+  {
+   "index": 44,
+   "mutant": "list_package:213 int 1->2",
+   "killed": false
+  },
+  {
+   "index": 45,
+   "mutant": "list_package:214 arith:Sub",
+   "killed": true
+  },
+  {
+   "index": 46,
+   "mutant": "inventory:220 int 1->2",
+   "killed": false
+  },
+  {
+   "index": 47,
+   "mutant": "inventory:226 int 1->2",
+   "killed": false
+  },
+  {
+   "index": 48,
+   "mutant": "load_budget:237 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 49,
+   "mutant": "load_budget:238 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 50,
+   "mutant": "load_budget:246 boolop",
+   "killed": true
+  },
+  {
+   "index": 51,
+   "mutant": "load_budget:247 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 52,
+   "mutant": "load_budget:246 not-removed",
+   "killed": true
+  },
+  {
+   "index": 53,
+   "mutant": "load_budget:246 cmp0:LtE->Lt",
+   "killed": true
+  },
+  {
+   "index": 54,
+   "mutant": "load_budget:246 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 55,
+   "mutant": "load_costs:255 cmp0:Is->IsNot",
+   "killed": true
+  },
+  {
+   "index": 56,
+   "mutant": "load_costs:258 boolop",
+   "killed": true
+  },
+  {
+   "index": 57,
+   "mutant": "load_costs:259 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 58,
+   "mutant": "load_costs:258 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 59,
+   "mutant": "load_costs:258 not-removed",
+   "killed": true
+  },
+  {
+   "index": 60,
+   "mutant": "package_cost:266 boolop",
+   "killed": true
+  },
+  {
+   "index": 61,
+   "mutant": "package_cost:266 cmp0:Gt->GtE",
+   "killed": true
+  },
+  {
+   "index": 62,
+   "mutant": "package_cost:275 bool->True",
+   "killed": true
+  },
+  {
+   "index": 63,
+   "mutant": "package_cost:266 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 64,
+   "mutant": "package_cost:270 bool->False",
+   "killed": true
+  },
+  {
+   "index": 65,
+   "mutant": "package_cost:266 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 66,
+   "mutant": "units_of:292 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 67,
+   "mutant": "units_of:293 boolop",
+   "killed": true
+  },
+  {
+   "index": 68,
+   "mutant": "units_of:308 boolop",
+   "killed": true
+  },
+  {
+   "index": 69,
+   "mutant": "units_of:292 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 70,
+   "mutant": "units_of:293 cmp0:LtE->Lt",
+   "killed": true
+  },
+  {
+   "index": 71,
+   "mutant": "units_of:293 cmp0:LtE->Lt",
+   "killed": true
+  },
+  {
+   "index": 72,
+   "mutant": "units_of:293 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 73,
+   "mutant": "units_of:310 cmp0:Gt->GtE",
+   "killed": true
+  },
+  {
+   "index": 74,
+   "mutant": "units_of:289 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 75,
+   "mutant": "units_of:308 boolop",
+   "killed": true
+  },
+  {
+   "index": 76,
+   "mutant": "units_of:310 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 77,
+   "mutant": "units_of:321 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 78,
+   "mutant": "units_of:289 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 79,
+   "mutant": "units_of:310 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 80,
+   "mutant": "deal:332 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 81,
+   "mutant": "deal:340 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 82,
+   "mutant": "deal:340 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 83,
+   "mutant": "deal:335 boolop",
+   "killed": false
+  },
+  {
+   "index": 84,
+   "mutant": "deal:341 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 85,
+   "mutant": "deal:342 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 86,
+   "mutant": "shard_seconds:354 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 87,
+   "mutant": "shard_seconds:354 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 88,
+   "mutant": "build_plan:362 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 89,
+   "mutant": "build_plan:363 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 90,
+   "mutant": "build_plan:369 int 0->1",
+   "killed": false
+  },
+  {
+   "index": 91,
+   "mutant": "build_plan:375 boolop",
+   "killed": true
+  },
+  {
+   "index": 92,
+   "mutant": "build_plan:377 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 93,
+   "mutant": "build_plan:367 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 94,
+   "mutant": "build_plan:369 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 95,
+   "mutant": "build_plan:372 arith:Add",
+   "killed": false
+  },
+  {
+   "index": 96,
+   "mutant": "build_plan:375 cmp0:LtE->Lt",
+   "killed": true
+  },
+  {
+   "index": 97,
+   "mutant": "build_plan:375 cmp0:GtE->Gt",
+   "killed": true
+  },
+  {
+   "index": 98,
+   "mutant": "build_plan:372 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 99,
+   "mutant": "build_plan:414 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 100,
+   "mutant": "build_plan:367 cmp0:IsNot->Is",
+   "killed": true
+  },
+  {
+   "index": 101,
+   "mutant": "build_plan:367 int 0->1",
+   "killed": false
+  },
+  {
+   "index": 102,
+   "mutant": "build_plan:369 arith:Div",
+   "killed": true
+  },
+  {
+   "index": 103,
+   "mutant": "build_plan:397 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 104,
+   "mutant": "build_plan:408 not-removed",
+   "killed": true
+  },
+  {
+   "index": 105,
+   "mutant": "build_plan:384 boolop",
+   "killed": false
+  },
+  {
+   "index": 106,
+   "mutant": "load_plan:422 boolop",
+   "killed": true
+  },
+  {
+   "index": 107,
+   "mutant": "load_plan:426 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 108,
+   "mutant": "load_plan:429 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 109,
+   "mutant": "load_plan:432 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 110,
+   "mutant": "load_plan:437 boolop",
+   "killed": true
+  },
+  {
+   "index": 111,
+   "mutant": "load_plan:441 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 112,
+   "mutant": "load_plan:444 boolop",
+   "killed": true
+  },
+  {
+   "index": 113,
+   "mutant": "load_plan:445 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 114,
+   "mutant": "load_plan:446 boolop",
+   "killed": true
+  },
+  {
+   "index": 115,
+   "mutant": "load_plan:449 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 116,
+   "mutant": "load_plan:451 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 117,
+   "mutant": "load_plan:452 raise-removed",
+   "killed": false
+  },
+  {
+   "index": 118,
+   "mutant": "load_plan:422 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 119,
+   "mutant": "load_plan:423 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 120,
+   "mutant": "load_plan:424 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 121,
+   "mutant": "load_plan:437 not-removed",
+   "killed": true
+  },
+  {
+   "index": 122,
+   "mutant": "load_plan:438 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 123,
+   "mutant": "load_plan:439 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 124,
+   "mutant": "load_plan:444 not-removed",
+   "killed": true
+  },
+  {
+   "index": 125,
+   "mutant": "load_plan:444 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 126,
+   "mutant": "load_plan:446 not-removed",
+   "killed": true
+  },
+  {
+   "index": 127,
+   "mutant": "load_plan:447 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 128,
+   "mutant": "load_plan:429 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 129,
+   "mutant": "owner_map:484 boolop",
+   "killed": true
+  },
+  {
+   "index": 130,
+   "mutant": "owner_map:485 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 131,
+   "mutant": "owner_map:489 cmp0:Is->IsNot",
+   "killed": true
+  },
+  {
+   "index": 132,
+   "mutant": "owner_map:490 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 133,
+   "mutant": "owner_map:468 cmp0:Is->IsNot",
+   "killed": true
+  },
+  {
+   "index": 134,
+   "mutant": "owner_map:484 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 135,
+   "mutant": "owner_map:484 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 136,
+   "mutant": "owner_map:469 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 137,
+   "mutant": "owner_map:470 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 138,
+   "mutant": "owner_map:476 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 139,
+   "mutant": "owner_map:477 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 140,
+   "mutant": "exclusion_patterns:502 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 141,
+   "mutant": "exclusion_patterns:502 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 142,
+   "mutant": "exclusion_patterns:502 cmp0:NotIn->In",
+   "killed": true
+  },
+  {
+   "index": 143,
+   "mutant": "unit_expectation:510 boolop",
+   "killed": true
+  },
+  {
+   "index": 144,
+   "mutant": "unit_expectation:510 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 145,
+   "mutant": "unit_expectation:511 boolop",
+   "killed": true
+  },
+  {
+   "index": 146,
+   "mutant": "unit_expectation:511 cmp0:Is->IsNot",
+   "killed": true
+  },
+  {
+   "index": 147,
+   "mutant": "unit_expectation:511 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 148,
+   "mutant": "unit_expectation:510 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 149,
+   "mutant": "unit_expectation:511 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 150,
+   "mutant": "run_unit:526 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 151,
+   "mutant": "run_unit:530 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 152,
+   "mutant": "run_unit:531 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 153,
+   "mutant": "run_unit:539 boolop",
+   "killed": true
+  },
+  {
+   "index": 154,
+   "mutant": "run_unit:523 cmp0:Is->IsNot",
+   "killed": true
+  },
+  {
+   "index": 155,
+   "mutant": "run_unit:537 bool->True",
+   "killed": true
+  },
+  {
+   "index": 156,
+   "mutant": "run_unit:539 cmp0:Gt->GtE",
+   "killed": true
+  },
+  {
+   "index": 157,
+   "mutant": "run_unit:540 cmp0:Gt->GtE",
+   "killed": true
+  },
+  {
+   "index": 158,
+   "mutant": "run_unit:549 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 159,
+   "mutant": "run_unit:540 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 160,
+   "mutant": "run_unit:544 bool->True",
+   "killed": true
+  },
+  {
+   "index": 161,
+   "mutant": "run_unit:544 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 162,
+   "mutant": "run_unit:519 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 163,
+   "mutant": "run_unit:519 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 164,
+   "mutant": "run_unit:539 int 3->4",
+   "killed": true
+  },
+  {
+   "index": 165,
+   "mutant": "run_unit:539 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 166,
+   "mutant": "run_unit:546 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 167,
+   "mutant": "run_unit:529 bool->False",
+   "killed": true
+  },
+  {
+   "index": 168,
+   "mutant": "run_unit:529 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 169,
+   "mutant": "run_unit:539 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 170,
+   "mutant": "run_unit:546 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 171,
+   "mutant": "run_unit:549 arith:Sub",
+   "killed": false
+  },
+  {
+   "index": 172,
+   "mutant": "run_unit:519 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 173,
+   "mutant": "run_unit:539 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 174,
+   "mutant": "run_shard:557 not-removed",
+   "killed": true
+  },
+  {
+   "index": 175,
+   "mutant": "run_shard:558 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 176,
+   "mutant": "run_shard:557 cmp0:LtE->Lt",
+   "killed": true
+  },
+  {
+   "index": 177,
+   "mutant": "run_shard:557 cmp1:Lt->LtE",
+   "killed": true
+  },
+  {
+   "index": 178,
+   "mutant": "run_shard:593 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 179,
+   "mutant": "run_shard:557 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 180,
+   "mutant": "run_shard:594 not-removed",
+   "killed": true
+  },
+  {
+   "index": 181,
+   "mutant": "run_shard:593 arith:Sub",
+   "killed": false
+  },
+  {
+   "index": 182,
+   "mutant": "run_shard:584 arith:Sub",
+   "killed": false
+  },
+  {
+   "index": 183,
+   "mutant": "run_shard:584 int 1->2",
+   "killed": false
+  },
+  {
+   "index": 184,
+   "mutant": "verify:664 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 185,
+   "mutant": "verify:667 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 186,
+   "mutant": "verify:619 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 187,
+   "mutant": "verify:620 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 188,
+   "mutant": "verify:621 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 189,
+   "mutant": "verify:622 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 190,
+   "mutant": "verify:625 boolop",
+   "killed": true
+  },
+  {
+   "index": 191,
+   "mutant": "verify:630 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 192,
+   "mutant": "verify:634 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 193,
+   "mutant": "verify:635 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 194,
+   "mutant": "verify:640 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 195,
+   "mutant": "verify:641 not-removed",
+   "killed": true
+  },
+  {
+   "index": 196,
+   "mutant": "verify:642 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 197,
+   "mutant": "verify:678 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 198,
+   "mutant": "verify:625 not-removed",
+   "killed": true
+  },
+  {
+   "index": 199,
+   "mutant": "verify:627 not-removed",
+   "killed": true
+  },
+  {
+   "index": 200,
+   "mutant": "verify:628 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 201,
+   "mutant": "verify:647 cmp0:NotIn->In",
+   "killed": true
+  },
+  {
+   "index": 202,
+   "mutant": "verify:648 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 203,
+   "mutant": "verify:651 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 204,
+   "mutant": "verify:652 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 205,
+   "mutant": "verify:655 cmp0:NotIn->In",
+   "killed": true
+  },
+  {
+   "index": 206,
+   "mutant": "verify:656 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 207,
+   "mutant": "verify:659 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 208,
+   "mutant": "verify:660 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 209,
+   "mutant": "verify:665 cmp0:NotIn->In",
+   "killed": true
+  },
+  {
+   "index": 210,
+   "mutant": "verify:627 cmp0:LtE->Lt",
+   "killed": true
+  },
+  {
+   "index": 211,
+   "mutant": "verify:627 cmp1:Lt->LtE",
+   "killed": true
+  },
+  {
+   "index": 212,
+   "mutant": "verify:673 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 213,
+   "mutant": "verify:673 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 214,
+   "mutant": "verify:673 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 215,
+   "mutant": "verify:673 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 216,
+   "mutant": "verify:673 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 217,
+   "mutant": "verify:673 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 218,
+   "mutant": "verify:627 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 219,
+   "mutant": "verify:675 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 220,
+   "mutant": "verify:675 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 221,
+   "mutant": "verify:675 int 2->3",
+   "killed": true
+  },
+  {
+   "index": 222,
+   "mutant": "verify:675 int 3->4",
+   "killed": true
+  },
+  {
+   "index": 223,
+   "mutant": "verify:675 int 4->5",
+   "killed": true
+  },
+  {
+   "index": 224,
+   "mutant": "verify:669 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 225,
+   "mutant": "judge:688 bool->False",
+   "killed": true
+  },
+  {
+   "index": 226,
+   "mutant": "judge:684 int 0->1",
+   "killed": false
+  },
+  {
+   "index": 227,
+   "mutant": "judge:691 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 228,
+   "mutant": "judge:706 boolop",
+   "killed": true
+  },
+  {
+   "index": 229,
+   "mutant": "judge:691 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 230,
+   "mutant": "judge:691 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 231,
+   "mutant": "judge:706 not-removed",
+   "killed": true
+  },
+  {
+   "index": 232,
+   "mutant": "judge:691 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 233,
+   "mutant": "judge:702 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 234,
+   "mutant": "judge:704 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 235,
+   "mutant": "judge:691 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 236,
+   "mutant": "judge:702 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 237,
+   "mutant": "judge:702 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 238,
+   "mutant": "costs_from_reports:728 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 239,
+   "mutant": "costs_from_reports:742 boolop",
+   "killed": true
+  },
+  {
+   "index": 240,
+   "mutant": "costs_from_reports:745 boolop",
+   "killed": true
+  },
+  {
+   "index": 241,
+   "mutant": "costs_from_reports:742 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 242,
+   "mutant": "costs_from_reports:745 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 243,
+   "mutant": "costs_from_reports:728 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 244,
+   "mutant": "costs_from_reports:742 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 245,
+   "mutant": "costs_from_reports:744 boolop",
+   "killed": true
+  },
+  {
+   "index": 246,
+   "mutant": "costs_from_reports:747 int 3->4",
+   "killed": true
+  },
+  {
+   "index": 247,
+   "mutant": "costs_from_reports:734 int 3->4",
+   "killed": true
+  },
+  {
+   "index": 248,
+   "mutant": "costs_from_reports:737 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 249,
+   "mutant": "costs_from_reports:747 arith:Div",
+   "killed": true
+  },
+  {
+   "index": 250,
+   "mutant": "costs_from_reports:734 arith:Div",
+   "killed": true
+  },
+  {
+   "index": 251,
+   "mutant": "costs_from_reports:743 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 252,
+   "mutant": "costs_from_reports:747 arith:Sub",
+   "killed": true
+  },
+  {
+   "index": 253,
+   "mutant": "costs_from_reports:734 arith:Sub",
+   "killed": true
+  },
+  {
+   "index": 254,
+   "mutant": "write_json:758 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 255,
+   "mutant": "write_json:758 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 256,
+   "mutant": "write_json:758 bool->False",
+   "killed": true
+  },
+  {
+   "index": 257,
+   "mutant": "cmd_plan:787 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 258,
+   "mutant": "cmd_plan:778 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 259,
+   "mutant": "load_bound_plan:793 boolop",
+   "killed": true
+  },
+  {
+   "index": 260,
+   "mutant": "load_bound_plan:794 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 261,
+   "mutant": "load_bound_plan:793 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 262,
+   "mutant": "cmd_run:807 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 263,
+   "mutant": "cmd_run:810 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 264,
+   "mutant": "cmd_run:810 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 265,
+   "mutant": "cmd_verify:816 boolop",
+   "killed": true
+  },
+  {
+   "index": 266,
+   "mutant": "cmd_verify:817 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 267,
+   "mutant": "cmd_verify:821 boolop",
+   "killed": true
+  },
+  {
+   "index": 268,
+   "mutant": "cmd_verify:822 raise-removed",
+   "killed": true
+  },
+  {
+   "index": 269,
+   "mutant": "cmd_verify:816 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 270,
+   "mutant": "cmd_verify:821 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 271,
+   "mutant": "cmd_verify:830 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 272,
+   "mutant": "cmd_verify:830 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 273,
+   "mutant": "file_partition_proof:853 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 274,
+   "mutant": "file_partition_proof:847 cmp0:NotEq->Eq",
+   "killed": true
+  },
+  {
+   "index": 275,
+   "mutant": "file_partition_proof:861 not-removed",
+   "killed": true
+  },
+  {
+   "index": 276,
+   "mutant": "file_partition_proof:844 bool->False",
+   "killed": true
+  },
+  {
+   "index": 277,
+   "mutant": "file_partition_proof:844 int 1->2",
+   "killed": false
+  },
+  {
+   "index": 278,
+   "mutant": "file_partition_proof:850 cmp0:In->NotIn",
+   "killed": true
+  },
+  {
+   "index": 279,
+   "mutant": "file_partition_proof:845 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 280,
+   "mutant": "cmd_equiv:887 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 281,
+   "mutant": "cmd_equiv:887 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 282,
+   "mutant": "cmd_equiv:873 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 283,
+   "mutant": "cmd_equiv:873 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 284,
+   "mutant": "cmd_equiv:876 bool->False",
+   "killed": false
+  },
+  {
+   "index": 285,
+   "mutant": "cmd_equiv:869 int 1->2",
+   "killed": false
+  },
+  {
+   "index": 286,
+   "mutant": "cmd_equiv:875 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 287,
+   "mutant": "cmd_costs:912 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 288,
+   "mutant": "cmd_costs:899 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 289,
+   "mutant": "cmd_costs:900 boolop",
+   "killed": true
+  },
+  {
+   "index": 290,
+   "mutant": "cmd_costs:900 cmp0:Eq->NotEq",
+   "killed": true
+  },
+  {
+   "index": 291,
+   "mutant": "cmd_costs:900 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 292,
+   "mutant": "cmd_costs:901 int 0->1",
+   "killed": true
+  },
+  {
+   "index": 293,
+   "mutant": "main:920 bool->False",
+   "killed": true
+  },
+  {
+   "index": 294,
+   "mutant": "main:926 int 4->5",
+   "killed": false
+  },
+  {
+   "index": 295,
+   "mutant": "main:927 bool->False",
+   "killed": true
+  },
+  {
+   "index": 296,
+   "mutant": "main:931 bool->False",
+   "killed": true
+  },
+  {
+   "index": 297,
+   "mutant": "main:932 bool->False",
+   "killed": true
+  },
+  {
+   "index": 298,
+   "mutant": "main:935 bool->False",
+   "killed": true
+  },
+  {
+   "index": 299,
+   "mutant": "main:938 bool->False",
+   "killed": true
+  },
+  {
+   "index": 300,
+   "mutant": "main:939 bool->False",
+   "killed": true
+  },
+  {
+   "index": 301,
+   "mutant": "main:951 bool->False",
+   "killed": true
+  },
+  {
+   "index": 302,
+   "mutant": "main:952 int 4->5",
+   "killed": false
+  },
+  {
+   "index": 303,
+   "mutant": "main:953 bool->False",
+   "killed": true
+  },
+  {
+   "index": 304,
+   "mutant": "main:956 bool->False",
+   "killed": true
+  },
+  {
+   "index": 305,
+   "mutant": "main:957 bool->False",
+   "killed": true
+  },
+  {
+   "index": 306,
+   "mutant": "main:959 bool->False",
+   "killed": true
+  },
+  {
+   "index": 307,
+   "mutant": "main:966 int 2->3",
+   "killed": true
+  },
+  {
+   "index": 308,
+   "mutant": "main:933 int 1->2",
+   "killed": true
+  },
+  {
+   "index": 309,
+   "mutant": "main:933 boolop",
+   "killed": true
+  },
+  {
+   "index": 310,
+   "mutant": "main:933 int 2->3",
+   "killed": true
+  },
+  {
+   "index": 311,
+   "mutant": "main:933 int 2->3",
+   "killed": false
+  },
+  {
+   "index": 312,
+   "mutant": "after:340 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 313,
+   "mutant": "after:340 arith:Add",
+   "killed": true
+  },
+  {
+   "index": 314,
+   "mutant": "after:341 arith:Mult",
+   "killed": true
+  },
+  {
+   "index": 315,
+   "mutant": "after:342 cmp0:In->NotIn",
+   "killed": true
+  }
+ ]
+}
