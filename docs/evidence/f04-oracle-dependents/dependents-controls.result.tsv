@@ -1,0 +1,18 @@
+instance-external-volume-attachment	PASS	http=422	code=DEPENDENTS_PRESENT	wanted=DEPENDENTS_PRESENT	provider writes=0
+instance-listing-continues	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+instance-evidence-omitted	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+instance-evidence-forged	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+instance-list-by-the-caller	PASS	http=422	code=DEPENDENTS_CALLER_SUPPLIED	wanted=DEPENDENTS_CALLER_SUPPLIED	provider writes=0
+instance-positive	PASS	http=200	closed=200	provider writes=1
+subnet-unmanaged-private-ip	PASS	http=422	code=DEPENDENTS_PRESENT	wanted=DEPENDENTS_PRESENT	provider writes=0
+subnet-listing-continues	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+subnet-evidence-omitted	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+subnet-evidence-forged	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+subnet-list-by-the-caller	PASS	http=422	code=DEPENDENTS_CALLER_SUPPLIED	wanted=DEPENDENTS_CALLER_SUPPLIED	provider writes=0
+subnet-positive	PASS	http=200	closed=200	provider writes=1
+vcn-unmanaged-subnet	PASS	http=422	code=DEPENDENTS_PRESENT	wanted=DEPENDENTS_PRESENT	provider writes=0
+vcn-listing-continues	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+vcn-evidence-omitted	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+vcn-evidence-forged	PASS	http=422	code=DEPENDENTS_NOT_PROVEN	wanted=DEPENDENTS_NOT_PROVEN	provider writes=0
+vcn-list-by-the-caller	PASS	http=422	code=DEPENDENTS_CALLER_SUPPLIED	wanted=DEPENDENTS_CALLER_SUPPLIED	provider writes=0
+vcn-positive	PASS	http=200	closed=200	provider writes=1

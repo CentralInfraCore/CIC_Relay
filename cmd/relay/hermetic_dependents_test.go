@@ -29,9 +29,16 @@ const depsDigestPath = "dependents_evidence"
 
 // dependentsDoc of the VCN: the subnets listed under the VCN, by compartment and VCN.
 func vcnDependentsDoc() map[string]any {
+	if depsScopeless {
+		return map[string]any{"operation": "list_subnets_of_vcn", "path": "/20160918/subnets", "binding_digest": cwBind, "scope_query_key": "",
+			"parent_query_key": "vcnId", "paging_header": "opc-next-page", "id_field": "id", "parent_field": "vcnId", "digest_path": depsDigestPath}
+	}
 	return map[string]any{"operation": "list_subnets_of_vcn", "path": "/20160918/subnets", "binding_digest": cwBind, "scope_query_key": "compartmentId",
 		"parent_query_key": "vcnId", "paging_header": "opc-next-page", "id_field": "id", "parent_field": "vcnId", "digest_path": depsDigestPath}
 }
+
+// depsScopeless makes the flow's dependents read one the provider filters by the parent alone (the query is the parent only).
+var depsScopeless bool
 
 // policyDependents is the dependents read as the verifier's policy pins it (the path of the read, not the host's document's names).
 func policyDependents() map[string]any {
@@ -45,6 +52,10 @@ func vcnDependentsPolicy() hostsign.Policy {
 	p := vcnDeletePolicy()
 	p.Operations["list_subnets_of_vcn"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/subnets", Collection: true,
 		QueryKeys: []string{"compartmentId", "vcnId"}, QueryBind: map[string]string{"compartmentId": "scope", "vcnId": "resource_id"}, RetainResponse: true}
+	if depsScopeless {
+		p.Operations["list_subnets_of_vcn"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/subnets", Collection: true,
+			QueryKeys: []string{"vcnId"}, QueryBind: map[string]string{"vcnId": "resource_id"}, RetainResponse: true}
+	}
 	return p
 }
 
@@ -249,12 +260,17 @@ func TestAHalfPinnedDependentsReadStopsTheStartUp(t *testing.T) {
 	assert.Equal(t, depsDigestPath, cfg.target.DependentsDigestPath)
 	assert.NotNil(t, cfg.dependentsJudge)
 	assert.Equal(t, "list_subnets_of_vcn", cfg.dependents.operation)
+	cfg, err = load(func(d map[string]any) { d["scope_query_key"] = "" })
+	require.NoError(t, err, "a read the provider filters by the parent alone has no scope key")
+	assert.Equal(t, map[string]string{"vcnId": "p"}, dependentsQuery(cfg.dependents, "s", "p"))
+	cfg, err = load(nil)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"compartmentId": "s", "vcnId": "p"}, dependentsQuery(cfg.dependents, "s", "p"))
 	for name, mut := range map[string]func(map[string]any){
 		"no operation":        func(d map[string]any) { delete(d, "operation") },
 		"no path":             func(d map[string]any) { delete(d, "path") },
 		"a relative path":     func(d map[string]any) { d["path"] = "20160918/subnets" },
 		"no binding digest":   func(d map[string]any) { d["binding_digest"] = "" },
-		"no scope key":        func(d map[string]any) { d["scope_query_key"] = "" },
 		"no parent key":       func(d map[string]any) { d["parent_query_key"] = "" },
 		"the same query keys": func(d map[string]any) { d["parent_query_key"] = d["scope_query_key"] },
 		"no paging header":    func(d map[string]any) { d["paging_header"] = "" },
@@ -510,4 +526,24 @@ func TestTheDependentsEvidenceStillDecidesAfterARestart(t *testing.T) {
 	code, body = e.deleteWith(t, e.boundDocs(t, marker, dig, nil), ev)
 	require.Equal(t, http.StatusOK, code, "%v", body)
 	assert.Equal(t, 1, deletesSeen(e))
+}
+
+// A read the provider filters by the parent alone works end to end: the query is the parent only, the read is the host's own, the delete
+// rests on it, and the package verifies offline under the policy that pins the same shape.
+func TestAScopelessDependentsReadDecidesTheDeleteAndVerifiesOffline(t *testing.T) {
+	depsScopeless = true
+	t.Cleanup(func() { depsScopeless = false })
+	e, dir, _ := releasedWithDependentsFrom(t)
+	pol := *controlledWriteFiles.policy
+	require.NotNil(t, pol.Delete.Dependents)
+	assert.Equal(t, "", pol.Delete.Dependents.ScopeQueryKey)
+	res := m5evidence.VerifyDelete(os.DirFS(dir), pol)
+	require.True(t, res.Accepted, "%s: %s (after %v)", res.Code, res.Detail, res.Checks)
+	var q string
+	for _, r := range e.d.seen {
+		if strings.HasSuffix(r.URL.Path, "/subnets") {
+			q = r.URL.RawQuery
+		}
+	}
+	assert.Equal(t, "vcnId="+vcnID, q, "the query is the parent only")
 }

@@ -172,7 +172,11 @@ func ReadRecord(evidence []byte) (hostsign.Record, error) {
 // checkRead binds the record, the headers document and the body to the pinned read and to each other.
 func (j Judge) checkRead(doc *document, body, hdoc []byte) error {
 	r := doc.Interaction
-	wantQuery := sha([]byte(hostsign.CanonicalQuery(map[string]string{j.ScopeQueryKey: doc.ScopeID, j.NameQueryKey: doc.LogicalTarget})))
+	query := map[string]string{j.NameQueryKey: doc.LogicalTarget}
+	if j.ScopeQueryKey != "" { // a read of a provider that filters by the object alone carries no scope
+		query[j.ScopeQueryKey] = doc.ScopeID
+	}
+	wantQuery := sha([]byte(hostsign.CanonicalQuery(query)))
 	if r.Decision != "allowed" || r.Method != "GET" || r.Status == nil || *r.Status != 200 {
 		return refuse("the read is not an allowed GET answered 200")
 	}

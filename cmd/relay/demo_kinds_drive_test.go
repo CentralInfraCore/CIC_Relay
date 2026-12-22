@@ -289,16 +289,28 @@ func (r *demoRun) deletion(kindName string) {
 	// the driver states no dependents of its own: when the delete target pins the host's dependents read, the host makes it and its digest is
 	// what the observed state binds; the relay decides what the read shows
 	req := map[string]any{}
-	if dp, pinned := dt["dependents"].(map[string]any); pinned {
-		code, read := r.c.post("/v1/controlled-write/dependents", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "scope_id": r.scope, "resource_id": resource})
-		if code != 200 {
-			r.emit(code, read)
+	// CIC_DEMO_DEPENDENTS selects a control: "omit" sends the delete with no dependents evidence at all, "forged" with an evidence of the caller's
+	// own making (a bare empty list, bound by the digest the caller computed), "list" with the host's evidence and a dependents list of the
+	// caller's own in the observed state. The relay decides what each is worth.
+	switch os.Getenv("CIC_DEMO_DEPENDENTS") {
+	case "omit":
+	case "list":
+		if r.hostDependents(dt, kindName, resource, obs, req) {
+			obs[dt["dependents_path"].(string)] = []any{}
+		} else {
 			return
 		}
-		path, _ := dp["digest_path"].(string)
-		require.NotEmpty(r.t, path)
-		obs[path] = read["evidence_digest"]
-		req["dependents_evidence_base64"] = read["evidence_base64"]
+	case "forged":
+		own := []byte("[]")
+		sum := sha256.Sum256(own)
+		if path, _ := dt["dependents"].(map[string]any)["digest_path"].(string); path != "" {
+			obs[path] = "sha256:" + hex.EncodeToString(sum[:])
+		}
+		req["dependents_evidence_base64"] = base64.StdEncoding.EncodeToString(own)
+	default:
+		if !r.hostDependents(dt, kindName, resource, obs, req) {
+			return
+		}
 	}
 	obsRaw, err := json.Marshal(obs)
 	require.NoError(r.t, err)
@@ -321,6 +333,25 @@ func (r *demoRun) deletion(kindName string) {
 	req["module_input"] = map[string]any{"kind": k.module, "binding": r.binding(resource, rev)}
 	code, out := r.c.post("/v1/controlled-write/delete", req)
 	r.emit(code, map[string]any{"delete": out, "approval_digest": ad, "decision": json.RawMessage(decRaw)})
+}
+
+// hostDependents asks the relay for the host's own read of what depends on the object, when the delete target pins one, and binds its digest
+// in the observed state. The relay decides what the read shows; a read the relay could not make is the step's answer and the result is false.
+func (r *demoRun) hostDependents(dt map[string]any, kindName, resource string, obs, req map[string]any) bool {
+	dp, pinned := dt["dependents"].(map[string]any)
+	if !pinned {
+		return true
+	}
+	code, read := r.c.post("/v1/controlled-write/dependents", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "scope_id": r.scope, "resource_id": resource})
+	if code != 200 {
+		r.emit(code, read)
+		return false
+	}
+	path, _ := dp["digest_path"].(string)
+	require.NotEmpty(r.t, path)
+	obs[path] = read["evidence_digest"]
+	req["dependents_evidence_base64"] = read["evidence_base64"]
+	return true
 }
 
 // closing closes a delete on the host's own read of the object's absence. The delete's Approval digest and Decision are the earlier step's.

@@ -212,3 +212,18 @@ func TestAPolicyBuiltWithAnIncompleteDependentsReadRefusesTheDelete(t *testing.T
 	pol.Delete = &dl
 	refused(t, m5evidence.VerifyDelete(mapFS(depPackage(t)), pol), m5evidence.ReasonPolicyIncomplete)
 }
+
+func TestAPolicyMayPinADependentsReadWithoutAScopeKey(t *testing.T) {
+	pol, err := depPolicy(t, func(doc map[string]any) {
+		doc["delete_target"].(map[string]any)["dependents"].(map[string]any)["scope_query_key"] = ""
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "", pol.Delete.Dependents.ScopeQueryKey)
+	// the package's read carried the scope: a policy that pins a parent-only read does not prove it
+	refused(t, m5evidence.VerifyDelete(mapFS(depPackage(t)), pol), m5evidence.ReasonDependentsNotProven)
+	same, err := depPolicy(t, func(doc map[string]any) {
+		d := doc["delete_target"].(map[string]any)["dependents"].(map[string]any)
+		d["scope_query_key"] = d["parent_query_key"]
+	})
+	assert.Error(t, err, "the scope and the parent are different query keys: %v", same)
+}
