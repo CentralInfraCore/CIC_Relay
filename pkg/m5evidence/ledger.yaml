@@ -1,0 +1,58 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ledgerEntry
+  kind: struct
+  description: ledgerEntry is one decoded line of the consumption ledger.
+  implements: []
+  references: []
+- name: validLedgerRefs
+  kind: func
+  description: validLedgerRefs says whether refs is a list of lock keys separated
+    by single spaces, without a key twice.
+  references: []
+  calls: []
+- name: ledgerInt
+  kind: func
+  description: ledgerInt reads a non-negative integer member of a decoded ledger line.
+  references: []
+  calls:
+  - Int64
+- name: parseLedger
+  kind: func
+  description: 'parseLedger reads the ledger bytes line by line: strict members, a
+    dense sequence, the hash chain from the genesis digest, and the forward-only state
+    machine. It returns the entries and the digest of the chain after each entry.'
+  references:
+  - approvalid.CodeLedgerCorrupt
+  - approvalid.ValidDigest
+  calls:
+  - approvalid.ValidDigest
+- name: stepLedger
+  kind: method
+  receiver: run
+  description: stepLedger checks the ledger chain, the high-water mark and that the
+    ledger records this execution as the result retained.
+  references: []
+  calls: []
+- name: ledgerBase
+  kind: method
+  receiver: run
+  description: ledgerBase parses the retained ledger and checks it against the high-water
+    mark; it keeps the chain digests.
+  references: []
+  calls: []
+- name: ledgerKeys
+  kind: var
+  description: ledgerKeys are the members a ledger line may carry.
+  references: []
+- name: genesisDigest
+  kind: const
+  description: genesisDigest is the prev_digest of the first ledger entry.
+  references: []

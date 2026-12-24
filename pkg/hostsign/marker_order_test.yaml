@@ -1,0 +1,48 @@
+---
+package: hostsign
+description: ''
+tags:
+- interface
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: changingDoer
+  kind: struct
+  description: changingDoer answers a read after the state the marker counts has changed,
+    as a ledger does while a slow read is in flight.
+  implements: []
+  references: []
+- name: Do
+  kind: method
+  receiver: changingDoer
+  description: ''
+  references: []
+  calls:
+  - Add
+  - Do
+- name: TestThePositionRecordedBesideAReadIsTheOneBeforeTheReadNotAfterIt
+  kind: func
+  description: 'F-05 (independent review): the position the host records beside a
+    read is the state of the host''s ledger BEFORE the read. A change that happens
+    while the read is in flight must show as after the position, not as part of it.'
+  references:
+  - ledgerpos.Header
+  - ledgerpos.Bytes
+  - ledgerpos.Record
+  - require.NotEmpty
+  - ledgerpos.Parse
+  - require.NoError
+  - require.Len
+  - assert.Equal
+  calls:
+  - Items
+  - Log
+  - assert.Equal
+  - ledgerpos.Bytes
+  - ledgerpos.Parse
+  - require.Len
+  - require.NoError
+  - require.NotEmpty

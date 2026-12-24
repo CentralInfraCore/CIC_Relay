@@ -1,0 +1,92 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: stepResolutionFormat
+  kind: method
+  receiver: run
+  description: stepResolutionFormat switches a package of format 1 to its files and
+    its proof chain; format 0 is untouched.
+  references: []
+  calls: []
+- name: checkGrant
+  kind: func
+  description: 'checkGrant reads a module grant: exactly its members, every one a
+    non-empty string.'
+  references: []
+  calls: []
+- name: stepOriginalAttempt
+  kind: method
+  receiver: run
+  description: stepOriginalAttempt verifies, from the retained bytes, that the resolution
+    closes this attempt.
+  references:
+  - approval.ParseCreateDecision
+  - approvalid.CodeDecisionMalformed
+  - approval.VerifyCreate
+  - approval.CodeOf
+  - realizationrel.DeriveCreate
+  calls:
+  - Digest
+  - WithCorrelation
+  - approval.CodeOf
+  - approval.ParseCreateDecision
+  - approval.VerifyCreate
+  - realizationrel.DeriveCreate
+- name: stepReadOrigin
+  kind: method
+  receiver: run
+  description: 'stepReadOrigin ties the observation the resolution rests on to what
+    the record names: the interaction record the evidence carries and the authority
+    the observation was made under.'
+  references:
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.Judge
+  calls:
+  - resolutionjudge.ReadInteractionDigest
+- name: checkResolutionRecordV1
+  kind: method
+  receiver: run
+  description: checkResolutionRecordV1 requires the members of a format 1 record.
+  references: []
+  calls:
+  - MatchString
+- name: resolutionKeyAllowed
+  kind: method
+  receiver: run
+  description: 'resolutionKeyAllowed says whether a record member may be present:
+    the format 0 members, and in format 1 the three more.'
+  references: []
+  calls: []
+- name: resolutionRequiredV1
+  kind: var
+  description: resolutionRequiredV1 and resolutionProofV1 are the files and the proof
+    chain of a format 1 resolution package.
+  references: []
+- name: resolutionProofV1
+  kind: var
+  description: resolutionProofV1 is the proof chain of a format 1 package, in order.
+  references: []
+- name: resolutionRecordKeysV1
+  kind: var
+  description: resolutionRecordKeysV1 are the members a format 1 resolution record
+    carries besides those of format 0.
+  references: []
+- name: attemptKeys
+  kind: var
+  description: attemptKeys are the members of attempt.json.
+  references: []
+- name: grantKeys
+  kind: var
+  description: grantKeys are the members of a module grant.
+  references: []
+- name: ResolutionFormatIDv1
+  kind: const
+  description: ResolutionFormatIDv1 is the resolution package format that retains
+    the original attempt and the observation's authority.
+  references: []

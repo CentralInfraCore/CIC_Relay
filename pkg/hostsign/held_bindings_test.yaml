@@ -1,0 +1,45 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: heldPolicy
+  kind: func
+  description: heldPolicy admits the read of a VCN by identifier and binds the VCNs
+    the ledger holds.
+  references: []
+  calls: []
+- name: TestAHeldIdentifierIsBoundByItsKindAndNothingElseIs
+  kind: func
+  description: 'An identifier a create made cannot be written into the policy beforehand:
+    the policy binds it by the prefix of its kind, and only while the operator''s
+    ledger holds the identifier. The prefix alone allows nothing, another kind''s
+    prefix binds nothing, and an identifier the policy binds exactly keeps its own
+    binding.'
+  references:
+  - assert.Equal
+  - require.NotNil
+  - assert.Nil
+  calls:
+  - assert.Equal
+  - assert.Nil
+  - require.NotNil
+- name: TestAHeldBindingIsAKindPrefixWithADigest
+  kind: func
+  description: A held binding is an identifier prefix of a kind with a digest; anything
+    else is refused when the policy is admitted.
+  references:
+  - require.NoError
+  - assert.Error
+  - assert.Equal
+  calls:
+  - Digest
+  - Validate
+  - assert.Equal
+  - assert.Error
+  - require.NoError

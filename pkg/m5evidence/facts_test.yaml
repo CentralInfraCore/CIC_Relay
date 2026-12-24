@@ -1,0 +1,73 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestTheFactsAreThoseOfTheVerifiedPackage
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - controlledwrite.StateCompleted
+  - m5evidence.VerifyFacts
+  - m5evidence.KindCreate
+  - require.True
+  - require.NotNil
+  - assert.Equal
+  - require.Len
+  - assert.False
+  - assert.Nil
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.Nil
+  - m5evidence.VerifyFacts
+  - require.Equal
+  - require.Len
+  - require.NotNil
+  - require.True
+- name: TestTheFactsOfAResolutionNameTheWriteItClosed
+  kind: func
+  description: ''
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindResolution
+  - require.True
+  - assert.Equal
+  - assert.NotEqual
+  calls:
+  - assert.Equal
+  - assert.NotEqual
+  - m5evidence.VerifyFacts
+  - require.True
+- name: toV1
+  kind: func
+  description: 'toV1 turns a create package into one of format 1: the manifest says
+    so and the record names the interaction.'
+  references:
+  - require.NoError
+  - m5evidence.CreateFormatIDv1
+  calls:
+  - require.NoError
+- name: TestAPackageOfFormat1NamesTheInteractionOfTheSend
+  kind: func
+  description: ''
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindCreate
+  - require.True
+  - assert.Equal
+  - require.NoError
+  - m5evidence.VerifyCreate
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyCreate
+  - m5evidence.VerifyFacts
+  - require.NoError
+  - require.True

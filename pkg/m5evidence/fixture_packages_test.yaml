@@ -1,0 +1,87 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: fixturePackage
+  kind: func
+  description: fixturePackage reads a package of the verifier's fixtures as files,
+    and the policy that goes with it.
+  references:
+  - m5evidence.Policy
+  - require.NoError
+  - m5evidence.ParsePolicy
+  calls:
+  - m5evidence.ParsePolicy
+  - require.NoError
+- name: withFile
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: setMember
+  kind: func
+  description: setMember changes one member of a JSON file; a nil value removes it.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestTheRecordedPackagesVerifyAndNoSingleChangeToThemDoes
+  kind: func
+  description: 'A recorded package verifies as it was recorded, and no single change
+    to it does: each file is needed, each member of the record is bound, and the proof
+    chain, the evidence and the pinned bundle are held to what the verifier recomputes.'
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyBinding
+  - m5evidence.VerifyAdoption
+  - require.True
+  - assert.False
+  - assert.NotEmpty
+  - require.NoError
+  - m5evidence.ParsePolicy
+  calls:
+  - assert.False
+  - assert.NotEmpty
+  - m5evidence.ParsePolicy
+  - require.NoError
+  - require.True
+- name: toMapFS
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestTheBindingsOfARecordedLedgerAreReadWholeOrNotAtAll
+  kind: func
+  description: 'The bindings of a ledger are read from the ledger alone: the adopted
+    object with its origin and state, as far as the entry asked for; a ledger that
+    is corrupt or asked past its end is never read.'
+  references:
+  - m5evidence.LedgerBindings
+  - require.NoError
+  - require.NotEmpty
+  - require.Equal
+  - m5evidence.BindingAdopted
+  - require.Error
+  - require.LessOrEqual
+  - require.True
+  - m5evidence.VerifyBindingDir
+  - m5evidence.BindingProof
+  - require.Contains
+  calls:
+  - m5evidence.BindingProof
+  - m5evidence.LedgerBindings
+  - m5evidence.VerifyBindingDir
+  - require.Contains
+  - require.Equal
+  - require.Error
+  - require.LessOrEqual
+  - require.NoError
+  - require.NotEmpty
+  - require.True

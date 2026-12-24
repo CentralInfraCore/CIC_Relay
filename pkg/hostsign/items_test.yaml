@@ -1,0 +1,52 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestSendAndSealedEntriesShareOneSequence
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - require.Len
+  - assert.Len
+  - assert.NotEqual
+  - assert.JSONEq
+  - assert.ErrorIs
+  - assert.Empty
+  calls:
+  - Append
+  - AppendSealed
+  - Digest
+  - Drain
+  - InteractionsDigest
+  - Items
+  - ItemsDigest
+  - NewLog
+  - Records
+  - assert.Empty
+  - assert.Equal
+  - assert.ErrorIs
+  - assert.JSONEq
+  - assert.Len
+  - assert.NotEqual
+  - require.Len
+  - require.NoError
+- name: TestABadSealedEntryIsNotStored
+  kind: func
+  description: ''
+  references:
+  - assert.ErrorIs
+  - assert.Empty
+  calls:
+  - AppendSealed
+  - Items
+  - NewLog
+  - assert.Empty
+  - assert.ErrorIs

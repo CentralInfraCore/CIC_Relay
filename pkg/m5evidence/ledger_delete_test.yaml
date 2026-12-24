@@ -1,0 +1,47 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ldg
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: ref
+  kind: func
+  description: ''
+  references:
+  - approvalid.Ref
+  calls: []
+- name: TestTheVerifierReadsTheDeleteStatesOfTheLedger
+  kind: func
+  description: The verifier's own reading of the ledger accepts what the ledger writes
+    for the object locks and the delete states, and refuses a ledger in which a delete
+    is released without the provider having accepted it.
+  references:
+  - approvalledger.Open
+  - require.NoError
+  - approvalledger.Deletion
+  - assert.Nil
+  - approvalledger.Closing
+  - require.NotNil
+  - assert.NotNil
+  calls:
+  - Close
+  - Complete
+  - Release
+  - Request
+  - ReserveCreate
+  - ReserveDelete
+  - ReserveObject
+  - approvalledger.Open
+  - assert.Nil
+  - assert.NotNil
+  - require.NoError
+  - require.NotNil

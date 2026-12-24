@@ -19,6 +19,13 @@ objects:
     denied and failed ones too.'
   implements: []
   references: []
+- name: Item
+  kind: struct
+  description: 'Item is one entry of a step''s interaction list: either a send record
+    of this package, or a record of another host capability, sealed by its owner into
+    its exact bytes under a header line.'
+  implements: []
+  references: []
 - name: Log
   kind: struct
   description: 'Log is the ordered host-interaction log of one scope (the WP-05 step
@@ -61,6 +68,27 @@ objects:
   references: []
   calls:
   - RecordDigest
+- name: MarshalJSON
+  kind: method
+  receiver: Item
+  description: 'MarshalJSON writes a send record as itself and a sealed item as {"<header>":
+    "<bytes>"}.'
+  references: []
+  calls: []
+- name: digest
+  kind: method
+  receiver: Item
+  description: digest is the item's digest in the list, checked against its position.
+  references: []
+  calls:
+  - RecordDigest
+- name: ItemsDigest
+  kind: func
+  description: ItemsDigest is the CICHOSTINTv1 list digest over items of any kind,
+    in one gapless sequence. The sequence number inside a sealed item is its owner's
+    to write (AppendSealed hands it out) and the verifier's to check.
+  references: []
+  calls: []
 - name: WithLog
   kind: func
   description: WithLog returns a context whose host interactions are recorded in l
@@ -77,6 +105,15 @@ objects:
   description: NewLog returns an empty log.
   references: []
   calls: []
+- name: NewLogFrom
+  kind: func
+  description: 'NewLogFrom returns an empty log whose first record takes the position
+    base. A host that keeps its records durably continues the numbering after a restart,
+    so that the position of a record says which came first across the restart too.
+    Such a log is not a run''s list: InteractionsDigest and ItemsDigest, which count
+    from 0, are not defined over it.'
+  references: []
+  calls: []
 - name: Append
   kind: method
   receiver: Log
@@ -87,19 +124,41 @@ objects:
   - Lock
   - RecordDigest
   - Unlock
-- name: Records
+- name: AppendSealed
   kind: method
   receiver: Log
-  description: Records returns a copy of the records so far.
+  description: AppendSealed gives seal the next position of the list and stores the
+    bytes it returns under header. Nothing is stored if seal fails or the bytes do
+    not start with the header line.
   references: []
   calls:
   - Lock
   - Unlock
+- name: Items
+  kind: method
+  receiver: Log
+  description: Items returns a copy of the whole list so far.
+  references: []
+  calls:
+  - Lock
+  - Unlock
+- name: Records
+  kind: method
+  receiver: Log
+  description: Records returns a copy of the send records so far.
+  references: []
+  calls:
+  - Log.Items
+- name: sendRecords
+  kind: func
+  description: sendRecords picks the send records of a list.
+  references: []
+  calls: []
 - name: Drain
   kind: method
   receiver: Log
-  description: Drain returns the records so far and resets the log (the next record
-    gets seq 0).
+  description: Drain returns the send records so far and resets the log (the next
+    entry gets seq 0).
   references: []
   calls:
   - Lock
@@ -107,11 +166,11 @@ objects:
 - name: Digest
   kind: method
   receiver: Log
-  description: Digest is the list digest of the current records.
+  description: Digest is the list digest of the current list.
   references: []
   calls:
-  - InteractionsDigest
-  - Log.Records
+  - ItemsDigest
+  - Log.Items
 - name: ErrSeqGapOrOrder
   kind: var
   description: ErrSeqGapOrOrder is returned by InteractionsDigest for a list that
@@ -121,4 +180,14 @@ objects:
   kind: var
   description: ErrBadValue is returned by RecordBytes for a value with a line break
     or a non-ASCII byte.
+  references: []
+- name: RecordFormQuery
+  kind: const
+  description: 'RecordFormQuery is record_version 2: record_version and the digest
+    of the request''s query.'
+  references: []
+- name: RecordFormHeaders
+  kind: const
+  description: 'RecordFormHeaders is record_version 3: form 2 and the digest of the
+    response-headers document.'
   references: []

@@ -1,0 +1,4 @@
+{
+ "comment": "Go directories whose companion YAMLs scripts/companion_check.py enforces (present, parsable, schema-valid, the source objects exactly). Extend, never shrink without a reason in the change.",
+ "go_dirs": ["pkg/hostsign", "pkg/m5evidence", "pkg/principal", "tools/cidag"]
+}

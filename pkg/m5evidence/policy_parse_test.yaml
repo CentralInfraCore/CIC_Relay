@@ -1,0 +1,34 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAPolicyFileIsReadStrictlyIntoItsPins
+  kind: func
+  description: 'A policy file is strict: every member it knows is read into the pin
+    it names, and anything it does not know, or that is not of the shape it needs,
+    is refused with a message that names the member. Nothing is silently dropped.'
+  references:
+  - m5evidence.ParsePolicy
+  - require.NoError
+  - assert.Equal
+  - assert.True
+  - require.NotNil
+  - assert.EqualValues
+  - resolutionjudge.Judge
+  - require.True
+  - assert.Error
+  calls:
+  - assert.Equal
+  - assert.EqualValues
+  - assert.Error
+  - assert.True
+  - m5evidence.ParsePolicy
+  - require.NoError
+  - require.NotNil
+  - require.True

@@ -58,13 +58,22 @@ objects:
   - ID
   - Limits
   - Prepare
+- name: CanonicalQuery
+  kind: func
+  description: 'CanonicalQuery is the canonical encoding of a query: keys sorted,
+    key and value escaped with url.QueryEscape, joined with "&"; empty for no query.
+    It is the one form the request target, the signature and the record''s query digest
+    all use.'
+  references: []
+  calls: []
 - name: Target
   kind: method
   receiver: PrepRequest
   description: 'Target returns the request target: the path plus the canonically encoded
     query (keys sorted).'
   references: []
-  calls: []
+  calls:
+  - CanonicalQuery
 - name: ForbiddenRequestHeaders
   kind: var
   description: 'ForbiddenRequestHeaders are the headers a guest request may never
@@ -135,6 +144,17 @@ objects:
   description: 'CodeRealizationRequired: the host enforces a realization context and
     none is configured: nothing may be sent.'
   references: []
+- name: CodeEvidenceUnavailable
+  kind: const
+  description: 'CodeEvidenceUnavailable: the operator requires the raw response as
+    evidence and it could not be collected: nothing is sent.'
+  references: []
+- name: CodeWriteLinkRequired
+  kind: const
+  description: 'CodeWriteLinkRequired: the pinned policy records the write link and
+    the request is a write without the Approval and Decision digests it was authorised
+    by, or carries them although it is not a write: nothing is sent.'
+  references: []
 - name: CodeSignerError
   kind: const
   description: CodeSignerError is a named denial or failure code of the cic-flow.send
@@ -149,6 +169,11 @@ objects:
   kind: const
   description: CodeResponseTooLarge is a named denial or failure code of the cic-flow.send
     host capability (03 section 6, SS-01..05).
+  references: []
+- name: CodeEvidenceNotKept
+  kind: const
+  description: 'CodeEvidenceNotKept: the response arrived and could not be kept as
+    evidence: the guest does not get it.'
   references: []
 - name: CodeTimeout
   kind: const
