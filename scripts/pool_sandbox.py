@@ -183,7 +183,8 @@ def _mounts(s: dict) -> None:
     for h in HIDDEN:
         if os.path.isdir(h):
             _mount("tmpfs", h, "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755")
-    for p in back:
+    # parents before their children: a path bound later covers whatever was bound below it before
+    for p in sorted(back, key=lambda x: Path(x).parts):
         os.makedirs(p, exist_ok=True)
         _mount(f"/proc/self/fd/{fds[p]}", p, None, MS_BIND | MS_REC)
         # a bind copies the read-only flag of its source mount: set each path's own mode explicitly
@@ -241,8 +242,10 @@ def inner(spec_path: str) -> int:
         rep["netns"] = os.readlink("/proc/self/ns/net")
         rep["mntns"] = os.readlink("/proc/self/ns/mnt")
         rep["cgroup"] = Path("/proc/self/cgroup").read_text().strip()
+        t_setup = time.monotonic()
         _mounts(s)
         _run("ip", "link", "set", "lo", "up")
+        rep["setup_seconds"] = round(time.monotonic() - t_setup, 3)
     except (OSError, RuntimeError) as exc:
         rep["setup_error"] = str(exc)
         write()

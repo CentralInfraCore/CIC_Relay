@@ -119,6 +119,7 @@ objects:
   - os.write
   - os.close
   - os.readlink
+  - time.monotonic
   - os.waitpid
   - time.sleep
   - os.setgroups

@@ -252,3 +252,159 @@ def test_l11_git_cannot_reach_a_repository_above_the_task(box, ids):
     assert sb.problems(rep) == [], rep
     out = read(box, "top")
     assert out.strip().endswith("128") or "not a git repository" in out, out
+
+
+FINGERPRINT = r"""
+import hashlib, json, os, sys
+roots = {"home": os.environ["HOME"], "tmpdir": os.environ["TMPDIR"], "tmp": "/tmp", "shm": "/dev/shm",
+         "gocache": os.environ["GOCACHE"], "wt": os.environ["WT"]}
+fp = {}
+for name, root in roots.items():
+    files = {}
+    for d, _, names in os.walk(root):
+        for n in names:
+            p = os.path.join(d, n)
+            try:
+                with open(p, "rb") as fh:
+                    files[os.path.relpath(p, root)] = hashlib.sha256(fh.read()).hexdigest()
+            except OSError as e:
+                files[os.path.relpath(p, root)] = "unreadable"
+    fp[name] = hashlib.sha256(json.dumps(sorted(files.items())).encode()).hexdigest() + f" {len(files)}"
+base = os.environ["BASE"]
+fp["env"] = sorted(k for k in os.environ)
+fp["uid"] = os.getuid()
+fp["pids"] = len([p for p in os.listdir("/proc") if p.isdigit()])
+fp["mounts"] = sorted(l.split()[4].replace(base, "<BASE>") for l in open("/proc/self/mountinfo"))
+json.dump(fp, open(os.path.join(os.environ["IO"], sys.argv[1]), "w"))
+"""
+
+POLLUTE = (
+    "for d in $HOME $TMPDIR /tmp /dev/shm $GOCACHE; do echo junk > $d/left-behind; mkdir -p $d/sub && "
+    "echo x > $d/sub/deep; done; export POLLUTED=1; "
+)
+
+
+def test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure_and_timeout(
+    ids, tmp_path
+):
+    """Expected: five tasks in a row on one worker (one task user, one read-only lower build cache, one repository;
+    the worker's own make_workspace and teardown): T0 clean, T1 pollutes every writable place and exits 0, T2
+    pollutes and exits 3, T3 pollutes, leaves a process and runs out of its time, T4 clean. Each task fingerprints
+    what it sees FIRST (files of HOME, TMPDIR, /tmp, /dev/shm, GOCACHE and the worktree; env keys; uid; visible
+    processes; mounts): every fingerprint equals T0's. On the host after each task: the lower layer unchanged, no
+    process of the task user, the task's directory removed; teardown problems only where the task earned them
+    (T3: TASK_TIMEOUT, which in the pool quarantines the worker)."""
+    import mutation_pool as mp
+
+    uid, gid = ids
+    repo = Path(REPO)
+    commit = mp.git(repo, "rev-parse", "HEAD").strip()
+    state = (
+        Path(os.environ.get("RUNNER_TEMP", str(tmp_path)))
+        / f"l12-{uuid.uuid4().hex[:8]}"
+    )
+    lower = state / "lower"
+    (lower / "aa").mkdir(parents=True)
+    (lower / "aa" / "entry-d").write_text("a cache entry")
+    sb.own_paths([str(lower)], uid, gid)
+    before = mp.tree_size(lower), sorted(p.name for p in lower.rglob("*"))
+    script = state / "fp.py"
+    script.write_text(FINGERPRINT)
+    script.chmod(0o644)
+    tasks = [
+        ("t0", "", 0, None),
+        ("t1", POLLUTE + "exit 0", 0, None),
+        ("t2", POLLUTE + "exit 3", 3, None),
+        ("t3", POLLUTE + "sleep 600 & sleep 600", None, "TASK_TIMEOUT"),
+        ("t4", "", 0, None),
+    ]
+    prints = {}
+    try:
+        for name, body, want_exit, want_problem in tasks:
+            ws = mp.make_workspace(repo, commit, state / "ws" / name)
+            io = ws["base"] / "io"
+            io.mkdir()
+            sb.own_paths(
+                [str(ws["wt"]), str(ws["home"]), str(ws["tmp"]), str(io)], uid, gid
+            )
+            env = {
+                "PATH": "/usr/bin:/bin",
+                "HOME": str(ws["home"]),
+                "TMPDIR": str(ws["tmp"]),
+                "GOCACHE": str(ws["base"] / "gocache"),
+                "WT": str(ws["wt"]),
+                "IO": str(io),
+                "BASE": str(ws["base"]),
+            }
+            line = f"{sys.executable} -I {script} {name}.json; {body or 'true'}"
+            s = sb.spec(
+                argv=["/bin/sh", "-c", line],
+                env=env,
+                cwd=str(ws["wt"]),
+                rw=[str(ws["wt"]), str(ws["home"]), str(ws["tmp"]), str(io)],
+                ro=[str(state)],
+                overlay={
+                    "lower": str(lower),
+                    "upper": str(ws["base"] / "ov" / "upper"),
+                    "work": str(ws["base"] / "ov" / "work"),
+                    "target": str(ws["base"] / "gocache"),
+                },
+                report=str(ws["base"] / "report.json"),
+                uid=uid,
+                gid=gid,
+            )
+            rep = sb.run(
+                s,
+                f"cirpool-l12-{name}-{uuid.uuid4().hex[:6]}",
+                ws["base"] / "spec.json",
+                20,
+            )
+            subprocess.run(
+                [
+                    "sudo",
+                    "-n",
+                    "chown",
+                    "-R",
+                    f"{os.getuid()}:{os.getgid()}",
+                    str(ws["base"]),
+                ],
+                check=True,
+            )
+            prints[name] = json.loads((io / f"{name}.json").read_text())
+            problems = sb.problems(rep) + mp.teardown(repo, ws, commit)
+            if want_problem is None:
+                assert problems == [], (name, problems)
+                assert rep["exit"] == want_exit, (name, rep)
+            else:
+                assert problems and all(p.startswith(want_problem) for p in problems), (
+                    name,
+                    problems,
+                )
+            assert rep["uid_processes"] == [] and not rep["cgroup_left"], (name, rep)
+            assert not ws["base"].exists(), name
+            assert (
+                mp.tree_size(lower),
+                sorted(p.name for p in lower.rglob("*")),
+            ) == before, name
+        for name in ("t1", "t2", "t3", "t4"):
+            assert prints[name] == prints["t0"], (name, prints[name], prints["t0"])
+        assert prints["t0"]["home"].endswith(" 0") and prints["t0"]["gocache"].endswith(
+            " 1"
+        )
+    finally:
+        subprocess.run(["sudo", "-n", "rm", "-rf", str(state)], check=False)
+        mp.git(repo, "worktree", "prune", check=False)
+
+
+def test_l13_a_read_only_parent_never_covers_a_writable_child(box, ids):
+    """Expected: with the box read-only and its io directory writable (a parent and its child), the task writes io
+    and cannot write the box itself; the order of the lists does not matter."""
+    rep = run(
+        box,
+        ids,
+        f"echo ok > $IO/child; touch {box}/parent 2>/dev/null && echo parent >> $IO/child; true",
+        ro=[str(box)],
+    )
+    assert sb.problems(rep) == [], rep
+    assert read(box, "child") == "ok\n"
+    assert not (box / "parent").exists()

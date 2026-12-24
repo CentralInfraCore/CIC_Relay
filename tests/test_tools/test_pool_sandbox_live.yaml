@@ -166,3 +166,53 @@ objects:
   - host.stdout.strip
   - sb.problems
   - out.strip
+- name: FINGERPRINT
+  kind: const
+  description: ''
+  references: []
+- name: POLLUTE
+  kind: const
+  description: ''
+  references: []
+- name: test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure_and_timeout
+  kind: function
+  decorators: []
+  description: 'Expected: five tasks in a row on one worker (one task user, one read-only
+    lower build cache, one repository; the worker''s own make_workspace and teardown): T0
+    clean, T1 pollutes every writable place and exits 0, T2 pollutes and exits 3, T3 pollutes,
+    leaves a process and runs out of its time, T4 clean. Each task fingerprints what it sees
+    FIRST (files of HOME, TMPDIR, /tmp, /dev/shm, GOCACHE and the worktree; env keys; uid;
+    visible processes; mounts): every fingerprint equals T0''s. On the host after each task:
+    the lower layer unchanged, no process of the task user, the task''s directory removed;
+    teardown problems only where the task earned them (T3: TASK_TIMEOUT, which in the pool
+    quarantines the worker).'
+  references: []
+  calls:
+  - sb.own_paths
+  - script.write_text
+  - script.chmod
+  - mp.tree_size
+  - subprocess.run
+  - mp.git
+  - os.environ.get
+  - mp.make_workspace
+  - io.mkdir
+  - sb.spec
+  - sb.run
+  - json.loads
+  - sb.problems
+  - mp.teardown
+  - lower.rglob
+  - uuid.uuid4
+  - os.getuid
+  - os.getgid
+  - p.startswith
+- name: test_l13_a_read_only_parent_never_covers_a_writable_child
+  kind: function
+  decorators: []
+  description: 'Expected: with the box read-only and its io directory writable (a parent and
+    its child), the task writes io and cannot write the box itself; the order of the lists
+    does not matter.'
+  references: []
+  calls:
+  - sb.problems
