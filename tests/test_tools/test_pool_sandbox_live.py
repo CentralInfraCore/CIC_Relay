@@ -130,16 +130,19 @@ def test_l4_writes_outside_the_task_paths_never_reach_the_host(box, ids):
         f"touch /etc/{marker} 2>/dev/null && echo etc >> $IO/w; "
         f"touch /tmp/{marker} && echo tmp >> $IO/w; "
         f"touch {box}/{marker} 2>/dev/null && echo base >> $IO/w; "
+        f"touch /opt/{marker} 2>/dev/null && echo opt >> $IO/w; "
+        f"touch /var/lib/{marker} 2>/dev/null && echo varlib >> $IO/w; "
         f"mkdir -p /home/runner && touch /home/runner/{marker} 2>/dev/null && echo home >> $IO/w; true",
     )
     assert sb.problems(rep) == [], rep
     wrote = (read(box, "w") or "").split()
-    assert "etc" not in wrote
+    assert "etc" not in wrote and "opt" not in wrote and "varlib" not in wrote, wrote
     for p in (
         f"/etc/{marker}",
         f"/tmp/{marker}",
         str(box / marker),
         f"/home/runner/{marker}",
+        f"/opt/{marker}",
     ):
         assert not os.path.exists(p), p
 

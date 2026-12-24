@@ -63,6 +63,19 @@ objects:
   - v.encode
   - ctypes.c_ulong
   - os.strerror
+- name: _all_read_only
+  kind: function
+  decorators: []
+  description: 'Every mount the namespace inherited, read-only (its nosuid/nodev/noexec kept):
+    nothing outside the task''s own paths and the tmpfs above stays writable, whatever the
+    modes of the runner image''s directories (on GitHub''s runners /opt is writable by any
+    user). /proc of the namespace stays as mounted.'
+  references: []
+  calls:
+  - points.append
+  - mp.startswith
+  - os.statvfs
+  - line.split
 - name: _mounts
   kind: function
   decorators: []

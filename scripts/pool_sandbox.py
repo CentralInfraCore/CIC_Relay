@@ -102,10 +102,11 @@ def _run(*argv: str) -> None:
         raise RuntimeError(f"{' '.join(argv)}: {r.stderr.strip()[-300:]}")
 
 
-MS_RDONLY, MS_NOSUID, MS_NODEV, MS_REMOUNT, MS_BIND, MS_REC, MS_PRIVATE = (
+MS_RDONLY, MS_NOSUID, MS_NODEV, MS_NOEXEC, MS_REMOUNT, MS_BIND, MS_REC, MS_PRIVATE = (
     1,
     2,
     4,
+    8,
     32,
     4096,
     16384,
@@ -138,6 +139,24 @@ def _mount(
         )
 
 
+def _all_read_only() -> None:
+    """Every mount the namespace inherited, read-only (its nosuid/nodev/noexec kept): nothing outside the task's
+    own paths and the tmpfs above stays writable, whatever the modes of the runner image's directories (on GitHub's
+    runners /opt is writable by any user). /proc of the namespace stays as mounted."""
+    points = []
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        mp = line.split()[4].encode().decode("unicode_escape")
+        if mp == "/proc" or mp.startswith("/proc/"):
+            continue
+        points.append(mp)
+    for mp in points:
+        try:
+            keep = os.statvfs(mp).f_flag & (MS_NOSUID | MS_NODEV | MS_NOEXEC)
+        except OSError:
+            continue  # covered by a later mount: not reachable
+        _mount(None, mp, None, MS_REMOUNT | MS_BIND | MS_RDONLY | keep)
+
+
 def _mounts(s: dict) -> None:
     """The file system view of the task (root, inside the new mount namespace; nothing of it reaches the host).
 
@@ -160,16 +179,16 @@ def _mounts(s: dict) -> None:
         os.chown(ov["target"], s["uid"], s["gid"])
     back = s["rw"] + s["ro"] + ([ov["target"]] if ov else [])
     fds = {p: os.open(p, os.O_PATH | os.O_DIRECTORY) for p in back}
+    _all_read_only()
     for h in HIDDEN:
         if os.path.isdir(h):
             _mount("tmpfs", h, "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755")
     for p in back:
         os.makedirs(p, exist_ok=True)
         _mount(f"/proc/self/fd/{fds[p]}", p, None, MS_BIND | MS_REC)
-        if p in s["ro"]:
-            _mount(
-                None, p, None, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV
-            )
+        # a bind copies the read-only flag of its source mount: set each path's own mode explicitly
+        ro = MS_RDONLY if p in s["ro"] else 0
+        _mount(None, p, None, MS_REMOUNT | MS_BIND | ro | MS_NOSUID | MS_NODEV)
     for fd in fds.values():
         os.close(fd)
     os.chmod("/tmp", 0o1777)
@@ -510,7 +529,19 @@ def probe_inside(out_path: str, roots: list[str]) -> int:
     except OSError as exc:
         rep["network"] = f"refused: {exc.__class__.__name__}"
     writable = []
-    for p in ("/", "/etc", "/usr", "/opt", "/var", "/home", "/root", "/srv"):
+    for p in (
+        "/",
+        "/etc",
+        "/usr",
+        "/usr/local",
+        "/opt",
+        "/var",
+        "/var/lib",
+        "/var/log",
+        "/home",
+        "/root",
+        "/srv",
+    ):
         if os.path.isdir(p) and os.access(p, os.W_OK):
             writable.append(p)
     rep["writable_system_dirs"] = writable
