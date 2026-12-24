@@ -59,6 +59,7 @@ from typing import Any, Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import go_shards as g  # noqa: E402  the plan, the unit measurement, verify and judge, unchanged
+import pool_sandbox as sb  # noqa: E402  the life-cycle isolation of a task (policy isolation = sandbox)
 
 POLICY_SCHEMA = "pool-policy/1"
 TASKSET_SCHEMA = "pool-task-set/1"
@@ -160,6 +161,8 @@ def load_policy(path: str | Path) -> dict:
         isinstance(v, str) for v in p["env_set"].values()
     ):
         raise PoolError("POLICY_INVALID", f"{path}: env_set maps names to strings")
+    if p.get("isolation", "process") not in ("process", "sandbox"):
+        raise PoolError("POLICY_INVALID", f"{path}: isolation is process or sandbox")
     reserved = {"HOME", "TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE"}
     if reserved & (set(p["env_pass"]) | set(p["env_set"])):
         raise PoolError(
@@ -288,8 +291,13 @@ def input_hash(
     blobs: dict[str, str],
     closure: list[str],
     env_set: dict,
+    isolation: str = "process",
 ) -> str:
-    """input_merkle_hash of one unit: what is measured, never how or where (no workers, no policy, no costs)."""
+    """input_merkle_hash of one unit: what is measured, never how or where (no workers, no policy, no costs).
+
+    The isolation of a task is part of what is measured (a test that can reach git or the network measures something
+    else in a sandbox), so a sandboxed unit has another input hash than an unsandboxed one.
+    """
     pkg_dir = unit["pkg"].removeprefix("./").rstrip("/")
     own = [p for p in blobs if pkg_dir == "" or p.startswith(pkg_dir + "/")]
     sources = {}
@@ -311,6 +319,8 @@ def input_hash(
             if k.startswith("GO") or k == "CGO_ENABLED"
         },
     }
+    if isolation != "process":
+        body["isolation"] = isolation + "/" + sb.SCHEMA
     return digest(body, INPUT_PREFIX)
 
 
@@ -331,6 +341,7 @@ def task_view(
     blobs: dict[str, str],
     closure: Callable[[str], list[str]],
     env_set: dict,
+    isolation: str = "process",
 ) -> dict:
     """The pool-task-set/1 of a plan at a commit. The tasks partition the planned mutants (I1) or nothing is returned."""
     if g.canonical_digest(costs) != plan["costs_digest"]:
@@ -354,7 +365,7 @@ def task_view(
                     "expected": expected,
                     "cost": unit_cost(u, costs, budget),
                     "input_merkle_hash": input_hash(
-                        u, expected, blobs, closures[u["pkg"]], env_set
+                        u, expected, blobs, closures[u["pkg"]], env_set, isolation
                     ),
                 }
             )
@@ -553,6 +564,10 @@ def task_state(
             reason = problem
         elif not clean.get("ok"):
             reason = "ISOLATION: " + "; ".join(clean.get("problems") or [])
+        elif policy.get("isolation") == "sandbox" and not (
+            clean.get("sandbox") or {}
+        ).get("proven"):
+            reason = "ISOLATION: the sandbox of the task is not proven"
         else:
             return {**out, "state": "DONE", "result": res}
     elif now - last > policy["lease_seconds"]:
@@ -942,6 +957,195 @@ def trim_cache(gocache: Path, cap_mb: int | None, modcache: str) -> dict:
     return {"mb": before, "trimmed": True, "after_mb": round(dir_mb(gocache), 1)}
 
 
+def sandbox_init(
+    worker: str, state_dir: Path, lower: Path, modcache: str
+) -> tuple[dict, list[str]]:
+    """Once per worker, policy isolation = sandbox: the task user, the read-only build cache below the per-task
+    overlay, and a probe run inside a sandbox exactly like a task's. A worker whose probe finds anything a task must
+    not have claims nothing."""
+    user = sb.task_user(worker)
+    facts = sb.prepare(user)
+    problems = [
+        f"the sandbox needs {k[4:]}"
+        for k, v in facts.items()
+        if k.startswith("has_") and not v
+    ]
+    if facts.get("task_user_sudo"):
+        problems.append(f"the task user {user} may run sudo")
+    token_sha = os.environ.get("POOL_TOKEN_SHA256")
+    if not token_sha:
+        problems.append("POOL_TOKEN_SHA256 is not set: the token check cannot run")
+    if problems:
+        return facts, problems
+    uid, gid = facts["uid"], facts["gid"]
+    lower.mkdir(parents=True, exist_ok=True)
+    sb.own_paths(
+        [str(lower)], uid, gid
+    )  # below the overlay: never written through it, only copied up per task
+    base = state_dir / "probe" / worker
+    shutil.rmtree(base, ignore_errors=True)
+    (base / "io").mkdir(parents=True)
+    sb.own_paths([str(base / "io")], uid, gid)
+    s = sb.spec(
+        argv=[
+            sys.executable,
+            "-I",
+            str(Path(sb.__file__).resolve()),
+            "probe-inside",
+            "--out",
+            str(base / "io" / "probe.json"),
+            "--root",
+            "/",
+        ],
+        env={"PATH": "/usr/bin:/bin", "HOME": str(base / "io"), "LANG": "C.UTF-8"},
+        cwd=str(base / "io"),
+        rw=[str(base / "io")],
+        ro=sorted({str(Path(sb.__file__).resolve().parent), modcache, *tool_dirs()}),
+        overlay={
+            "lower": str(lower),
+            "upper": str(base / "ov" / "upper"),
+            "work": str(base / "ov" / "work"),
+            "target": str(base / "gocache"),
+        },
+        report=str(base / "report.json"),
+        uid=uid,
+        gid=gid,
+    )
+    rep = sb.run(s, f"cirpool-{sb.task_user(worker)}-probe", base / "spec.json", 600)
+    problems += sb.problems(rep)
+    _run_quiet(["sudo", "-n", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(base)])
+    try:
+        probe = json.loads((base / "io" / "probe.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        probe = {}
+        problems.append("the probe wrote no report")
+    problems += sb.probe_verdict(probe, token_sha)
+    facts["probe"] = {
+        k: probe.get(k)
+        for k in (
+            "uid",
+            "visible_pids",
+            "network",
+            "writable_system_dirs",
+            "files_scanned",
+            "env_keys",
+        )
+    }
+    facts["probe"]["token_candidates"] = len(probe.get("token_candidate_sha256", []))
+    facts["probe_sandbox"] = {
+        k: rep.get(k)
+        for k in ("pidns", "netns", "mntns", "cgroup", "leftovers", "exit")
+    }
+    shutil.rmtree(base, ignore_errors=True)
+    return facts, problems
+
+
+def _run_quiet(argv: list[str]) -> None:
+    """Run a fixed command (sudo chown back to the worker), its outcome checked by what follows it."""
+    subprocess.run(argv, capture_output=True, check=False)  # nosec B603 - fixed argv
+
+
+def tool_dirs() -> list[str]:
+    """The directories of go and gremlins (put back read-only in a sandbox; /opt and /usr stay visible anyway)."""
+    out = []
+    for tool in ("go", "gremlins"):
+        p = shutil.which(tool)
+        if p:
+            out.append(str(Path(p).resolve().parent))
+    return out
+
+
+def exec_unit_sandboxed(
+    ws: dict,
+    plan_path: Path,
+    task: dict,
+    env: dict,
+    policy: dict,
+    ids: tuple[int, int],
+    unit: str,
+    modcache: str,
+    lower: Path,
+) -> tuple[dict | None, str | None, dict]:
+    """exec_unit inside the task's sandbox: (the unit's document or None, an error or None, the sandbox report)."""
+    uid, gid = ids
+    io = ws["base"] / "io"
+    io.mkdir()
+    shutil.copyfile(plan_path, io / "plan.json")
+    (io / "task.json").write_text(json.dumps(task), encoding="utf-8")
+    sb.own_paths([str(ws["wt"]), str(ws["home"]), str(ws["tmp"]), str(io)], uid, gid)
+    gocache = ws["base"] / "gocache"
+    env = {**env, "GOCACHE": str(gocache), "EXEC_LOG": str(io / "exec.log")}
+    s = sb.spec(
+        argv=[
+            "/bin/sh",
+            "-c",
+            'exec "$0" "$@" >"$EXEC_LOG" 2>&1',
+            sys.executable,
+            "-I",
+            str(ws["wt"] / "scripts" / "mutation_pool.py"),
+            "exec-unit",
+            "--plan",
+            str(io / "plan.json"),
+            "--task",
+            str(io / "task.json"),
+            "--workers",
+            str(policy["gremlins_workers"]),
+            "--out",
+            str(io / "out.json"),
+        ],
+        env=env,
+        cwd=str(ws["wt"]),
+        rw=[str(ws["wt"]), str(ws["home"]), str(ws["tmp"]), str(io)],
+        ro=sorted({modcache, *tool_dirs()}),
+        overlay={
+            "lower": str(lower),
+            "upper": str(ws["base"] / "ov" / "upper"),
+            "work": str(ws["base"] / "ov" / "work"),
+            "target": str(gocache),
+        },
+        report=str(ws["base"] / "report.json"),
+        uid=uid,
+        gid=gid,
+    )
+    rep = sb.run(s, unit, ws["base"] / "spec.json", policy["task_timeout_seconds"])
+    # everything of the task back to the worker: the teardown reads the worktree and removes the base
+    _run_quiet(
+        ["sudo", "-n", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(ws["base"])]
+    )
+    log_text = ""
+    if (io / "exec.log").is_file():
+        log_text = (io / "exec.log").read_text(encoding="utf-8", errors="replace")
+    rep["exec_log"] = log_text
+    if rep.get("exit") != 0 or not (io / "out.json").is_file():
+        return None, f"exec-unit exit {rep.get('exit')}: {log_text[-400:]}", rep
+    doc = json.loads((io / "out.json").read_text(encoding="utf-8"))
+    return doc, None, rep
+
+
+def sandbox_summary(rep: dict, problems: list[str]) -> dict:
+    """What a cleanup record keeps of a sandbox report (the log goes to its own file, bound by its digest)."""
+    keep = (
+        "pidns",
+        "netns",
+        "mntns",
+        "cgroup",
+        "leftovers",
+        "cgroup_left",
+        "uid_processes",
+        "exit",
+        "seconds",
+        "outer_seconds",
+        "timed_out",
+        "unit",
+    )
+    out = {k: rep.get(k) for k in keep}
+    out["exec_log_sha256"] = hashlib.sha256(
+        rep.get("exec_log", "").encode()
+    ).hexdigest()
+    out["proven"] = not problems
+    return out
+
+
 def worker_loop(
     log: Log,
     repo: Path,
@@ -969,6 +1173,26 @@ def worker_loop(
             if r.returncode != 0:
                 ok, text = False, f"{' '.join(step)}: {r.stderr.strip()[-300:]}"
                 break
+    sandboxed = policy.get("isolation") == "sandbox"
+    sandbox_facts: dict | None = None
+    lower = Path(".")
+    if ok and sandboxed:
+        t1 = time.monotonic()
+        lower = Path(
+            subprocess.run(
+                ["go", "env", "GOCACHE"], capture_output=True, text=True, check=False
+            ).stdout.strip()
+            or str(state_dir / "gocache-lower")
+        )
+        try:
+            sandbox_facts, init_problems = sandbox_init(
+                worker, state_dir, lower, modcache
+            )
+        except (OSError, RuntimeError, KeyError) as exc:
+            sandbox_facts, init_problems = {}, [f"sandbox init: {exc}"]
+        init_steps["sandbox_seconds"] = round(time.monotonic() - t1, 3)
+        if init_problems:
+            ok, text = False, "SANDBOX: " + "; ".join(init_problems)
     log.write_once(
         f"workers/{worker}/init.json",
         {
@@ -979,10 +1203,15 @@ def worker_loop(
             "steps": init_steps,
             "seconds": round(time.monotonic() - t0, 3),
             "pid": os.getpid(),
+            "isolation": policy.get("isolation", "process"),
+            "sandbox": sandbox_facts,
         },
     )
     if not ok:
-        return 4  # a worker that cannot prove its tools claims nothing (K10)
+        return 4  # a worker that cannot prove its tools (or its sandbox) claims nothing (K10)
+    ids = (sandbox_facts["uid"], sandbox_facts["gid"]) if sandbox_facts else (0, 0)
+    logs_dir = state_dir / "task-logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
     gocache = state_dir / "gocache" / worker
     gocache.mkdir(parents=True, exist_ok=True)
     last_pkg = None
@@ -999,6 +1228,9 @@ def worker_loop(
         hb = Heartbeat(log, task["task_id"], epoch, worker, policy["heartbeat_seconds"])
         hb.start()
         ws = None
+        sb_rep: dict | None = None
+        sb_problems: list[str] = []
+        exec_log_sha = None
         started = time.monotonic()
         try:
             try:
@@ -1006,14 +1238,36 @@ def worker_loop(
                     repo, commit, state_dir / "ws" / worker / f"{tid[:16]}-{epoch}"
                 )
                 env = task_env(policy, ws, gocache, modcache)
-                doc = exec_unit(
-                    ws,
-                    plan_path,
-                    task,
-                    env,
-                    policy["gremlins_workers"],
-                    policy["task_timeout_seconds"],
-                )
+                if sandboxed:
+                    got_doc, err, sb_rep = exec_unit_sandboxed(
+                        ws,
+                        plan_path,
+                        task,
+                        env,
+                        policy,
+                        ids,
+                        f"cirpool-{sb.task_user(worker)}-{tid[:12]}-{epoch}",
+                        modcache,
+                        lower,
+                    )
+                    sb_problems = sb.problems(sb_rep)
+                    exec_log = sb_rep.get("exec_log", "")
+                    (logs_dir / f"{tid}-{epoch_name(epoch)}.log").write_text(
+                        exec_log, encoding="utf-8"
+                    )
+                    exec_log_sha = hashlib.sha256(exec_log.encode()).hexdigest()
+                    if err is not None or got_doc is None:
+                        raise PoolError("TASK_FAILED", err or "no result")
+                    doc = got_doc
+                else:
+                    doc = exec_unit(
+                        ws,
+                        plan_path,
+                        task,
+                        env,
+                        policy["gremlins_workers"],
+                        policy["task_timeout_seconds"],
+                    )
                 log.write_once(
                     f"results/{tid}/{epoch_name(epoch)}",
                     {
@@ -1027,6 +1281,7 @@ def worker_loop(
                         "error": doc.get("error"),
                         "timings": doc.get("timings"),
                         "seconds": round(time.monotonic() - started, 3),
+                        "exec_log_sha256": exec_log_sha,
                     },
                 )
             except PoolError as exc:
@@ -1044,10 +1299,14 @@ def worker_loop(
             # the beats stop first: a log on git refs writes through git child processes of this worker, which the
             # teardown would otherwise count (and kill) as what the task left behind
             hb.stop()
-            problems = teardown(
+            problems = sb_problems + teardown(
                 repo, ws, commit
             )  # whatever happened above, the task is torn down
-        cache = trim_cache(gocache, policy.get("gocache_max_mb"), modcache)
+        cache = (
+            {"mb": 0.0, "trimmed": False, "note": "per-task overlay, thrown away"}
+            if sandboxed
+            else trim_cache(gocache, policy.get("gocache_max_mb"), modcache)
+        )
         log.write_once(
             f"cleanup/{tid}/{epoch_name(epoch)}",
             {
@@ -1058,6 +1317,9 @@ def worker_loop(
                 "ok": not problems,
                 "problems": problems,
                 "gocache": cache,
+                "sandbox": (
+                    sandbox_summary(sb_rep, problems) if sb_rep is not None else None
+                ),
             },
         )
         last_pkg = task["unit"]["pkg"]
@@ -1497,6 +1759,7 @@ def cmd_tasks(a: argparse.Namespace) -> int:
         tree_blobs(ref, commit),
         (lambda pkg: go_closure(ref, pkg)) if not a.no_closure else (lambda pkg: []),
         policy["env_set"],
+        policy.get("isolation", "process"),
     )
     g.write_json(a.out, ts)
     print(

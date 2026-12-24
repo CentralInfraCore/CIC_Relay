@@ -287,6 +287,7 @@ objects:
   - r.get
   - beats.values
   - clean.get
+  - policy.get
 - name: fold
   kind: function
   decorators: []
@@ -465,6 +466,76 @@ objects:
   references: []
   calls:
   - subprocess.run
+- name: sandbox_init
+  kind: function
+  decorators: []
+  description: 'Once per worker, policy isolation = sandbox: the task user, the read-only
+    build cache below the per-task overlay, and a probe run inside a sandbox exactly like
+    a task''s. A worker whose probe finds anything a task must not have claims nothing.'
+  references: []
+  calls:
+  - sb.task_user
+  - sb.prepare
+  - facts.get
+  - os.environ.get
+  - lower.mkdir
+  - sb.own_paths
+  - shutil.rmtree
+  - sb.spec
+  - sb.run
+  - sb.problems
+  - sb.probe_verdict
+  - problems.append
+  - json.loads
+  - probe.get
+  - rep.get
+  - facts.items
+  - k.startswith
+  - os.getuid
+  - os.getgid
+- name: _run_quiet
+  kind: function
+  decorators: []
+  description: Run a fixed command (sudo chown back to the worker), its outcome checked by
+    what follows it.
+  references: []
+  calls:
+  - subprocess.run
+- name: tool_dirs
+  kind: function
+  decorators: []
+  description: The directories of go and gremlins (put back read-only in a sandbox; /opt and
+    /usr stay visible anyway).
+  references: []
+  calls:
+  - shutil.which
+  - out.append
+- name: exec_unit_sandboxed
+  kind: function
+  decorators: []
+  description: 'exec_unit inside the task''s sandbox: (the unit''s document or None, an error
+    or None, the sandbox report).'
+  references: []
+  calls:
+  - io.mkdir
+  - shutil.copyfile
+  - sb.own_paths
+  - sb.spec
+  - sb.run
+  - json.loads
+  - json.dumps
+  - rep.get
+  - os.getuid
+  - os.getgid
+- name: sandbox_summary
+  kind: function
+  decorators: []
+  description: What a cleanup record keeps of a sandbox report (the log goes to its own file,
+    bound by its digest).
+  references: []
+  calls:
+  - rep.get
+  - hashlib.sha256
 - name: worker_loop
   kind: function
   decorators: []
@@ -474,19 +545,25 @@ objects:
   calls:
   - time.monotonic
   - log.write_once
+  - logs_dir.mkdir
   - gocache.mkdir
   - os.environ.get
+  - policy.get
   - hb.start
   - subprocess.run
   - os.getpid
   - time.sleep
   - hb.stop
-  - policy.get
   - log.sealed
+  - sb.problems
+  - sb_rep.get
   - Path.home
   - log.clock
   - doc.get
+  - hashlib.sha256
   - r.stderr.strip
+  - sb.task_user
+  - exec_log.encode
 - name: cmd_exec_unit
   kind: function
   decorators: []
@@ -620,6 +697,7 @@ objects:
   - g.write_json
   - g.load_costs
   - g.load_budget
+  - policy.get
 - name: open_log
   kind: function
   decorators: []

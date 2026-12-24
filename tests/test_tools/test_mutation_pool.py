@@ -529,6 +529,54 @@ def test_a_result_is_accepted_only_after_a_clean_teardown(world, tmp_path):
     assert st["state"] == "READY" and st["reason"].startswith("ISOLATION")
 
 
+def test_a_sandboxed_result_needs_a_proven_sandbox(world, tmp_path):
+    """Policy isolation = sandbox: a clean teardown without a proven sandbox is not enough; with one it is."""
+    log, clock = mk_log(tmp_path)
+    pol = policy(lease_seconds=10, isolation="sandbox")
+    t = world["ts"]["tasks"][0]
+    one = only(world["ts"], pol, t)
+    mp.claim(log, one, pol, "A")
+    put_result(log, world["ts"], t, 1)  # a clean teardown, but no sandbox attestation
+    st = state(log, world["ts"], t, pol)
+    assert st["state"] == "READY" and "sandbox" in st["reason"]
+    assert mp.claim(log, one, pol, "B") == (t, 2)
+    tid = mp.plain(t["task_id"])
+    log.write_once(
+        f"results/{tid}/{mp.epoch_name(2)}",
+        {
+            "kind": "result",
+            "task_id": t["task_id"],
+            "epoch": 2,
+            "plan_digest": world["ts"]["plan_digest"],
+            "input_merkle_hash": t["input_merkle_hash"],
+            "error": None,
+            "mutants": [{"id": m, "status": "KILLED"} for m in t["expected"]],
+        },
+    )
+    log.write_once(
+        f"cleanup/{tid}/{mp.epoch_name(2)}",
+        {
+            "kind": "cleanup",
+            "task_id": t["task_id"],
+            "epoch": 2,
+            "ok": True,
+            "problems": [],
+            "sandbox": {"proven": True},
+        },
+    )
+    assert state(log, world["ts"], t, pol)["state"] == "DONE"
+
+
+def test_the_isolation_enters_the_input_hash_and_the_policy_shape(world, tmp_path):
+    u = world["ts"]["tasks"][0]["unit"]
+    args = (u, ["m"], {"go.mod": "x"}, [], {"GOFLAGS": "-mod=readonly"})
+    assert mp.input_hash(*args) == mp.input_hash(*args, "process")
+    assert mp.input_hash(*args) != mp.input_hash(*args, "sandbox")
+    path, _ = write_policy(world, isolation="container")
+    with pytest.raises(mp.PoolError, match="isolation"):
+        mp.load_policy(path)
+
+
 def test_attempts_are_bounded(world, tmp_path):
     """After max_attempts dead epochs the task is FAILED for good, and nothing claims it again."""
     log, clock = mk_log(tmp_path)

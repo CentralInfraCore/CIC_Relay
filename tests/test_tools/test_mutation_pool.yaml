@@ -1,5 +1,5 @@
 ---
-module: test_tools.test_mutation_pool
+module: test_mutation_pool
 description: 'CIR-01 P1A worker pool (scripts/mutation_pool.py): the positive and negative
   controls of P0 section 7.1.'
 tags:
@@ -236,6 +236,26 @@ objects:
   - mp.claim
   - mp.plain
   - log.write_once
+- name: test_a_sandboxed_result_needs_a_proven_sandbox
+  kind: function
+  decorators: []
+  description: 'Policy isolation = sandbox: a clean teardown without a proven sandbox is not
+    enough; with one it is.'
+  references: []
+  calls:
+  - mp.claim
+  - mp.plain
+  - log.write_once
+  - mp.epoch_name
+- name: test_the_isolation_enters_the_input_hash_and_the_policy_shape
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mp.input_hash
+  - pytest.raises
+  - mp.load_policy
 - name: test_attempts_are_bounded
   kind: function
   decorators: []
