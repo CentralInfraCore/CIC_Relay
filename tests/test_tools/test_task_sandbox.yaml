@@ -234,3 +234,23 @@ objects:
   - out.read_text
   - sb.probe_inside
   - sb.probe_verdict
+- name: test_the_probe_reads_what_changed_since_boot_and_counts_the_rest
+  kind: function
+  decorators: []
+  description: 'The token exists only after boot: a file whose inode is older is counted,
+    not read. Without a boot time (since=None) everything is read, as before.'
+  references: []
+  calls:
+  - sb.probe_inside
+  - json.loads
+  - out.read_text
+  - sb.boot_time
+  - time.time
+  - hashlib.sha256
+- name: test_the_boot_time_is_read_from_the_kernel
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.boot_time
