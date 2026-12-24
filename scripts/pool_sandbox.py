@@ -37,6 +37,7 @@ import os
 import re
 import signal
 import socket
+import stat
 import subprocess  # nosec B404 - sudo, systemd-run, unshare, mount, ip: argv lists
 import sys
 import time
@@ -521,9 +522,14 @@ def probe_inside(out_path: str, roots: list[str]) -> int:
         + [f"/proc/{p}/cmdline" for p in rep["visible_pids"]]
     ):
         try:
-            if os.path.getsize(f) > 1 << 20 and not f.startswith("/proc/"):
+            # regular files only, opened without blocking: a FIFO or a device would hold the probe forever
+            st = os.lstat(f)
+            if not stat.S_ISREG(st.st_mode):
                 continue
-            with open(f, "rb") as fh:
+            if st.st_size > 1 << 20 and not f.startswith("/proc/"):
+                continue
+            fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb") as fh:
                 data = fh.read(4 << 20)
         except OSError:
             continue

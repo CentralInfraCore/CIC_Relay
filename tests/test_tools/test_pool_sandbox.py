@@ -4,6 +4,8 @@ The sandbox itself needs root (sudo, systemd-run, unshare): it is exercised on a
 .github/workflows/mutation-pool-measure.yml, with positive and negative controls. Here: the decisions on its reports.
 """
 
+import hashlib
+import json
 import os
 import sys
 
@@ -175,3 +177,15 @@ def test_a_missing_report_still_carries_the_outer_evidence():
     assert pr[0].startswith("ISOLATION_UNPROVEN: no report")
     assert "TASK_TIMEOUT: the scope was killed" in pr
     assert any("cgroup still holds" in p for p in pr)
+
+
+def test_the_probe_reads_regular_files_and_never_waits_on_a_fifo(tmp_path):
+    os.mkfifo(tmp_path / "pipe")  # open() for reading would block until a writer comes
+    (tmp_path / "t").write_text("x ghs_" + "Q" * 36 + " y")
+    out = tmp_path / "out.json"
+    assert sb.probe_inside(str(out), [str(tmp_path)]) == 0
+    rep = json.loads(out.read_text())
+    assert (
+        hashlib.sha256(("ghs_" + "Q" * 36).encode()).hexdigest()
+        in rep["token_candidate_sha256"]
+    )

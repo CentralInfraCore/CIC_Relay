@@ -218,12 +218,15 @@ objects:
   - os.path.isdir
   - os.access
   - writable.append
+  - os.lstat
+  - os.open
   - hashes.add
   - os.listdir
   - d.isdigit
   - socket.create_connection
+  - stat.S_ISREG
+  - os.fdopen
   - fh.read
-  - os.path.getsize
   - f.startswith
   - hashlib.sha256
   - m.group
