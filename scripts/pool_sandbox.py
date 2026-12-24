@@ -344,6 +344,14 @@ def own_paths(paths: list[str], uid: int, gid: int) -> None:
     _run("sudo", "-n", "chown", "-R", f"{uid}:{gid}", *paths)
 
 
+def release(path: str, uid: int, gid: int) -> None:
+    """Hand a task's whole directory back to the worker: owner, and owner access to every entry (overlayfs leaves
+    its work/work directory root-owned with mode 000, which an owner without that access cannot remove).
+    """
+    _run("sudo", "-n", "chown", "-R", f"{uid}:{gid}", path)
+    _run("sudo", "-n", "chmod", "-R", "u+rwX", path)
+
+
 def processes_of(uid: int) -> list[str]:
     """Every process of uid on this machine (a task's user runs nothing else)."""
     out = []

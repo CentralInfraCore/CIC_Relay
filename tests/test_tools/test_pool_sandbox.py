@@ -189,3 +189,13 @@ def test_the_probe_reads_regular_files_and_never_waits_on_a_fifo(tmp_path):
         hashlib.sha256(("ghs_" + "Q" * 36).encode()).hexdigest()
         in rep["token_candidate_sha256"]
     )
+
+
+def test_release_gives_back_owner_and_owner_access(monkeypatch):
+    calls = []
+    monkeypatch.setattr(sb, "_run", lambda *argv: calls.append(argv))
+    sb.release("/x/base", 1001, 1002)
+    assert calls == [
+        ("sudo", "-n", "chown", "-R", "1001:1002", "/x/base"),
+        ("sudo", "-n", "chmod", "-R", "u+rwX", "/x/base"),
+    ]

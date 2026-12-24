@@ -199,13 +199,14 @@ objects:
   - io.mkdir
   - sb.spec
   - sb.run
+  - sb.release
   - json.loads
+  - os.getuid
+  - os.getgid
   - sb.problems
   - mp.teardown
   - lower.rglob
   - uuid.uuid4
-  - os.getuid
-  - os.getgid
   - p.startswith
 - name: test_l13_a_read_only_parent_never_covers_a_writable_child
   kind: function

@@ -164,6 +164,14 @@ objects:
   description: Hand the task's writable paths to the task user (and back to the worker afterwards).
   references: []
   calls: []
+- name: release
+  kind: function
+  decorators: []
+  description: 'Hand a task''s whole directory back to the worker: owner, and owner access
+    to every entry (overlayfs leaves its work/work directory root-owned with mode 000, which
+    an owner without that access cannot remove).'
+  references: []
+  calls: []
 - name: processes_of
   kind: function
   decorators: []

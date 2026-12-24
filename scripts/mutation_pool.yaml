@@ -513,23 +513,16 @@ objects:
   - sb.spec
   - sb.run
   - sb.problems
+  - sb.release
   - sb.probe_verdict
   - problems.append
+  - os.getuid
+  - os.getgid
   - json.loads
   - probe.get
   - rep.get
   - facts.items
   - k.startswith
-  - os.getuid
-  - os.getgid
-- name: _run_quiet
-  kind: function
-  decorators: []
-  description: Run a fixed command (sudo chown back to the worker), its outcome checked by
-    what follows it.
-  references: []
-  calls:
-  - subprocess.run
 - name: tool_dirs
   kind: function
   decorators: []
@@ -564,9 +557,10 @@ objects:
   - sb.run
   - json.loads
   - json.dumps
-  - rep.get
+  - sb.release
   - os.getuid
   - os.getgid
+  - rep.get
 - name: sandbox_summary
   kind: function
   decorators: []

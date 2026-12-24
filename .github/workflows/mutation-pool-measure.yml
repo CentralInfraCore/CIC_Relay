@@ -467,8 +467,8 @@ jobs:
           PY
           done
           echo "git commands with a gremlins copy as toplevel:"
-          awk -F'\t' '$3 ~ /gremlins-/' probe/git.log | tee probe/in-copies.log | cut -f3-8 | head -40
-          git rev-parse HEAD; git status --porcelain | head
+          awk -F'\t' '$3 ~ /gremlins-/' probe/git.log | tee probe/in-copies.log | cut -f3-8 | sed -n '1,40p'
+          git rev-parse HEAD; git status --porcelain | sed -n '1,10p'
 
       - name: Keep the probe
         if: ${{ always() }}

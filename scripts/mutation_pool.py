@@ -1063,7 +1063,7 @@ def sandbox_init(
     )
     rep = sb.run(s, f"cirpool-{sb.task_user(worker)}-probe", base / "spec.json", 600)
     problems += sb.problems(rep)
-    _run_quiet(["sudo", "-n", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(base)])
+    sb.release(str(base), os.getuid(), os.getgid())
     try:
         probe = json.loads((base / "io" / "probe.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -1088,11 +1088,6 @@ def sandbox_init(
     }
     shutil.rmtree(base, ignore_errors=True)
     return facts, problems
-
-
-def _run_quiet(argv: list[str]) -> None:
-    """Run a fixed command (sudo chown back to the worker), its outcome checked by what follows it."""
-    subprocess.run(argv, capture_output=True, check=False)  # nosec B603 - fixed argv
 
 
 def tool_dirs() -> list[str]:
@@ -1175,9 +1170,10 @@ def exec_unit_sandboxed(
     rep = sb.run(s, unit, ws["base"] / "spec.json", policy["task_timeout_seconds"])
     t_post = time.monotonic()
     # everything of the task back to the worker: the teardown reads the worktree and removes the base
-    _run_quiet(
-        ["sudo", "-n", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(ws["base"])]
-    )
+    try:
+        sb.release(str(ws["base"]), os.getuid(), os.getgid())
+    except RuntimeError as exc:  # the teardown then finds what could not be taken back
+        rep["release_error"] = str(exc)
     rep["pre_seconds"] = round(pre, 3)
     rep["post_seconds"] = round(time.monotonic() - t_post, 3)
     rep["cache_upper"] = tree_size(

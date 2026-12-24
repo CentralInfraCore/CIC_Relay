@@ -359,17 +359,7 @@ def test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure
                 ws["base"] / "spec.json",
                 20,
             )
-            subprocess.run(
-                [
-                    "sudo",
-                    "-n",
-                    "chown",
-                    "-R",
-                    f"{os.getuid()}:{os.getgid()}",
-                    str(ws["base"]),
-                ],
-                check=True,
-            )
+            sb.release(str(ws["base"]), os.getuid(), os.getgid())  # as the worker does
             prints[name] = json.loads((io / f"{name}.json").read_text())
             problems = sb.problems(rep) + mp.teardown(repo, ws, commit)
             if want_problem is None:
