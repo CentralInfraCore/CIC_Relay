@@ -1,0 +1,39 @@
+---
+package: m5evidence_test
+description: 'Reachable verifier behaviour that no other test pinned: found by killing
+  mutants once claimed equivalent (CIR-01 review).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAnUnheldParentIsReportedInSortedMemberOrder
+  kind: func
+  description: With two parents neither held by the parent's kind, the refusal names
+    the parent of the first member in sorted order, every time.
+  references:
+  - m5evidence.VerifyAdoption
+  - require.Equal
+  - m5evidence.ReasonReferenceUnbound
+  - require.True
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.Equal
+  - require.True
+- name: TestTheCreatorBoundToAnotherObjectAfterTheDeleteReservationIsRefused
+  kind: func
+  description: 'line 715: the create the Decision names, BOUND to another object after
+    the delete was reserved (and before the release), is accepted by parseLedger (the
+    logical target is still occupied by the create, the other object is not held),
+    and the delete step refuses it (kills a942f9a9 condition-to-false).'
+  references:
+  - require.NotNil
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonBindingNotProven
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - m5evidence.VerifyDelete
+  - require.NotNil

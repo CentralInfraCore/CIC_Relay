@@ -1,0 +1,422 @@
+---
+package: hostsign
+description: ''
+tags:
+- interface
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: testProfile
+  kind: struct
+  description: testProfile is a minimal signing profile so that the core tests need
+    no provider package.
+  implements: []
+  references: []
+- name: countingSigner
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: countingDoer
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: rig
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: ID
+  kind: method
+  receiver: testProfile
+  description: ''
+  references: []
+  calls: []
+- name: Digest
+  kind: method
+  receiver: testProfile
+  description: ''
+  references: []
+  calls: []
+- name: Limits
+  kind: method
+  receiver: testProfile
+  description: ''
+  references: []
+  calls: []
+- name: Prepare
+  kind: method
+  receiver: testProfile
+  description: ''
+  references: []
+  calls:
+  - PrepRequest.Target
+- name: Sign
+  kind: method
+  receiver: countingSigner
+  description: ''
+  references: []
+  calls:
+  - Lock
+  - Unlock
+- name: Do
+  kind: method
+  receiver: countingDoer
+  description: ''
+  references: []
+  calls:
+  - Done
+  - Err
+  - Lock
+  - Unlock
+- name: refPolicy
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: newRig
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - NewEngine
+  - require.NoError
+- name: baseReq
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: do
+  kind: method
+  receiver: rig
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Handle
+  - require.NoError
+- name: sub
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: assertNothingLeft
+  kind: method
+  receiver: rig
+  description: ''
+  references:
+  - assert.Zero
+  calls:
+  - assert.Zero
+- name: TestAC_SS03_ReferenceCases
+  kind: func
+  description: 'AC-SS-03: the ten reference cases (contract SS-03 / reference validate_target),
+    end to end through the production Handle path: a refused request has the named
+    code, no signature call, no send, and a denied interaction record carrying that
+    code.'
+  references:
+  - require.Len
+  - assert.Equal
+  - require.NotNil
+  - assert.Nil
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - assert.Nil
+  - require.Len
+  - require.NotNil
+- name: TestAC_SS03_PathExactness
+  kind: func
+  description: SS-03 step 6 is an EXACT match of the substituted template, not a prefix
+    or a normalisation.
+  references:
+  - require.NotNil
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: TestAC_SS03_StepOrder
+  kind: func
+  description: 'The six SS-03 steps are checked in a fixed order: when several are
+    violated the first one wins.'
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: TestAC_SS02_ForbiddenHeaders
+  kind: func
+  description: 'AC-SS-02: every forbidden request header is refused with HEADER_FORBIDDEN,
+    nothing is signed.'
+  references:
+  - assert.Equal
+  - require.NotNil
+  - require.Len
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - require.Len
+  - require.NotNil
+- name: TestAC_SS04_DateFromHostClock
+  kind: func
+  description: 'AC-SS-04: the date comes from the host clock; a guest-supplied date
+    is refused.'
+  references:
+  - require.Equal
+  - assert.Equal
+  - assert.Contains
+  calls:
+  - Add
+  - Get
+  - assert.Contains
+  - assert.Equal
+  - require.Equal
+- name: walkKeys
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestAC_SS01_ResponseHasNoSignatureOrAuthorization
+  kind: func
+  description: 'AC-SS-01: the response never carries a signature or an Authorization
+    header, even when the upstream returns such headers and the operator allowlist
+    (wrongly) names them; the upstream request did carry the host-built Authorization
+    (so signing really happened).'
+  references:
+  - require.Equal
+  - assert.Contains
+  - assert.NotContains
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Get
+  - assert.Contains
+  - assert.Equal
+  - assert.NotContains
+  - require.Equal
+  - require.NoError
+- name: mustJSON
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestAC_SS05_DeniedAndFailedAreRecorded
+  kind: func
+  description: 'AC-SS-05 + AC-SS-08 + AC-SS-09 (live): denied and failed calls get
+    records; the record carries the signing profile digest and the policy digest;
+    the response references the record digest; the list digest over the log verifies
+    and has no gaps.'
+  references:
+  - require.Equal
+  - assert.Equal
+  - require.Len
+  - assert.Nil
+  - require.NotNil
+  - require.NoError
+  - assert.Regexp
+  - assert.Len
+  - assert.Empty
+  calls:
+  - Digest
+  - Drain
+  - Log
+  - RecordDigest
+  - Records
+  - assert.Empty
+  - assert.Equal
+  - assert.Len
+  - assert.Nil
+  - assert.Regexp
+  - require.Equal
+  - require.Len
+  - require.NoError
+  - require.NotNil
+- name: TestFailures_TimeoutAndResponseTooLarge
+  kind: func
+  description: 'SS-05 failures: timeout and oversized response are failed + recorded.'
+  references:
+  - require.Equal
+  - assert.Equal
+  - require.Len
+  - assert.Nil
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - assert.Nil
+  - require.Equal
+  - require.Len
+- name: TestAC_SS06_ObservationProfileBlocksWrites
+  kind: func
+  description: 'AC-SS-06: an observation profile lets no write method leave, even
+    for an operation the policy otherwise lists with that method; checked on the outgoing
+    request, before any signature.'
+  references:
+  - assert.Equal
+  - require.NotNil
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: TestRefusalsBeforeSignature
+  kind: func
+  description: 'Profile / key / egress / size refusals: all before the signature.'
+  references:
+  - assert.Equal
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+- name: TestInvalidRequests
+  kind: func
+  description: 'SS-01 / SS-05 schema strictness: a request that is not a well-formed
+    v1 request (no binding digest, unknown fields such as a guest-supplied signature
+    or limit, query in the path) is refused with REQUEST_INVALID before anything happens.'
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.Empty
+  - assert.Contains
+  calls:
+  - Handle
+  - Log
+  - Records
+  - assert.Contains
+  - assert.Empty
+  - assert.Equal
+  - require.NoError
+- name: TestLimits
+  kind: func
+  description: 'SS-05: limits. The profile can only narrow the operator cap; wider
+    is a configuration error.'
+  references:
+  - require.Error
+  - assert.ErrorIs
+  - assert.Equal
+  calls:
+  - NewEngine
+  - assert.Equal
+  - assert.ErrorIs
+  - require.Error
+- name: TestRedirectToOtherHostIsNotFollowed
+  kind: func
+  description: '"Redirect to another host is not followed": measured against a real
+    *http.Client handed to the engine (which disables redirect following itself) and
+    a server that redirects to another host.'
+  references:
+  - require.Equal
+  - assert.Equal
+  - assert.NotContains
+  - assert.Zero
+  calls:
+  - Addr
+  - Close
+  - DialContext
+  - String
+  - assert.Equal
+  - assert.NotContains
+  - assert.Zero
+  - require.Equal
+- name: TestPolicyValidateAndDigest
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.Error
+  - assert.Equal
+  - assert.NotEqual
+  calls:
+  - Digest
+  - Validate
+  - assert.Equal
+  - assert.Error
+  - assert.NoError
+  - assert.NotEqual
+- name: TestSignedAtIsTheHostSigningTime
+  kind: func
+  description: 'the signing time: written by the host under a policy that records
+    it, in the form the verifier accepts, equal to the instant of the request''s date
+    header, and absent (the record''s bytes unchanged) under a policy that does not.'
+  references:
+  - require.Equal
+  - require.NotNil
+  - assert.Equal
+  - require.NoError
+  - assert.Contains
+  calls:
+  - Get
+  - Log
+  - Records
+  - assert.Contains
+  - assert.Equal
+  - require.Equal
+  - require.NoError
+  - require.NotNil
+- name: TestWithoutTheRecordingPolicyTheRecordIsAsBefore
+  kind: func
+  description: ''
+  references:
+  - assert.Nil
+  - require.NoError
+  - assert.NotContains
+  calls:
+  - Log
+  - RecordBytes
+  - Records
+  - assert.Nil
+  - assert.NotContains
+  - require.NoError
+- name: TestSignedAtIsRecordedForADeniedRequestOnlyIfSigned
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - assert.Nil
+  calls:
+  - Log
+  - Records
+  - assert.Nil
+  - require.Equal
+- name: TestSignedAtExistsExactlyWhenASignatureWasProduced
+  kind: func
+  description: 'the four outcomes around the signature: the member exists exactly
+    when a signature was produced.'
+  references:
+  - require.Equal
+  - assert.Nil
+  - assert.Equal
+  - require.NotNil
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - assert.Nil
+  - require.Equal
+  - require.NotNil
+- name: testHost
+  kind: const
+  description: ''
+  references: []
+- name: resA
+  kind: const
+  description: ''
+  references: []
+- name: digD
+  kind: const
+  description: ''
+  references: []
+- name: digOther
+  kind: const
+  description: ''
+  references: []
+- name: cannedBd
+  kind: const
+  description: ''
+  references: []

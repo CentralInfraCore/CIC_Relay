@@ -1,0 +1,25 @@
+---
+package: hostsign_test
+description: 'CIR-01 NOT COVERED review: a reachable span pinned by a test.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAQueryBoundToAnUnknownKindIsNotDetermined
+  kind: func
+  description: 'A query key bound to a kind that is neither resource_id nor scope
+    binds nothing: the query is not determined.'
+  references:
+  - hostsign.OperationPolicy
+  - require.False
+  - require.Nil
+  - hostsign.OperationPolicy.ExpectedQuery
+  - hostsign.OperationPolicy.ExpectedQueryDigest
+  calls:
+  - hostsign.OperationPolicy.ExpectedQuery
+  - hostsign.OperationPolicy.ExpectedQueryDigest
+  - require.False
+  - require.Nil

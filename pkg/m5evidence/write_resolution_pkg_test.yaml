@@ -1,0 +1,86 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: wrCreate
+  kind: struct
+  description: wrCreate is a create that went UNCERTAIN, the resolution that established
+    its provider's answer from the host's own record of the request, and the package
+    the writer made of them (as files), with the policy that pins the request.
+  implements: []
+  references:
+  - pkgwriter.WriteResolutionPackage
+  - pkgwriter.Material
+  - m5evidence.Policy
+- name: newWrCreate
+  kind: func
+  description: ''
+  references:
+  - hostsign.Record
+  - hostsign.RecordFormHeaders
+  - hostsign.RecordIntent
+  - hostsign.RecordDigest
+  - require.NoError
+  - resolutionjudge.AssembleWriteRequest
+  - controlledwrite.CreateTarget
+  - resolutionjudge.WriteRequestJudge
+  - controlledwrite.New
+  - controlledwrite.Config
+  - pkgwriter.WriteResolutionPackage
+  - m5evidence.WriteRequestPins
+  - pkgwriter.WriteWriteResolution
+  calls:
+  - controlledwrite.New
+  - hostsign.RecordDigest
+  - pkgwriter.WriteWriteResolution
+  - require.NoError
+  - resolutionjudge.AssembleWriteRequest
+- name: TestAWriteResolutionPackageVerifiesAndNoSingleChangeToItDoes
+  kind: func
+  description: 'A write-resolution package of a create the provider refused verifies
+    on its own, and no single change to it does: every file is needed and bound, the
+    request record must be the host''s record of THIS request, and the policy must
+    pin the request.'
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyWriteResolution
+  - require.True
+  - require.Contains
+  - require.NoError
+  - m5evidence.VerifyWriteResolutionDir
+  - m5evidence.WriteResolutionProof
+  - require.NotEmpty
+  - m5evidence.VerifyFacts
+  - require.NotNil
+  - require.False
+  - require.Equal
+  - m5evidence.ReasonPolicyIncomplete
+  - m5evidence.CreatePins
+  - m5evidence.WriteRequestPins
+  calls:
+  - WriteResolutionHeld
+  - m5evidence.VerifyFacts
+  - m5evidence.VerifyWriteResolution
+  - m5evidence.VerifyWriteResolutionDir
+  - m5evidence.WriteResolutionProof
+  - require.Contains
+  - require.Equal
+  - require.False
+  - require.NoError
+  - require.NotEmpty
+  - require.NotNil
+  - require.True
+- name: packageFilesOf
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError

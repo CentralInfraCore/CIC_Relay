@@ -1,0 +1,22 @@
+---
+package: m5evidence
+description: 'CIR-01 NOT COVERED review: a reachable span covered by a test.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAHistoryVersionThatDoesNotScanIsRefused
+  kind: func
+  description: 'A negative history version is a json.Number that fmt.Sscanf("%d")
+    cannot put in a uint64: the entry is refused at the approval chain. v stays 0
+    when the scan fails, so the v == 0 clause refuses the same entry with the same
+    detail whether or not ok is cleared.'
+  references:
+  - require.False
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.False
