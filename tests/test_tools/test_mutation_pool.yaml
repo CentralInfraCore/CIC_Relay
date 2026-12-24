@@ -619,3 +619,34 @@ objects:
   - mp.main
   - json.loads
   - envlog.read_text
+- name: test_the_task_sees_no_git_and_the_teardown_puts_it_back
+  kind: function
+  decorators: []
+  description: 'git-hidden-from-the-task: no .git in the worktree while the task runs; a clean
+    teardown restores and removes.'
+  references: []
+  calls:
+  - mp.make_workspace
+  - subprocess.run
+  - os.path.lexists
+  - mp.teardown
+- name: test_a_task_that_creates_git_in_its_worktree_is_caught
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mp.make_workspace
+  - mp.teardown
+- name: test_a_leftover_process_is_named_in_the_record
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mp.make_workspace
+  - mp.set_subreaper
+  - subprocess.Popen
+  - mp.teardown
+  - p.wait
+  - x.startswith

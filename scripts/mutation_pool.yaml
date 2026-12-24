@@ -332,6 +332,14 @@ objects:
   - os.waitpid
   - parent.items
   - stat.rindex
+- name: cmdline
+  kind: function
+  decorators: []
+  description: The command line of a process, shortened (for the record of what a task left
+    behind).
+  references: []
+  calls:
+  - raw.replace
 - name: kill_all
   kind: function
   decorators: []
@@ -367,10 +375,15 @@ objects:
     problems found (none = clean).
   references: []
   calls:
+  - ws.get
   - wt.exists
   - shutil.rmtree
   - os.getpid
   - problems.append
+  - os.path.lexists
+  - link.exists
+  - link.rename
+  - os.unlink
   - st.strip
 - name: task_env
   kind: function

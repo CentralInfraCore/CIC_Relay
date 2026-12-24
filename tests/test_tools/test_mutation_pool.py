@@ -1267,3 +1267,38 @@ def test_remeasure_is_fail_closed_on_a_dead_path_and_resumable(world):
         assert len(envlog.read_text().splitlines()) == n  # nothing measured again
     finally:
         del os.environ["FAKE_ENVLOG"]
+
+
+def test_the_task_sees_no_git_and_the_teardown_puts_it_back(world, tmp_path):
+    """git-hidden-from-the-task: no .git in the worktree while the task runs; a clean teardown restores and removes."""
+    ws = mp.make_workspace(world["repo"], world["commit"], tmp_path / "ws")
+    assert not os.path.lexists(ws["wt"] / ".git")
+    r = subprocess.run(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=ws["wt"] / "a",
+        env={**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode != 0  # the measured tree is no repository while the task runs
+    assert mp.teardown(world["repo"], ws, world["commit"]) == []
+    assert not ws["base"].exists()
+
+
+def test_a_task_that_creates_git_in_its_worktree_is_caught(world, tmp_path):
+    ws = mp.make_workspace(world["repo"], world["commit"], tmp_path / "ws")
+    (ws["wt"] / ".git").mkdir()
+    problems = mp.teardown(world["repo"], ws, world["commit"])
+    assert "WORKSPACE_DIRTY: the task created .git" in problems
+
+
+def test_a_leftover_process_is_named_in_the_record(world, tmp_path):
+    ws = mp.make_workspace(world["repo"], world["commit"], tmp_path / "ws")
+    mp.set_subreaper()
+    p = subprocess.Popen(["sleep", "30"])
+    problems = mp.teardown(world["repo"], ws, world["commit"])
+    p.wait(timeout=10)
+    assert any(
+        x.startswith("PROCESS_LEFTOVER: 1 processes") and "sleep 30" in x
+        for x in problems
+    )

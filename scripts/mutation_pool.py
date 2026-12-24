@@ -71,11 +71,14 @@ TASK_PREFIX = b"CICTASKv1\x00"
 INPUT_PREFIX = b"CICINPUTv1\x00"
 # the rule of go_shards.run_unit that repeats a unit with one gremlins worker when timeouts dominate; part of what
 # is measured, so a change of it is a change of the input hash
-RULES = "go_shards.run_unit/timeouts-dominate-repeat/1+git-ceiling-at-the-worktree/1"
+RULES = "go_shards.run_unit/timeouts-dominate-repeat/1+git-ceiling-at-the-worktree/1+git-hidden-from-the-task/1"
 # git-ceiling-at-the-worktree: a task runs with GIT_CEILING_DIRECTORIES at its worktree, so a git command of a test (or
 # of a mutant of the code it tests) run inside a package directory cannot find and change the measured repository.
 # Measured: the mutant `if dir != ""` -> `if dir == ""` of core/nexus/iac/source_git.go runs `git fetch origin` and
 # `git checkout main` in the package directory; without the ceiling it survives and moves the measured tree to main.
+# git-hidden-from-the-task: the ceiling does not reach a copy of the tree that a tool makes elsewhere (gremlins measures
+# in copies of the module, and a copied .git link still names the worktree's repository: measured, HEAD moved under the
+# ceiling). So while the task runs, the worktree has no .git at all; the teardown puts it back before checking.
 DETECTED = frozenset(
     {"KILLED", "TIMED OUT"}
 )  # gremlins_gate: killed + timed out is a detection, the split is load
@@ -651,6 +654,15 @@ def descendants(pid: int) -> list[int]:
     return sorted(out)
 
 
+def cmdline(pid: int) -> str:
+    """The command line of a process, shortened (for the record of what a task left behind)."""
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return f"{pid}: gone"
+    return f"{pid}: " + raw.replace(b"\0", b" ").decode(errors="replace").strip()[:160]
+
+
 def kill_all(pids: list[int]) -> None:
     """SIGKILL every pid and reap the ones that are our children."""
     for p in pids:
@@ -686,6 +698,7 @@ def make_workspace(repo: Path, commit: str, base: Path) -> dict:
                 "add",
                 "--detach",
                 "--force",
+                "--lock",  # its .git link is hidden while the task runs: no prune may take the worktree away
                 str(ws["wt"]),
                 commit,
             ],
@@ -702,6 +715,8 @@ def make_workspace(repo: Path, commit: str, base: Path) -> dict:
         raise PoolError("WORKSPACE", "the worktree is not at the plan commit")
     if workspace_status(ws["wt"]):
         raise PoolError("WORKSPACE", "a fresh worktree is not clean")
+    ws["gitlink"] = base / "gitlink"
+    (ws["wt"] / ".git").rename(ws["gitlink"])  # RULES: git-hidden-from-the-task
     return ws
 
 
@@ -710,11 +725,25 @@ def teardown(repo: Path, ws: dict | None, commit: str) -> list[str]:
     problems = []
     left = descendants(os.getpid())
     if left:
-        problems.append(f"PROCESS_LEFTOVER: {len(left)} processes outlived the task")
+        problems.append(
+            f"PROCESS_LEFTOVER: {len(left)} processes outlived the task: "
+            + "; ".join(cmdline(p) for p in left[:5])
+        )
         kill_all(left)
     if ws is None:
         return problems
     wt = ws["wt"]
+    link = ws.get("gitlink")
+    if wt.exists() and link is not None:
+        if os.path.lexists(wt / ".git"):
+            problems.append("WORKSPACE_DIRTY: the task created .git")
+            shutil.rmtree(wt / ".git", ignore_errors=True)
+            if os.path.lexists(wt / ".git"):
+                os.unlink(wt / ".git")
+        if link.exists():
+            link.rename(wt / ".git")
+        else:
+            problems.append("WORKSPACE_DIRTY: the hidden .git link is gone")
     if wt.exists():
         try:
             st = workspace_status(wt)
@@ -726,7 +755,9 @@ def teardown(repo: Path, ws: dict | None, commit: str) -> list[str]:
                 problems.append("WORKSPACE_DIRTY: HEAD moved")
         except PoolError as exc:
             problems.append(f"WORKSPACE_UNREADABLE: {exc}")
-    git(repo, "worktree", "remove", "--force", str(wt), check=False)
+    git(
+        repo, "worktree", "remove", "--force", "--force", str(wt), check=False
+    )  # locked
     shutil.rmtree(ws["base"], ignore_errors=True)
     git(repo, "worktree", "prune", check=False)
     if ws["base"].exists():
