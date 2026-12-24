@@ -1,0 +1,122 @@
+---
+module: test_shard_isolated
+description: 'scripts/shard_isolated.py: integrity before and after every unit, and what is
+  refused when it is not proven.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: REPO
+  kind: const
+  description: ''
+  references: []
+- name: PROVEN
+  kind: const
+  description: ''
+  references: []
+- name: git
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - subprocess.run
+- name: world
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: ''
+  references: []
+  calls:
+  - repo.mkdir
+- name: init_ok
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: execs
+  kind: function
+  decorators: []
+  description: 'A stand-in for the sandboxed unit: behaviour[n](ws) runs inside, then a proven
+    report.'
+  references: []
+  calls:
+  - calls.append
+  - behaviour.get
+- name: go
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - si.run_shard_isolated
+- name: test_every_unit_proven_gives_the_report_of_go_shards
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_unit_that_changes_the_checkout_is_refused_and_so_is_every_later_one
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pytest.raises
+  - g.verify
+- name: test_a_unit_that_changes_its_worktree_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_unit_that_creates_a_git_directory_in_its_worktree_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_an_unproven_sandbox_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_failed_unit_fails_the_shard_without_later_units
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_checkout_changed_before_a_unit_is_refused_before_it_runs
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_an_unproven_sandbox_init_measures_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_no_worktree_is_left_after_the_shard
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_policy_without_the_unit_keys_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - p.write_text
+  - json.dumps
+  - pytest.raises
+  - si.load_unit_policy

@@ -1,0 +1,308 @@
+---
+module: task_sandbox
+description: The life-cycle isolation of one pool task (CIR-01 P2; used by scripts/mutation_pool.py,
+  not by any gate).
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: PROBE_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: TASK_USER_PREFIX
+  kind: const
+  description: ''
+  references: []
+- name: HIDDEN
+  kind: const
+  description: ''
+  references: []
+- name: PR_SET_NO_NEW_PRIVS
+  kind: const
+  description: ''
+  references: []
+- name: TOKEN_RE
+  kind: const
+  description: ''
+  references: []
+- name: spec
+  kind: function
+  decorators: []
+  description: 'What `inner` does: hide HIDDEN, put rw/ro back at the same paths, mount the
+    overlay, run argv as uid:gid.'
+  references: []
+  calls:
+  - os.path.isabs
+- name: _run
+  kind: function
+  decorators: []
+  description: Run a fixed tool (mount, ip, sudo); a failure is a RuntimeError with its message.
+  references: []
+  calls:
+  - subprocess.run
+  - r.stderr.strip
+- name: _mount
+  kind: function
+  decorators: []
+  description: 'mount(2) itself. Not the mount(8) tool: it canonicalises a source path, and
+    /proc/self/fd/N would become the path string the descriptor once had - which, under the
+    tmpfs, names the empty directory, not the one bound.'
+  references: []
+  calls:
+  - ctypes.CDLL
+  - libc.mount
+  - ctypes.get_errno
+  - v.encode
+  - ctypes.c_ulong
+  - os.strerror
+- name: _all_read_only
+  kind: function
+  decorators: []
+  description: 'Every mount the namespace inherited, read-only (its nosuid/nodev/noexec kept):
+    nothing outside the task''s own paths and the tmpfs above stays writable, whatever the
+    modes of the runner image''s directories (on GitHub''s runners /opt is writable by any
+    user). /proc of the namespace stays as mounted.'
+  references: []
+  calls:
+  - points.append
+  - mp.startswith
+  - os.statvfs
+  - line.split
+- name: _mounts
+  kind: function
+  decorators: []
+  description: The file system view of the task (root, inside the new mount namespace; nothing
+    of it reaches the host).
+  references: []
+  calls:
+  - fds.values
+  - os.chmod
+  - os.chown
+  - os.open
+  - os.path.isdir
+  - os.makedirs
+  - os.close
+- name: _alive_others
+  kind: function
+  decorators: []
+  description: 'The processes of this PID namespace other than PID 1, zombies reaped first:
+    what the task left behind.'
+  references: []
+  calls:
+  - out.append
+  - os.waitpid
+  - d.name.isdigit
+  - stat.rindex
+- name: inner
+  kind: function
+  decorators: []
+  description: 'PID 1: mount, bring loopback up, start the task as its user, wait, list the
+    leftovers, write the report.'
+  references: []
+  calls:
+  - json.loads
+  - os.dup
+  - os.set_inheritable
+  - time.time
+  - os.fork
+  - s.get
+  - os.waitstatus_to_exitcode
+  - os.getpid
+  - os.write
+  - os.close
+  - os.readlink
+  - time.monotonic
+  - os.waitpid
+  - time.sleep
+  - os.setgroups
+  - os.setresgid
+  - os.setresuid
+  - ctypes.CDLL
+  - os.open
+  - os.dup2
+  - os.chdir
+  - os.execve
+  - os.kill
+  - libc.prctl
+  - os._exit
+  - json.dumps
+- name: task_user
+  kind: function
+  decorators: []
+  description: 'The name of the task user of a worker (a valid user name: lower case, at most
+    32 characters).'
+  references: []
+  calls:
+  - re.sub
+  - worker.lower
+- name: task_ids
+  kind: function
+  decorators: []
+  description: The uid and gid of a task user (created by `prepare`).
+  references: []
+  calls:
+  - pwd.getpwnam
+- name: prepare
+  kind: function
+  decorators: []
+  description: 'Once per worker: its task user (no sudo rights, no login, no home), and the
+    tools the sandbox needs.'
+  references: []
+  calls:
+  - subprocess.run
+- name: confine
+  kind: function
+  decorators: []
+  description: The path, if a recursive change of owner or mode on it stays inside root; else
+    a RuntimeError.
+  references: []
+  calls:
+  - os.path.realpath
+  - os.path.islink
+  - real.startswith
+  - os.path.isabs
+  - os.path.normpath
+  - mp.startswith
+  - line.split
+- name: own_paths
+  kind: function
+  decorators: []
+  description: 'Hand the task''s writable paths (each confined to root) to the task user.
+    -P -h: no symbolic link is followed, a link itself changes owner (chown by root also clears
+    set-id bits).'
+  references: []
+  calls: []
+- name: release
+  kind: function
+  decorators: []
+  description: 'Hand a task''s whole directory (confined to root) back to the worker: owner,
+    and owner access to every entry (overlayfs leaves its work/work directory root-owned with
+    mode 000). chmod -R skips symbolic links.'
+  references: []
+  calls: []
+- name: unreadable_by_others
+  kind: function
+  decorators: []
+  description: 'Entries of a tree another user cannot read (directories: r and x for others;
+    files: r) - at most 5.'
+  references: []
+  calls:
+  - os.walk
+  - os.path.join
+  - stat.S_ISLNK
+  - os.lstat
+  - stat.S_ISDIR
+  - bad.append
+- name: processes_of
+  kind: function
+  decorators: []
+  description: Every process of uid on this machine (a task's user runs nothing else).
+  references: []
+  calls:
+  - out.append
+  - d.name.isdigit
+  - d.stat
+  - cmd.strip
+- name: cgroup_left
+  kind: function
+  decorators: []
+  description: 'The pids still in the task''s cgroup (None: the cgroup is gone, which is what
+    a finished scope leaves).'
+  references: []
+  calls:
+  - path.lstrip
+  - procs.read_text
+  - cgroup_line.split
+- name: run
+  kind: function
+  decorators: []
+  description: Run a task in its sandbox; the report of `inner`, and what the worker proved
+    afterwards.
+  references: []
+  calls:
+  - spec_path.write_text
+  - time.monotonic
+  - subprocess.Popen
+  - json.dumps
+  - proc.communicate
+  - json.loads
+  - rep.get
+  - time.sleep
+  - subprocess.run
+  - report.decode
+  - err.decode
+- name: problems
+  kind: function
+  decorators: []
+  description: What the report does not prove. Empty = the task ran isolated and left nothing
+    behind.
+  references: []
+  calls:
+  - rep.get
+  - out.append
+- name: _walk_files
+  kind: function
+  decorators: []
+  description: Up to limit files under roots, without following directory links or entering
+    pseudo file systems.
+  references: []
+  calls:
+  - os.walk
+  - out.append
+  - os.path.join
+  - os.path.islink
+- name: probe_inside
+  kind: function
+  decorators: []
+  description: 'Run as a task: report what the sandbox lets a task see and do. Token candidates
+    only as sha256.'
+  references: []
+  calls:
+  - os.getuid
+  - os.geteuid
+  - TOKEN_RE.finditer
+  - json.dumps
+  - os.path.isdir
+  - os.access
+  - writable.append
+  - os.lstat
+  - os.open
+  - hashes.add
+  - os.listdir
+  - d.isdigit
+  - socket.create_connection
+  - stat.S_ISREG
+  - os.fdopen
+  - fh.read
+  - f.startswith
+  - hashlib.sha256
+  - m.group
+- name: probe_verdict
+  kind: function
+  decorators: []
+  description: What a probe found that a task must not have.
+  references: []
+  calls:
+  - rep.get
+  - out.append
+  - k.startswith
+- name: main
+  kind: function
+  decorators: []
+  description: '`inner --spec` (PID 1 of a task''s namespaces) and `probe-inside --out --root
+    ...` (run as a task).'
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - p.add_argument
+  - ap.parse_args
