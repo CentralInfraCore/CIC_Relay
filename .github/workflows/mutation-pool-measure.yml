@@ -25,6 +25,11 @@ on:
 permissions:
   contents: read
 
+# bash -eo pipefail in every step: a seal that fails must fail its job even when its output goes through tee
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: mutation-pool-measure-${{ github.ref }}
   cancel-in-progress: false

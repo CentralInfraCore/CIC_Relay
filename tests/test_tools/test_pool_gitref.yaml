@@ -111,3 +111,46 @@ objects:
   - json.loads
   - pg.main
   - out.read_text
+- name: test_a_write_whose_answer_was_lost_is_ours_on_the_retry
+  kind: function
+  decorators: []
+  description: 'The ref already names this very blob (an earlier attempt reached the server):
+    the write succeeded.'
+  references: []
+  calls:
+  - pg.GitRefLog
+  - a.write_once
+  - again.write_once
+  - other.write_once
+- name: test_a_heartbeat_survives_a_beat_that_could_not_be_written
+  kind: function
+  decorators: []
+  description: A lost beat costs at most the lease; the thread keeps beating.
+  references: []
+  calls:
+  - mp.Heartbeat
+  - hb.start
+  - hb.stop
+  - time.monotonic
+  - time.sleep
+  - hb.is_alive
+  - mp.PoolError
+- name: test_a_task_cannot_reach_the_measured_repository_through_git
+  kind: function
+  decorators: []
+  description: 'git-ceiling-at-the-worktree: git run in a package directory of the worktree
+    finds no repository.'
+  references: []
+  calls:
+  - mp.task_env
+  - pkg.mkdir
+  - subprocess.run
+- name: test_the_measurement_workflow_fails_a_step_whose_piped_command_fails
+  kind: function
+  decorators: []
+  description: 'A sealed pass=False once turned green through `| tee`: every step must run
+    with pipefail.'
+  references: []
+  calls:
+  - yaml.safe_load
+  - wf.read_text

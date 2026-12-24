@@ -95,7 +95,9 @@ class GitRefLog(mp.Log):
             line = next(
                 (x for x in text.splitlines() if ref in x and x[:1] in "*!= "), ""
             )
-            if r.returncode == 0 and line.startswith("*"):
+            if line.startswith("*") or line.startswith("="):
+                # "=": the ref already names this very blob - an earlier attempt of this write reached the server
+                # and only its answer was lost. The blob is content-addressed, so the record is ours, byte for byte.
                 self.snapshot[rel] = rec
                 return True
             if line.startswith("!") and (

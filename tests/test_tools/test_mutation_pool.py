@@ -1040,7 +1040,14 @@ def test_k9c_a_task_sees_only_its_allowlisted_environment(world):
     allowed = (
         set(ENV_PASS)
         | set(pol["env_set"])
-        | {"HOME", "TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE"}
+        | {
+            "HOME",
+            "TMPDIR",
+            "GOTMPDIR",
+            "GOCACHE",
+            "GOMODCACHE",
+            "GIT_CEILING_DIRECTORIES",
+        }
     )
     seen = [set(json.loads(line)) for line in envlog.read_text().splitlines()]
     assert len(seen) == len(world["ts"]["tasks"])

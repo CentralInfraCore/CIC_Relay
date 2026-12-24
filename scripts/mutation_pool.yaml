@@ -464,10 +464,10 @@ objects:
   - gocache.mkdir
   - os.environ.get
   - hb.start
-  - hb.stop
   - subprocess.run
   - os.getpid
   - time.sleep
+  - hb.stop
   - policy.get
   - log.sealed
   - Path.home

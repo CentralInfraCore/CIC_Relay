@@ -71,7 +71,11 @@ TASK_PREFIX = b"CICTASKv1\x00"
 INPUT_PREFIX = b"CICINPUTv1\x00"
 # the rule of go_shards.run_unit that repeats a unit with one gremlins worker when timeouts dominate; part of what
 # is measured, so a change of it is a change of the input hash
-RULES = "go_shards.run_unit/timeouts-dominate-repeat/1"
+RULES = "go_shards.run_unit/timeouts-dominate-repeat/1+git-ceiling-at-the-worktree/1"
+# git-ceiling-at-the-worktree: a task runs with GIT_CEILING_DIRECTORIES at its worktree, so a git command of a test (or
+# of a mutant of the code it tests) run inside a package directory cannot find and change the measured repository.
+# Measured: the mutant `if dir != ""` -> `if dir == ""` of core/nexus/iac/source_git.go runs `git fetch origin` and
+# `git checkout main` in the package directory; without the ceiling it survives and moves the measured tree to main.
 DETECTED = frozenset(
     {"KILLED", "TIMED OUT"}
 )  # gremlins_gate: killed + timed out is a detection, the split is load
@@ -741,6 +745,9 @@ def task_env(policy: dict, ws: dict, gocache: Path, modcache: str) -> dict:
             "GOTMPDIR": str(ws["tmp"]),
             "GOCACHE": str(gocache),
             "GOMODCACHE": modcache,
+            "GIT_CEILING_DIRECTORIES": str(
+                ws["wt"]
+            ),  # RULES: git-ceiling-at-the-worktree
         }
     )
     return env
@@ -766,15 +773,20 @@ class Heartbeat(threading.Thread):
         """Beat until halted."""
         while not self.halt.wait(self.interval):
             self.n += 1
-            self.log.write_once(
-                f"beats/{plain(self.tid)}/{self.epoch:06d}/{self.n:06d}.json",
-                {
-                    "kind": "beat",
-                    "task_id": self.tid,
-                    "epoch": self.epoch,
-                    "worker": self.worker,
-                },
-            )
+            try:
+                self.log.write_once(
+                    f"beats/{plain(self.tid)}/{self.epoch:06d}/{self.n:06d}.json",
+                    {
+                        "kind": "beat",
+                        "task_id": self.tid,
+                        "epoch": self.epoch,
+                        "worker": self.worker,
+                    },
+                )
+            except (
+                PoolError
+            ) as exc:  # a lost beat costs at most the lease; the next beat tries again
+                print(f"beat {self.n} not written: {exc}", file=sys.stderr)
 
     def stop(self) -> None:
         """Stop beating and wait for the thread."""
@@ -998,6 +1010,9 @@ def worker_loop(
                     },
                 )
         finally:
+            # the beats stop first: a log on git refs writes through git child processes of this worker, which the
+            # teardown would otherwise count (and kill) as what the task left behind
+            hb.stop()
             problems = teardown(
                 repo, ws, commit
             )  # whatever happened above, the task is torn down
@@ -1014,7 +1029,6 @@ def worker_loop(
                 "gocache": cache,
             },
         )
-        hb.stop()
         last_pkg = task["unit"]["pkg"]
         if problems:
             log.write_once(

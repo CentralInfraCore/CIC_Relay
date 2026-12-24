@@ -8,8 +8,10 @@ run is deleted without touching another.
 """
 
 import json
+import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -245,3 +247,74 @@ def test_save_and_delete_keeps_every_record_then_removes_the_run(remote, tmp_pat
     assert sorted(doc["records"]) == ["claims/t/000001.json", "seal.json"]
     assert doc["records"]["claims/t/000001.json"]["worker"] == "a"
     assert "run7" not in git("ls-remote", "origin", cwd=remote)
+
+
+def test_a_write_whose_answer_was_lost_is_ours_on_the_retry(remote):
+    """The ref already names this very blob (an earlier attempt reached the server): the write succeeded."""
+    a = pg.GitRefLog(remote, "origin", "pool/run8", clock=lambda: 5.0)
+    assert a.write_once("beats/t/000001/000001.json", {"kind": "beat"})
+    again = pg.GitRefLog(remote, "origin", "pool/run8", clock=lambda: 5.0)
+    assert again.write_once(
+        "beats/t/000001/000001.json", {"kind": "beat"}
+    )  # "=", same bytes
+    other = pg.GitRefLog(remote, "origin", "pool/run8", clock=lambda: 6.0)
+    assert not other.write_once(
+        "beats/t/000001/000001.json", {"kind": "beat"}
+    )  # another record: refused
+
+
+def test_a_heartbeat_survives_a_beat_that_could_not_be_written():
+    """A lost beat costs at most the lease; the thread keeps beating."""
+
+    class Flaky:
+        def __init__(self):
+            self.calls = 0
+
+        def write_once(self, rel, body):
+            self.calls += 1
+            if self.calls == 1:
+                raise mp.PoolError("LOG_IO", "push failed")
+            return True
+
+    log = Flaky()
+    hb = mp.Heartbeat(log, "sha256:t", 1, "w", 0.01)
+    hb.start()
+    deadline = time.monotonic() + 5
+    while log.calls < 3 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    hb.stop()
+    assert log.calls >= 3 and not hb.is_alive()
+
+
+def test_a_task_cannot_reach_the_measured_repository_through_git(tmp_path):
+    """git-ceiling-at-the-worktree: git run in a package directory of the worktree finds no repository."""
+    ws = {"wt": tmp_path / "wt", "home": tmp_path / "h", "tmp": tmp_path / "t"}
+    env = mp.task_env(policy(), ws, tmp_path / "gc", str(tmp_path / "mc"))
+    assert env["GIT_CEILING_DIRECTORIES"] == str(ws["wt"])
+    assert "git-ceiling-at-the-worktree" in mp.RULES  # part of the input hash
+    git("init", "-q", str(ws["wt"]))
+    pkg = ws["wt"] / "core" / "p"
+    pkg.mkdir(parents=True)
+    r = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=pkg,
+        env={**env, "PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode != 0 and "not a git repository" in r.stderr
+
+
+def test_the_measurement_workflow_fails_a_step_whose_piped_command_fails():
+    """A sealed pass=False once turned green through `| tee`: every step must run with pipefail."""
+    import yaml
+
+    wf = (
+        Path(__file__).resolve().parents[2]
+        / ".github/workflows/mutation-pool-measure.yml"
+    )
+    doc = yaml.safe_load(wf.read_text())
+    assert doc["defaults"]["run"]["shell"] == "bash"  # GitHub's bash: -eo pipefail
+    for job in doc["jobs"].values():
+        for step in job["steps"]:
+            assert "shell" not in step or step["shell"] == "bash"
