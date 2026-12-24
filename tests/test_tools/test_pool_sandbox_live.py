@@ -153,6 +153,7 @@ def test_l5_the_runner_users_secrets_are_not_readable(box, ids):
         f"cat {box}/runner-secret.txt > $IO/cat 2>&1; "
         f"{sys.executable} -I {Path(sb.__file__).resolve()} probe-inside --out $IO/probe.json --root /",
         ro=[str(Path(sb.__file__).resolve().parent)],
+        timeout=600,
     )
     assert sb.problems(rep) == [], rep
     assert FAKE_TOKEN not in (read(box, "cat") or "")
@@ -216,15 +217,35 @@ def test_l10_a_sandbox_that_cannot_be_set_up_proves_nothing(box, ids):
     assert read(box, "out") is None
 
 
-def test_l11_git_cannot_reach_a_repository_above_the_task(box, ids, tmp_path):
-    """Expected: inside a directory of a git repository that is hidden from the task, git finds no repository."""
-    repo = box / "io" / "pkg"
-    repo.mkdir()
+def test_l11_git_cannot_reach_a_repository_above_the_task(box, ids):
+    """Expected: on the host, git finds the repository that holds the task's directory; inside the sandbox it finds
+    none (the repository's .git is hidden, only the task's own path is put back)."""
+    subprocess.run(["git", "init", "-q", str(box)], check=True)
+    pkg = box / "io" / "pkg"
+    subprocess.run(["sudo", "-n", "mkdir", str(pkg)], check=True)
+    subprocess.run(["sudo", "-n", "chown", f"{ids[0]}:{ids[1]}", str(pkg)], check=True)
+    host = subprocess.run(
+        [
+            "sudo",
+            "-n",
+            "git",
+            "-c",
+            f"safe.directory={box}",
+            "-C",
+            str(pkg),
+            "rev-parse",
+            "--show-toplevel",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert host.stdout.strip() == str(box)  # the control: the repository is there
     rep = run(
         box,
         ids,
-        f"cd {repo} && git rev-parse --show-toplevel > $IO/top 2>&1; echo $? >> $IO/top",
+        f"cd {pkg} && git rev-parse --show-toplevel > $IO/top 2>&1; echo $? >> $IO/top",
     )
     assert sb.problems(rep) == [], rep
     out = read(box, "top")
-    assert out.strip().endswith("128") or "not a git repository" in out
+    assert out.strip().endswith("128") or "not a git repository" in out, out

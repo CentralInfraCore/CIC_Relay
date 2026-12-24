@@ -99,18 +99,21 @@ objects:
   - os.open
   - time.time
   - os.fork
-  - os.waitpid
+  - s.get
   - os.waitstatus_to_exitcode
   - os.getpid
   - os.write
   - os.close
   - os.readlink
+  - os.waitpid
+  - time.sleep
   - os.setgroups
   - os.setresgid
   - os.setresuid
   - ctypes.CDLL
   - os.chdir
   - os.execve
+  - os.kill
   - libc.prctl
   - os._exit
   - json.dumps
@@ -177,9 +180,9 @@ objects:
   - json.dumps
   - proc.communicate
   - json.loads
+  - rep.get
   - time.sleep
   - subprocess.run
-  - rep.get
   - err.decode
 - name: problems
   kind: function

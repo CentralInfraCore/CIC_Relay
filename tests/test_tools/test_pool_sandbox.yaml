@@ -119,3 +119,17 @@ objects:
   - sb.processes_of
   - os.getuid
   - os.getpid
+- name: test_a_task_over_its_time_in_pid_1_is_a_timeout_with_what_was_killed
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.problems
+- name: test_a_missing_report_still_carries_the_outer_evidence
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.problems

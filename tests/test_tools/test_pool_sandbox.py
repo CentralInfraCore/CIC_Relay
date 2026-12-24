@@ -148,3 +148,30 @@ def test_a_gone_cgroup_is_none_and_an_unknown_one_is_a_problem():
 
 def test_processes_of_sees_the_own_user():
     assert any(p.startswith(f"{os.getpid()}:") for p in sb.processes_of(os.getuid()))
+
+
+def test_a_task_over_its_time_in_pid_1_is_a_timeout_with_what_was_killed():
+    rep = {
+        "pidns": "pid:[1]",
+        "netns": "net:[2]",
+        "mntns": "mnt:[3]",
+        "exit": -9,
+        "task_timeout": True,
+    }
+    rep["alive_at_timeout"] = ["7 sleep 120"]
+    pr = sb.problems(rep)
+    assert pr == ["TASK_TIMEOUT: over its time; killed then: ['7 sleep 120']"]
+
+
+def test_a_missing_report_still_carries_the_outer_evidence():
+    rep = {
+        "report_missing": True,
+        "outer_exit": -9,
+        "timed_out": True,
+        "cgroup_left": ["9"],
+        "uid_processes": [],
+    }
+    pr = sb.problems(rep)
+    assert pr[0].startswith("ISOLATION_UNPROVEN: no report")
+    assert "TASK_TIMEOUT: the scope was killed" in pr
+    assert any("cgroup still holds" in p for p in pr)

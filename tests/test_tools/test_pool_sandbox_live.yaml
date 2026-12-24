@@ -157,10 +157,12 @@ objects:
 - name: test_l11_git_cannot_reach_a_repository_above_the_task
   kind: function
   decorators: []
-  description: 'Expected: inside a directory of a git repository that is hidden from the task,
-    git finds no repository.'
+  description: 'Expected: on the host, git finds the repository that holds the task''s directory;
+    inside the sandbox it finds none (the repository''s .git is hidden, only the task''s own
+    path is put back).'
   references: []
   calls:
-  - repo.mkdir
+  - subprocess.run
+  - host.stdout.strip
   - sb.problems
   - out.strip

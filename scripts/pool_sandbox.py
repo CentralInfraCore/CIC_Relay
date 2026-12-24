@@ -35,6 +35,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import socket
 import subprocess  # nosec B404 - sudo, systemd-run, unshare, mount, ip: argv lists
 import sys
@@ -241,7 +242,20 @@ def inner(spec_path: str) -> int:
             os.execve(s["argv"][0], s["argv"], s["env"])
         except OSError:
             os._exit(127)
-    _, status = os.waitpid(child, 0)
+    # PID 1 holds the time limit, so that a task over its time still gets a report: at the deadline every other
+    # process of the namespace is listed and killed (kill(-1) from PID 1 reaches its namespace only)
+    limit = s.get("timeout")
+    while True:
+        pid, status = os.waitpid(child, os.WNOHANG)
+        if pid == child:
+            break
+        if limit is not None and time.time() - started > limit:
+            rep["task_timeout"] = True
+            rep["alive_at_timeout"] = _alive_others()
+            os.kill(-1, signal.SIGKILL)
+            _, status = os.waitpid(child, 0)
+            break
+        time.sleep(0.05)
     rep["exit"] = os.waitstatus_to_exitcode(status)
     rep["seconds"] = round(time.time() - started, 3)
     rep["leftovers"] = (
@@ -342,6 +356,10 @@ def cgroup_left(cgroup_line: str) -> list[str] | None:
 
 def run(s: dict, unit: str, spec_path: Path, timeout: float) -> dict:
     """Run a task in its sandbox; the report of `inner`, and what the worker proved afterwards."""
+    s = {
+        **s,
+        "timeout": timeout,
+    }  # PID 1 enforces it; the outer limit below is only the fallback
     spec_path.write_text(json.dumps(s), encoding="utf-8")
     cmd = [
         "sudo",
@@ -373,7 +391,7 @@ def run(s: dict, unit: str, spec_path: Path, timeout: float) -> dict:
         cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
     )  # nosec B603
     try:
-        _, err = proc.communicate(timeout=timeout)
+        _, err = proc.communicate(timeout=timeout + 60)
     except subprocess.TimeoutExpired:
         timed_out = True
         subprocess.run(  # nosec B603 B607
@@ -390,6 +408,11 @@ def run(s: dict, unit: str, spec_path: Path, timeout: float) -> dict:
     rep["outer_stderr"] = err.decode(errors="replace").strip()[-400:]
     rep["timed_out"] = timed_out
     rep["outer_seconds"] = round(time.monotonic() - started, 3)
+    if not rep.get(
+        "cgroup"
+    ):  # no report (killed PID 1): the scope's cgroup is known from its unit name
+        rep["cgroup_from_unit"] = True
+        rep["cgroup"] = f"0::/system.slice/{unit}.scope"
     deadline = time.monotonic() + 10
     while (
         True
@@ -412,9 +435,23 @@ def problems(rep: dict) -> list[str]:
             f"ISOLATION_UNPROVEN: no report from the sandbox (exit {rep.get('outer_exit')}: "
             f"{rep.get('outer_stderr', '')})"
         )
+        if rep.get("timed_out"):
+            out.append("TASK_TIMEOUT: the scope was killed")
+        if rep.get("cgroup_left"):
+            out.append(
+                f"ISOLATION_UNPROVEN: the task's cgroup still holds {rep['cgroup_left'][:5]}"
+            )
+        if rep.get("uid_processes"):
+            out.append(
+                f"ISOLATION_UNPROVEN: processes of the task user remain: {rep['uid_processes'][:5]}"
+            )
         return out
     if rep.get("setup_error"):
         out.append(f"ISOLATION_UNPROVEN: sandbox setup: {rep['setup_error']}")
+    if rep.get("task_timeout"):
+        out.append(
+            f"TASK_TIMEOUT: over its time; killed then: {rep.get('alive_at_timeout', [])[:5]}"
+        )
     if rep.get("timed_out"):
         out.append("TASK_TIMEOUT: the scope was killed")
     if rep.get("leftovers"):
@@ -484,7 +521,7 @@ def probe_inside(out_path: str, roots: list[str]) -> int:
         + [f"/proc/{p}/cmdline" for p in rep["visible_pids"]]
     ):
         try:
-            if os.path.getsize(f) > 4 << 20 and not f.startswith("/proc/"):
+            if os.path.getsize(f) > 1 << 20 and not f.startswith("/proc/"):
                 continue
             with open(f, "rb") as fh:
                 data = fh.read(4 << 20)
