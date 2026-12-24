@@ -73,7 +73,8 @@ objects:
     ''bb'', ''network''), ({''writable_system_dirs'': [''/etc'']}, ''bb'', ''write''), ({},
     ''aa'', ''token''), ({''env_keys'': [''PATH'', ''GITHUB_TOKEN'']}, ''bb'', ''environment''),
     ({''env_keys'': [''PATH'', ''GIT_CONFIG_COUNT'']}, ''bb'', ''environment''), ({''files_scanned'':
-    3}, ''bb'', ''unproven'')])'
+    3}, ''bb'', ''unproven''), ({''walk_truncated'': True}, ''bb'', ''stopped at its limit''),
+    ({''walk_truncated'': None}, ''bb'', ''did not say'')])'
   description: ''
   references: []
   calls:
@@ -170,3 +171,23 @@ objects:
   references: []
   calls:
   - sb.unreadable_by_others
+- name: test_the_walk_says_when_its_limit_cut_it_short
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb._walk_files
+- name: test_the_parallel_scan_finds_a_planted_token_and_reads_regular_files_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - os.mkfifo
+  - os.symlink
+  - out.parent.mkdir
+  - json.loads
+  - sb.probe_inside
+  - out.read_text
+  - hashlib.sha256

@@ -85,6 +85,8 @@ PROBE_OK = {
     "network": "refused: OSError",
     "writable_system_dirs": [],
     "files_scanned": 5000,
+    "files_listed": 5200,
+    "walk_truncated": False,
     "token_candidate_sha256": ["aa"],
     "env_keys": ["HOME", "LANG", "PATH"],
 }
@@ -105,6 +107,8 @@ def test_a_clean_probe_passes():
         ({"env_keys": ["PATH", "GITHUB_TOKEN"]}, "bb", "environment"),
         ({"env_keys": ["PATH", "GIT_CONFIG_COUNT"]}, "bb", "environment"),
         ({"files_scanned": 3}, "bb", "unproven"),
+        ({"walk_truncated": True}, "bb", "stopped at its limit"),
+        ({"walk_truncated": None}, "bb", "did not say"),
     ],
 )
 def test_a_probe_that_finds_what_a_task_must_not_have_fails(over, token, word):
@@ -226,3 +230,31 @@ def test_a_cache_others_cannot_read_is_reported(tmp_path):
     (tmp_path / "secret").write_text("x")
     (tmp_path / "secret").chmod(0o600)
     assert sb.unreadable_by_others(tmp_path) == [str(tmp_path / "secret")]
+
+
+def test_the_walk_says_when_its_limit_cut_it_short(tmp_path):
+    for i in range(5):
+        (tmp_path / f"f{i}").write_text("x", encoding="utf-8")
+    files, cut = sb._walk_files([str(tmp_path)], 5)
+    assert len(files) == 5 and cut is False
+    files, cut = sb._walk_files([str(tmp_path)], 4)
+    assert len(files) == 4 and cut is True
+
+
+def test_the_parallel_scan_finds_a_planted_token_and_reads_regular_files_only(tmp_path):
+    token = b"ghs_" + b"Z" * 36
+    (tmp_path / "a").write_bytes(b"nothing")
+    (tmp_path / "b").write_bytes(b"x " + token + b" y")
+    (tmp_path / "big").write_bytes(
+        token + b"\0" * (1 << 20)
+    )  # over 1 MiB: not read, as before
+    os.mkfifo(tmp_path / "fifo")
+    os.symlink(tmp_path / "b", tmp_path / "link")
+    out = tmp_path / "out" / "probe.json"
+    out.parent.mkdir()
+    assert sb.probe_inside(str(out), [str(tmp_path)]) == 0
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert rep["token_candidate_sha256"] == [hashlib.sha256(token).hexdigest()]
+    assert rep["walk_truncated"] is False
+    assert rep["files_listed"] >= 5
+    assert rep["walk_seconds"] >= 0 and rep["scan_seconds"] >= 0

@@ -120,3 +120,22 @@ objects:
   - json.dumps
   - pytest.raises
   - si.load_unit_policy
+- name: test_the_sandboxed_unit_writes_no_bytecode_into_the_worktree
+  kind: function
+  decorators: []
+  description: 'Smoke 51652881740: every pool unit was refused WORKSPACE_DIRTY for scripts/__pycache__/*.pyc,
+    written by the sandboxed interpreter into the worktree under measurement. The argv of
+    the unit, run as built (the worktree''s own scripts), leaves the worktree byte-identical.'
+  references: []
+  calls:
+  - monkeypatch.setattr
+  - plan.write_text
+  - subprocess.run
+  - seen.update
+  - pytest.raises
+  - ui.exec_unit_sandboxed
+  - f.read_bytes
+  - argv.index
+  - p.relative_to
+  - wt.rglob
+  - py.index

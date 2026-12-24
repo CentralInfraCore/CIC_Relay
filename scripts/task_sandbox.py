@@ -30,6 +30,7 @@ task. `probe` checks that from inside a sandbox, once per worker, before the wor
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import ctypes
 import hashlib
 import json
@@ -556,8 +557,15 @@ def problems(rep: dict) -> list[str]:
 # --------------------------------------------------------------------------- probe: the sandbox seen from inside
 
 
-def _walk_files(roots: list[str], limit: int) -> list[str]:
-    """Up to limit files under roots, without following directory links or entering pseudo file systems."""
+PROBE_WALK_LIMIT = (
+    2_000_000  # files listed at most; a probe that reaches it says so and is unproven
+)
+PROBE_READERS = 32  # the scan waits on the disk (smoke 51652881740: 30 s CPU in 600 s), so it reads in parallel
+
+
+def _walk_files(roots: list[str], limit: int) -> tuple[list[str], bool]:
+    """Up to limit files under roots, without following directory links or entering pseudo file systems; and
+    whether the limit cut the walk short."""
     out: list[str] = []
     for r in roots:
         for root, dirs, files in os.walk(r):
@@ -569,10 +577,29 @@ def _walk_files(roots: list[str], limit: int) -> list[str]:
                 not in ("/proc", "/sys", "/dev", "/usr", "/snap")
             ]
             for f in files:
-                out.append(os.path.join(root, f))
                 if len(out) >= limit:
-                    return out
-    return out
+                    return out, True
+                out.append(os.path.join(root, f))
+    return out, False
+
+
+def _scan_file(f: str) -> tuple[bool, set[str]]:
+    """(read, sha256 of every token candidate) of one file: regular files only, opened without blocking (a FIFO or
+    a device would hold the probe forever), at most 1 MiB outside /proc."""
+    try:
+        st = os.lstat(f)
+        if not stat.S_ISREG(st.st_mode):
+            return False, set()
+        if st.st_size > 1 << 20 and not f.startswith("/proc/"):
+            return False, set()
+        fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, "rb") as fh:
+            data = fh.read(4 << 20)
+    except OSError:
+        return False, set()
+    return True, {
+        hashlib.sha256(m.group(0)).hexdigest() for m in TOKEN_RE.finditer(data)
+    }
 
 
 def probe_inside(out_path: str, roots: list[str]) -> int:
@@ -605,28 +632,21 @@ def probe_inside(out_path: str, roots: list[str]) -> int:
         if os.path.isdir(p) and os.access(p, os.W_OK):
             writable.append(p)
     rep["writable_system_dirs"] = writable
-    hashes = set()
+    t0 = time.monotonic()
+    files, truncated = _walk_files(roots, PROBE_WALK_LIMIT)
+    t1 = time.monotonic()
+    files += [f"/proc/{p}/environ" for p in rep["visible_pids"]]
+    files += [f"/proc/{p}/cmdline" for p in rep["visible_pids"]]
+    hashes: set[str] = set()
     scanned = 0
-    for f in (
-        _walk_files(roots, 200000)
-        + [f"/proc/{p}/environ" for p in rep["visible_pids"]]
-        + [f"/proc/{p}/cmdline" for p in rep["visible_pids"]]
-    ):
-        try:
-            # regular files only, opened without blocking: a FIFO or a device would hold the probe forever
-            st = os.lstat(f)
-            if not stat.S_ISREG(st.st_mode):
-                continue
-            if st.st_size > 1 << 20 and not f.startswith("/proc/"):
-                continue
-            fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
-            with os.fdopen(fd, "rb") as fh:
-                data = fh.read(4 << 20)
-        except OSError:
-            continue
-        scanned += 1
-        for m in TOKEN_RE.finditer(data):
-            hashes.add(hashlib.sha256(m.group(0)).hexdigest())
+    with concurrent.futures.ThreadPoolExecutor(PROBE_READERS) as pool:
+        for read, found in pool.map(_scan_file, files, chunksize=256):
+            scanned += read
+            hashes |= found
+    rep["files_listed"] = len(files)
+    rep["walk_truncated"] = truncated
+    rep["walk_seconds"] = round(t1 - t0, 3)
+    rep["scan_seconds"] = round(time.monotonic() - t1, 3)
     rep["files_scanned"] = scanned
     rep["token_candidate_sha256"] = sorted(hashes)
     rep["env_keys"] = sorted(os.environ)
@@ -657,6 +677,10 @@ def probe_verdict(rep: dict, token_sha256: str | None) -> list[str]:
     ):
         out.append(
             "the task's environment carries runner or git configuration variables"
+        )
+    if rep.get("walk_truncated") is not False:
+        out.append(
+            f"the token scan listed {rep.get('files_listed')} files and stopped at its limit (or did not say): unproven"
         )
     if rep.get("files_scanned", 0) < 100:
         out.append(
