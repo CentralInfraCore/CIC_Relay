@@ -1,0 +1,69 @@
+---
+module: cancel_siblings
+description: When a gate fails, stop the other gate runs of the same change (.github/workflows/cancel-siblings.yml).
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: GATES
+  kind: const
+  description: ''
+  references: []
+- name: _head_repo
+  kind: function
+  decorators: []
+  description: The full name of the repository a run's head commit came from.
+  references: []
+  calls:
+  - repo.get
+  - run.get
+- name: _prs
+  kind: function
+  decorators: []
+  description: The pull request numbers GitHub names for a run (none for a pull request from
+    a fork).
+  references: []
+  calls:
+  - run.get
+- name: select
+  kind: function
+  decorators: []
+  description: The runs to cancel after `failed`, and why (or why none).
+  references: []
+  calls:
+  - failed.get
+  - j.get
+  - out.append
+  - r.get
+- name: gh
+  kind: function
+  decorators: []
+  description: gh, checked, its output.
+  references: []
+  calls:
+  - subprocess.run
+- name: lines
+  kind: function
+  decorators: []
+  description: The JSON objects of a text, one per line.
+  references: []
+  calls:
+  - json.loads
+  - text.splitlines
+  - x.strip
+- name: main
+  kind: function
+  decorators: []
+  description: Read the failed run, choose its siblings, cancel them.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_argument
+  - ap.parse_args
+  - json.loads
+  - subprocess.run
+  - failed.get
+  - res.stderr.strip
