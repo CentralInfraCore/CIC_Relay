@@ -225,6 +225,21 @@ def _alive_others() -> list[str]:
     return sorted(out)
 
 
+def _reap_killed(seconds: float) -> None:
+    """After kill(-1, SIGKILL): reap until PID 1 has no child left, for at most seconds. A killed process is
+    still in /proc, without a command line and not yet a zombie, for a moment after the signal (smoke 51658600153,
+    L12 t3); listed then it would look like a survivor. Whatever is still alive after seconds is one.
+    """
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            return
+        if pid == 0:
+            time.sleep(0.02)
+
+
 def inner(spec_path: str) -> int:
     """PID 1: mount, bring loopback up, start the task as its user, wait, list the leftovers, write the report."""
     s = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -280,6 +295,7 @@ def inner(spec_path: str) -> int:
             rep["alive_at_timeout"] = _alive_others()
             os.kill(-1, signal.SIGKILL)
             _, status = os.waitpid(child, 0)
+            _reap_killed(10.0)
             break
         time.sleep(0.05)
     rep["exit"] = os.waitstatus_to_exitcode(status)
@@ -602,7 +618,7 @@ def _scan_file(f: str) -> tuple[bool, set[str]]:
     }
 
 
-def probe_inside(out_path: str, roots: list[str]) -> int:
+def probe_inside(out_path: str, roots: list[str], gocache: str | None = None) -> int:
     """Run as a task: report what the sandbox lets a task see and do. Token candidates only as sha256."""
     rep: dict[str, Any] = {
         "schema": PROBE_SCHEMA,
@@ -643,6 +659,22 @@ def probe_inside(out_path: str, roots: list[str]) -> int:
         for read, found in pool.map(_scan_file, files, chunksize=256):
             scanned += read
             hashes |= found
+    if gocache:
+        # the build cache as the task gets it: a task must be able to add entries to the directories that are
+        # already there (overlay keeps the lower layer's owner and mode), or go fails in misleading ways
+        tried, unwritable = 0, []
+        for d in sorted(Path(gocache).iterdir())[:32] if Path(gocache).is_dir() else []:
+            if not d.is_dir() or d.is_symlink():
+                continue
+            tried += 1
+            try:
+                f = d / ".cir-probe-write"
+                f.write_bytes(b"x")
+                f.unlink()
+            except OSError as exc:
+                unwritable.append(f"{d.name}: {exc.__class__.__name__}")
+        rep["gocache_dirs_tried"] = tried
+        rep["gocache_unwritable"] = unwritable
     rep["files_listed"] = len(files)
     rep["walk_truncated"] = truncated
     rep["walk_seconds"] = round(t1 - t0, 3)
@@ -678,6 +710,10 @@ def probe_verdict(rep: dict, token_sha256: str | None) -> list[str]:
         out.append(
             "the task's environment carries runner or git configuration variables"
         )
+    if rep.get("gocache_unwritable"):
+        out.append(
+            f"the task cannot add to its build cache: {rep['gocache_unwritable'][:5]}"
+        )
     if rep.get("walk_truncated") is not False:
         out.append(
             f"the token scan listed {rep.get('files_listed')} files and stopped at its limit (or did not say): unproven"
@@ -690,7 +726,7 @@ def probe_verdict(rep: dict, token_sha256: str | None) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """`inner --spec` (PID 1 of a task's namespaces) and `probe-inside --out --root ...` (run as a task)."""
+    """`inner --spec` (PID 1 of a task's namespaces) and `probe-inside --out --root ... [--gocache]` (run as a task)."""
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -700,10 +736,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("probe-inside")
     p.add_argument("--out", required=True)
     p.add_argument("--root", action="append", default=[])
+    p.add_argument("--gocache")
     a = ap.parse_args(argv)
     if a.cmd == "inner":
         return inner(a.spec)
-    return probe_inside(a.out, a.root or ["/"])
+    return probe_inside(a.out, a.root or ["/"], a.gocache)
 
 
 if __name__ == "__main__":

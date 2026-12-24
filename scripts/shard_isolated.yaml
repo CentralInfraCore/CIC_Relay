@@ -43,6 +43,7 @@ objects:
   - g.ShardError
   - os.environ.get
   - ui.teardown
+  - facts.get
   - facts.items
   - problems.append
   - rep.get

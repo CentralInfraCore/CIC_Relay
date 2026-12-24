@@ -101,6 +101,18 @@ objects:
   - os.waitpid
   - d.name.isdigit
   - stat.rindex
+- name: _reap_killed
+  kind: function
+  decorators: []
+  description: 'After kill(-1, SIGKILL): reap until PID 1 has no child left, for at most seconds.
+    A killed process is still in /proc, without a command line and not yet a zombie, for a
+    moment after the signal (smoke 51658600153, L12 t3); listed then it would look like a
+    survivor. Whatever is still alive after seconds is one.'
+  references: []
+  calls:
+  - time.monotonic
+  - os.waitpid
+  - time.sleep
 - name: inner
   kind: function
   decorators: []
@@ -303,6 +315,11 @@ objects:
   - os.listdir
   - d.isdigit
   - socket.create_connection
+  - d.is_symlink
+  - f.write_bytes
+  - f.unlink
+  - d.is_dir
+  - unwritable.append
 - name: probe_verdict
   kind: function
   decorators: []
@@ -316,7 +333,7 @@ objects:
   kind: function
   decorators: []
   description: '`inner --spec` (PID 1 of a task''s namespaces) and `probe-inside --out --root
-    ...` (run as a task).'
+    ... [--gocache]` (run as a task).'
   references: []
   calls:
   - argparse.ArgumentParser

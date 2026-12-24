@@ -886,6 +886,7 @@ def worker_loop(
         except (OSError, RuntimeError, KeyError) as exc:
             sandbox_facts, init_problems = {}, [f"sandbox init: {exc}"]
         init_steps["sandbox_seconds"] = round(time.monotonic() - t1, 3)
+        lower = Path(sandbox_facts.get("task_lower") or lower)  # the worker's own copy
         if init_problems:
             ok, text = False, "SANDBOX: " + "; ".join(init_problems)
     log.write_once(

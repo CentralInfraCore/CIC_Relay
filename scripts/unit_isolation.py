@@ -252,12 +252,22 @@ def sandbox_init(
         lower
     )  # what every task of this worker may reuse, read-only
     lower.mkdir(parents=True, exist_ok=True)
-    # below the overlay: read by the task user, never written through, never handed over (it is the worker's)
-    unreadable = sb.unreadable_by_others(lower)
-    if unreadable:
-        return facts, [
-            f"the build cache below the overlay is not readable by the task user: {unreadable}"
-        ]
+    # Below the overlay a copy of the job's build cache, owned by the task user: overlay takes a directory's owner and
+    # mode from the layer below, so a cache owned by the runner lets the task create nothing in its existing
+    # directories, and go's module index then fails as "package ... is not in std" (#337 run 51658574189). The
+    # job's own cache is never handed over; the copy lies under the state directory (hidden in the sandbox) and
+    # is never written through the overlay.
+    t_copy = time.monotonic()
+    own = state_dir / "lower" / worker
+    if own.exists():
+        sb.release(str(own), os.getuid(), os.getgid(), str(state_dir / "lower"))
+        shutil.rmtree(own)
+    own.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(lower, own, symlinks=True)
+    sb.own_paths([str(own)], uid, gid, str(state_dir / "lower"))
+    facts["task_lower"] = str(own)
+    facts["lower_copy_seconds"] = round(time.monotonic() - t_copy, 3)
+    lower = own
     base = state_dir / "probe" / worker
     shutil.rmtree(base, ignore_errors=True)
     (base / "io").mkdir(parents=True)
@@ -273,6 +283,8 @@ def sandbox_init(
             str(base / "io" / "probe.json"),
             "--root",
             "/",
+            "--gocache",
+            str(base / "gocache"),
         ],
         env={"PATH": "/usr/bin:/bin", "HOME": str(base / "io"), "LANG": "C.UTF-8"},
         cwd=str(base / "io"),
@@ -297,6 +309,8 @@ def sandbox_init(
         probe = {}
         problems.append("the probe wrote no report")
     problems += sb.probe_verdict(probe, token_sha)
+    if facts["lower_cache"]["files"] and not probe.get("gocache_dirs_tried"):
+        problems.append("the probe tried no directory of the build cache: unproven")
     facts["probe"] = {
         k: probe.get(k)
         for k in (
@@ -309,6 +323,8 @@ def sandbox_init(
             "walk_truncated",
             "walk_seconds",
             "scan_seconds",
+            "gocache_dirs_tried",
+            "gocache_unwritable",
             "env_keys",
         )
     }

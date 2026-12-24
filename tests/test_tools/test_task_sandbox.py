@@ -108,6 +108,7 @@ def test_a_clean_probe_passes():
         ({"env_keys": ["PATH", "GIT_CONFIG_COUNT"]}, "bb", "environment"),
         ({"files_scanned": 3}, "bb", "unproven"),
         ({"walk_truncated": True}, "bb", "stopped at its limit"),
+        ({"gocache_unwritable": ["ab: PermissionError"]}, "bb", "build cache"),
         ({"walk_truncated": None}, "bb", "did not say"),
     ],
 )
@@ -258,3 +259,65 @@ def test_the_parallel_scan_finds_a_planted_token_and_reads_regular_files_only(tm
     assert rep["walk_truncated"] is False
     assert rep["files_listed"] >= 5
     assert rep["walk_seconds"] >= 0 and rep["scan_seconds"] >= 0
+
+
+def test_killed_processes_are_reaped_before_anything_is_listed():
+    """L12 t3 (smoke 51658600153): processes killed at the deadline must be gone, not listed as survivors."""
+    import signal
+    import time
+
+    kids = []
+    for _ in range(3):
+        pid = os.fork()
+        if pid == 0:
+            time.sleep(60)
+            os._exit(0)
+        kids.append(pid)
+    for pid in kids:
+        os.kill(pid, signal.SIGKILL)
+    t0 = time.monotonic()
+    sb._reap_killed(10.0)
+    assert time.monotonic() - t0 < 5
+    for pid in kids:
+        with pytest.raises(ChildProcessError):
+            os.waitpid(pid, os.WNOHANG)
+
+
+def test_a_child_that_does_not_die_is_left_after_the_bound():
+    import signal
+    import time
+
+    pid = os.fork()
+    if pid == 0:
+        time.sleep(60)
+        os._exit(0)
+    try:
+        t0 = time.monotonic()
+        sb._reap_killed(0.3)  # nothing killed it: still a child after the bound
+        assert time.monotonic() - t0 >= 0.3
+        assert os.waitpid(pid, os.WNOHANG) == (0, 0)
+    finally:
+        os.kill(pid, signal.SIGKILL)
+        os.waitpid(pid, 0)
+
+
+def test_the_probe_finds_build_cache_directories_the_task_cannot_add_to(tmp_path):
+    """#337 run 51658574189: cache directories owned by the runner below the overlay; go then failed as
+    "package ... is not in std". The probe tries every existing directory of the cache it is given.
+    """
+    cache = tmp_path / "gocache"
+    (cache / "aa").mkdir(parents=True)
+    (cache / "bb").mkdir()
+    (cache / "bb" / "entry").write_bytes(b"x")
+    (cache / "README").write_text("not a directory", encoding="utf-8")
+    os.chmod(cache / "bb", 0o555)
+    out = tmp_path / "probe.json"
+    try:
+        assert sb.probe_inside(str(out), [str(tmp_path / "none")], str(cache)) == 0
+    finally:
+        os.chmod(cache / "bb", 0o755)
+    rep = json.loads(out.read_text(encoding="utf-8"))
+    assert rep["gocache_dirs_tried"] == 2
+    assert rep["gocache_unwritable"] == ["bb: PermissionError"]
+    assert sorted(p.name for p in (cache / "aa").iterdir()) == []  # nothing left behind
+    assert any("build cache" in p for p in sb.probe_verdict(rep, None))

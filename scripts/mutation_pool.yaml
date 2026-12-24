@@ -412,6 +412,7 @@ objects:
   - os.getpid
   - time.sleep
   - hb.stop
+  - sandbox_facts.get
   - tlog.cost
   - log.sealed
   - totals.get

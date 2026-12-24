@@ -74,7 +74,8 @@ objects:
     ''aa'', ''token''), ({''env_keys'': [''PATH'', ''GITHUB_TOKEN'']}, ''bb'', ''environment''),
     ({''env_keys'': [''PATH'', ''GIT_CONFIG_COUNT'']}, ''bb'', ''environment''), ({''files_scanned'':
     3}, ''bb'', ''unproven''), ({''walk_truncated'': True}, ''bb'', ''stopped at its limit''),
-    ({''walk_truncated'': None}, ''bb'', ''did not say'')])'
+    ({''gocache_unwritable'': [''ab: PermissionError'']}, ''bb'', ''build cache''), ({''walk_truncated'':
+    None}, ''bb'', ''did not say'')])'
   description: ''
   references: []
   calls:
@@ -191,3 +192,45 @@ objects:
   - sb.probe_inside
   - out.read_text
   - hashlib.sha256
+- name: test_killed_processes_are_reaped_before_anything_is_listed
+  kind: function
+  decorators: []
+  description: 'L12 t3 (smoke 51658600153): processes killed at the deadline must be gone,
+    not listed as survivors.'
+  references: []
+  calls:
+  - time.monotonic
+  - sb._reap_killed
+  - os.fork
+  - kids.append
+  - os.kill
+  - time.sleep
+  - os._exit
+  - pytest.raises
+  - os.waitpid
+- name: test_a_child_that_does_not_die_is_left_after_the_bound
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - os.fork
+  - time.sleep
+  - os._exit
+  - time.monotonic
+  - sb._reap_killed
+  - os.kill
+  - os.waitpid
+- name: test_the_probe_finds_build_cache_directories_the_task_cannot_add_to
+  kind: function
+  decorators: []
+  description: '#337 run 51658574189: cache directories owned by the runner below the overlay;
+    go then failed as "package ... is not in std". The probe tries every existing directory
+    of the cache it is given.'
+  references: []
+  calls:
+  - os.chmod
+  - json.loads
+  - out.read_text
+  - sb.probe_inside
+  - sb.probe_verdict
