@@ -1,24 +1,28 @@
 name: mutation-pool-measure
 
 # CIR-01 P2: a measurement, not a gate. It is no required check, it judges no pull request and it changes nothing of
-# mutation-pr, mutation or nightly. It measures the Go FULL of one commit two ways, so that the two can be compared on
-# the same commit, the same plan and the same runners:
+# mutation-pr, mutation or nightly. It measures the Go FULL of one commit three ways (execution models), so that they
+# can be compared on the same commit, the same plan and the same runners:
 #
-#   shards  the arm of today: the plan cut into fixed shards ahead of time (scripts/go_shards.py), one runner per
-#           shard, then verify + judge - the very steps of nightly.yml's go and completeness jobs.
-#   pool    the same plan as tasks of a dynamic pool (scripts/mutation_pool.py): as many runners as the shards arm has,
-#           one long-lived worker on each, initialised once, pulling the dearest open task until every task is final.
-#           The log is shared through git refs of this repository (refs/pool/<run>/..., scripts/pool_gitref.py): a
-#           claim is a create-only push, granted to exactly one worker; a newer epoch fences every older one. The seal
-#           runs the unchanged go_shards verify + judge on the reports the pool rebuilds from its accepted results.
+#   shards    current static: the plan cut into fixed shards ahead of time (scripts/go_shards.py), one runner per
+#             shard, then verify + judge - the very steps of nightly.yml's go and completeness jobs.
+#   shardiso  isolated static: the same shards and units, each unit isolated (scripts/shard_isolated.py, the shared
+#             component scripts/unit_isolation.py + scripts/task_sandbox.py), the checkout's integrity checked before
+#             and after every unit; then the same verify + judge. shards vs shardiso = the cost of isolation.
+#   pool      isolated dynamic: the same plan as tasks of a dynamic pool (scripts/mutation_pool.py): as many runners as
+#             the shards arm has, one long-lived worker on each, initialised once, pulling the dearest open task until
+#             every task is final, every task isolated by the same component. The log is shared through git refs of
+#             this repository (refs/pool/<run>/..., scripts/pool_gitref.py): a claim is a create-only push, granted to
+#             exactly one worker; a newer epoch fences every older one. The seal runs the unchanged go_shards verify +
+#             judge on the reports the pool rebuilds. shardiso vs pool = the advantage of dynamic scheduling.
 #
-# The arm is chosen by the branch: a push to cir01/measure/shards-* runs the shards arm, cir01/measure/pool-* the
-# pool, cir01/measure/selftest-* only the sandbox self-test, cir01/measure/probe-iac-* the production shard steps on
+# The arm is chosen by the branch: a push to cir01/measure/shards-* runs the shards arm, cir01/measure/shardiso-*
+# the isolated shards, cir01/measure/pool-* the pool, cir01/measure/selftest-* only the sandbox self-test, cir01/measure/probe-iac-* the production shard steps on
 # ./core/nexus/iac with every git command logged. Several branches on one commit give several comparable series.
 #
-# Every pool task runs in a sandbox of its own (scripts/pool_sandbox.py, policy scripts/pool_policy_sandbox.json); the
-# sandbox self-test (positive and negative controls, tests/test_tools/test_pool_sandbox_live.py) must pass before any
-# worker starts, and every worker probes its own sandbox before it claims anything.
+# Every isolated unit (shardiso and pool) runs in a sandbox of its own (scripts/task_sandbox.py, policy scripts/pool_policy_sandbox.json); the
+# sandbox self-test (positive and negative controls, tests/test_tools/test_task_sandbox_live.py) must pass before any
+# isolated job starts, and every worker (and isolated shard) probes its own sandbox before it measures anything.
 #
 # Write access: only the pool and seal jobs get contents: write, to create the refs of the log under refs/pool/ and
 # delete them afterwards. The workflow runs only on a push to a branch of this repository (no pull_request trigger),
@@ -48,6 +52,7 @@ env:
     ${{ startsWith(github.ref_name, 'cir01/measure/pool-') && 'pool'
     || startsWith(github.ref_name, 'cir01/measure/probe-iac-') && 'probe-iac'
     || startsWith(github.ref_name, 'cir01/measure/selftest-') && 'selftest'
+    || startsWith(github.ref_name, 'cir01/measure/shardiso-') && 'shardiso'
     || 'shards' }}
   POOL_POLICY: scripts/pool_policy_sandbox.json
   NAMESPACE: pool/${{ github.run_id }}-${{ github.run_attempt }}
@@ -198,9 +203,109 @@ jobs:
           path: go-shard-${{ matrix.shard }}.json
           if-no-files-found: error
 
+  go-isolated:
+    # the isolated static model: the same plan, shards and units as `go`, every unit in the life cycle of
+    # scripts/unit_isolation.py (fresh worktree without .git, task sandbox, teardown), the checkout's integrity
+    # checked before and after every unit (scripts/shard_isolated.py); no credentials persisted or passed on
+    name: go-isolated (shard ${{ matrix.shard }}/${{ needs.plan.outputs.go_shard_count }})
+    needs: [plan, sandbox-selftest]
+    if: ${{ needs.plan.outputs.arm == 'shardiso' && needs.plan.outputs.go_shard_count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.go_shards) }}
+    steps:
+      - name: Checkout (the token is not persisted)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+
+      - name: Go mod download
+        run: go mod download || true
+
+      - name: Install gremlins
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+
+      - name: Resolve the measurement reference
+        uses: ./.github/actions/measurement-reference
+
+      - name: Check the measuring tools (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-go \
+            --tool "go=$(go version | awk '{print $3}')" \
+            --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
+
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      - name: Start the process sampler (passive; the same in both arms)
+        run: |
+          nohup python3 scripts/proc_sampler.py run --out "$RUNNER_TEMP/proc-sample.json" \
+            > "$RUNNER_TEMP/proc-sampler.err" 2>&1 &
+          echo $! > "$RUNNER_TEMP/proc-sampler.pid"
+
+      - name: Mutation of this shard of the planned Go mutants, every unit isolated
+        env:
+          GOFLAGS: "-mod=readonly -trimpath"
+          COORD_TOKEN: ${{ github.token }}
+        run: |
+          # only the digest of the job's token, for the sandbox probe; the token itself is unset here
+          POOL_TOKEN_SHA256=$(printf '%s' "$COORD_TOKEN" | sha256sum | cut -d' ' -f1)
+          export POOL_TOKEN_SHA256
+          unset COORD_TOKEN
+          python3 scripts/shard_isolated.py run --plan plan/go-shards-plan.json \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} \
+            --policy "$POOL_POLICY" --state "$RUNNER_TEMP/shard-state" --out go-shard-${{ matrix.shard }}.json
+
+      - name: Stop the process sampler
+        if: ${{ always() }}
+        run: |
+          pid=$(cat "$RUNNER_TEMP/proc-sampler.pid" 2>/dev/null) || exit 0
+          kill -TERM "$pid" 2>/dev/null || true
+          for _ in $(seq 1 50); do [ -f "$RUNNER_TEMP/proc-sample.json" ] && break; sleep 0.2; done
+          ls -la "$RUNNER_TEMP/proc-sample.json"
+
+      - name: Keep the process sample
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: proc-sample-goiso-${{ matrix.shard }}
+          path: ${{ runner.temp }}/proc-sample.json
+          if-no-files-found: warn
+
+      - name: Keep the unit logs (gremlins output of every unit, bound by digest in the shard report)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-unit-logs-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-state/task-logs/
+          if-no-files-found: warn
+
+      - name: Hand in the shard report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-shard-${{ matrix.shard }}
+          path: go-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+
   completeness:
-    needs: [plan, go]
-    if: ${{ always() && needs.plan.outputs.arm == 'shards' && needs.plan.result == 'success' }}
+    needs: [plan, go, go-isolated]
+    if: >-
+      ${{ always() && (needs.plan.outputs.arm == 'shards' || needs.plan.outputs.arm == 'shardiso')
+      && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -231,7 +336,8 @@ jobs:
     # positive and negative controls of the task sandbox on a real runner; a failed control is a failed control
     if: >-
       ${{ startsWith(github.ref_name, 'cir01/measure/pool-')
-      || startsWith(github.ref_name, 'cir01/measure/selftest-') }}
+      || startsWith(github.ref_name, 'cir01/measure/selftest-')
+      || startsWith(github.ref_name, 'cir01/measure/shardiso-') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -253,7 +359,7 @@ jobs:
       - name: The sandbox controls
         env:
           CIR01_SANDBOX_LIVE: "1"
-        run: python -m pytest -o addopts="" -v -p no:cacheprovider tests/test_tools/test_pool_sandbox_live.py
+        run: python -m pytest -o addopts="" -v -p no:cacheprovider tests/test_tools/test_task_sandbox_live.py
 
   pool:
     name: pool (runner ${{ matrix.shard }})

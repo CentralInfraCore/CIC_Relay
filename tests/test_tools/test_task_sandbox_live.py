@@ -1,4 +1,4 @@
-"""The sandbox of scripts/pool_sandbox.py on a real machine: positive and negative controls.
+"""The sandbox of scripts/task_sandbox.py on a real machine: positive and negative controls.
 
 Needs root through `sudo -n`, systemd and unshare: it runs on a GitHub runner, in the sandbox-selftest job of
 .github/workflows/mutation-pool-measure.yml, with CIR01_SANDBOX_LIVE=1. Everywhere else it is skipped.
@@ -19,7 +19,7 @@ import pytest
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 
-import pool_sandbox as sb  # noqa: E402
+import task_sandbox as sb  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("CIR01_SANDBOX_LIVE") != "1",
@@ -54,7 +54,7 @@ def box(tmp_path, ids):
     )  # readable by everyone, owned by the runner user, outside the task's paths
     secret.write_text(FAKE_TOKEN)
     secret.chmod(0o644)
-    sb.own_paths([str(base / "io"), str(base / "lower")], *ids)
+    sb.own_paths([str(base / "io"), str(base / "lower")], *ids, str(base))
     yield base
     subprocess.run(["sudo", "-n", "rm", "-rf", str(base)], check=False)
 
@@ -306,7 +306,9 @@ def test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure
     lower = state / "lower"
     (lower / "aa").mkdir(parents=True)
     (lower / "aa" / "entry-d").write_text("a cache entry")
-    sb.own_paths([str(lower)], uid, gid)
+    assert (
+        sb.unreadable_by_others(lower) == []
+    )  # read, never handed over: as the worker does
     before = mp.tree_size(lower), sorted(p.name for p in lower.rglob("*"))
     script = state / "fp.py"
     script.write_text(FINGERPRINT)
@@ -325,7 +327,10 @@ def test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure
             io = ws["base"] / "io"
             io.mkdir()
             sb.own_paths(
-                [str(ws["wt"]), str(ws["home"]), str(ws["tmp"]), str(io)], uid, gid
+                [str(ws["wt"]), str(ws["home"]), str(ws["tmp"]), str(io)],
+                uid,
+                gid,
+                str(ws["base"]),
             )
             env = {
                 "PATH": "/usr/bin:/bin",
@@ -359,7 +364,9 @@ def test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure
                 ws["base"] / "spec.json",
                 20,
             )
-            sb.release(str(ws["base"]), os.getuid(), os.getgid())  # as the worker does
+            sb.release(
+                str(ws["base"]), os.getuid(), os.getgid(), str(ws["base"].parent)
+            )  # as the worker
             prints[name] = json.loads((io / f"{name}.json").read_text())
             problems = sb.problems(rep) + mp.teardown(repo, ws, commit)
             if want_problem is None:
@@ -398,3 +405,72 @@ def test_l13_a_read_only_parent_never_covers_a_writable_child(box, ids):
     assert sb.problems(rep) == [], rep
     assert read(box, "child") == "ok\n"
     assert not (box / "parent").exists()
+
+
+def test_l14_handing_a_task_directory_back_changes_nothing_outside_it(ids, tmp_path):
+    """Expected: a task leaves a symbolic link to a root-owned 0600 file outside its directory, a link to a directory
+    outside, and tries a hard link to it (refused: protected_hardlinks / another mount). After release(): every
+    entry of the task directory belongs to the worker; the outside file and directory are still root-owned with
+    their modes. confine() refuses a path through a symbolic link and a path not strictly below its root.
+    """
+    uid, gid = ids
+    state = (
+        Path(os.environ.get("RUNNER_TEMP", str(tmp_path)))
+        / f"l14-{uuid.uuid4().hex[:8]}"
+    )
+    outside = state / "outside"
+    base = state / "ws" / "task"
+    (base / "io").mkdir(parents=True)
+    outside.mkdir()
+    secret = outside / "root-file"
+    try:
+        subprocess.run(
+            [
+                "sudo",
+                "-n",
+                "sh",
+                "-c",
+                f"echo s > {secret}; chown root:root {secret} {outside}; "
+                f"chmod 600 {secret}; chmod 755 {outside}",
+            ],
+            check=True,
+        )
+        sb.own_paths([str(base / "io")], uid, gid, str(base))
+        s = sb.spec(
+            argv=[
+                "/bin/sh",
+                "-c",
+                f"ln -s {secret} $IO/to-file; ln -s {outside} $IO/to-dir; "
+                f"ln {secret} $IO/hard 2>/dev/null; mkdir -p $IO/d/e; touch $IO/d/e/f; chmod 000 $IO/d; true",
+            ],
+            env={
+                "PATH": "/usr/bin:/bin",
+                "IO": str(base / "io"),
+                "HOME": str(base / "io"),
+            },
+            cwd=str(base / "io"),
+            rw=[str(base / "io")],
+            ro=[str(outside)],
+            overlay=None,
+            report=str(base / "report.json"),
+            uid=uid,
+            gid=gid,
+        )
+        rep = sb.run(s, f"cirpool-l14-{uuid.uuid4().hex[:6]}", base / "spec.json", 30)
+        assert sb.problems(rep) == [], rep
+        sb.release(str(base), os.getuid(), os.getgid(), str(state / "ws"))
+        for root, dirs, files in os.walk(base):
+            for n in [*dirs, *files]:
+                assert os.lstat(os.path.join(root, n)).st_uid == os.getuid(), n
+        assert not (base / "io" / "hard").exists()
+        st, sd = os.stat(secret), os.stat(outside)
+        assert (st.st_uid, st.st_mode & 0o777) == (0, 0o600)
+        assert (sd.st_uid, sd.st_mode & 0o777) == (0, 0o755)
+        with pytest.raises(RuntimeError):
+            sb.confine(str(base / "io" / "to-dir"), str(state))  # through a link
+        with pytest.raises(RuntimeError):
+            sb.confine(str(outside), str(base))  # not below the root
+        with pytest.raises(RuntimeError):
+            sb.confine(str(base), str(base))  # the root itself
+    finally:
+        subprocess.run(["sudo", "-n", "rm", "-rf", str(state)], check=False)

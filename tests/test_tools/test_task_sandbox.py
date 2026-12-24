@@ -1,4 +1,4 @@
-"""scripts/pool_sandbox.py: what a sandbox report must prove, what a probe must not find, and the shape of a spec.
+"""scripts/task_sandbox.py: what a sandbox report must prove, what a probe must not find, and the shape of a spec.
 
 The sandbox itself needs root (sudo, systemd-run, unshare): it is exercised on a runner by the sandbox self-test of
 .github/workflows/mutation-pool-measure.yml, with positive and negative controls. Here: the decisions on its reports.
@@ -14,7 +14,7 @@ import pytest
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(REPO, "scripts"))
 
-import pool_sandbox as sb  # noqa: E402
+import task_sandbox as sb  # noqa: E402
 
 GOOD = {
     "schema": sb.SCHEMA,
@@ -191,11 +191,38 @@ def test_the_probe_reads_regular_files_and_never_waits_on_a_fifo(tmp_path):
     )
 
 
-def test_release_gives_back_owner_and_owner_access(monkeypatch):
+def test_release_gives_back_owner_and_owner_access_confined(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(sb, "_run", lambda *argv: calls.append(argv))
-    sb.release("/x/base", 1001, 1002)
+    base = tmp_path / "ws" / "task"
+    base.mkdir(parents=True)
+    sb.release(str(base), 1001, 1002, str(tmp_path / "ws"))
     assert calls == [
-        ("sudo", "-n", "chown", "-R", "1001:1002", "/x/base"),
-        ("sudo", "-n", "chmod", "-R", "u+rwX", "/x/base"),
+        ("sudo", "-n", "chown", "-R", "-P", "-h", "1001:1002", "--", str(base)),
+        ("sudo", "-n", "chmod", "-R", "u+rwX", "--", str(base)),
     ]
+
+
+def test_confine_refuses_links_roots_and_paths_outside(tmp_path):
+    root = tmp_path / "ws"
+    (root / "task" / "io").mkdir(parents=True)
+    (tmp_path / "elsewhere").mkdir()
+    os.symlink(tmp_path / "elsewhere", root / "link")
+    assert sb.confine(str(root / "task" / "io"), str(root)) == str(root / "task" / "io")
+    for bad, top in [
+        (root / "link", root),  # a symbolic link
+        (root, root),  # the root itself
+        (tmp_path / "elsewhere", root),  # outside
+        (root / "task" / ".." / ".." / "elsewhere", root),  # out by ..
+    ]:
+        with pytest.raises(RuntimeError):
+            sb.confine(str(bad), str(top))
+    with pytest.raises(RuntimeError):
+        sb.confine("relative/path", str(root))
+
+
+def test_a_cache_others_cannot_read_is_reported(tmp_path):
+    (tmp_path / "ok").write_text("x")
+    (tmp_path / "secret").write_text("x")
+    (tmp_path / "secret").chmod(0o600)
+    assert sb.unreadable_by_others(tmp_path) == [str(tmp_path / "secret")]

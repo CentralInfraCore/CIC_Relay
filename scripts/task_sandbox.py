@@ -339,17 +339,62 @@ def prepare(user: str) -> dict:
     return facts
 
 
-def own_paths(paths: list[str], uid: int, gid: int) -> None:
-    """Hand the task's writable paths to the task user (and back to the worker afterwards)."""
-    _run("sudo", "-n", "chown", "-R", f"{uid}:{gid}", *paths)
+def confine(path: str, root: str) -> str:
+    """The path, if a recursive change of owner or mode on it stays inside root; else a RuntimeError.
 
-
-def release(path: str, uid: int, gid: int) -> None:
-    """Hand a task's whole directory back to the worker: owner, and owner access to every entry (overlayfs leaves
-    its work/work directory root-owned with mode 000, which an owner without that access cannot remove).
+    It must be absolute, strictly below root, not a symbolic link and equal to its real path (no link on the way),
+    and no mount point may lie at or below it (on this host the sandbox's mounts lived in its own namespace).
     """
-    _run("sudo", "-n", "chown", "-R", f"{uid}:{gid}", path)
-    _run("sudo", "-n", "chmod", "-R", "u+rwX", path)
+    if not os.path.isabs(path) or not os.path.isabs(root):
+        raise RuntimeError(f"not absolute: {path} / {root}")
+    real, top = os.path.realpath(path), os.path.realpath(root)
+    if os.path.islink(path) or real != os.path.normpath(path):
+        raise RuntimeError(f"{path}: a symbolic link on the way ({real})")
+    if not real.startswith(top + os.sep):
+        raise RuntimeError(f"{path}: not strictly below {root}")
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        mp = line.split()[4].encode().decode("unicode_escape")
+        if mp == real or mp.startswith(real + os.sep):
+            raise RuntimeError(f"{path}: a mount point at or below it ({mp})")
+    return real
+
+
+def own_paths(paths: list[str], uid: int, gid: int, root: str) -> None:
+    """Hand the task's writable paths (each confined to root) to the task user. -P -h: no symbolic link is
+    followed, a link itself changes owner (chown by root also clears set-id bits)."""
+    safe = [confine(p, root) for p in paths]
+    _run("sudo", "-n", "chown", "-R", "-P", "-h", f"{uid}:{gid}", "--", *safe)
+
+
+def release(path: str, uid: int, gid: int, root: str) -> None:
+    """Hand a task's whole directory (confined to root) back to the worker: owner, and owner access to every entry
+    (overlayfs leaves its work/work directory root-owned with mode 000). chmod -R skips symbolic links.
+    """
+    safe = confine(path, root)
+    _run("sudo", "-n", "chown", "-R", "-P", "-h", f"{uid}:{gid}", "--", safe)
+    _run("sudo", "-n", "chmod", "-R", "u+rwX", "--", safe)
+
+
+def unreadable_by_others(d: Path, limit: int = 200000) -> list[str]:
+    """Entries of a tree another user cannot read (directories: r and x for others; files: r) - at most 5."""
+    bad = []
+    for n, (root, dirs, files) in enumerate(os.walk(d)):
+        for name in [*dirs, *files]:
+            p = os.path.join(root, name)
+            try:
+                st = os.lstat(p)
+            except OSError:
+                continue
+            if stat.S_ISLNK(st.st_mode):
+                continue
+            need = 0o005 if stat.S_ISDIR(st.st_mode) else 0o004
+            if st.st_mode & need != need:
+                bad.append(p)
+                if len(bad) >= 5:
+                    return bad
+        if n > limit:
+            break
+    return bad
 
 
 def processes_of(uid: int) -> list[str]:

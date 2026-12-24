@@ -1,6 +1,6 @@
 ---
-module: test_pool_sandbox_live
-description: 'The sandbox of scripts/pool_sandbox.py on a real machine: positive and negative
+module: test_task_sandbox_live
+description: 'The sandbox of scripts/task_sandbox.py on a real machine: positive and negative
   controls.'
 tags:
 - test
@@ -188,15 +188,16 @@ objects:
     quarantines the worker).'
   references: []
   calls:
-  - sb.own_paths
   - script.write_text
   - script.chmod
+  - sb.unreadable_by_others
   - mp.tree_size
   - subprocess.run
   - mp.git
   - os.environ.get
   - mp.make_workspace
   - io.mkdir
+  - sb.own_paths
   - sb.spec
   - sb.run
   - sb.release
@@ -217,3 +218,30 @@ objects:
   references: []
   calls:
   - sb.problems
+- name: test_l14_handing_a_task_directory_back_changes_nothing_outside_it
+  kind: function
+  decorators: []
+  description: 'Expected: a task leaves a symbolic link to a root-owned 0600 file outside
+    its directory, a link to a directory outside, and tries a hard link to it (refused: protected_hardlinks
+    / another mount). After release(): every entry of the task directory belongs to the worker;
+    the outside file and directory are still root-owned with their modes. confine() refuses
+    a path through a symbolic link and a path not strictly below its root.'
+  references: []
+  calls:
+  - outside.mkdir
+  - subprocess.run
+  - sb.own_paths
+  - sb.spec
+  - sb.run
+  - sb.release
+  - os.walk
+  - os.environ.get
+  - sb.problems
+  - os.getuid
+  - os.getgid
+  - os.stat
+  - pytest.raises
+  - sb.confine
+  - uuid.uuid4
+  - os.lstat
+  - os.path.join

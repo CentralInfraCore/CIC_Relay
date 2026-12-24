@@ -61,19 +61,6 @@ objects:
   kind: const
   description: ''
   references: []
-- name: PR_SET_CHILD_SUBREAPER
-  kind: const
-  description: ''
-  references: []
-- name: PoolError
-  kind: class
-  decorators: []
-  description: A refusal of the pool; carries a machine-readable code like go_shards.ShardError.
-  references: []
-  calls: []
-  methods:
-  - name: __init__
-    description: Keep the code and the sentence.
 - name: canon
   kind: function
   decorators: []
@@ -138,14 +125,6 @@ objects:
     timeouts that are not the tests''.'
   references: []
   calls: []
-- name: git
-  kind: function
-  decorators: []
-  description: Run git in repo and return its standard output; a failure is a PoolError (GIT_FAILED).
-  references: []
-  calls:
-  - subprocess.run
-  - r.stderr.strip
 - name: tree_blobs
   kind: function
   decorators: []
@@ -312,88 +291,6 @@ objects:
   references: []
   calls:
   - states.values
-- name: set_subreaper
-  kind: function
-  decorators: []
-  description: Make this process the reaper of its orphaned descendants, so a daemon a task
-    leaves behind stays visible.
-  references: []
-  calls:
-  - ctypes.CDLL
-  - libc.prctl
-- name: descendants
-  kind: function
-  decorators: []
-  description: The live descendants of pid (zombies are reaped first, they are not processes
-    any more).
-  references: []
-  calls:
-  - frontier.pop
-  - d.name.isdigit
-  - os.waitpid
-  - parent.items
-  - stat.rindex
-- name: cmdline
-  kind: function
-  decorators: []
-  description: The command line of a process, shortened (for the record of what a task left
-    behind).
-  references: []
-  calls:
-  - raw.replace
-- name: kill_all
-  kind: function
-  decorators: []
-  description: SIGKILL every pid and reap the ones that are our children.
-  references: []
-  calls:
-  - time.monotonic
-  - time.sleep
-  - os.kill
-  - os.getpid
-- name: workspace_status
-  kind: function
-  decorators: []
-  description: 'Everything git sees in a worktree beyond its commit: changed, untracked and
-    ignored files.'
-  references: []
-  calls: []
-- name: make_workspace
-  kind: function
-  decorators: []
-  description: A disposable worktree at the plan commit, with its own HOME and TMPDIR, proven
-    clean before use.
-  references: []
-  calls:
-  - base.mkdir
-  - subprocess.run
-  - time.sleep
-  - r.stderr.strip
-- name: teardown
-  kind: function
-  decorators: []
-  description: Kill what the task left, prove the worktree unchanged, remove everything; the
-    problems found (none = clean).
-  references: []
-  calls:
-  - ws.get
-  - wt.exists
-  - shutil.rmtree
-  - os.getpid
-  - problems.append
-  - os.path.lexists
-  - link.exists
-  - link.rename
-  - os.unlink
-  - st.strip
-- name: task_env
-  kind: function
-  decorators: []
-  description: 'The whole environment of a task: an allowlist, the policy''s settings, and
-    the worker''s own paths. Nothing else.'
-  references: []
-  calls:
-  - env.update
 - name: TimedLog
   kind: class
   decorators: []
@@ -495,81 +392,6 @@ objects:
   references: []
   calls:
   - subprocess.run
-- name: sandbox_init
-  kind: function
-  decorators: []
-  description: 'Once per worker, policy isolation = sandbox: the task user, the read-only
-    build cache below the per-task overlay, and a probe run inside a sandbox exactly like
-    a task''s. A worker whose probe finds anything a task must not have claims nothing.'
-  references: []
-  calls:
-  - sb.task_user
-  - sb.prepare
-  - facts.get
-  - os.environ.get
-  - lower.mkdir
-  - sb.own_paths
-  - shutil.rmtree
-  - sb.spec
-  - sb.run
-  - sb.problems
-  - sb.release
-  - sb.probe_verdict
-  - problems.append
-  - os.getuid
-  - os.getgid
-  - json.loads
-  - probe.get
-  - rep.get
-  - facts.items
-  - k.startswith
-- name: tool_dirs
-  kind: function
-  decorators: []
-  description: The directories of go and gremlins (put back read-only in a sandbox; /opt and
-    /usr stay visible anyway).
-  references: []
-  calls:
-  - shutil.which
-  - out.append
-- name: tree_size
-  kind: function
-  decorators: []
-  description: '{files, bytes} of a directory tree (no links followed); zeros if it is not
-    there.'
-  references: []
-  calls:
-  - os.walk
-  - os.lstat
-  - os.path.join
-- name: exec_unit_sandboxed
-  kind: function
-  decorators: []
-  description: 'exec_unit inside the task''s sandbox: (the unit''s document or None, an error
-    or None, the sandbox report).'
-  references: []
-  calls:
-  - time.monotonic
-  - io.mkdir
-  - shutil.copyfile
-  - sb.own_paths
-  - sb.spec
-  - sb.run
-  - json.loads
-  - json.dumps
-  - sb.release
-  - os.getuid
-  - os.getgid
-  - rep.get
-- name: sandbox_summary
-  kind: function
-  decorators: []
-  description: What a cleanup record keeps of a sandbox report (the log goes to its own file,
-    bound by its digest).
-  references: []
-  calls:
-  - rep.get
-  - hashlib.sha256
 - name: worker_loop
   kind: function
   decorators: []
@@ -603,19 +425,6 @@ objects:
   - r.stderr.strip
   - sb.task_user
   - exec_log.encode
-- name: cmd_exec_unit
-  kind: function
-  decorators: []
-  description: '`exec-unit`: run go_shards.run_unit on one unit here (the worktree) and write
-    its mutants and step timings.'
-  references: []
-  calls:
-  - g.load_plan
-  - json.loads
-  - time.monotonic
-  - g.run_unit
-  - json.dumps
-  - timings.append
 - name: classify
   kind: function
   decorators: []
