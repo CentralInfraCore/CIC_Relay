@@ -100,39 +100,74 @@ def _run(*argv: str) -> None:
         raise RuntimeError(f"{' '.join(argv)}: {r.stderr.strip()[-300:]}")
 
 
+MS_RDONLY, MS_NOSUID, MS_NODEV, MS_REMOUNT, MS_BIND, MS_REC, MS_PRIVATE = (
+    1,
+    2,
+    4,
+    32,
+    4096,
+    16384,
+    1 << 18,
+)
+
+
+def _mount(
+    src: str | None,
+    target: str,
+    fstype: str | None,
+    flags: int,
+    data: str | None = None,
+) -> None:
+    """mount(2) itself. Not the mount(8) tool: it canonicalises a source path, and /proc/self/fd/N would become the
+    path string the descriptor once had - which, under the tmpfs, names the empty directory, not the one bound.
+    """
+    libc = ctypes.CDLL(None, use_errno=True)
+
+    def enc(v: str | None) -> bytes | None:
+        return v.encode() if v is not None else None
+
+    if (
+        libc.mount(enc(src), enc(target), enc(fstype), ctypes.c_ulong(flags), enc(data))
+        != 0
+    ):
+        err = ctypes.get_errno()
+        raise RuntimeError(
+            f"mount {src} -> {target} ({fstype}, {flags:#x}): {os.strerror(err)}"
+        )
+
+
 def _mounts(s: dict) -> None:
     """The file system view of the task (root, inside the new mount namespace; nothing of it reaches the host).
 
     The overlay is mounted first, on the real paths (its layers live on disk: gremlins builds every mutant, a tmpfs
     would fill). Then every path to put back is opened, HIDDEN is covered with empty tmpfs, and the paths are bound
-    back from the open descriptors (/proc/<pid 1>/fd/N reaches the directory under the tmpfs).
+    back from the open descriptors (/proc/self/fd/N reaches the directory under the tmpfs).
     """
-    _run("mount", "--make-rprivate", "/")
+    _mount(None, "/", None, MS_REC | MS_PRIVATE)
     ov = s["overlay"]
     if ov:
         for d in (ov["upper"], ov["work"], ov["target"]):
             os.makedirs(d, exist_ok=True)
-        _run(
-            "mount",
-            "-t",
+        _mount(
             "overlay",
-            "overlay",
-            "-o",
-            f"lowerdir={ov['lower']},upperdir={ov['upper']},workdir={ov['work']}",
             ov["target"],
+            "overlay",
+            0,
+            f"lowerdir={ov['lower']},upperdir={ov['upper']},workdir={ov['work']}",
         )
         os.chown(ov["target"], s["uid"], s["gid"])
     back = s["rw"] + s["ro"] + ([ov["target"]] if ov else [])
-    fds = {p: os.open(p, os.O_PATH) for p in back}
-    me = os.getpid()
+    fds = {p: os.open(p, os.O_PATH | os.O_DIRECTORY) for p in back}
     for h in HIDDEN:
         if os.path.isdir(h):
-            _run("mount", "-t", "tmpfs", "-o", "mode=0755,nosuid,nodev", "tmpfs", h)
+            _mount("tmpfs", h, "tmpfs", MS_NOSUID | MS_NODEV, "mode=0755")
     for p in back:
         os.makedirs(p, exist_ok=True)
-        _run("mount", "--bind", f"/proc/{me}/fd/{fds[p]}", p)
+        _mount(f"/proc/self/fd/{fds[p]}", p, None, MS_BIND | MS_REC)
         if p in s["ro"]:
-            _run("mount", "-o", "remount,bind,ro,nosuid,nodev", p)
+            _mount(
+                None, p, None, MS_REMOUNT | MS_BIND | MS_RDONLY | MS_NOSUID | MS_NODEV
+            )
     for fd in fds.values():
         os.close(fd)
     os.chmod("/tmp", 0o1777)
@@ -171,9 +206,10 @@ def inner(spec_path: str) -> int:
     """PID 1: mount, bring loopback up, start the task as its user, wait, list the leftovers, write the report."""
     s = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     rep: dict[str, Any] = {"schema": SCHEMA, "pid": os.getpid()}
-    # opened before the report's directory is hidden; not inherited by the task (close on exec)
+    # opened before the report's directory is hidden; not inherited by the task (close on exec). 0644: the worker
+    # (not root) reads it; it holds nothing secret and lies outside every path of the task
     out = os.open(
-        s["report"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC, 0o600
+        s["report"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC, 0o644
     )
 
     def write() -> None:

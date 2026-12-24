@@ -49,6 +49,20 @@ objects:
   calls:
   - subprocess.run
   - r.stderr.strip
+- name: _mount
+  kind: function
+  decorators: []
+  description: 'mount(2) itself. Not the mount(8) tool: it canonicalises a source path, and
+    /proc/self/fd/N would become the path string the descriptor once had - which, under the
+    tmpfs, names the empty directory, not the one bound.'
+  references: []
+  calls:
+  - ctypes.CDLL
+  - libc.mount
+  - ctypes.get_errno
+  - v.encode
+  - ctypes.c_ulong
+  - os.strerror
 - name: _mounts
   kind: function
   decorators: []
@@ -56,7 +70,6 @@ objects:
     of it reaches the host).
   references: []
   calls:
-  - os.getpid
   - fds.values
   - os.chmod
   - os.chown
