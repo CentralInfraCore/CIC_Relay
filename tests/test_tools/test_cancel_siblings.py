@@ -241,9 +241,12 @@ runs = json.loads(os.environ["GH_RUNS"])
 if a[:3] == ["api", "-X", "POST"]:
     sys.exit(0)
 if url.endswith("/jobs?per_page=100"):
-    print(json.dumps([{"jobs": [{"name": "docs", "conclusion": "failure"}]}]))
+    assert a[:4] == ["api", "--paginate", "--jq", ".jobs[]"]
+    print(json.dumps({"name": "docs", "conclusion": "failure"}))
 elif "?head_sha=" in url:
-    print(json.dumps([{"workflow_runs": runs}]))
+    assert a[:4] == ["api", "--paginate", "--jq", ".workflow_runs[]"]
+    for r in runs:
+        print(json.dumps(r))
 else:
     print(json.dumps(runs[0]))
 """

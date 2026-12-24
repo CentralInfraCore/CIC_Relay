@@ -45,6 +45,15 @@ objects:
   references: []
   calls:
   - subprocess.run
+- name: lines
+  kind: function
+  decorators: []
+  description: The JSON objects of a text, one per line.
+  references: []
+  calls:
+  - json.loads
+  - text.splitlines
+  - x.strip
 - name: main
   kind: function
   decorators: []
@@ -56,6 +65,5 @@ objects:
   - ap.parse_args
   - json.loads
   - subprocess.run
-  - page.get
   - failed.get
   - res.stderr.strip

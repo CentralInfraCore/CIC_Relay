@@ -97,6 +97,11 @@ def gh(*args: str) -> str:
     ).stdout
 
 
+def lines(text: str) -> list[dict[str, Any]]:
+    """The JSON objects of a text, one per line."""
+    return [json.loads(x) for x in text.splitlines() if x.strip()]
+
+
 def main(argv: list[str] | None = None) -> int:
     """Read the failed run, choose its siblings, cancel them."""
     ap = argparse.ArgumentParser(
@@ -110,19 +115,25 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     base = f"repos/{a.repo}/actions/runs"
     failed = json.loads(gh("api", f"{base}/{a.run_id}"))
-    jobs = json.loads(
-        gh("api", "--paginate", "--slurp", f"{base}/{a.run_id}/jobs?per_page=100")
-    )
-    failed_jobs = [j for page in jobs for j in page.get("jobs", [])]
-    pages = json.loads(
+    # one JSON object per line (--paginate --jq): works with every gh, older ones have no --slurp
+    failed_jobs = lines(
         gh(
             "api",
             "--paginate",
-            "--slurp",
+            "--jq",
+            ".jobs[]",
+            f"{base}/{a.run_id}/jobs?per_page=100",
+        )
+    )
+    runs = lines(
+        gh(
+            "api",
+            "--paginate",
+            "--jq",
+            ".workflow_runs[]",
             f"{base}?head_sha={failed.get('head_sha')}&per_page=100",
         )
     )
-    runs = [r for page in pages for r in page.get("workflow_runs", [])]
     chosen, why = select(failed, failed_jobs, runs)
     print(why)
     for r in chosen:
