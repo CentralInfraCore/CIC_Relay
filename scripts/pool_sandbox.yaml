@@ -109,7 +109,8 @@ objects:
   references: []
   calls:
   - json.loads
-  - os.open
+  - os.dup
+  - os.set_inheritable
   - time.time
   - os.fork
   - s.get
@@ -124,6 +125,8 @@ objects:
   - os.setresgid
   - os.setresuid
   - ctypes.CDLL
+  - os.open
+  - os.dup2
   - os.chdir
   - os.execve
   - os.kill
@@ -196,6 +199,7 @@ objects:
   - rep.get
   - time.sleep
   - subprocess.run
+  - report.decode
   - err.decode
 - name: problems
   kind: function

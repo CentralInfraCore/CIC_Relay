@@ -227,11 +227,10 @@ def inner(spec_path: str) -> int:
     """PID 1: mount, bring loopback up, start the task as its user, wait, list the leftovers, write the report."""
     s = json.loads(Path(spec_path).read_text(encoding="utf-8"))
     rep: dict[str, Any] = {"schema": SCHEMA, "pid": os.getpid()}
-    # opened before the report's directory is hidden; not inherited by the task (close on exec). 0644: the worker
-    # (not root) reads it; it holds nothing secret and lies outside every path of the task
-    out = os.open(
-        s["report"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_CLOEXEC, 0o644
-    )
+    # The report leaves through stdout, a pipe to the worker, not through a file: a file open for writing would
+    # keep its mount from becoming read-only (EBUSY), and its directory is hidden from here on anyway.
+    out = os.dup(1)
+    os.set_inheritable(out, False)
 
     def write() -> None:
         os.write(out, json.dumps(rep).encode())
@@ -258,6 +257,9 @@ def inner(spec_path: str) -> int:
             libc = ctypes.CDLL(None, use_errno=True)
             if libc.prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0:
                 os._exit(126)
+            null = os.open("/dev/null", os.O_RDWR)
+            os.dup2(null, 0)
+            os.dup2(null, 1)  # never the report's pipe
             os.chdir(s["cwd"])
             os.execve(s["argv"][0], s["argv"], s["env"])
         except OSError:
@@ -408,20 +410,22 @@ def run(s: dict, unit: str, spec_path: Path, timeout: float) -> dict:
     started = time.monotonic()
     timed_out = False
     proc = subprocess.Popen(
-        cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )  # nosec B603
+    report = b""
     try:
-        _, err = proc.communicate(timeout=timeout + 60)
+        report, err = proc.communicate(timeout=timeout + 60)
     except subprocess.TimeoutExpired:
         timed_out = True
         subprocess.run(  # nosec B603 B607
             ["sudo", "-n", "systemctl", "kill", "--signal=SIGKILL", f"{unit}.scope"],
             check=False,
         )
-        _, err = proc.communicate()
+        report, err = proc.communicate()
+    Path(s["report"]).write_bytes(report)  # kept as written by PID 1, next to the spec
     try:
-        rep = json.loads(Path(s["report"]).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        rep = json.loads(report.decode())
+    except (UnicodeDecodeError, ValueError):
         rep = {"schema": SCHEMA, "report_missing": True}
     rep["unit"] = unit
     rep["outer_exit"] = proc.returncode
