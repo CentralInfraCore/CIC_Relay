@@ -353,3 +353,52 @@ def test_the_probe_reads_what_changed_since_boot_and_counts_the_rest(tmp_path):
 def test_the_boot_time_is_read_from_the_kernel():
     bt = sb.boot_time()
     assert bt is not None and 0 < bt < __import__("time").time()
+
+
+def test_a_finished_probe_leaves_its_last_progress_beside_the_report(tmp_path):
+    (tmp_path / "f").write_bytes(b"x")
+    out = tmp_path / "probe.json"
+    assert sb.probe_inside(str(out), [str(tmp_path)]) == 0
+    prog = json.loads((tmp_path / "probe.json.progress").read_text(encoding="utf-8"))
+    assert prog["phase"] == "done" and prog["counts"]["listed"] >= 1
+    assert prog["reads_in_flight"] == []
+
+
+def test_a_stuck_probe_says_where_it_is_stuck(tmp_path, monkeypatch):
+    """Smoke 51665915151, worker r0: the probe hit its deadline and left nothing. A read that does not return
+    shows up in the progress record with its age."""
+    import threading
+    import time
+
+    (tmp_path / "stuck").write_bytes(b"x")
+    release = threading.Event()
+    real = sb._scan_file
+
+    def slow(f, since=None):
+        if f.endswith("/stuck"):
+            release.wait(10)
+        return real(f, since)
+
+    monkeypatch.setattr(sb, "_scan_file", slow)
+    out = tmp_path / "out" / "probe.json"
+    out.parent.mkdir()
+    th = threading.Thread(target=sb.probe_inside, args=(str(out), [str(tmp_path)]))
+    th.start()
+    prog: dict = {}
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            try:
+                prog = json.loads(
+                    (out.parent / "probe.json.progress").read_text(encoding="utf-8")
+                )
+            except (OSError, ValueError):
+                prog = {}
+            if prog.get("reads_in_flight"):
+                break
+            time.sleep(0.05)
+    finally:
+        release.set()
+        th.join()
+    assert prog["phase"] == "scan"
+    assert prog["reads_in_flight"][0][0].endswith("/stuck")

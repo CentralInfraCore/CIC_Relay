@@ -254,3 +254,31 @@ objects:
   references: []
   calls:
   - sb.boot_time
+- name: test_a_finished_probe_leaves_its_last_progress_beside_the_report
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - json.loads
+  - sb.probe_inside
+- name: test_a_stuck_probe_says_where_it_is_stuck
+  kind: function
+  decorators: []
+  description: 'Smoke 51665915151, worker r0: the probe hit its deadline and left nothing.
+    A read that does not return shows up in the progress record with its age.'
+  references: []
+  calls:
+  - threading.Event
+  - monkeypatch.setattr
+  - out.parent.mkdir
+  - threading.Thread
+  - th.start
+  - f.endswith
+  - release.set
+  - th.join
+  - release.wait
+  - time.monotonic
+  - prog.get
+  - time.sleep
+  - json.loads
