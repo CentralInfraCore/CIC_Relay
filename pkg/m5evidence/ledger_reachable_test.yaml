@@ -1,0 +1,64 @@
+---
+package: m5evidence
+description: 'Reachable ledger behaviour that no other test pinned: found by killing
+  mutants once claimed equivalent (CIR-01 review).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: chainedLedger
+  kind: func
+  description: chainedLedger chains ledger lines (seq and prev_digest filled in) into
+    ledger bytes, and returns the head digest.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: fakeDigest
+  kind: func
+  description: fakeDigest is a well-formed sha256 digest made of one repeated hex
+    character.
+  references: []
+  calls: []
+- name: TestACreateBoundTwiceToAnotherObjectIsRefused
+  kind: func
+  description: A create bound a second time, to another object, is refused (kills
+    ledger.go:242 second || -> &&).
+  references:
+  - require.NotNil
+  - require.Contains
+  calls:
+  - require.Contains
+  - require.NotNil
+- name: TestRefsOnADeletingCreateAreRefusedAsMisplaced
+  kind: func
+  description: 'refs on a RESERVED entry that both deletes and creates are refused
+    as misplaced refs (kills ledger.go:158 || -> &&: the mutant lets the refs check
+    pass and refuses later with another detail).'
+  references:
+  - require.NotNil
+  - require.Equal
+  - approvalid.CodeLedgerCorrupt
+  - require.Contains
+  calls:
+  - require.Contains
+  - require.Equal
+  - require.NotNil
+- name: TestStepLedgerRefusesALedgerWithOnlyTheReservation
+  kind: func
+  description: stepLedger refuses (and does not panic on) a ledger that holds only
+    the reservation of this Approval (kills ledger.go:406 || -> &&, whose mutant dereferences
+    the nil fin).
+  references:
+  - require.NoError
+  - require.NotPanics
+  - require.NotNil
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.NoError
+  - require.NotNil
+  - require.NotPanics

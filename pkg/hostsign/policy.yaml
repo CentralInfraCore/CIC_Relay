@@ -15,6 +15,12 @@ objects:
     limit at all (SS-05).
   implements: []
   references: []
+- name: AlsoPath
+  kind: struct
+  description: AlsoPath is one further exact path template of an operation, for the
+    kind of object whose resource ids start with IDPrefix.
+  implements: []
+  references: []
 - name: OperationPolicy
   kind: struct
   description: OperationPolicy is what the operator allows for one intent operation.
@@ -39,6 +45,28 @@ objects:
     cap.
   references: []
   calls: []
+- name: alsoTemplates
+  kind: func
+  description: alsoTemplates are the further templates of an operation.
+  references: []
+  calls: []
+- name: templateFor
+  kind: method
+  receiver: OperationPolicy
+  description: 'templateFor is the one template the operation admits for a resource
+    id: the id''s own kind decides, so that the binding of an object of one kind is
+    never used on the path of another. Without further paths it is the PathTemplate,
+    whatever the id (the policy''s old form).'
+  references: []
+  calls: []
+- name: TemplateFor
+  kind: method
+  receiver: OperationPolicy
+  description: 'TemplateFor is templateFor for a reader outside the host (the independent
+    verifier): the one path template the operation admits for the resource id, by
+    the kind the id is of.'
+  references: []
+  calls: []
 - name: Validate
   kind: method
   receiver: Policy
@@ -47,14 +75,22 @@ objects:
   references: []
   calls:
   - MatchString
+- name: Bytes
+  kind: method
+  receiver: Policy
+  description: Bytes is the domain-separated canonical form of the policy (encoding/json
+    sorts map keys; list fields are sorted copies); its content address is the policy
+    digest.
+  references: []
+  calls: []
 - name: Digest
   kind: method
   receiver: Policy
   description: 'Digest is the policy digest recorded in every host interaction: sha256
-    over a domain-separated canonical JSON form (encoding/json sorts map keys; list
-    fields are sorted copies).'
+    over Bytes.'
   references: []
-  calls: []
+  calls:
+  - Policy.Bytes
 - name: sortedCopy
   kind: func
   description: sortedCopy is a helper of the cic-flow.send host capability.
@@ -74,7 +110,86 @@ objects:
     method, (4) resource, (5) binding digest, (6) path+query.'
   references: []
   calls:
+  - Policy.ValidateTargetIn
+- name: ValidateTargetIn
+  kind: method
+  receiver: Policy
+  description: ValidateTargetIn is ValidateTarget in a realization context of the
+    given scope. A query key bound to the scope must carry exactly it; with no scope
+    (an empty string) such a key can carry nothing, so the request is refused.
+  references: []
+  calls:
   - MatchString
+- name: bindValue
+  kind: func
+  description: 'bindValue is the value a bound query key carries: the resource or
+    the scope. A scope bound to no scope is no value.'
+  references: []
+  calls: []
+- name: ExpectedQuery
+  kind: method
+  receiver: OperationPolicy
+  description: 'ExpectedQuery returns the one query an execution about resourceID
+    in scope sends under this operation: a bound key takes the resource or the scope,
+    a pinned key its one pinned value; an operation with no query keys sends none.
+    It returns false when the query is not determined by the execution: a key that
+    is neither bound nor pinned (free), or pinned to more than one value (the execution''s
+    choice is then not recoverable from what the verifier holds), or a bound key with
+    nothing to bind to. A verifier refuses to call such a query bound.'
+  references: []
+  calls: []
+- name: ExpectedQueryDigest
+  kind: method
+  receiver: OperationPolicy
+  description: ExpectedQueryDigest is the digest of ExpectedQuery's canonical form,
+    as a record of form 2 carries it.
+  references: []
+  calls:
+  - CanonicalQuery
+  - OperationPolicy.ExpectedQuery
+- name: withHeld
+  kind: method
+  receiver: Policy
+  description: withHeld is the policy with the binding of one identifier added, when
+    a prefix of HeldBindings names it and held says the ledger holds it. An identifier
+    the policy binds exactly keeps its own binding.
+  references: []
+  calls: []
+- name: validateRelated
+  kind: method
+  receiver: Policy
+  description: 'validateRelated judges a related read at configuration: a GET with
+    no query, of the same step operation as the companion list it is derived from,
+    whose path holds exactly one {related_id} and no {resource_id}, and which says
+    how the identifier is picked.'
+  references: []
+  calls:
+  - MatchString
+- name: relatedPathDenial
+  kind: method
+  receiver: OperationPolicy
+  description: 'relatedPathDenial judges the request path of a related read: the template
+    with one identifier of the declared form in the place of {related_id}, and nothing
+    else. That the host derived that identifier is the engine''s check, made once
+    per request.'
+  references: []
+  calls: []
+- name: relatedID
+  kind: method
+  receiver: OperationPolicy
+  description: relatedID is the identifier a path carries in the place of {related_id}.
+  references: []
+  calls:
+  - MatchString
+- name: RelatedPathID
+  kind: method
+  receiver: OperationPolicy
+  description: 'RelatedPathID is the identifier a request path of a related read carries
+    in the place of {related_id}, and whether the path is the template with one identifier
+    of the declared form: the one rule the host applies to a request and the offline
+    verifier to a record.'
+  references: []
+  calls: []
 - name: ErrLimitExceedsOperatorCap
   kind: var
   description: ErrLimitExceedsOperatorCap is returned when a profile limit is wider
@@ -84,6 +199,11 @@ objects:
   kind: var
   description: sha256Re is a package-level table or pattern of the cic-flow.send host
     capability.
+  references: []
+- name: headerNameRe
+  kind: var
+  description: pathTrickRe is a package-level table or pattern of the cic-flow.send
+    host capability.
   references: []
 - name: pathTrickRe
   kind: var
@@ -98,4 +218,21 @@ objects:
 - name: resourcePlaceholder
   kind: const
   description: resourcePlaceholder is a named constant of the cic-flow.send host capability.
+  references: []
+- name: relatedPlaceholder
+  kind: const
+  description: relatedPlaceholder is the place of the identifier a related read names
+    in its path_template.
+  references: []
+- name: PolicyHeader
+  kind: const
+  description: PolicyHeader is the domain line of the canonical policy form.
+  references: []
+- name: QueryBindResource
+  kind: const
+  description: QueryBindResource binds a query key to the intent's resource_id.
+  references: []
+- name: QueryBindScope
+  kind: const
+  description: QueryBindScope binds a query key to the realization context's scope.
   references: []

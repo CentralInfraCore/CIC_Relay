@@ -1,0 +1,33 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: emptyFS
+  kind: struct
+  description: emptyFS is a file system with no files.
+  implements: []
+  references: []
+- name: yamlUnmarshal
+  kind: func
+  description: yamlUnmarshal decodes YAML for the spec-file comparison test.
+  references:
+  - yaml.Unmarshal
+  calls:
+  - yaml.Unmarshal
+- name: jsonUnmarshal
+  kind: func
+  description: jsonUnmarshal decodes JSON into a typed value for the tests.
+  references: []
+  calls: []
+- name: Open
+  kind: method
+  receiver: emptyFS
+  description: Open reports that nothing exists.
+  references: []
+  calls: []

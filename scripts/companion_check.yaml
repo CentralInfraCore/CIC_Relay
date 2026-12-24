@@ -1,0 +1,79 @@
+---
+module: companion_check
+description: 'Check the companion YAMLs of Go files: present, parsable, schema-valid, and
+  declaring exactly the source''s objects.'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: REPORT_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: load_generator
+  kind: function
+  decorators: []
+  description: The tools/go.meta.gen.py module of the checked tree (its generate and go/ast
+    front end).
+  references: []
+  calls:
+  - importlib.util.spec_from_file_location
+  - importlib.util.module_from_spec
+  - spec.loader.exec_module
+- name: object_keys
+  kind: function
+  decorators: []
+  description: The (receiver, name) of every object of a companion (an absent receiver is
+    the empty string).
+  references: []
+  calls:
+  - o.get
+  - data.get
+- name: check_file
+  kind: function
+  decorators: []
+  description: 'The finding for one Go file, or None. declared_source: the generator''s data
+    of the source.'
+  references: []
+  calls:
+  - go_file.with_suffix
+  - companion.is_file
+  - yaml.safe_load
+  - validator.iter_errors
+  - companion.read_text
+- name: run
+  kind: function
+  decorators: []
+  description: The companion-check/1 report of every Go file in dirs.
+  references: []
+  calls:
+  - jsonschema.Draft202012Validator
+  - yaml.safe_load
+  - gen._ast_dump
+  - dump.get
+  - f.resolve
+  - gen.generate
+  - findings.append
+  - counts.get
+  - f.relative_to
+- name: main
+  kind: function
+  decorators: []
+  description: Check the companions of the named directories (or the scope file's); exit 1
+    on any finding.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - p.add_argument
+  - p.parse_args
+  - json.dumps
+  - json.loads
+  - __doc__.splitlines
+  - r.get

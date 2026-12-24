@@ -14,3 +14,11 @@ objects:
     sends anything but a body-less read.'
   references: []
   calls: []
+- name: TestACompanionReadBelongsToAnExternalReadStepOfItsOwnOperation
+  kind: func
+  description: 'A companion read is inside a step of the operation it names and nowhere
+    else: not in another operation''s step, not in a step that writes or reads nothing
+    external, not with a body, not with a method override, and never as a step of
+    its own.'
+  references: []
+  calls: []

@@ -1,0 +1,48 @@
+---
+package: m5evidence
+description: 'Reachable behaviour that no other test pinned: found by killing mutants
+  that survived the CIR-01 full rounds (docs/research/cir-01/p1a-evidence/objqueue/eqrev2).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestRefusedEntryWithNegativeStatus
+  kind: func
+  description: 'TestRefusedEntryWithNegativeStatus: a REFUSED entry whose status member
+    is negative is not read as carrying a status (ledgerInt admits only non-negative
+    integers), so the package is accepted.'
+  references: []
+  calls: []
+- name: TestSetDuplicateSeq
+  kind: func
+  description: 'TestSetDuplicateSeq: two executions of the set at the same ledger
+    position do not advance.'
+  references: []
+  calls: []
+- name: TestSetEntryExtraMember
+  kind: func
+  description: 'TestSetEntryExtraMember: an execution with a fourth member is malformed.'
+  references: []
+  calls: []
+- name: TestSetEntrySeqZero
+  kind: func
+  description: 'TestSetEntrySeqZero: a valid ledger_seq of 0 is malformed (not a panic,
+    not a regression).'
+  references: []
+  calls: []
+- name: TestSetEntryBadHead
+  kind: func
+  description: 'TestSetEntryBadHead: an execution whose head is not a digest is malformed.'
+  references: []
+  calls: []
+- name: TestSetFileNumber
+  kind: func
+  description: 'TestSetFileNumber: a non-integer number in evidence_set.json is refused
+    as an unsupported number.'
+  references:
+  - require.Contains
+  calls:
+  - require.Contains

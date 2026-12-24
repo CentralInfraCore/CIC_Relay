@@ -1,0 +1,470 @@
+---
+package: m5evidence
+description: 'Package m5evidence is the offline verifier of an M5 controlled-write
+  evidence package (WP6). It reads a package as bytes, with no network, no Vault and
+  no code path of the runtime, recomputes every digest it can from the retained bytes,
+  and answers ACCEPTED or one refusal that names the violated requirement. It takes
+  no "result" field of the package on trust: a record''s expected_prr_digest, actual_prr_digest,
+  request_body_sha256, approval_digest and ledger state are claims that are compared
+  with recomputed values, and a claim without retained evidence is refused. SCAFFOLD
+  FORMAT, pending owner confirmation. The package layout below (format "cic-m5-write-evidence/0-scaffold")
+  is the minimal layout this verifier needs to be testable; it is NOT the final evidence
+  format, and the real runtime does not produce it yet. Everything a producer will
+  have to emit is named here so that the owner can confirm or replace it. manifest.json
+  {"format":"cic-m5-write-evidence/0-scaffold","references":{"<file>":"<opaque ref>"}}
+  a referenced file is not evidence: it is refused as not retained decision.json the
+  Decision wire bytes (CICDecisionV1) approval.json the Approval wire bytes (CICApprovalV1)
+  record.json the host record (CICM5RecordV0): claims to be recomputed, never results
+  scs.json the semantic change set (CICSCSV1); scs_digest = sha256 of its canonical
+  bytes contract.json the member contract bytes (CICMemberContractV2) measurement.json
+  the measurement evidence of a provider-measured contract (CICMeasurementEvidenceV0)
+  observe1.json observation evidence #1 (CICObservationEvidenceV0: etag and the observed
+  logical map); observe_digest = sha256 of its canonical bytes (see the open question
+  below) observe2.json observation evidence #2, same kind sent_body.bin the exact
+  bytes that were sent execute_result.json the provider response facts (CICM5ExecuteResultV0):
+  status, etag, opc_request_id, date ledger.log the consumption ledger bytes (approvals.ledger
+  of pkg/approvalledger) ledger.highwater the ledger high-water file history.json
+  {"admission_history":[{"version":N,"digest":"sha256:..."}]}, the relay''s admission
+  history bundles/<N>.json the retained trust bundle bytes of every version the verification
+  needs keys.json {"<key_id>":"<base64 DER SubjectPublicKeyInfo>"}; a key_id is the
+  sha256 of its SPKI proof.json the hash-linked step list (CICM5ProofV0) tying the
+  files above in order evidence_set.json optional: the executions of the evidence
+  set, for the reuse and ledger-head checks logs/* optional: retained logs, scanned
+  for secrets Open questions for the owner (not decided here): the definition of observe_digest
+  (here: the digest of the canonical observation evidence document, whose observed
+  map is already the logical projection; deriving that map from raw provider JSON
+  is module-specific and not verified here); where the verifier policy is anchored
+  (here: an operator file, separate from the package); the reasons with no approvalid
+  code (see reasons.go); whether the time used for the validity window is the record''s
+  authorized_at (here: yes, the verifier''s own clock is never used).'
+tags:
+- parser
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: Policy
+  kind: struct
+  description: Policy is what the operator pins; none of it is read from the package.
+  implements: []
+  references: []
+- name: Result
+  kind: struct
+  description: 'Result is the verdict: Accepted, or one refusal. Checks lists, in
+    order, the checks that passed before the verdict.'
+  implements: []
+  references: []
+- name: refusal
+  kind: struct
+  description: 'refusal is a failed step: a reason and what was found.'
+  implements: []
+  references: []
+- name: run
+  kind: struct
+  description: run is the state of one verification.
+  implements: []
+  references:
+  - trustbundle.HistoryEntry
+  - approvalid.Ref
+  - approval.Decision
+  - realizationrel.SCS
+  - realizationrel.Admitted
+  - approval.View
+  - approval.CreateDecision
+  - approval.ResolutionDecision
+  - approval.DeleteDecision
+  - approval.AdoptDecision
+  - approval.AbsenceCloseDecision
+  - approval.UpdateCloseDecision
+  - hostsign.Record
+- name: proofStep
+  kind: struct
+  description: 'proofStep is one step of a proof chain: its name and the file it covers.'
+  implements: []
+  references: []
+- name: checkStep
+  kind: struct
+  description: checkStep is one named check.
+  implements: []
+  references: []
+- name: stepList
+  kind: type
+  description: stepList is the ordered checks of one package kind.
+  references: []
+- name: ParsePolicy
+  kind: func
+  description: ParsePolicy reads a policy file (a strict JSON object) into a Policy.
+  references:
+  - resolutionjudge.Judge
+  calls: []
+- name: stringList
+  kind: func
+  description: stringList returns the string elements of a decoded JSON array (anything
+    else gives nil).
+  references: []
+  calls: []
+- name: refuse
+  kind: func
+  description: refuse builds a refusal.
+  references: []
+  calls: []
+- name: numberRefusal
+  kind: func
+  description: numberRefusal maps a document decoding error to the numeric profile
+    reason or to the given one.
+  references: []
+  calls: []
+- name: VerifyDir
+  kind: func
+  description: VerifyDir verifies the package in the directory dir under pol, reading
+    nothing but that directory.
+  references: []
+  calls:
+  - Verify
+- name: Verify
+  kind: func
+  description: Verify verifies the package in fsys under pol. It never panics on package
+    content and never reads outside fsys.
+  references: []
+  calls: []
+- name: updateRun
+  kind: func
+  description: updateRun verifies an update package and keeps the run, whose verified
+    facts Facts reads.
+  references: []
+  calls: []
+- name: updateSteps
+  kind: func
+  description: updateSteps is the check order of an update package.
+  references: []
+  calls: []
+- name: execute
+  kind: method
+  receiver: run
+  description: run executes the checks in order and answers the first refusal, or
+    ACCEPTED.
+  references: []
+  calls: []
+- name: read
+  kind: method
+  receiver: run
+  description: read returns the bytes of a package file.
+  references: []
+  calls: []
+- name: stepManifest
+  kind: method
+  receiver: run
+  description: stepManifest checks the manifest and records which files it only references.
+  references: []
+  calls: []
+- name: stepRetention
+  kind: method
+  receiver: run
+  description: stepRetention requires every needed file to be retained; a reference
+    or an absence is not evidence.
+  references: []
+  calls: []
+- name: reqString
+  kind: func
+  description: reqString returns a required string member of a decoded object.
+  references: []
+  calls: []
+- name: stepRecord
+  kind: method
+  receiver: run
+  description: stepRecord parses the record strictly; its members are claims, kept
+    for comparison with recomputed values.
+  references: []
+  calls: []
+- name: recordTime
+  kind: func
+  description: recordTime parses the closed time form of a record member.
+  references: []
+  calls:
+  - MatchString
+- name: recordVersion
+  kind: method
+  receiver: run
+  description: recordVersion returns bundle_version of the record as an unsigned number.
+  references: []
+  calls: []
+- name: stepApproval
+  kind: method
+  receiver: run
+  description: stepApproval builds the verification view from the retained bundles
+    and history and runs the normative Approval order.
+  references:
+  - approvalid.ValidDigest
+  - approvalid.CodeBundleMismatch
+  - trustbundle.AdmitHistorical
+  - trustbundle.ViewFrom
+  - trustbundle.State
+  - approval.ECDSAP256Verifier
+  calls:
+  - approvalid.ValidDigest
+  - trustbundle.AdmitHistorical
+  - trustbundle.ViewFrom
+- name: verifyApproval
+  kind: method
+  receiver: run
+  description: verifyApproval runs the normative Approval order of the package's kind
+    over the retained Decision and Approval.
+  references:
+  - approval.View
+  - approval.Verify
+  - approval.ParseDecision
+  - approval.VerifyAdopt
+  - approval.ParseAdopt
+  - approval.VerifyDelete
+  - approval.ParseDeleteDecision
+  - approval.VerifyCreate
+  - approval.ParseCreateDecision
+  - approval.VerifyResolution
+  - approval.ParseResolutionDecision
+  - approval.CodeOf
+  - approvalid.CodeDecisionMalformed
+  calls:
+  - approval.CodeOf
+  - approval.ParseAdopt
+  - approval.ParseCreateDecision
+  - approval.ParseDecision
+  - approval.ParseDeleteDecision
+  - approval.ParseResolutionDecision
+- name: bundleName
+  kind: func
+  description: bundleName is the package path of the retained bundle of a version.
+  references: []
+  calls: []
+- name: parseHistory
+  kind: method
+  receiver: run
+  description: parseHistory reads history.json into admission history entries.
+  references:
+  - trustbundle.HistoryEntry
+  calls: []
+- name: parseKeys
+  kind: method
+  receiver: run
+  description: 'parseKeys reads keys.json: key id to DER SubjectPublicKeyInfo.'
+  references: []
+  calls:
+  - DecodeString
+  - Strict
+- name: stepMonotone
+  kind: method
+  receiver: run
+  description: stepMonotone refuses a retained bundle chain whose revocation list
+    shrinks or whose minimum Approval generation drops.
+  references:
+  - trustbundle.Admitted
+  - trustbundle.AdmitHistorical
+  - approval.CheckRevocationsMonotone
+  - approval.CodeOf
+  - approvalid.CodeMinApprovalVersionLowered
+  calls:
+  - approval.CheckRevocationsMonotone
+  - approval.CodeOf
+  - trustbundle.AdmitHistorical
+- name: stepDigests
+  kind: method
+  receiver: run
+  description: stepDigests recomputes the Decision and Approval digests independently
+    and compares them with the verified ones and with the record.
+  references:
+  - approvalid.CodeDecisionMalformed
+  - approvalid.CodeApprovalMalformed
+  - approvalid.CodeDecisionMismatch
+  calls: []
+- name: mustMarshal
+  kind: func
+  description: mustMarshal encodes a decoded value; a decoded value always encodes.
+  references: []
+  calls: []
+- name: crossCheck
+  kind: func
+  description: crossCheck refuses when the digests the shared verification returned
+    differ from the independently recomputed ones.
+  references:
+  - approvalid.Ref
+  calls: []
+- name: stepGates
+  kind: method
+  receiver: run
+  description: stepGates checks the five integration gates against the retained evidence
+    (12 section 5).
+  references:
+  - realizationrel.DerivationID
+  - approvalid.CodeDerivationUnsupported
+  - realizationrel.ObservedDigest
+  - approvalid.CodeObserveDigestUnbound
+  - approvalid.CodeSCSDigestMismatch
+  - realizationrel.ParseSCS
+  calls:
+  - Digest
+  - realizationrel.ObservedDigest
+  - realizationrel.ParseSCS
+- name: contains
+  kind: func
+  description: contains reports whether list holds s.
+  references: []
+  calls: []
+- name: parseObservation
+  kind: func
+  description: parseObservation reads an observation evidence document and returns
+    its etag and its observed logical map.
+  references:
+  - realizationrel.ParseObserved
+  calls:
+  - realizationrel.ParseObserved
+- name: stepContract
+  kind: method
+  receiver: run
+  description: stepContract admits the retained contract under the operator's pins,
+    binds it to the Decision and checks its measurement evidence.
+  references:
+  - realizationrel.Admit
+  - realizationrel.CodeOf
+  - realizationrel.CodeContractNotPinned
+  - realizationrel.CodeContractUnmeasured
+  - realizationrel.CodeContractNoEvidence
+  - approvalid.CodeMeasurementEvidenceInvalid
+  - realizationrel.MeasuredProviderMeasured
+  calls:
+  - MatchesDecision
+  - Measured
+  - realizationrel.Admit
+  - realizationrel.CodeOf
+- name: checkMeasurement
+  kind: method
+  receiver: run
+  description: 'checkMeasurement verifies the measurement evidence of a provider-measured
+    contract: a label is never evidence, the retained document must be the one the
+    contract''s digest names and must describe this contract''s members.'
+  references:
+  - approvalid.CodeMeasurementEvidenceInvalid
+  calls: []
+- name: mapRealization
+  kind: func
+  description: mapRealization maps a pkg/realizationrel refusal to a reason of this
+    verifier.
+  references:
+  - realizationrel.CodeOf
+  - realizationrel.CodeNumberProfile
+  - realizationrel.CodeDeriveCarriedNotPres
+  - approvalid.CodeCarriedNotPreserved
+  - realizationrel.CodeContractSerializer
+  - realizationrel.CodeSerializerMismatch
+  - realizationrel.CodeSentNotSerialization
+  - realizationrel.CodePostStateMismatch
+  - realizationrel.CodeObservedMalformed
+  - realizationrel.CodeSCSMalformed
+  - realizationrel.CodeContractMalformed
+  - realizationrel.CodeContractSuperseded
+  - realizationrel.CodeCompareMalformed
+  calls:
+  - realizationrel.CodeOf
+- name: stepRecordClaims
+  kind: method
+  receiver: run
+  description: stepRecordClaims compares the record's contract, If-Match, signed_at
+    and revocation-state claims with the evidence.
+  references: []
+  calls: []
+- name: checkRevokesDigest
+  kind: method
+  receiver: run
+  description: checkRevokesDigest compares the record's revokes_digest with the revocation
+    list of the retained current bundle.
+  references:
+  - trustbundle.AdmitHistorical
+  - approvalid.CodeBundleMismatch
+  calls:
+  - trustbundle.AdmitHistorical
+- name: stepDerive
+  kind: method
+  receiver: run
+  description: stepDerive re-runs the host derivation from the retained observe#1,
+    SCS and contract and compares the sent bytes with it.
+  references:
+  - realizationrel.Derive
+  calls:
+  - realizationrel.Derive
+- name: checkSent
+  kind: method
+  receiver: run
+  description: checkSent compares the retained sent body and the record's body claims
+    with the derived request.
+  references:
+  - realizationrel.ExpectedRequest
+  - realizationrel.Compare
+  - realizationrel.CodeOf
+  - realizationrel.CodeCompareReservedPath
+  calls:
+  - SerializerID
+  - realizationrel.CodeOf
+  - realizationrel.Compare
+- name: stepExecution
+  kind: method
+  receiver: run
+  description: stepExecution reads the provider response facts; the result is the
+    retained bytes, not a claim of success.
+  references: []
+  calls: []
+- name: stepPostState
+  kind: method
+  receiver: run
+  description: stepPostState compares observe#2 with observe#1 plus the approved changes,
+    volatile members excluded.
+  references:
+  - realizationrel.PostStateMatches
+  calls:
+  - realizationrel.PostStateMatches
+- name: proofLink
+  kind: func
+  description: proofLink computes the next link of the chain from the previous link,
+    the step name and the step's file digest.
+  references: []
+  calls: []
+- name: stepProof
+  kind: method
+  receiver: run
+  description: stepProof recomputes the hash-linked step list over the retained files;
+    a missing, reordered or altered step is a gap.
+  references: []
+  calls: []
+- name: required
+  kind: var
+  description: required lists the files every package must retain, in the order they
+    are checked.
+  references: []
+- name: producerClaimFiles
+  kind: var
+  description: 'producerClaimFiles are the files a record''s derivation claims rest
+    on: their total absence is a claim without evidence.'
+  references: []
+- name: recordKeys
+  kind: var
+  description: recordKeys are the members a record may carry.
+  references: []
+- name: timeRE
+  kind: var
+  description: 'timeRE is the closed time form: RFC 3339 UTC with a Z suffix and whole
+    seconds.'
+  references: []
+- name: proofSteps
+  kind: var
+  description: proofSteps is the fixed order and the file of each step of the proof
+    chain.
+  references: []
+- name: FormatID
+  kind: const
+  description: FormatID is the format identifier of the scaffold package layout.
+  references: []
+- name: FormatIDv1
+  kind: const
+  description: FormatIDv1 is the format identifier of an update package whose record
+    also names the host's interaction record of the send (interaction_digest). The
+    members of format 0 are unchanged; a package of either format verifies under its
+    own.
+  references: []

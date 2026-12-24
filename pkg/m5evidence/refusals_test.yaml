@@ -1,0 +1,211 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: refusalCase
+  kind: struct
+  description: 'refusalCase is one refusal beyond the vector table: a mutation of
+    the baseline and the reason it must give.'
+  implements: []
+  references: []
+- name: modJSON
+  kind: func
+  description: modJSON rewrites a retained JSON file through fn.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: runCases
+  kind: func
+  description: runCases runs each case against the baseline (the positive control
+    is the baseline itself, run once per case).
+  references: []
+  calls: []
+- name: TestManifestAndRetention
+  kind: func
+  description: 'TestManifestAndRetention covers the package envelope: format, references,
+    absent files.'
+  references: []
+  calls: []
+- name: TestRecordShape
+  kind: func
+  description: TestRecordShape covers the record's own well-formedness.
+  references: []
+  calls: []
+- name: TestBundleChain
+  kind: func
+  description: TestBundleChain covers the trust bundle anchoring and the history.
+  references:
+  - approvalid.CodeBundleMismatch
+  - approvalid.CodeHistoricalBundleUnavailable
+  - approvalid.CodeApprovalGenerationRevoked
+  - approvalid.CodeMinApprovalVersionLowered
+  - approvalid.CodeApprovalSignature
+  - approvalid.CodeDecisionMismatch
+  calls: []
+- name: TestCrossCheck
+  kind: func
+  description: 'TestCrossCheck pins the self-check: a disagreement between the shared
+    and the independent digests is refused.'
+  references:
+  - approvalid.Ref
+  - require.Nil
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.Nil
+- name: TestIntegrationGates
+  kind: func
+  description: TestIntegrationGates covers the bindings of the Decision to the retained
+    evidence beyond V31-V35.
+  references:
+  - approvalid.CodeObserveDigestUnbound
+  - realizationrel.SemUnmeasured
+  - approvalid.CodeMeasurementEvidenceInvalid
+  - realizationrel.MeasuredProviderMeasured
+  calls: []
+- name: digestOf
+  kind: func
+  description: digestOf is the canonical digest of a document.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestRecordClaimsAndBody
+  kind: func
+  description: TestRecordClaimsAndBody covers the record's claims about the contract,
+    the body and the digests.
+  references:
+  - require.NotEqual
+  calls:
+  - require.NotEqual
+- name: TestNumericProfileTokens
+  kind: func
+  description: TestNumericProfileTokens pins the raw-token scan.
+  references:
+  - require.NoError
+  - require.Error
+  - require.True
+  calls:
+  - require.Error
+  - require.NoError
+  - require.True
+- name: TestExecutionResult
+  kind: func
+  description: TestExecutionResult covers the response facts.
+  references: []
+  calls: []
+- name: TestPostStateBeyondVectors
+  kind: func
+  description: TestPostStateBeyondVectors covers M31 (the write returned 200 but the
+    object is still drifted) and the observation shape.
+  references: []
+  calls: []
+- name: TestSecretScan
+  kind: func
+  description: TestSecretScan covers each secret pattern with a harmless control.
+  references:
+  - require.Contains
+  - require.NotContains
+  calls:
+  - require.Contains
+  - require.NotContains
+- name: TestLedger
+  kind: func
+  description: TestLedger covers damage to the ledger and its high-water mark.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: chainOf
+  kind: func
+  description: chainOf rebuilds a ledger from lines, chaining each to its predecessor,
+    and returns the bytes and a matching high-water file.
+  references: []
+  calls: []
+- name: ledgerOf
+  kind: func
+  description: ledgerOf reads the baseline's ledger lines back.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: onlyOtherLedger
+  kind: func
+  description: onlyOtherLedger is the baseline ledger without this execution's two
+    entries.
+  references: []
+  calls: []
+- name: ledgerEndingWith
+  kind: func
+  description: ledgerEndingWith replaces the last entry of the baseline ledger (or
+    appends one) to model a ledger defect.
+  references: []
+  calls: []
+- name: TestEvidenceSet
+  kind: func
+  description: TestEvidenceSet covers the cross-execution checks beyond V22 and V23.
+  references: []
+  calls: []
+- name: TestProofChain
+  kind: func
+  description: TestProofChain covers the hash-linked step list beyond V25.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestPolicyParsing
+  kind: func
+  description: TestPolicyParsing pins the policy file reader.
+  references:
+  - require.NoError
+  - require.Equal
+  - require.Error
+  calls:
+  - ParsePolicy
+  - require.Equal
+  - require.Error
+  - require.NoError
+- name: TestSupportedDerivationsPolicy
+  kind: func
+  description: TestSupportedDerivationsPolicy checks that the verifier's own default
+    is the derivation id of this build.
+  references:
+  - realizationrel.DerivationID
+  - approvalid.CodeDerivationUnsupported
+  calls: []
+- name: TestRefusalIsNeverAcceptedOnGarbage
+  kind: func
+  description: 'TestRefusalIsNeverAcceptedOnGarbage runs the verifier on an empty
+    and on a junk package: a refusal, never a panic.'
+  references:
+  - require.False
+  calls:
+  - Verify
+  - require.False
+- name: TestTheUpdatePackageOfFormat1
+  kind: func
+  description: 'TestTheUpdatePackageOfFormat1 covers the interaction digest of an
+    update record: format 1 requires it, format 0 refuses it.'
+  references:
+  - approvalid.CodeObserveDigestUnbound
+  calls: []
+- name: TestThePolicyFileNamesTheResolutionJudge
+  kind: func
+  description: 'TestThePolicyFileNamesTheResolutionJudge: a policy file may set the
+    one judge the repository ships, and only completely.'
+  references:
+  - require.NoError
+  - require.Equal
+  - resolutionjudge.Judge
+  - require.Error
+  calls:
+  - ParsePolicy
+  - require.Equal
+  - require.Error
+  - require.NoError

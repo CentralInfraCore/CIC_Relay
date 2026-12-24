@@ -1,0 +1,51 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: rechained
+  kind: func
+  description: 'rechained joins ledger lines into a ledger whose hash chain is rebuilt
+    after an edit: the edit is a ledger that is internally consistent and says something
+    the real ledger cannot say, not a corrupt one.'
+  references:
+  - require.Positive
+  calls:
+  - ReplaceAllString
+  - require.Positive
+- name: boundRun
+  kind: func
+  description: boundRun is the lines of the ledger of a real run (create, effect,
+    binding, then the delete that ended it), from the binding fixture.
+  references:
+  - require.NoError
+  - require.Len
+  calls:
+  - require.Len
+  - require.NoError
+- name: TestTheReplayRefusesABindingTheLedgerCouldNotHaveWritten
+  kind: func
+  description: 'The replay of the ledger refuses what the live ledger cannot have
+    written, even when the chain is rebuilt so that it is intact: a binding after
+    the create''s name was released, a delete of the create under another object than
+    the one it is bound to, a binding twice, and a binding of an object another binding
+    holds. The real ledger itself replays.'
+  references:
+  - require.Nil
+  - require.NotNil
+  - assert.Contains
+  - assert.Nil
+  calls:
+  - assert.Contains
+  - assert.Nil
+  - require.Nil
+  - require.NotNil
+- name: seqRe
+  kind: var
+  description: seqRe is the sequence member of a ledger line.
+  references: []

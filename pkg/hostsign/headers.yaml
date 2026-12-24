@@ -1,0 +1,45 @@
+---
+package: hostsign
+description: ''
+tags:
+- interface
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ResponseHeadersDocument
+  kind: func
+  description: 'ResponseHeadersDocument is the canonical bytes of the response-headers
+    document of one interaction: the body digest of the response it was read from
+    (nil when no response was observed) and, for every header name the policy lists,
+    its state. A nil observed marks "no response observed": every header is unobservable.
+    Header names are matched case-insensitively and the document lists them lower-case,
+    sorted; repeated header lines keep their order.'
+  references: []
+  calls: []
+- name: headersDigest
+  kind: func
+  description: headersDigest is the digest of a response-headers document.
+  references: []
+  calls: []
+- name: HeadersKind
+  kind: const
+  description: HeadersKind is the kind of a response-headers document.
+  references: []
+- name: HeaderPresent
+  kind: const
+  description: 'HeaderPresent: the response was observed and carries the header; its
+    values are in the document.'
+  references: []
+- name: HeaderAbsent
+  kind: const
+  description: 'HeaderAbsent: the response was observed and does not carry the header.
+    It is the host''s statement about a response it read; nothing else may make it.'
+  references: []
+- name: HeaderUnobservable
+  kind: const
+  description: 'HeaderUnobservable: no response was observed (the request was refused,
+    failed or its response was not read), so nothing can be said about the header,
+    and in particular not that it was absent.'
+  references: []

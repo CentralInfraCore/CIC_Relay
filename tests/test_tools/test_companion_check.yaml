@@ -1,0 +1,133 @@
+---
+module: test_tools.test_companion_check
+description: 'Tests for scripts/companion_check.py: every finding has a control, and the enforced
+  scope is clean.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: REPO
+  kind: const
+  description: ''
+  references: []
+- name: GO_SRC
+  kind: const
+  description: ''
+  references: []
+- name: needs_go
+  kind: function
+  decorators: []
+  description: Skip without a Go toolchain, unless GO_META_REQUIRE_GO=1 makes a missing toolchain
+    a failure.
+  references: []
+  calls:
+  - os.environ.get
+  - pytest.mark.skipif
+  - shutil.which
+- name: gen
+  kind: function
+  decorators:
+  - pytest.fixture(scope='module')
+  description: The generator module of this repository.
+  references: []
+  calls:
+  - pytest.fixture
+  - cc.load_generator
+- name: validator
+  kind: function
+  decorators:
+  - pytest.fixture(scope='module')
+  description: The companion schema of this repository.
+  references: []
+  calls:
+  - pytest.fixture
+  - jsonschema.Draft202012Validator
+  - yaml.safe_load
+- name: demo
+  kind: function
+  decorators:
+  - pytest.fixture()
+  description: A Go file with its generated companion and the generator's data of its source.
+  references: []
+  calls:
+  - pytest.fixture
+  - go.write_text
+  - gen.generate
+  - yaml.safe_dump
+  - gen._ast_dump
+  - go.resolve
+  - go.with_suffix
+- name: test_generated_companion_passes
+  kind: function
+  decorators:
+  - needs_go
+  description: ''
+  references: []
+  calls:
+  - cc.check_file
+  - cc.object_keys
+- name: test_missing
+  kind: function
+  decorators:
+  - needs_go
+  description: ''
+  references: []
+  calls:
+  - go.with_suffix
+  - cc.check_file
+- name: test_unparsable
+  kind: function
+  decorators:
+  - needs_go
+  description: ''
+  references: []
+  calls:
+  - go.with_suffix
+  - cc.check_file
+- name: test_schema
+  kind: function
+  decorators:
+  - needs_go
+  description: ''
+  references: []
+  calls:
+  - copy.deepcopy
+  - yaml.safe_dump
+  - go.with_suffix
+  - cc.check_file
+- name: test_undeclared_by_receiver
+  kind: function
+  decorators:
+  - needs_go
+  description: Dropping B.Read is seen although an object named Read is still declared (the
+    --merge blind spot).
+  references: []
+  calls:
+  - copy.deepcopy
+  - cc.check_file
+  - yaml.safe_dump
+  - go.with_suffix
+  - o.get
+- name: test_stale
+  kind: function
+  decorators:
+  - needs_go
+  description: ''
+  references: []
+  calls:
+  - copy.deepcopy
+  - cc.check_file
+  - yaml.safe_dump
+  - go.with_suffix
+- name: test_enforced_scope_is_clean
+  kind: function
+  decorators:
+  - needs_go
+  description: The directories of .companion-scope.json have complete, valid companions.
+  references: []
+  calls:
+  - cc.run
+  - json.loads

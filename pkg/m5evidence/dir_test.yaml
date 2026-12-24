@@ -1,0 +1,29 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: writeTo
+  kind: func
+  description: writeTo writes the package and its policy file to dir the way an operator
+    would hold them.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestVerifyDirReadsTheDiskAndPolicyFile
+  kind: func
+  description: TestVerifyDirReadsTheDiskAndPolicyFile verifies a package written to
+    disk with the policy parsed from its file; with M5_DUMP_PACKAGE set it also leaves
+    a copy there for the command-line smoke test.
+  references:
+  - require.NoError
+  calls:
+  - ParsePolicy
+  - VerifyDir
+  - require.NoError
