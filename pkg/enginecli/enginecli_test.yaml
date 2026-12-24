@@ -20,6 +20,20 @@ objects:
   - require.NoError
   calls:
   - require.NoError
+- name: hang
+  kind: func
+  description: 'hang is a shell line that waits like `sleep 30` - an engine that never
+    answers in time - but ends as soon as the test does: it polls a file that the
+    test removes in its cleanup (and t.TempDir removes it too). A mutant that breaks
+    the kill of the engine''s process group is still caught by the test''s own assertions,
+    within the same 30 s bound as before; what changes is that the engine''s processes
+    do not outlive the test - under the old `sleep 30` they did, by up to 30 s, and
+    a mutation run that checks for leftover processes refused the whole package for
+    it.'
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
 - name: client
   kind: func
   description: ''
