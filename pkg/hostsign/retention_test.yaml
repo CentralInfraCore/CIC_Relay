@@ -1,0 +1,110 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: memCollector
+  kind: struct
+  description: memCollector keeps what it is given until it has taken room objects.
+  implements: []
+  references: []
+- name: Add
+  kind: method
+  receiver: memCollector
+  description: ''
+  references: []
+  calls: []
+- name: retaining
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestARetainedResponseIsKeptWithThePolicyAndTheContext
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - require.Len
+  - assert.Equal
+  calls:
+  - Bytes
+  - Digest
+  - assert.Equal
+  - require.Equal
+  - require.Len
+- name: TestNothingIsSentWhenTheResponseCouldNotBeKept
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - require.NotNil
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: TestAResponseThatIsNotKeptDoesNotReachTheGuest
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - require.NotNil
+  - assert.Nil
+  - assert.NotContains
+  calls:
+  - assert.Equal
+  - assert.Nil
+  - assert.NotContains
+  - require.NotNil
+- name: TestAnOperationThatIsNotRetainedCollectsNothing
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.Empty
+  calls:
+  - assert.Empty
+  - assert.Equal
+- name: TestRetentionIsOnlyForAPlainRead
+  kind: func
+  description: ''
+  references:
+  - assert.ErrorContains
+  - assert.NoError
+  calls:
+  - Validate
+  - assert.ErrorContains
+  - assert.NoError
+- name: TestThePolicyBytesAreTheCanonicalFormOfTheDigest
+  kind: func
+  description: ''
+  references:
+  - require.True
+  - assert.Equal
+  - require.NoError
+  - assert.NotContains
+  calls:
+  - Bytes
+  - Digest
+  - Policy.Digest
+  - assert.Equal
+  - assert.NotContains
+  - require.NoError
+  - require.True
+- name: TestTheContextPermitsOnlyItsHostAndBasePath
+  kind: func
+  description: ''
+  references:
+  - assert.True
+  - assert.False
+  calls:
+  - Realization.Permits
+  - assert.False
+  - assert.True
+- name: retainedContext
+  kind: const
+  description: ''
+  references: []

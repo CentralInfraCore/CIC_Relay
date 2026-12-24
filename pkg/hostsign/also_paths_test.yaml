@@ -1,0 +1,53 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: multiKind
+  kind: func
+  description: multiKind is the reference policy whose observe reads a VCN or a subnet,
+    each at its own exact path, the kind decided by the resource id.
+  references: []
+  calls: []
+- name: TestAnOperationAdmitsEachKindOnlyAtItsOwnExactPath
+  kind: func
+  description: 'One operation name can admit the read of several kinds of object:
+    each is as exact as a single template, the kind of the resource id decides which
+    template applies, so that the binding of one kind is never used on the path of
+    another, and nothing else is admitted.'
+  references:
+  - assert.Equal
+  - require.NotNil
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: TestThePolicyOfSeveralKindsIsClosed
+  kind: func
+  description: The policy that lists further paths names the kind of every one of
+    them, none is the prefix of another, a template needs its placeholder, a collection
+    operation has none, and a policy without the members keeps its digest.
+  references:
+  - require.NoError
+  - assert.NotEqual
+  - assert.Equal
+  - assert.Error
+  calls:
+  - Digest
+  - Validate
+  - assert.Equal
+  - assert.Error
+  - assert.NotEqual
+  - require.NoError
+- name: subA
+  kind: const
+  description: ''
+  references: []
+- name: instB
+  kind: const
+  description: ''
+  references: []

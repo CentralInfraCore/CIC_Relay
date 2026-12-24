@@ -1,0 +1,279 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: wrmRefusedAt
+  kind: func
+  description: 'wrmRefusedAt requires the package refused with code by the check step:
+    every check before it passed.'
+  references:
+  - m5evidence.Result
+  - require.False
+  - require.Equal
+  - require.Less
+  calls:
+  - require.Equal
+  - require.False
+  - require.Less
+- name: wrmVerify
+  kind: func
+  description: ''
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyWriteResolution
+  calls:
+  - m5evidence.VerifyWriteResolution
+- name: wrmClosedUpdate
+  kind: func
+  description: wrmClosedUpdate is the recorded package of a real run's accepted update
+    and its closing, and the policy it was made under.
+  references:
+  - m5evidence.Policy
+  - require.True
+  calls:
+  - require.True
+- name: wrmReproof
+  kind: func
+  description: wrmReproof rebuilds proof.json over the files, as the writer chains
+    a package of the kind.
+  references:
+  - m5evidence.WriteResolutionProof
+  calls:
+  - m5evidence.WriteResolutionProof
+- name: wrmRecord
+  kind: func
+  description: wrmRecord changes the record of the package (and nothing else) and
+    re-proves it.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: wrmFile
+  kind: func
+  description: wrmFile replaces a file of the package whose digest the record names
+    under member, names the new digest there, and re-proves it.
+  references: []
+  calls: []
+- name: wrmJSON
+  kind: func
+  description: wrmJSON changes a JSON document.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: wrmLedger
+  kind: func
+  description: wrmLedger replaces the ledger by the lines, with its hash chain and
+    high-water mark rebuilt.
+  references: []
+  calls: []
+- name: wrmLedgerLines
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: newWrCreateRecord
+  kind: func
+  description: 'newWrCreateRecord is newWrCreate whose host record of the request
+    is changed by mut before anything is made of it. The controller resolves it with
+    a judge that takes any record: what is held to the record here is the verifier.'
+  references:
+  - hostsign.Record
+  - hostsign.RecordFormHeaders
+  - hostsign.RecordIntent
+  - resolutionjudge.AssembleWriteRequest
+  - require.NoError
+  - controlledwrite.CreateTarget
+  - controlledwrite.New
+  - controlledwrite.Config
+  - pkgwriter.WriteResolutionPackage
+  - m5evidence.WriteRequestPins
+  - pkgwriter.WriteWriteResolution
+  calls:
+  - controlledwrite.New
+  - pkgwriter.WriteWriteResolution
+  - require.NoError
+  - resolutionjudge.AssembleWriteRequest
+- name: resigned
+  kind: method
+  receiver: wrCreate
+  description: resigned is the create's package with its resolution Decision changed
+    by mut, signed again by the approver, and named in the record.
+  references:
+  - synthetic.Bytes
+  - require.NoError
+  - approval.ParseResolutionDecision
+  - approval.ParseApproval
+  calls:
+  - ApprovalFor
+  - Digest
+  - approval.ParseApproval
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - synthetic.Bytes
+- name: TestWriteResolutionPolicyPinsAreReadStrictly
+  kind: func
+  description: 'The write_request and update_state members of a policy file are read
+    strictly: a member of the wrong kind, a missing or empty pin, or a value of the
+    wrong type is an error that names what is wrong.'
+  references:
+  - m5evidence.ParsePolicy
+  - assert.Error
+  - assert.ErrorContains
+  - require.NoError
+  - assert.Equal
+  - m5evidence.UpdateStatePins
+  calls:
+  - assert.Equal
+  - assert.Error
+  - assert.ErrorContains
+  - m5evidence.ParsePolicy
+  - require.NoError
+- name: TestWriteResolutionProofNamesTheStateTheWriteRestsOn
+  kind: func
+  description: 'The proof of a package names the retained state the write rests on:
+    the absence for a create, the observation for an update.'
+  references:
+  - assert.Contains
+  - m5evidence.WriteResolutionProof
+  - assert.NotContains
+  calls:
+  - assert.Contains
+  - assert.NotContains
+  - m5evidence.WriteResolutionProof
+- name: TestAWriteResolutionRecordIsReadStrictly
+  kind: func
+  description: 'The record is read strictly, before anything rests on it: its members
+    are those of its group, its kind and write are the package''s, each member is
+    present, and the digests are of the one form.'
+  references:
+  - m5evidence.Result
+  - require.True
+  - m5evidence.ReasonEvidenceMalformed
+  - assert.Contains
+  - m5evidence.ReasonNumberNotSupported
+  calls:
+  - assert.Contains
+  - require.True
+- name: TestAWriteResolutionRequestIsTheOnePinned
+  kind: func
+  description: 'The request: the record names the host''s record of it and its authority,
+    the policy pins it whole, the authority is a write grant of the pinned operation,
+    and the host''s record is of the pinned path, operation and binding.'
+  references:
+  - m5evidence.ReasonRequestMismatch
+  - m5evidence.ReasonChainGap
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.Result
+  - require.True
+  - m5evidence.ReasonNumberNotSupported
+  - m5evidence.ReasonCreateTargetMismatch
+  - m5evidence.WriteRequestPins
+  - require.Equal
+  - m5evidence.ReasonPolicyIncomplete
+  calls:
+  - require.Equal
+  - require.True
+- name: TestAWriteResolutionRequestCarriesItsWriteLinkAndAnAnswer
+  kind: func
+  description: The host's record of the request carries the write link of this Approval
+    and Decision, and the provider's answer.
+  references:
+  - hostsign.Record
+  - require.Equal
+  - m5evidence.ReasonRequestMismatch
+  - require.True
+  calls:
+  - require.Equal
+  - require.True
+- name: TestAWriteResolutionIsOfThisWriteAndNamedByTheRecord
+  kind: func
+  description: 'The resolution: dated when its Approval holds, of this write and its
+    target, judged under the operator''s pins, and named by the record.'
+  references:
+  - m5evidence.Result
+  - m5evidence.ReasonEvidenceMalformed
+  - approvalid.CodeExpired
+  - m5evidence.ReasonChainGap
+  - require.Equal
+  - m5evidence.ReasonClosingMismatch
+  - m5evidence.WriteRequestPins
+  - m5evidence.ReasonRequestMismatch
+  calls:
+  - require.Equal
+- name: TestAWriteResolutionClosingIsOfTheStateAfterAnAcceptedUpdate
+  kind: func
+  description: A closing is only of an accepted update, dated after the resolution
+    while its Approval holds, on the state read the record names under an external-read
+    grant of the pinned read, with a state judge pinned, and named by the record.
+  references:
+  - m5evidence.Result
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonChainGap
+  - approvalid.CodeExpired
+  - m5evidence.ReasonEvidenceMismatch
+  - require.NoError
+  - require.Len
+  - require.True
+  - m5evidence.ReasonNumberNotSupported
+  - m5evidence.ReasonCreateTargetMismatch
+  - m5evidence.Policy
+  - require.Equal
+  - m5evidence.ReasonEvidenceNotJudged
+  - m5evidence.ReasonWriteHeldNotClosed
+  calls:
+  - require.Equal
+  - require.Len
+  - require.NoError
+  - require.True
+- name: TestAWriteResolutionLedgerHoldsExactlyWhatWasVerified
+  kind: func
+  description: The ledger holds, for this Approval, exactly the reservation of this
+    write, its UNCERTAIN entry, the resolution on what was verified, and the release
+    on the verified closing.
+  references:
+  - require.Len
+  - require.True
+  - approvalid.CodeLedgerCorrupt
+  - m5evidence.ReasonChainGap
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.Len
+  - require.True
+- name: TestAnAcceptedUpdateWithoutItsClosingIsHeld
+  kind: func
+  description: An accepted update without a closing verifies as HELD; with the closing
+    it is not held, and no other kind of package is.
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindWriteResolution
+  - require.True
+  - assert.False
+  - assert.Equal
+  - assert.True
+  - m5evidence.Facts
+  - m5evidence.KindDelete
+  calls:
+  - WriteResolutionHeld
+  - assert.Equal
+  - assert.False
+  - assert.True
+  - m5evidence.VerifyFacts
+  - require.True
+- name: wrmSteps
+  kind: var
+  description: wrmSteps are the checks of a write-resolution package, in the order
+    the verifier runs them.
+  references: []
+- name: wrmOther
+  kind: var
+  description: ''
+  references: []

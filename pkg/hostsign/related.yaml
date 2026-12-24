@@ -1,0 +1,54 @@
+---
+package: hostsign
+description: ''
+tags:
+- interface
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: relatedKey
+  kind: func
+  description: relatedKey is the key of the identifier a related operation may name
+    for an object in a step.
+  references: []
+  calls: []
+- name: setRelated
+  kind: method
+  receiver: Log
+  description: setRelated keeps (or, with an empty id, removes) the identifier a related
+    operation may name for an object.
+  references: []
+  calls:
+  - Lock
+  - Unlock
+- name: relatedHeld
+  kind: method
+  receiver: Log
+  description: relatedHeld reports whether the host derived id, for this object, in
+    this step, for the related operation.
+  references: []
+  calls:
+  - Lock
+  - Unlock
+- name: bindRelated
+  kind: func
+  description: bindRelated replaces the placeholder of a condition list by the object
+    the step is about; any other value is a literal string.
+  references: []
+  calls: []
+- name: rememberRelated
+  kind: method
+  receiver: Engine
+  description: 'rememberRelated derives, from the answer of a list read the host has
+    just made, the identifier each related operation of the policy may name for the
+    object, and keeps it in the step''s log. An identifier is kept only from a successful
+    answer that is a list of objects with unique keys, whose paging header is absent
+    (the list is the whole), in which exactly one element satisfies the conditions
+    and also the requirements, and whose member has the declared form. Any other answer
+    removes what an earlier read of the step had given: no proof, no permission.'
+  references: []
+  calls:
+  - SelectUnique
+  - UniqueKeys

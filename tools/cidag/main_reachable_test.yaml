@@ -1,0 +1,24 @@
+---
+package: main
+description: 'Reachable behaviour that no other test pinned: found by killing mutants
+  that survived the CIR-01 full rounds (docs/research/cir-01/p1a-evidence/objqueue/eqrev2).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TestTooManyArguments
+  kind: func
+  description: '79bb73c07f: a second file argument is a usage error, before any input
+    is read.'
+  references: []
+  calls: []
+- name: TestBuildInputShape
+  kind: func
+  description: '282fab708d: an input whose template is null, or that lacks the evidence,
+    is refused as of the wrong shape.'
+  references:
+  - cidag.KindBundleShape
+  calls: []

@@ -1,0 +1,589 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: deleteWorld
+  kind: struct
+  description: deleteWorld is the world with a delete target and a closing, and the
+    host's records the run made.
+  implements: []
+  references:
+  - m5evidence.DeletePins
+  - m5evidence.AbsencePins
+  - hostsign.Record
+- name: laxAdopt
+  kind: struct
+  description: 'laxAdopt shows every adoption: the judge of what a read shows has
+    its own tests, here the ledger and the verifier are under test.'
+  implements: []
+  references: []
+- name: adoptKept
+  kind: struct
+  description: adoptKept is what one adoption left, as the package writer takes it.
+  implements: []
+  references: []
+- name: laxAbsence
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: deleted
+  kind: struct
+  description: 'deleted is everything one delete left: the outcome, the material and
+    the closing.'
+  implements: []
+  references:
+  - controlledwrite.Outcome
+  - pkgwriter.Delete
+  - controlledwrite.CloseInput
+- name: newDeleteWorld
+  kind: func
+  description: ''
+  references:
+  - m5evidence.DeletePins
+  - controlledwrite.ResourcePlaceholder
+  - m5evidence.AbsencePins
+  calls: []
+- name: absenceJudge
+  kind: method
+  receiver: deleteWorld
+  description: absenceJudge is the judge of an absence over the records the run made.
+  references:
+  - resolutionjudge.AbsenceJudge
+  calls: []
+- name: JudgeAdopt
+  kind: method
+  receiver: laxAdopt
+  description: ''
+  references:
+  - approval.AdoptDecision
+  calls: []
+- name: adopt
+  kind: method
+  receiver: deleteWorld
+  description: adopt binds the object resource to the logical name by an authorised
+    adoption and returns the digest of its Approval.
+  references: []
+  calls: []
+- name: adoptOn
+  kind: method
+  receiver: deleteWorld
+  description: adoptOn is adopt on the evidence given; mut changes the Decision. The
+    adoption's material is kept in d.adopted.
+  references:
+  - approval.KindAdoptDecision
+  - synthetic.Bytes
+  - approval.ParseAdopt
+  - require.NoError
+  - approval.ParseApproval
+  - controlledwrite.AdoptInput
+  calls:
+  - Adopt
+  - ApprovalFor
+  - Digest
+  - approval.ParseAdopt
+  - approval.ParseApproval
+  - require.NoError
+  - synthetic.Bytes
+- name: JudgeAbsence
+  kind: method
+  receiver: laxAbsence
+  description: ''
+  references:
+  - approval.DeleteDecision
+  - approval.AbsenceCloseDecision
+  calls: []
+- name: rebuild
+  kind: method
+  receiver: deleteWorld
+  description: rebuild gives the controller its delete target; the sender answers
+    a delete with the record the test made.
+  references:
+  - controlledwrite.CreateTarget
+  - controlledwrite.DeleteTarget
+  - controlledwrite.AbsenceJudge
+  - controlledwrite.New
+  - controlledwrite.Config
+  - resolutionjudge.DeleteRequestJudge
+  - controlledwrite.ResourcePlaceholder
+  - require.NoError
+  calls:
+  - controlledwrite.New
+  - require.NoError
+- name: policy
+  kind: method
+  receiver: deleteWorld
+  description: ''
+  references:
+  - m5evidence.Policy
+  calls: []
+- name: request
+  kind: method
+  receiver: deleteWorld
+  description: request is the host's interaction record of the delete, as the engine
+    would write it.
+  references:
+  - hostsign.Record
+  - hostsign.RecordIntent
+  calls: []
+- name: read
+  kind: method
+  receiver: deleteWorld
+  description: read is the evidence of one list read of the scope made at the position
+    seq of the host's log.
+  references:
+  - hostsign.ResponseHeadersDocument
+  - hostsign.CanonicalQuery
+  - hostsign.Record
+  - hostsign.RecordFormHeaders
+  - hostsign.RecordIntent
+  - resolutionjudge.Assemble
+  - require.NoError
+  - resolutionjudge.ReadInteractionDigest
+  calls:
+  - hostsign.CanonicalQuery
+  - hostsign.ResponseHeadersDocument
+  - require.NoError
+  - resolutionjudge.Assemble
+  - resolutionjudge.ReadInteractionDigest
+- name: run
+  kind: method
+  receiver: deleteWorld
+  description: run makes a create, a delete the provider accepts, observations of
+    the listing in the given items (at the given positions of the host's log), and
+    the closing on them; closeIt says whether the controller is asked to release the
+    logical target.
+  references:
+  - approval.OriginCreate
+  - approval.OriginAdopted
+  - require.Equal
+  - controlledwrite.StateCompleted
+  - approval.KindDeleteDecision
+  - realizationrel.DeriveDeleteID
+  - synthetic.Bytes
+  - realizationrel.ParseObserved
+  - require.NoError
+  - realizationrel.ObservedDigest
+  - approval.ParseDeleteDecision
+  - approval.ParseApproval
+  - hostsign.RecordDigest
+  - controlledwrite.SendResult
+  - controlledwrite.DeleteInput
+  - controlledwrite.ModuleRequest
+  - pkgwriter.DeleteResolution
+  - controlledwrite.StateUncertain
+  - controlledwrite.StateRequested
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.AssembleAbsence
+  - approval.KindAbsenceClose
+  - approval.AbsenceConfirmed
+  - approval.ParseAbsenceClose
+  - controlledwrite.CloseInput
+  - pkgwriter.Delete
+  calls:
+  - ApprovalFor
+  - Close
+  - Digest
+  - ExecuteDelete
+  - TargetString
+  - approval.ParseAbsenceClose
+  - approval.ParseApproval
+  - approval.ParseDeleteDecision
+  - hostsign.RecordDigest
+  - realizationrel.ObservedDigest
+  - realizationrel.ParseObserved
+  - require.Equal
+  - require.NoError
+  - resolutionjudge.AssembleAbsence
+  - resolutionjudge.ReadInteractionDigest
+  - synthetic.Bytes
+- name: resolve
+  kind: method
+  receiver: deleteWorld
+  description: resolve resolves the UNCERTAIN delete as accepted, on the host's record
+    of the request, through the controller's Resolution mechanism.
+  references:
+  - controlledwrite.Outcome
+  - hostsign.Record
+  - pkgwriter.DeleteResolution
+  - resolutionjudge.AssembleDeleteRequest
+  - require.NoError
+  - approval.KindResolutionDecision
+  - synthetic.Bytes
+  - approval.ParseResolutionDecision
+  - controlledwrite.ResolveInput
+  calls:
+  - ApprovalFor
+  - Digest
+  - Resolve
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - resolutionjudge.AssembleDeleteRequest
+  - synthetic.Bytes
+- name: files
+  kind: method
+  receiver: deleteWorld
+  description: files writes the package of a run and reads it back as files.
+  references:
+  - require.NoError
+  - pkgwriter.WriteDelete
+  calls:
+  - TempDir
+  - pkgwriter.WriteDelete
+  - require.NoError
+- name: good
+  kind: method
+  receiver: deleteWorld
+  description: ''
+  references: []
+  calls: []
+- name: TestARealDeleteIsVerifiedOffline
+  kind: func
+  description: A delete the provider accepted, whose absence the host observed after
+    the request and a signed closing released, verifies offline, and the package names
+    the request, the closing and the evidence.
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindDelete
+  - require.True
+  - assert.Contains
+  - assert.Equal
+  - assert.NotEmpty
+  - assert.NotEqual
+  - assert.True
+  - require.NoError
+  - m5evidence.VerifyDeleteDir
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - assert.NotEmpty
+  - assert.NotEqual
+  - assert.True
+  - m5evidence.VerifyDeleteDir
+  - m5evidence.VerifyFacts
+  - require.NoError
+  - require.True
+- name: TestADeleteThatWasOnlyRequestedIsNotDeleted
+  kind: func
+  description: 'REQUESTED is not RELEASED: a delete the provider accepted but whose
+    absence nobody closed has no verified package.'
+  references:
+  - require.Equal
+  - approvalledger.StateRequested
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonDeleteNotReleased
+  - assert.ErrorIs
+  - pkgwriter.WriteDelete
+  - controlledwrite.Outcome
+  - controlledwrite.StateUncertain
+  - pkgwriter.ErrNotRequested
+  calls:
+  - State
+  - assert.ErrorIs
+  - m5evidence.VerifyDelete
+  - pkgwriter.WriteDelete
+  - require.Equal
+- name: TestTheAuditRefusesAbsenceThatWasNeverShown
+  kind: func
+  description: 'The audit refuses what a lax run let through: evidence that does not
+    show the object gone, however it was signed and released.'
+  references:
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonAbsenceNotShown
+  - assert.True
+  calls:
+  - assert.Equal
+  - assert.True
+  - m5evidence.VerifyDelete
+  - require.False
+- name: TestTheAuditHoldsTheDeleteToWhatTheOperatorPinned
+  kind: func
+  description: 'What the audit pins on its own: the operator''s delete, the effects,
+    the dependents and the binding.'
+  references:
+  - m5evidence.Policy
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonDeleteTargetMismatch
+  - controlledwrite.ResourcePlaceholder
+  - m5evidence.ReasonEffectsMismatch
+  - m5evidence.ReasonScopeNotAllowed
+  - m5evidence.ReasonExecutionNotSuccessful
+  - m5evidence.ReasonPolicyIncomplete
+  - m5evidence.ReasonEvidenceNotJudged
+  - m5evidence.ReasonBindingNotProven
+  - m5evidence.ReasonAbsenceNotShown
+  - m5evidence.ReasonContractNotPinned
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - require.False
+- name: TestTheAuditRefusesADeleteOfADependedOnOrUnboundObject
+  kind: func
+  description: An object with a dependent that is managed on its own, or one the create
+    did not bind, is not deleted by a verified package, even when a lax run sent the
+    request.
+  references:
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonDependentsPresent
+  - require.True
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - require.False
+  - require.True
+- name: TestADeletePackageIsRefusedWhereItDeparts
+  kind: func
+  description: 'Every file of the package is held to the others: a changed byte anywhere
+    is a refusal that names where the chain breaks.'
+  references:
+  - m5evidence.Result
+  - m5evidence.VerifyDelete
+  - require.NoError
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonRequestMismatch
+  - m5evidence.ReasonExecutionNotSuccessful
+  - m5evidence.ReasonClosingMismatch
+  - assert.NotEmpty
+  - m5evidence.ReasonCreateTargetMismatch
+  - m5evidence.ReasonChainGap
+  - assert.True
+  calls:
+  - assert.Equal
+  - assert.NotEmpty
+  - assert.True
+  - m5evidence.VerifyDelete
+  - require.False
+  - require.NoError
+- name: TestTheRequestRecordIsHeldToTheDeleteTheHostDerives
+  kind: func
+  description: 'The request record is held to the delete the host derives, in each
+    of its members, when its own digest is consistent (the record was not altered
+    after the fact: it was written so).'
+  references:
+  - hostsign.Record
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonRequestMismatch
+  - assert.NotContains
+  calls:
+  - assert.Equal
+  - assert.NotContains
+  - m5evidence.VerifyDelete
+  - require.False
+- name: TestAClosingIsHeldToThisDelete
+  kind: func
+  description: 'A closing is held to this delete: the Decision it names, its target
+    and its evidence.'
+  references:
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonClosingMismatch
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - require.False
+- name: rechainEntries
+  kind: func
+  description: 'rechainEntries rewrites the entries of a ledger and makes its chain
+    and high-water mark consistent again: a ledger that was altered by someone who
+    could also recompute the hashes, which the chain alone does not stop.'
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: splitLines
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestTheLedgerIsHeldToTheDelete
+  kind: func
+  description: The ledger is held to the delete in each member the verifier knows,
+    also when the chain is consistent.
+  references:
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.NotEqual
+  - assert.Equal
+  - assert.True
+  calls:
+  - assert.Equal
+  - assert.NotEqual
+  - assert.True
+  - m5evidence.VerifyDelete
+  - require.False
+- name: TestADeleteOfAnAdoptedObjectIsVerifiedOnTheLedgersAdoption
+  kind: func
+  description: 'An object that was adopted is deleted on the ledger''s ADOPTED entry:
+    the package verifies, and the ledger is held to the adoption in each member the
+    verifier knows, also when the chain is consistent.'
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindDelete
+  - require.True
+  - assert.Equal
+  - assert.True
+  - m5evidence.Result
+  - m5evidence.VerifyDelete
+  - assert.False
+  calls:
+  - assert.Equal
+  - assert.False
+  - assert.True
+  - m5evidence.VerifyDelete
+  - m5evidence.VerifyFacts
+  - require.True
+- name: lastCheckAfter
+  kind: func
+  description: 'lastCheckAfter names the check that refused: the one after the last
+    that passed.'
+  references:
+  - m5evidence.Result
+  calls: []
+- name: reprove
+  kind: func
+  description: 'reprove makes the proof chain of the files consistent again: a record
+    altered by someone who could also recompute the proof.'
+  references: []
+  calls: []
+- name: TestTheRecordsClaimsAreComparedWithTheEvidence
+  kind: func
+  description: Every claim of the record is compared with what the retained evidence
+    shows, beyond the proof chain that ties the files together.
+  references:
+  - require.NoError
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.NotEmpty
+  - assert.True
+  calls:
+  - assert.NotEmpty
+  - assert.True
+  - m5evidence.VerifyDelete
+  - require.False
+  - require.NoError
+- name: TestAnUncertainDeleteResolvedAndClosedIsVerifiedOffline
+  kind: func
+  description: 'An UNCERTAIN delete the provider accepted, resolved through the Resolution
+    mechanism on the host''s record of the request, and then closed on a verified
+    absence, verifies offline as three statements: the request''s acceptance, the
+    object''s absence, the release.'
+  references:
+  - assert.Contains
+  - assert.NotContains
+  - m5evidence.VerifyFacts
+  - m5evidence.KindDelete
+  - require.True
+  - assert.NotEmpty
+  - assert.NotEqual
+  - assert.Equal
+  - assert.True
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - assert.NotContains
+  - assert.NotEmpty
+  - assert.NotEqual
+  - assert.True
+  - m5evidence.VerifyFacts
+  - require.True
+- name: TestAResolvedDeleteWithoutClosingOrResolutionIsNoPackage
+  kind: func
+  description: 'An accepted request is not a released name, and a refused one is not
+    a delete at all: a resolved but unclosed delete has no package, and the writer
+    does not make one of a delete the provider refused or of one with no statement.'
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonDeleteNotReleased
+  - assert.ErrorIs
+  - pkgwriter.WriteDelete
+  - pkgwriter.ErrNotRequested
+  calls:
+  - assert.ErrorIs
+  - m5evidence.VerifyDelete
+  - pkgwriter.WriteDelete
+- name: TestAResolvedDeletePackageIsRefusedWhereItDeparts
+  kind: func
+  description: The package of a resolved delete is held to every statement it rests
+    on.
+  references:
+  - require.NoError
+  - m5evidence.Result
+  - m5evidence.VerifyDelete
+  - require.True
+  - require.False
+  - assert.Contains
+  - m5evidence.ReasonRequestMismatch
+  - m5evidence.ReasonClosingMismatch
+  - m5evidence.ReasonChainGap
+  - assert.NotEmpty
+  - assert.Equal
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - assert.NotEmpty
+  - m5evidence.VerifyDelete
+  - require.False
+  - require.NoError
+  - require.True
+- name: TestTheRetainedEvidenceIsTheEvidenceTheResolutionNames
+  kind: func
+  description: 'The evidence the package retains is the evidence the resolution names,
+    byte for byte: the same record with a changed encoding is other evidence.'
+  references:
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonClosingMismatch
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - require.False
+- name: TestAResolvedDeleteIsHeldToThePinnedAcceptance
+  kind: func
+  description: 'The same holds of a resolved delete: the host''s record of the request
+    is held to the operation''s pinned acceptance.'
+  references:
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonExecutionNotSuccessful
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - require.False
+- name: delOp
+  kind: const
+  description: ''
+  references: []
+- name: delRes
+  kind: const
+  description: ''
+  references: []
+- name: delBind
+  kind: const
+  description: ''
+  references: []
+- name: delRead
+  kind: const
+  description: ''
+  references: []
+- name: delSeqReq
+  kind: const
+  description: ''
+  references: []

@@ -1,0 +1,82 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: LedgerFact
+  kind: struct
+  description: LedgerFact is one entry of the ledger a verified package retained.
+  implements: []
+  references: []
+- name: Role
+  kind: struct
+  description: 'Role is one expected relation: the parent is whatever holds the logical
+    name Token names ("cic-ref:<scope>:<logical name>") of the parent kind''s create
+    operation Op, when the relation is judged. Member is the answer member for an
+    adoption and the desired-state path for a create.'
+  implements: []
+  references: []
+- name: Facts
+  kind: struct
+  description: Facts are what a verified package established, for a verifier that
+    ties the package to a run. They are read from a package the verifier accepted
+    and from nothing else.
+  implements: []
+  references: []
+- name: VerifyFacts
+  kind: func
+  description: VerifyFacts verifies the package of the kind in fsys under pol and,
+    when it is accepted, returns what it established. A refused package has no facts.
+  references:
+  - approval.OriginAdopted
+  calls: []
+- name: readInteraction
+  kind: method
+  receiver: run
+  description: 'readInteraction reads the interaction digest of a record of format
+    1: a sha256 digest, present exactly when the manifest says the package is of that
+    format. Format 0 records are not touched.'
+  references: []
+  calls:
+  - MatchString
+- name: digestForm
+  kind: var
+  description: digestForm is the closed form of a sha256 digest.
+  references: []
+- name: KindUpdate
+  kind: const
+  description: KindUpdate is an update package.
+  references: []
+- name: KindCreate
+  kind: const
+  description: KindCreate is a create package.
+  references: []
+- name: KindDelete
+  kind: const
+  description: 'KindDelete is a delete package: a delete the provider accepted, whose
+    absence was shown and closed.'
+  references: []
+- name: KindResolution
+  kind: const
+  description: KindResolution is a resolution package.
+  references: []
+- name: KindWriteResolution
+  kind: const
+  description: KindWriteResolution is the package of a create (refused) or update
+    that was UNCERTAIN and was resolved from the host's own record of the request,
+    with, for an accepted update, optionally the closing on the state after it.
+  references: []
+- name: KindAdoption
+  kind: const
+  description: 'KindAdoption is the package of an authorised binding of an existing
+    object to a logical target: nothing was written to the provider.'
+  references: []
+- name: KindBinding
+  kind: const
+  description: 'KindBinding is the package of the identity of the object a create
+    made: nothing was written to the provider.'
+  references: []

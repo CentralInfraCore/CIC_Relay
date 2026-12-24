@@ -1,0 +1,37 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestTheHostsUniqueKeyRuleIsTheVerifiersOnTheDocumentsThatMatter
+  kind: func
+  description: 'The host and the offline verifier read the same list bytes: the host''s
+    unique-key rule says what the verifier''s does, on every shape of document that
+    matters (repeats at any depth, in a list element, none, trailing bytes, broken
+    documents).'
+  references:
+  - assert.Equal
+  - strictjson.Unique
+  calls:
+  - UniqueKeys
+  - assert.Equal
+  - strictjson.Unique
+- name: TestSelectUniqueNeedsOneMatchAndTheRequirementsAndTheForm
+  kind: func
+  description: ''
+  references:
+  - assert.NoError
+  - assert.True
+  - assert.Equal
+  - assert.False
+  calls:
+  - SelectUnique
+  - assert.Equal
+  - assert.False
+  - assert.NoError
+  - assert.True

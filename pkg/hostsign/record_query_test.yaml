@@ -1,0 +1,118 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: baseRecord
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestRecordFormTwoIsAdditive
+  kind: func
+  description: 'TestRecordFormTwoIsAdditive: a record without the query digest has
+    the bytes it had before the member existed; with it the digest covers the member,
+    in a fixed position after signed_at.'
+  references:
+  - require.NoError
+  - assert.NotContains
+  - assert.True
+  - assert.Equal
+  - assert.NotEqual
+  - assert.Contains
+  calls:
+  - RecordBytes
+  - RecordDigest
+  - assert.Contains
+  - assert.Equal
+  - assert.NotContains
+  - assert.NotEqual
+  - assert.True
+  - require.NoError
+- name: TestARecordIsItsVersionAndItsMemberTogether
+  kind: func
+  description: 'a form is its version and its member together: half of one is not
+    a record, and no other version is one.'
+  references:
+  - assert.ErrorIs
+  - assert.NoError
+  - assert.Error
+  calls:
+  - RecordBytes
+  - Validate
+  - assert.Error
+  - assert.ErrorIs
+  - assert.NoError
+- name: TestCanonicalQueryIsTheTargetsQuery
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - CanonicalQuery
+  - PrepRequest.Target
+  - Target
+  - assert.Equal
+- name: TestEngineWritesTheQueryDigestOnlyUnderTheFlag
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - require.NotNil
+  - assert.Equal
+  - assert.NotContains
+  - assert.Nil
+  - assert.NotEqual
+  calls:
+  - Bytes
+  - CanonicalQuery
+  - Digest
+  - Log
+  - Records
+  - assert.Equal
+  - assert.Nil
+  - assert.NotContains
+  - assert.NotEqual
+  - require.Equal
+  - require.NotNil
+- name: TestExpectedQueryIsTheOneTheExecutionSends
+  kind: func
+  description: ''
+  references:
+  - require.True
+  - assert.Equal
+  - assert.NotEqual
+  - assert.False
+  - assert.Empty
+  calls:
+  - CanonicalQuery
+  - ExpectedQuery
+  - OperationPolicy.ExpectedQuery
+  - OperationPolicy.ExpectedQueryDigest
+  - assert.Empty
+  - assert.Equal
+  - assert.False
+  - assert.NotEqual
+  - require.True
+- name: TestAScopeBoundKeyCarriesTheContextsScope
+  kind: func
+  description: 'TestAScopeBoundKeyCarriesTheContextsScope: the host enforces the same
+    binding the verifier recomputes.'
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.Error
+  - require.NotNil
+  calls:
+  - Validate
+  - ValidateTarget
+  - ValidateTargetIn
+  - assert.Equal
+  - assert.Error
+  - require.NoError
+  - require.NotNil
