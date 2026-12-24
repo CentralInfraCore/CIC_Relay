@@ -1,0 +1,171 @@
+---
+module: object_mutation
+description: go-mutants results per object (CIR-01; a report, no gate).
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: COSTS_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: MERGED_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: OBJECTS_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: DONE
+  kind: const
+  description: ''
+  references: []
+- name: Refused
+  kind: class
+  decorators: []
+  description: A refusal with a stable code.
+  references: []
+  calls: []
+  methods:
+  - name: __init__
+    description: ''
+- name: digest
+  kind: function
+  decorators: []
+  description: sha256 of the canonical JSON form.
+  references: []
+  calls:
+  - hashlib.sha256
+  - json.dumps
+- name: read
+  kind: function
+  decorators: []
+  description: A JSON object, or a refusal naming what it should have been.
+  references: []
+  calls:
+  - json.loads
+- name: write
+  kind: function
+  decorators: []
+  description: Write a JSON document deterministically.
+  references: []
+  calls:
+  - json.dumps
+- name: catalogue_mutants
+  kind: function
+  decorators: []
+  description: The mutants of a catalog-v1 document, checked for shape and unique ids.
+  references: []
+  calls:
+  - cat.get
+  - m.get
+- name: costs
+  kind: function
+  decorators: []
+  description: Seconds per mutant per file from measured mutants (duration_ms), and the mean
+    over all of them.
+  references: []
+  calls:
+  - run.get
+  - m.get
+  - total.values
+  - count.values
+- name: line_col
+  kind: function
+  decorators: []
+  description: 1-based line and column (in bytes, as go/token counts) of a byte offset.
+  references: []
+  calls:
+  - before.count
+  - before.rfind
+- name: spans
+  kind: function
+  decorators: []
+  description: Per file, (path, line, col, end line, end col, mutant) of every mutant, from
+    its byte span in the source.
+  references: []
+  calls:
+  - out.setdefault
+- name: file_objects
+  kind: function
+  decorators: []
+  description: (object-id/1, start, end) of the functions of one inventory file.
+  references: []
+  calls:
+  - fdump.get
+  - object_model.go_object_id
+- name: attribute
+  kind: function
+  decorators: []
+  description: '{mutant id: its object-id/1}, None for a mutant that lies in no single object
+    (object_model''s rule).'
+  references: []
+  calls:
+  - inventory.get
+  - object_model._attribute
+  - by_file.get
+- name: objects
+  kind: function
+  decorators: []
+  description: 'Per object: the attributed mutants by outcome; UNVERIFIABLE when a mutant
+    cuts it.'
+  references: []
+  calls:
+  - inventory.get
+  - object_model._attribute
+  - stats.update
+  - merged.get
+  - blocks_by_file.get
+  - rows.append
+  - object_model.unverifiable
+  - blocks_by_file.items
+  - c.values
+  - object_model.not_applicable
+  - object_model.field
+- name: regions
+  kind: function
+  decorators: []
+  description: 'Per region INSIDE an object (tools/objinventory -regions): the mutants by
+    outcome; the object stays the unit.'
+  references: []
+  calls:
+  - inventory.get
+  - by_file.get
+  - counts.items
+  - rows.append
+  - fn.get
+  - counts.setdefault
+  - m.get
+  - c.values
+- name: regions_markdown
+  kind: function
+  decorators: []
+  description: The regions as a table, in source order.
+  references: []
+  calls:
+  - out.append
+- name: markdown
+  kind: function
+  decorators: []
+  description: The weakest measured objects first, as a table.
+  references: []
+  calls:
+  - measured.sort
+  - out.append
+  - json.dumps
+- name: main
+  kind: function
+  decorators: []
+  description: Command line entry; a refusal exits 2.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - p.add_argument
+  - ap.parse_args
+  - m.get

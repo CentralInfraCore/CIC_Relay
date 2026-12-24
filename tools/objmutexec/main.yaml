@@ -1,0 +1,268 @@
+---
+package: main
+description: 'Command objmutexec is the CIR-01 (research fork) mutation executor of
+  one worker: it prepares ONE go-mutants session (one instrumented tree holding every
+  mutant, the test binaries compiled once) and then measures any set of mutants against
+  those binaries, without rebuilding, for as long as it is fed. Mutation, instrumentation,
+  compilation and the execution of a mutant are go-mutants'' (its engine API, github.com/P4suta/go-mutants,
+  pinned in go.mod). This program only chooses what to run for one mutant: - not accepted
+  by go-mutants (does not compile) -> NOT VIABLE, not executed; - no passing test
+  covers it (Session.CoveringTests) -> NOT COVERED, not executed; - otherwise each
+  package whose tests cover it, with -test.run naming exactly those tests, until one
+  kills it; - a mutant that survives that is confirmed against the WHOLE test binary
+  of its own package and of every covering package (no -test.run): go-mutants'' own
+  run widens a package to its whole binary when it cannot narrow it (GOM7603/GOM7604),
+  and a kill the narrowing missed is a kill; - the timeout is max(10s, 5 x the slowest
+  control run), the rule go-mutants derives its own timeout by, measured here with
+  Session.Control on the covering packages. Protocol (JSON lines): `objmutexec serve`
+  prepares the session and writes a prepared line (the catalogue and its PreparedDigest).
+  It then reads ONE setup line: {"compute": true} measures the covering tests and
+  the timeout here, {"shared": {"prepared_digest", "tests", "covering", "timeout_ms"}}
+  takes them from another worker''s identical session (refused unless the PreparedDigest
+  is this session''s: go-mutants'' key for reusing evidence between sessions). It
+  writes the ready line (with the covering map when it computed it), then reads one
+  request per line, {"task": "...", "mutants": ["<64-hex id>", ...]}, and answers
+  each with {"task": "...", "mutants": [{"id", "status", "outcome", "killed_by", "duration_ms"}]}
+  in the request''s order. status is the vocabulary of scripts/go_shards.py: KILLED,
+  LIVED, TIMED OUT, NOT COVERED, NOT VIABLE. An outcome go-mutants could not decide
+  (inconclusive, errored) fails the request; it is never turned into a verdict.'
+tags:
+- core
+- gateway
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: CatalogueEntry
+  kind: struct
+  description: CatalogueEntry is one mutant of the prepared session.
+  implements: []
+  references: []
+- name: Shared
+  kind: struct
+  description: 'Shared is the covering map and the timeout of one prepared session,
+    in a compact form: tests are listed once and a mutant names them by index.'
+  implements: []
+  references: []
+- name: Setup
+  kind: struct
+  description: Setup is the line serve reads after the prepared line.
+  implements: []
+  references: []
+- name: Ready
+  kind: struct
+  description: Ready is the line serve writes once it can measure; the prepared line
+    has the same shape, without the setup fields.
+  implements: []
+  references: []
+- name: Request
+  kind: struct
+  description: Request is one task to measure.
+  implements: []
+  references: []
+- name: Verdict
+  kind: struct
+  description: Verdict is the measured state of one mutant.
+  implements: []
+  references: []
+- name: Attempt
+  kind: struct
+  description: 'Attempt is one run of a retimed execution: the package, its timeout,
+    go-mutants'' outcome and the time it took.'
+  implements: []
+  references: []
+- name: Response
+  kind: struct
+  description: Response answers one request.
+  implements: []
+  references: []
+- name: executor
+  kind: struct
+  description: executor holds the prepared session.
+  implements: []
+  references:
+  - gomutants.TestRef
+- name: session
+  kind: interface
+  description: session is what the executor needs of a prepared go-mutants session
+    (an interface, so the policy can be tested).
+  references:
+  - gomutants.ExecRequest
+  - gomutants.MutantResult
+  methods:
+  - Exec
+- name: stringList
+  kind: type
+  description: stringList is a repeatable string flag.
+  references: []
+- name: String
+  kind: method
+  receiver: stringList
+  description: String joins the values with commas.
+  references: []
+  calls: []
+- name: Set
+  kind: method
+  receiver: stringList
+  description: Set appends one value.
+  references: []
+  calls: []
+- name: exec
+  kind: method
+  receiver: executor
+  description: 'exec runs one execution of the mutant, and once more with retime x
+    the timeout when it timed out: a timeout on a loaded runner is not a verdict (round
+    5: two survivors timed out on a slow worker and lived in rounds 4 and 6), a mutant
+    that hangs again is (rounds 2-7: seven removed loop increments, every round).
+    Status is the second run''s.'
+  references:
+  - gomutants.ExecRequest
+  - gomutants.MutantResult
+  - gomutants.OutcomeTimedOut
+  calls:
+  - Exec
+  - Milliseconds
+- name: testPattern
+  kind: func
+  description: testPattern is an anchored -test.run alternation of top-level test
+    names.
+  references: []
+  calls: []
+- name: byPackage
+  kind: func
+  description: byPackage groups test references by package, in package order.
+  references:
+  - gomutants.TestRef
+  calls: []
+- name: measure
+  kind: method
+  receiver: executor
+  description: 'measure runs one mutant: NOT VIABLE and NOT COVERED without execution,
+    else the covering packages until a kill.'
+  references:
+  - gomutants.ExecRequest
+  - gomutants.OutcomeKilled
+  - gomutants.OutcomeTimedOut
+  - gomutants.OutcomeSurvived
+  calls: []
+- name: serveOne
+  kind: method
+  receiver: executor
+  description: serveOne measures the mutants of one request with e.jobs concurrent
+    executions.
+  references: []
+  calls:
+  - Error
+- name: loop
+  kind: method
+  receiver: executor
+  description: loop answers requests line by line until the input ends.
+  references: []
+  calls:
+  - Buffer
+- name: loopScanner
+  kind: method
+  receiver: executor
+  description: loopScanner answers the remaining lines of sc.
+  references: []
+  calls: []
+- name: controlTimeout
+  kind: func
+  description: controlTimeout is max(10s, 5 x the slowest second control run of every
+    covering package), go-mutants' rule.
+  references:
+  - gomutants.Session
+  - gomutants.ControlRequest
+  - gomutants.Session.Control
+  calls:
+  - gomutants.Session.Control
+- name: packShared
+  kind: func
+  description: packShared turns a covering map into its compact, deterministic form.
+  references:
+  - gomutants.TestRef
+  calls: []
+- name: unpackShared
+  kind: func
+  description: unpackShared is the inverse of packShared, refused for another session.
+  references:
+  - gomutants.TestRef
+  calls: []
+- name: coveringPackages
+  kind: func
+  description: coveringPackages are the packages of every covering test, sorted.
+  references:
+  - gomutants.TestRef
+  calls: []
+- name: withVerificationOutput
+  kind: func
+  description: withVerificationOutput adds to a failed instrumented verification what
+    failed. go-mutants' message keeps only the first output line, often an `ok` of
+    a package that passed, which does not say which test failed (round 3, w2).
+  references:
+  - gomutants.VerificationError
+  calls:
+  - FindAllString
+- name: prepareRetrying
+  kind: func
+  description: 'prepareRetrying runs prepare, and once more when its instrumented
+    verification failed without timing out: the verification runs every test of the
+    module, not only those of the measured packages, so one flaky test anywhere (round
+    6, w8: core/nexus/operator TestPollingWatcher_StateDiff_Create, a 200 ms deadline
+    on a loaded runner) would end a worker that measures none of it. A test that fails
+    twice still refuses the session; what failed the first time is written to log
+    either way. retried says whether the second attempt was the one that prepared.'
+  references:
+  - gomutants.VerificationError
+  calls: []
+- name: serve
+  kind: func
+  description: serve prepares one go-mutants session for root, writes the prepared
+    line, takes the setup line (a shared covering map or compute), writes the ready
+    line, then answers one request per input line until the input ends.
+  references: []
+  calls: []
+- name: serveLogging
+  kind: func
+  description: serveLogging is serve with the log of a retried preparation written
+    to log.
+  references:
+  - gomutants.Workspace
+  - gomutants.Session
+  - gomutants.Open
+  - gomutants.PrepareOptions
+  - gomutants.Workspace.Close
+  calls:
+  - Buffer
+  - Bytes
+  - Catalog
+  - CoveringTests
+  - Encode
+  - Milliseconds
+  - Prepare
+  - Scan
+  - gomutants.Open
+  - gomutants.Workspace.Close
+- name: main
+  kind: func
+  description: main runs `objmutexec serve` with its flags; any error ends the process
+    with status 1.
+  references:
+  - gomutants.DefaultJobs
+  calls:
+  - Int
+  - Parse
+  - String
+  - Var
+  - gomutants.DefaultJobs
+- name: failingLines
+  kind: var
+  description: 'failingLines keeps the lines of a go test output that say what failed:
+    FAIL, panic, and the test''s own messages.'
+  references: []
+- name: retimeFactor
+  kind: const
+  description: retimeFactor is the timeout factor of the one repeated run of a timed-out
+    execution (executor.exec).
+  references: []

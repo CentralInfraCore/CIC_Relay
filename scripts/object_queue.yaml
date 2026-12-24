@@ -1,0 +1,270 @@
+---
+module: object_queue
+description: A dynamic queue of go-mutants work per object, shared by GitHub runners through
+  git refs (CIR-01; a report, no gate).
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TASKSET_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: FINAL_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: EXECUTOR_RULES
+  kind: const
+  description: ''
+  references: []
+- name: STATUS_OUTCOME
+  kind: const
+  description: ''
+  references: []
+- name: GitRefLog
+  kind: class
+  decorators: []
+  description: 'The queue''s log: pool_gitref.GitRefLog under refs/<namespace>/, mirrored
+    under refs/objq-mirror/.'
+  references: []
+  calls: []
+  methods:
+  - name: __init__
+    description: 'repo: a local clone that holds the objects; remote: where the refs live;
+      namespace: refs/<namespace>/.'
+- name: tree_of
+  kind: function
+  decorators: []
+  description: 'The tree id of HEAD: what is measured.'
+  references: []
+  calls:
+  - subprocess.run
+- name: make_tasks
+  kind: function
+  decorators: []
+  description: Whole objects as tasks, the dearest first; the small objects of a file bundled
+    up to min_task_seconds.
+  references: []
+  calls:
+  - om.catalogue_mutants
+  - om.attribute
+  - mp.digest
+  - tasks.sort
+  - groups.items
+  - open_by_file.get
+  - bundles.append
+  - tasks.append
+  - om.digest
+  - math.ceil
+  - units.remove
+  - groups.setdefault
+- name: planned_ids
+  kind: function
+  decorators: []
+  description: 'The mutants the task set measures: its selection in diff mode, else its whole
+    catalogue.'
+  references: []
+  calls:
+  - ts.get
+- name: selected_mutants
+  kind: function
+  decorators: []
+  description: The mutants an object-diff-selection/1 reaches (scripts/object_diff.py).
+  references: []
+  calls:
+  - selection.get
+  - mp.PoolError
+  - tests.items
+  - os.path.dirname
+  - objs.add
+- name: tests_covering_nothing
+  kind: function
+  decorators: []
+  description: 'The changed test functions that cover no mutant of their package in this session:
+    said, not swallowed.'
+  references: []
+  calls:
+  - hit.update
+  - selection.get
+  - out.append
+- name: check_taskset
+  kind: function
+  decorators: []
+  description: The task set is intact and partitions its catalogue.
+  references: []
+  calls:
+  - mp.PoolError
+  - ts.items
+  - ts.get
+  - mp.digest
+- name: Executor
+  kind: class
+  decorators: []
+  description: 'tools/objmutexec serve as a child: one prepared session, then one request
+    per task.'
+  references: []
+  calls:
+  - subprocess.Popen
+  - self._line
+  - json.loads
+  - self.proc.stdin.write
+  - self.proc.stdin.flush
+  - self.proc.stdout.readline
+  - self.proc.wait
+  - mp.PoolError
+  - self.proc.stdin.close
+  - json.dumps
+  methods:
+  - name: __init__
+    description: Start it and read its prepared line (the catalogue and the PreparedDigest).
+  - name: _line
+    description: One JSON line of the executor, or a refusal if it ended.
+  - name: setup
+    description: Hand it a shared covering map, or let it compute one; returns the ready line.
+  - name: measure
+    description: One request, one answer.
+  - name: close
+    description: End the session.
+- name: shared_setup
+  kind: function
+  decorators: []
+  description: The covering map of this prepared session from another worker, or None after
+    computing it here.
+  references: []
+  calls:
+  - shared.refresh
+  - shared.one
+  - shared.write_once
+  - executor.setup
+  - time.time
+  - time.sleep
+- name: work_for
+  kind: function
+  decorators: []
+  description: 'Why a worker that has not prepared yet is still wanted; None: it would only
+    prepare to leave.'
+  references: []
+  calls:
+  - log.refresh
+  - mp.fold
+  - mp.all_final
+  - log.clock
+  - policy.get
+  - log.records
+  - states.values
+- name: wait_file
+  kind: function
+  decorators: []
+  description: The stripped content of path once it exists, None after `seconds`.
+  references: []
+  calls:
+  - time.time
+  - os.path.exists
+  - time.sleep
+- name: wait_taskset
+  kind: function
+  decorators: []
+  description: The published task set, waited for up to `seconds` (the plan job publishes
+    it while workers start).
+  references: []
+  calls:
+  - time.time
+  - log.refresh
+  - log.one
+  - time.sleep
+  - mp.PoolError
+- name: worker
+  kind: function
+  decorators: []
+  description: Claim, measure and record tasks until every task is final; returns this worker's
+    account.
+  references: []
+  calls:
+  - log.refresh
+  - log.write_once
+  - mp.PoolError
+  - executor.setup
+  - mp.fold
+  - mp.all_final
+  - mp.claim
+  - mp.plain
+  - mp.Heartbeat
+  - beat.start
+  - time.time
+  - resp.get
+  - log.clock
+  - time.sleep
+  - executor.measure
+  - beat.stop
+  - json.dumps
+  - executor.ready.items
+  - policy.get
+  - mp.epoch_name
+  - v.get
+  - states.values
+- name: finalize
+  kind: function
+  decorators: []
+  description: Every task DONE, its accepted result the planned mutants exactly once; the
+    merged mutants for the report.
+  references: []
+  calls:
+  - log.refresh
+  - mp.fold
+  - log.records
+  - om.digest
+  - mp.PoolError
+  - log.clock
+  - mp.result_problem
+  - v.get
+  - states.values
+  - s.get
+  - m.get
+  - workers.items
+  - epochs.items
+  - seen.values
+- name: save_log
+  kind: function
+  decorators: []
+  description: Every record of the namespace, as evidence, before the refs are deleted.
+  references: []
+  calls:
+  - log.refresh
+  - om.write
+- name: main
+  kind: function
+  decorators: []
+  description: Command line entry; a refusal exits 2.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - p.add_argument
+  - c.add_argument
+  - w.add_argument
+  - wq.add_argument
+  - f.add_argument
+  - ap.parse_args
+  - q.add_argument
+  - json.loads
+  - log.refresh
+  - log.one
+  - om.write
+  - os.environ.get
+  - ex.close
+  - om.read
+  - mp.PoolError
+  - ex.setup
+  - log.write_once
+  - a.namespace.rstrip
+  - json.dumps
+  - fh.write
+  - log.delete_all
+  - shared.delete_all
+  - math.ceil
+  - ex.prepared.items

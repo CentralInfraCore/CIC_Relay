@@ -1,0 +1,9 @@
+{
+ "schema": "object-queue-policy/1",
+ "note": "CIR-01 object queue (scripts/object_queue.py) on GitHub runners. Only the order and place of work depend on this file. lease_seconds is judged by wall clock across runners: a lease that ends too early only repeats a task (the newer epoch fences the older), it never accepts a result twice. heartbeat_seconds keeps a long task's lease alive. affinity is off: every worker holds the same prepared session, so no package is cheaper on one worker than on another. standby_workers: once nothing is left to claim, this many workers stay to take over a task whose worker died (a standby that takes one over is busy, the next is still free); every other worker leaves. A run survives as many deaths after the queue emptied as there are standbys; one more and finalize refuses it (NOT_DONE), it never loses a task silently.",
+ "lease_seconds": 300,
+ "heartbeat_seconds": 60,
+ "max_attempts": 3,
+ "affinity": false,
+ "standby_workers": 2
+}

@@ -1,0 +1,123 @@
+---
+package: main
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: fake
+  kind: struct
+  description: fake answers Exec from a table keyed by mutant and package, and records
+    the calls.
+  implements: []
+  references:
+  - gomutants.Outcome
+  - gomutants.ExecRequest
+- name: timeoutSession
+  kind: struct
+  description: timeoutSession times out every execution whose timeout is below slow,
+    and answers outcome otherwise.
+  implements: []
+  references:
+  - gomutants.Outcome
+- name: Exec
+  kind: method
+  receiver: fake
+  description: ''
+  references:
+  - gomutants.ExecRequest
+  - gomutants.MutantResult
+  - gomutants.OutcomeKilled
+  - gomutants.OutcomeSurvived
+  calls:
+  - Lock
+  - Unlock
+- name: id
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: newExecutor
+  kind: func
+  description: ''
+  references:
+  - gomutants.TestRef
+  calls: []
+- name: TestMeasureFollowsTheCoveringTests
+  kind: func
+  description: ''
+  references:
+  - gomutants.Outcome
+  - gomutants.OutcomeKilled
+  - gomutants.OutcomeTimedOut
+  - gomutants.OutcomeInconclusive
+  - gomutants.ExecRequest
+  calls: []
+- name: TestLoopAnswersEveryRequestInOrderAndFailsAnUndecidedOne
+  kind: func
+  description: ''
+  references:
+  - gomutants.Outcome
+  - gomutants.OutcomeErrored
+  calls: []
+- name: TestTestPatternQuotesAndAnchors
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestASurvivorIsConfirmedAgainstTheWholeBinaries
+  kind: func
+  description: ''
+  references:
+  - gomutants.Outcome
+  calls: []
+- name: TestASharedCoveringMapRoundTripsAndIsRefusedForAnotherSession
+  kind: func
+  description: ''
+  references:
+  - gomutants.TestRef
+  calls: []
+- name: TestAFailedVerificationSaysWhichTestFailed
+  kind: func
+  description: ''
+  references:
+  - gomutants.VerificationError
+  calls:
+  - Error
+- name: TestAFlakyVerificationIsPreparedOnceMore
+  kind: func
+  description: ''
+  references:
+  - gomutants.VerificationError
+  calls:
+  - Error
+- name: TestServeRetriesAFlakyVerificationInAFreshWorkspace
+  kind: func
+  description: 'A real go-mutants session over a module whose test fails on its first
+    run only: serve prepares again in a fresh workspace (a workspace is prepared once)
+    and says so on the ready line.'
+  references: []
+  calls: []
+- name: Exec
+  kind: method
+  receiver: timeoutSession
+  description: ''
+  references:
+  - gomutants.ExecRequest
+  - gomutants.MutantResult
+  - gomutants.OutcomeTimedOut
+  calls:
+  - Lock
+  - Unlock
+- name: TestATimedOutExecutionIsRunOnceMoreWithALongerTimeout
+  kind: func
+  description: ''
+  references:
+  - gomutants.TestRef
+  - gomutants.OutcomeKilled
+  - gomutants.OutcomeSurvived
+  - gomutants.OutcomeTimedOut
+  calls: []

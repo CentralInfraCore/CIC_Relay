@@ -1,0 +1,281 @@
+---
+module: test_tools.test_object_queue
+description: 'Tests of scripts/object_queue.py: the log on git refs (against a real bare remote),
+  the object task set, the worker loop with a fake executor, fencing and the final check.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: POLICY
+  kind: const
+  description: ''
+  references: []
+- name: SRC
+  kind: const
+  description: ''
+  references: []
+- name: INV
+  kind: const
+  description: ''
+  references: []
+- name: git
+  kind: function
+  decorators: []
+  description: git, checked.
+  references: []
+  calls:
+  - subprocess.run
+- name: mid
+  kind: function
+  decorators: []
+  description: A 64-hex mutant id.
+  references: []
+  calls: []
+- name: mutant
+  kind: function
+  decorators: []
+  description: A catalogue entry whose span is the first occurrence of text.
+  references: []
+  calls:
+  - text.encode
+  - SRC.encode
+- name: CATALOGUE
+  kind: const
+  description: ''
+  references: []
+- name: remote
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: A bare remote and a clone holding one commit with p/f.go.
+  references: []
+  calls: []
+- name: other_clone
+  kind: function
+  decorators: []
+  description: A second clone of the remote's objects, as another runner.
+  references: []
+  calls: []
+- name: Clock
+  kind: class
+  decorators: []
+  description: An injected wall clock.
+  references: []
+  calls: []
+  methods:
+  - name: __init__
+    description: ''
+  - name: __call__
+    description: ''
+- name: test_a_record_is_created_once_and_read_back_from_another_clone
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - a.write_once
+  - b.refresh
+  - b.write_once
+  - a.refresh
+  - b.records
+  - b.one
+  - a.records
+- name: test_a_record_with_a_wrong_digest_is_ignored
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - log.refresh
+  - log.one
+  - subprocess.run
+- name: test_delete_all_removes_the_namespace_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - log.write_once
+  - keep.write_once
+  - log.delete_all
+- name: taskset
+  kind: function
+  decorators: []
+  description: The task set of CATALOGUE over INV.
+  references: []
+  calls:
+  - oq.make_tasks
+  - oq.tree_of
+- name: test_tasks_are_whole_objects_and_partition_the_catalogue
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.check_taskset
+  - pytest.raises
+- name: FakeExecutor
+  kind: class
+  decorators: []
+  description: 'Answers like objmutexec: every mutant KILLED except id 3 LIVED; can fail the
+    first n requests.'
+  references: []
+  calls:
+  - self.setups.append
+  - self.requests.append
+  methods:
+  - name: __init__
+    description: ''
+  - name: setup
+    description: ''
+  - name: measure
+    description: ''
+- name: test_two_workers_measure_every_task_once_and_finalize_accepts
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - oq.worker
+  - oq.finalize
+- name: test_a_worker_refuses_a_session_of_another_catalogue
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - pytest.raises
+  - oq.worker
+- name: test_finalize_refuses_while_a_task_is_not_done
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - log.refresh
+  - mp.claim
+  - pytest.raises
+  - oq.finalize
+- name: test_a_late_result_of_a_fenced_epoch_is_not_accepted
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - slow.refresh
+  - mp.claim
+  - oq.worker
+  - mp.plain
+  - slow.write_once
+  - oq.finalize
+  - mp.epoch_name
+- name: test_main_tasks_publish_and_a_second_publish_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - json.dumps
+  - oq.main
+  - capsys.readouterr
+- name: test_one_worker_computes_the_covering_map_and_the_others_take_it
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - oq.shared_setup
+  - shared_b.write_once
+- name: test_the_worker_sets_up_once_with_the_shared_map
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - oq.worker
+  - oq.finalize
+- name: test_a_dear_object_is_cut_into_parts_that_partition_it
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.make_tasks
+  - oq.check_taskset
+  - oq.tree_of
+- name: test_when_only_running_tasks_are_left_one_worker_stands_by_and_the_others_leave
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - holder.refresh
+  - other.write_once
+  - oq.worker
+  - claimed.append
+  - mp.claim
+  - oq.finalize
+- name: test_a_late_worker_is_not_wanted_once_every_task_is_claimed_and_every_slot_taken
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - log.write_once
+  - live.write_once
+  - oq.work_for
+  - mp.claim
+  - log.refresh
+  - live.refresh
+  - json.dumps
+  - oq.main
+  - out.read_text
+  - capsys.readouterr
+- name: test_diff_mode_measures_the_selected_objects_and_what_changed_tests_cover
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.make_tasks
+  - oq.check_taskset
+  - oq.GitRefLog
+  - log.write_once
+  - oq.worker
+  - oq.finalize
+  - oq.tree_of
+  - pytest.raises
+- name: FAKE_OBJMUTEXEC
+  kind: const
+  description: ''
+  references: []
+- name: test_the_plan_measures_in_its_own_session_when_one_worker_is_enough
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - fake.write_text
+  - oq.GitRefLog
+  - log.write_once
+  - decision.write_text
+  - json.loads
+  - oq.finalize
+  - json.dumps
+  - oq.main
+  - capsys.readouterr
+  - cov.read_text
