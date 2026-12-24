@@ -1,0 +1,441 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: fakeSender
+  kind: struct
+  description: ''
+  implements: []
+  references:
+  - controlledwrite.SendResult
+- name: fakeJudge
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: world
+  kind: struct
+  description: world is the synthetic world with a controller that can create and
+    resolve.
+  implements: []
+  references:
+  - synthetic.World
+  - realizationrel.Admitted
+  - approvalledger.Ledger
+  - synthetic.Scenario
+  - controlledwrite.Controller
+  - m5evidence.CreatePins
+  - controlledwrite.CreateInfo
+- name: judgeBoth
+  kind: interface
+  description: judgeBoth is a judge both the controller and the verifier take.
+  references:
+  - approval.ResolutionDecision
+  methods:
+  - Judge
+- name: hexOf
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: js
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: Send
+  kind: method
+  receiver: fakeSender
+  description: ''
+  references:
+  - controlledwrite.SendRequest
+  - controlledwrite.SendResult
+  calls: []
+- name: Judge
+  kind: method
+  receiver: fakeJudge
+  description: ''
+  references:
+  - approval.ResolutionDecision
+  calls: []
+- name: newWorld
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: newWorldJudging
+  kind: func
+  description: ''
+  references:
+  - synthetic.NewWorld
+  - synthetic.PinnedContract
+  - synthetic.ContractDoc
+  - approvalledger.Open
+  - require.NoError
+  - synthetic.NewProvider
+  - synthetic.NewScenario
+  - controlledwrite.SendResult
+  - controlledwrite.CreateTarget
+  - m5evidence.CreatePins
+  - controlledwrite.New
+  - controlledwrite.Config
+  calls:
+  - BundleJSON
+  - Close
+  - MustAdmit
+  - approvalledger.Open
+  - controlledwrite.New
+  - require.NoError
+  - synthetic.ContractDoc
+  - synthetic.NewProvider
+  - synthetic.NewScenario
+  - synthetic.NewWorld
+  - synthetic.PinnedContract
+- name: policy
+  kind: method
+  receiver: world
+  description: ''
+  references:
+  - m5evidence.Policy
+  calls:
+  - Digest
+- name: create
+  kind: method
+  receiver: world
+  description: create runs one create through the controller and returns the outcome.
+  references:
+  - controlledwrite.Outcome
+  - synthetic.Bytes
+  - realizationrel.KindSCS
+  - realizationrel.ParseSCS
+  - require.NoError
+  - approval.KindCreateDecision
+  - realizationrel.DeriveCreateID
+  - approval.ParseCreateDecision
+  - approval.ParseApproval
+  - realizationrel.DeriveCreate
+  - controlledwrite.CreateInput
+  - controlledwrite.ModuleRequest
+  calls:
+  - ApprovalFor
+  - Digest
+  - ExecuteCreate
+  - WithCorrelation
+  - approval.ParseApproval
+  - approval.ParseCreateDecision
+  - realizationrel.DeriveCreate
+  - realizationrel.ParseSCS
+  - require.NoError
+  - synthetic.Bytes
+- name: common
+  kind: method
+  receiver: world
+  description: 'common is what both packages hold: the trust material and the ledger.'
+  references:
+  - require.NoError
+  - require.True
+  calls:
+  - EncodeToString
+  - Lookup
+  - require.NoError
+  - require.True
+- name: itoa
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: proof
+  kind: func
+  description: proof builds proof.json over the named files, in order.
+  references: []
+  calls: []
+- name: revokesDigest
+  kind: method
+  receiver: world
+  description: ''
+  references: []
+  calls: []
+- name: createPackage
+  kind: method
+  receiver: world
+  description: createPackage packages the create the controller just made.
+  references:
+  - controlledwrite.Outcome
+  - m5evidence.CreateFormatID
+  calls:
+  - Format
+  - UTC
+- name: mapFS
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: refused
+  kind: func
+  description: ''
+  references:
+  - m5evidence.Result
+  - require.False
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.False
+- name: TestARealCreateIsVerifiedOffline
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - controlledwrite.StateCompleted
+  - m5evidence.VerifyCreate
+  - require.True
+  - assert.Contains
+  - require.NoError
+  - assert.True
+  - m5evidence.VerifyCreateDir
+  calls:
+  - assert.Contains
+  - assert.True
+  - m5evidence.VerifyCreate
+  - m5evidence.VerifyCreateDir
+  - require.Equal
+  - require.NoError
+  - require.True
+- name: TestACreatePackageIsRefusedWhereItDeparts
+  kind: func
+  description: ''
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyCreate
+  - require.NoError
+  - m5evidence.ReasonPolicyIncomplete
+  - m5evidence.ReasonCreateTargetMismatch
+  - m5evidence.ReasonScopeNotAllowed
+  - m5evidence.ReasonScopeMismatch
+  - m5evidence.ReasonLogicalTargetMismatch
+  - m5evidence.ReasonContractNotPinned
+  - m5evidence.ReasonEvidenceNotRetained
+  - m5evidence.ReasonAbsenceMismatch
+  - m5evidence.ReasonBodyBytesMismatch
+  - m5evidence.ReasonPRRDerivationMismatch
+  - m5evidence.ReasonExecutionNotSuccessful
+  - m5evidence.ReasonChainGap
+  - m5evidence.ReasonLedgerHeadRegressed
+  - m5evidence.FormatID
+  - m5evidence.ReasonFormatUnsupported
+  - require.False
+  - require.Equal
+  - require.True
+  calls:
+  - m5evidence.VerifyCreate
+  - require.Equal
+  - require.False
+  - require.NoError
+  - require.True
+- name: TestACreateIsNotReadWithoutItsLedgerMark
+  kind: func
+  description: 'TestAnUpdatePackageIsNotACreatePackage: the two kinds are not read
+    as one another.'
+  references:
+  - m5evidence.VerifyCreate
+  - require.False
+  - assert.NotEqual
+  calls:
+  - assert.NotEqual
+  - m5evidence.VerifyCreate
+  - require.False
+- name: uncertain
+  kind: method
+  receiver: world
+  description: uncertain leaves an UNCERTAIN create of name.
+  references:
+  - controlledwrite.Outcome
+  - controlledwrite.SendResult
+  - require.Equal
+  - controlledwrite.StateUncertain
+  calls:
+  - require.Equal
+- name: resolve
+  kind: method
+  receiver: world
+  description: resolve resolves the uncertain create with the outcome and evidence
+    and returns the package.
+  references:
+  - controlledwrite.Outcome
+  - controlledwrite.ResolveInput
+  - approval.KindResolutionDecision
+  - synthetic.Bytes
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - approval.ParseApproval
+  - m5evidence.ResolutionFormatID
+  calls:
+  - ApprovalFor
+  - Digest
+  - Format
+  - Resolve
+  - UTC
+  - approval.ParseApproval
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - synthetic.Bytes
+- name: TestARealResolutionIsVerifiedOffline
+  kind: func
+  description: ''
+  references:
+  - m5evidence.VerifyResolution
+  - require.True
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - m5evidence.VerifyResolution
+  - require.True
+- name: TestAResolutionPackageIsRefusedWhereItDeparts
+  kind: func
+  description: ''
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyResolution
+  - require.True
+  - m5evidence.ReasonEvidenceNotJudged
+  - m5evidence.ReasonEvidenceRejected
+  - m5evidence.ReasonEvidenceMismatch
+  - m5evidence.ReasonEvidenceNotRetained
+  - m5evidence.ReasonResolutionTargetMismatch
+  - m5evidence.CreateFormatID
+  - m5evidence.ReasonFormatUnsupported
+  - assert.True
+  calls:
+  - assert.True
+  - m5evidence.VerifyResolution
+  - require.True
+- name: TestAResolutionThatTheLedgerDoesNotHold
+  kind: func
+  description: 'TestAResolutionThatTheLedgerDoesNotHold: the Decision and the ledger
+    must say the same thing.'
+  references:
+  - controlledwrite.ResolveInput
+  - approval.KindResolutionDecision
+  - synthetic.Bytes
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - approval.ParseApproval
+  - m5evidence.VerifyResolution
+  - m5evidence.ReasonChainGap
+  calls:
+  - ApprovalFor
+  - Digest
+  - Format
+  - UTC
+  - approval.ParseApproval
+  - approval.ParseResolutionDecision
+  - m5evidence.VerifyResolution
+  - require.NoError
+  - synthetic.Bytes
+- name: rechain
+  kind: func
+  description: rechain edits the ledger lines of a package and rebuilds the hash chain
+    and the high-water mark, so that the edit is a ledger that is internally consistent
+    and says something else, not a corrupt one.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: flipDigest
+  kind: func
+  description: flipDigest changes one hex digit of the digest member key of the first
+    ledger line containing marker.
+  references: []
+  calls: []
+- name: swapIn
+  kind: func
+  description: ''
+  references:
+  - require.Contains
+  calls:
+  - require.Contains
+- name: forge
+  kind: method
+  receiver: world
+  description: forge re-issues a create package's Decision (and the desired state
+    it names) with a change, honestly re-signed and re-bound in the record and the
+    proof; the ledger stays the one of the original create.
+  references:
+  - require.NoError
+  - realizationrel.ParseSCS
+  - approval.ParseCreateDecision
+  - approval.ParseApproval
+  calls:
+  - ApprovalFor
+  - Digest
+  - approval.ParseApproval
+  - approval.ParseCreateDecision
+  - realizationrel.ParseSCS
+  - require.NoError
+- name: TestACreateThatTheDecisionOrTheLedgerDoesNotBear
+  kind: func
+  description: ''
+  references:
+  - m5evidence.VerifyCreate
+  - m5evidence.ReasonAbsenceMismatch
+  - m5evidence.ReasonScopeMismatch
+  - require.NoError
+  - m5evidence.ReasonChainGap
+  - require.True
+  calls:
+  - m5evidence.VerifyCreate
+  - require.NoError
+  - require.True
+- name: TestAResolutionTheLedgerHoldsDifferently
+  kind: func
+  description: ''
+  references:
+  - require.True
+  - m5evidence.VerifyResolution
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonChainGap
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyResolution
+  - require.False
+  - require.True
+- name: TestTheMarkerPathIsThePolicysNotThePackages
+  kind: func
+  description: 'The verifier derives the body with the marker the operator pinned:
+    a package whose body was made for another marker path, or for none, is not the
+    create the policy pins, whatever else is intact. (A resolution of format 1 re-derives
+    the same way; its test is the one of the package writer.)'
+  references:
+  - require.True
+  - m5evidence.VerifyCreate
+  - assert.False
+  calls:
+  - assert.False
+  - m5evidence.VerifyCreate
+  - require.True
+- name: e2eScope
+  kind: const
+  description: ''
+  references: []
+- name: e2eName
+  kind: const
+  description: ''
+  references: []
+- name: e2eTarget
+  kind: const
+  description: ''
+  references: []
+- name: e2eBind
+  kind: const
+  description: ''
+  references: []

@@ -1,0 +1,21 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: stepSet
+  kind: method
+  receiver: run
+  description: 'stepSet checks this execution against the other executions of the
+    evidence set: one Approval is consumed once, and the ledger head only moves forward
+    between the executions, each head being a member of this execution''s ledger chain.
+    The guarantee covers only the executions listed in evidence_set.json; without
+    that file no cross-execution claim is made.'
+  references:
+  - approvalid.ValidDigest
+  calls:
+  - approvalid.ValidDigest

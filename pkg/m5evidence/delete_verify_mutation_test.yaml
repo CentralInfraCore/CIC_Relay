@@ -1,0 +1,296 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: refusedAt
+  kind: func
+  description: refusedAt requires a refusal with the code, given by the check named.
+  references:
+  - m5evidence.Result
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: setMembers
+  kind: func
+  description: setMembers changes members of a JSON file of the package; a nil value
+    removes one.
+  references: []
+  calls: []
+- name: reproveResolved
+  kind: func
+  description: reproveResolved makes the proof chain of a resolved delete package
+    consistent again.
+  references: []
+  calls: []
+- name: relinkLedger
+  kind: func
+  description: 'relinkLedger rewrites the ledger as the list of entries edit returns,
+    numbered and chained again: a ledger written so, entry by entry.'
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: approvalOf
+  kind: func
+  description: approvalOf is the digest of the delete's Approval the record of the
+    package names.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: signed
+  kind: method
+  receiver: deleteWorld
+  description: signed signs the Decision m with the world's approver and returns its
+    bytes, the Approval and the digests of both.
+  references:
+  - synthetic.Bytes
+  - require.NoError
+  - approval.ParseApproval
+  calls:
+  - ApprovalFor
+  - Digest
+  - approval.ParseApproval
+  - require.NoError
+  - synthetic.Bytes
+- name: reclose
+  kind: method
+  receiver: deleteWorld
+  description: reclose replaces the closing of a package by one over the absence evidence
+    ev, signed by the world's approver; the record and the ledger's release name it,
+    and the proof chain is made consistent.
+  references:
+  - require.NoError
+  - approval.ParseAbsenceClose
+  calls:
+  - Digest
+  - approval.ParseAbsenceClose
+  - require.NoError
+- name: reresolve
+  kind: method
+  receiver: deleteWorld
+  description: reresolve replaces the resolution of a resolved package by one signed
+    by the world's approver, over the evidence ev (nil keeps the retained one) and
+    changed by mut; the record and the ledger's RESOLVED entry name it, and the proof
+    chain is made consistent.
+  references:
+  - require.NoError
+  - approval.ParseResolutionDecision
+  calls:
+  - Digest
+  - approval.ParseResolutionDecision
+  - require.NoError
+- name: resolvedGood
+  kind: func
+  description: resolvedGood is the package of an UNCERTAIN delete resolved as accepted
+    and closed, and its world.
+  references:
+  - require.True
+  - m5evidence.VerifyDelete
+  calls:
+  - m5evidence.VerifyDelete
+  - require.True
+- name: TestTheDeleteAndAbsencePinsOfAPolicyFile
+  kind: func
+  description: The delete pins and the absence judge of a policy file are read member
+    by member, and an absence judge is refused unless it names its id and state members
+    and the terminal states.
+  references:
+  - m5evidence.ParsePolicy
+  - require.NoError
+  - require.NotNil
+  - assert.Equal
+  - assert.ErrorContains
+  calls:
+  - assert.Equal
+  - assert.ErrorContains
+  - m5evidence.ParsePolicy
+  - require.NoError
+  - require.NotNil
+- name: TestADeleteTargetWithoutAcceptedAnswersIsIncomplete
+  kind: func
+  description: A delete target is complete only with the answers that accept the delete
+    pinned.
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonPolicyIncomplete
+  calls:
+  - m5evidence.VerifyDelete
+- name: TestTheDeleteRecordIsParsedStrictly
+  kind: func
+  description: 'The delete record is parsed strictly: its shape is refused at the
+    record check, before any claim it makes is compared.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonNumberNotSupported
+  calls:
+  - m5evidence.VerifyDelete
+- name: TestTheDeleteGatesReadTheRetainedObservation
+  kind: func
+  description: The observation the Decision binds is the retained one, read strictly,
+    and the policy's paths are read in it as pinned.
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.Policy
+  - m5evidence.ReasonScopeMismatch
+  - m5evidence.ReasonBindingNotProven
+  - assert.True
+  calls:
+  - assert.True
+  - m5evidence.VerifyDelete
+- name: TestTheRecordsSignedAtIsHeldToThePolicy
+  kind: func
+  description: signed_at is required exactly when the policy says so, and then in
+    its closed form.
+  references:
+  - m5evidence.VerifyDelete
+  - assert.True
+  - m5evidence.ReasonSignedAtMissing
+  calls:
+  - assert.True
+  - m5evidence.VerifyDelete
+- name: TestTheRequestRecordIsRefusedByTheRequestCheck
+  kind: func
+  description: A request record that departs from the delete the host derives is refused
+    by the request check itself.
+  references:
+  - require.NoError
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonRequestMismatch
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - m5evidence.VerifyDelete
+  - require.NoError
+- name: interactionOf
+  kind: func
+  description: interactionOf is the digest of the host's record in raw.
+  references:
+  - hostsign.Record
+  - require.NoError
+  - hostsign.RecordDigest
+  calls:
+  - hostsign.RecordDigest
+  - require.NoError
+- name: TestTheRetainedAnswerOfADeleteIsReadStrictly
+  kind: func
+  description: The provider's retained answer is read strictly.
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonNumberNotSupported
+  - m5evidence.ReasonEvidenceNotRetained
+  - m5evidence.VerifyDelete
+  - m5evidence.VerifyFacts
+  - m5evidence.KindDelete
+  - require.True
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - m5evidence.VerifyFacts
+  - require.True
+- name: TestAnUnresolvedDeleteCarriesNoResolution
+  kind: func
+  description: A package of a delete that was not resolved carries no file of a resolution.
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - m5evidence.VerifyDelete
+- name: TestTheResolutionOfADeleteIsHeldToThisDelete
+  kind: func
+  description: The resolution of an UNCERTAIN delete is verified as a statement of
+    its own, about this delete, on the host's record of this request.
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonClosingMismatch
+  - require.True
+  - require.NoError
+  - resolutionjudge.DeleteRequestKind
+  - m5evidence.ReasonRequestMismatch
+  - assert.Contains
+  - m5evidence.ReasonChainGap
+  calls:
+  - assert.Contains
+  - m5evidence.VerifyDelete
+  - require.NoError
+  - require.True
+- name: TestTheClosingOfADeleteIsVerifiedAndNamed
+  kind: func
+  description: The closing is verified as a signed statement of its own and named
+    by the record.
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonChainGap
+  calls:
+  - m5evidence.VerifyDelete
+- name: TestTheAbsenceEvidenceAndItsAuthorityAreReadStrictly
+  kind: func
+  description: The absence evidence and the authority of its reads are read strictly,
+    also when a signed closing names them.
+  references:
+  - m5evidence.VerifyDelete
+  - require.True
+  - m5evidence.ReasonAbsenceNotShown
+  - require.NoError
+  - require.Len
+  - m5evidence.ReasonNumberNotSupported
+  - m5evidence.ReasonEvidenceMalformed
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - m5evidence.VerifyDelete
+  - require.Len
+  - require.NoError
+  - require.True
+- name: TestTheLedgerHoldsTheDeleteInItsStates
+  kind: func
+  description: 'The ledger holds the delete as the verifier reads it: a corrupt ledger
+    is named so, and a ledger that holds the delete in other states or under another
+    create is refused even when its chain is consistent.'
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonChainGap
+  - assert.Contains
+  - m5evidence.ReasonBindingNotProven
+  - assert.True
+  calls:
+  - assert.Contains
+  - assert.True
+  - m5evidence.VerifyDelete
+- name: TestTheLedgerHoldsAResolvedDeleteInItsStates
+  kind: func
+  description: The ledger of a resolved delete holds its reservation, its uncertainty
+    and its resolution; and a package of a delete that was answered directly is refused
+    on a ledger that holds the delete as UNCERTAIN.
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonChainGap
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - m5evidence.VerifyDelete
+- name: TestAnObservationWithoutARecordDigestShowsNoAbsence
+  kind: func
+  description: An observation whose host record has no digest (half a write link)
+    shows nothing, also under a signed closing.
+  references:
+  - require.NoError
+  - require.Len
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonAbsenceNotShown
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - m5evidence.VerifyDelete
+  - require.Len
+  - require.NoError

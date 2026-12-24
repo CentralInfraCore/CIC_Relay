@@ -1,0 +1,85 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: BindingProof
+  kind: func
+  description: 'BindingProof is the proof steps of a binding package as the writer
+    must build them: name and file, in order.'
+  references: []
+  calls: []
+- name: VerifyBindingDir
+  kind: func
+  description: VerifyBindingDir verifies the binding package in the directory dir
+    under pol.
+  references: []
+  calls:
+  - VerifyBinding
+- name: VerifyBinding
+  kind: func
+  description: VerifyBinding verifies a binding package in fsys under pol. It never
+    panics on package content and never reads outside fsys.
+  references: []
+  calls: []
+- name: bindingRun
+  kind: func
+  description: bindingRun verifies a binding package and keeps the run, whose verified
+    facts Facts reads.
+  references: []
+  calls: []
+- name: stepBindingRecord
+  kind: method
+  receiver: run
+  description: 'stepBindingRecord parses the record strictly: the members of a binding
+    record and no other.'
+  references: []
+  calls:
+  - MatchString
+- name: stepBinding
+  kind: method
+  receiver: run
+  description: stepBinding holds the create's Decision to the operator's pins and
+    has the judge find the object that carries the create's marker in the read.
+  references:
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.Judge
+  - resolutionjudge.BindJudge
+  - resolutionjudge.BindJudge.JudgeBind
+  calls:
+  - resolutionjudge.BindJudge.JudgeBind
+  - resolutionjudge.ReadInteractionDigest
+- name: stepBindingLedger
+  kind: method
+  receiver: run
+  description: 'stepBindingLedger requires the ledger to hold, for the create''s Approval:
+    the reservation, the outcome that took effect (COMPLETED with a 2xx status, or
+    UNCERTAIN and RESOLVED as effected), and exactly one BOUND entry after it, of
+    this Decision and target, naming the object the evidence shows and the digest
+    of that evidence.'
+  references:
+  - controlledwrite.ObjectKey
+  calls:
+  - controlledwrite.ObjectKey
+- name: bindingRequired
+  kind: var
+  description: bindingRequired are the files of a binding package.
+  references: []
+- name: bindingProof
+  kind: var
+  description: 'bindingProof is the proof chain of a binding package: name and file,
+    in order.'
+  references: []
+- name: bindingRecordKeys
+  kind: var
+  description: bindingRecordKeys are the members of the record of a binding, and no
+    others.
+  references: []
+- name: BindingFormatID
+  kind: const
+  description: BindingFormatID is the format identifier of a binding package.
+  references: []

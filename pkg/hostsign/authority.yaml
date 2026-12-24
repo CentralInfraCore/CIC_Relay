@@ -30,6 +30,17 @@ objects:
     there is none.
   references: []
   calls: []
+- name: companionDenial
+  kind: func
+  description: 'companionDenial returns the denial of a send made under a companion
+    read of the policy (an operation with reads_for) inside the authorized step, or
+    "". A companion belongs to one operation: the step must be that operation, and
+    its effect an external read, so a companion is never a way for a step that writes
+    to read more, nor for a read to reach a path the step''s own operation does not
+    name. The request is a GET or HEAD without a body, and no header may change the
+    meaning of its method.'
+  references: []
+  calls: []
 - name: stepDenial
   kind: func
   description: stepDenial returns the denial of a send the step's authority does not

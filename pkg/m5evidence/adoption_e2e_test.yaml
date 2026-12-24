@@ -1,0 +1,151 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: adoptionFiles
+  kind: method
+  receiver: deleteWorld
+  description: 'adoptionFiles makes an adoption on the evidence (default: a read that
+    lists delRes under the logical name) and returns the package the writer made of
+    it, as files, with the authority of the read.'
+  references:
+  - resolutionjudge.ReadInteractionDigest
+  - require.NoError
+  - pkgwriter.WriteAdoption
+  - pkgwriter.AdoptionPackage
+  calls:
+  - TempDir
+  - pkgwriter.WriteAdoption
+  - require.NoError
+  - resolutionjudge.ReadInteractionDigest
+- name: copyFiles
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestAnAdoptionIsVerifiedOfflineOnItsOwn
+  kind: func
+  description: 'An adoption verifies offline on its own, with no delete: the Decision,
+    the Approval, the binding, the host''s read, the authority of the read and the
+    ledger''s ADOPTED entry are tied, and the package says the binding was made and
+    nothing of the state of the object.'
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindAdoption
+  - require.True
+  - assert.Contains
+  - assert.Equal
+  - assert.NotEmpty
+  - assert.Empty
+  - assert.True
+  - m5evidence.VerifyAdoption
+  - require.NoError
+  - m5evidence.VerifyAdoptionDir
+  - assert.False
+  - m5evidence.VerifyDelete
+  - m5evidence.VerifyWriteResolution
+  calls:
+  - assert.Contains
+  - assert.Empty
+  - assert.Equal
+  - assert.False
+  - assert.NotEmpty
+  - assert.True
+  - m5evidence.VerifyAdoption
+  - m5evidence.VerifyAdoptionDir
+  - m5evidence.VerifyDelete
+  - m5evidence.VerifyFacts
+  - m5evidence.VerifyWriteResolution
+  - require.NoError
+  - require.True
+- name: TestTheAuditHoldsTheAdoptionToWhatTheOperatorPinnedAndTheReadShows
+  kind: func
+  description: 'What the verifier holds the adoption to on its own: the operator''s
+    pins, the judge, and what the read shows.'
+  references:
+  - m5evidence.Policy
+  - m5evidence.VerifyAdoption
+  - require.False
+  - assert.Equal
+  - m5evidence.ReasonCreateTargetMismatch
+  - m5evidence.ReasonPolicyIncomplete
+  - m5evidence.ReasonEvidenceNotJudged
+  - m5evidence.ReasonAdoptionNotShown
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyAdoption
+  - require.False
+- name: TestAnAdoptionPackageIsRefusedWhereItDeparts
+  kind: func
+  description: 'Every file of the package is held to the others: a changed byte anywhere
+    is a refusal that names where the chain breaks.'
+  references:
+  - m5evidence.Result
+  - m5evidence.VerifyAdoption
+  - require.NoError
+  - m5evidence.ReasonEvidenceNotRetained
+  - m5evidence.ReasonFormatUnsupported
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonChainGap
+  - m5evidence.ReasonEvidenceMismatch
+  - m5evidence.ReasonCreateTargetMismatch
+  - require.False
+  - assert.Equal
+  - assert.True
+  - assert.NotEqual
+  calls:
+  - assert.Equal
+  - assert.NotEqual
+  - assert.True
+  - m5evidence.VerifyAdoption
+  - require.False
+  - require.NoError
+- name: TestAnAdoptionAfterTheReleaseOfAnEarlierOneIsVerified
+  kind: func
+  description: 'The name and the object are free again once the delete that names
+    the adoption is released: a new adoption of the same object under a new Approval
+    has a package that verifies, with the earlier adoption, the delete and its release
+    in the same ledger. The verifier''s mirror of the ledger must free the binding
+    on the release, or it would refuse a ledger the controller''s own ledger keeps.'
+  references:
+  - require.True
+  - m5evidence.VerifyDelete
+  - assert.NotEmpty
+  - m5evidence.VerifyFacts
+  - m5evidence.KindAdoption
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - assert.NotEmpty
+  - m5evidence.VerifyDelete
+  - m5evidence.VerifyFacts
+  - require.True
+- name: TestTheFactsOfAnAdoptionCarryTheSignedRolesOnly
+  kind: func
+  description: The roles an adoption's Decision states are facts of the verified package,
+    read from the signed Decision and from nothing the host observed; an adoption
+    whose Decision states none carries none.
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindAdoption
+  - require.NotNil
+  - assert.Empty
+  - require.True
+  - assert.Equal
+  - m5evidence.Role
+  calls:
+  - assert.Empty
+  - assert.Equal
+  - m5evidence.VerifyFacts
+  - require.NotNil
+  - require.True
+- name: adoptedItem
+  kind: const
+  description: ''
+  references: []

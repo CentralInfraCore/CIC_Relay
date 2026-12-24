@@ -1,0 +1,210 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: material
+  kind: method
+  receiver: world
+  description: material is what the operator's runtime holds beside the writes of
+    the world.
+  references:
+  - pkgwriter.Material
+  - pkgwriter.Bundle
+  - require.True
+  calls:
+  - Lookup
+  - require.True
+- name: createMaterial
+  kind: method
+  receiver: world
+  description: ''
+  references:
+  - pkgwriter.Create
+  - controlledwrite.CreateInput
+  calls: []
+- name: createVerifier
+  kind: method
+  receiver: world
+  description: ''
+  references:
+  - pkgwriter.Verifier
+  - m5evidence.Result
+  - m5evidence.VerifyCreate
+  calls:
+  - m5evidence.VerifyCreate
+- name: TestARuntimeCreatePackageVerifiesAndNamesTheInteraction
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - controlledwrite.StateCompleted
+  - require.NoError
+  - pkgwriter.WriteCreate
+  - m5evidence.VerifyFacts
+  - m5evidence.KindCreate
+  - require.True
+  - require.NotEmpty
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyFacts
+  - pkgwriter.WriteCreate
+  - require.Equal
+  - require.NoError
+  - require.NotEmpty
+  - require.True
+- name: TestARuntimeResolutionPackageVerifies
+  kind: func
+  description: ''
+  references:
+  - m5evidence.Result
+  - m5evidence.VerifyResolution
+  - require.NoError
+  - pkgwriter.WriteResolution
+  - pkgwriter.Resolution
+  - m5evidence.VerifyFacts
+  - m5evidence.KindResolution
+  - require.True
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyFacts
+  - m5evidence.VerifyResolution
+  - pkgwriter.WriteResolution
+  - require.NoError
+  - require.True
+- name: TestAFailedPackageNeverRepeatsTheWrite
+  kind: func
+  description: 'TestAFailedPackageNeverRepeatsTheWrite: the provider write succeeded
+    and kept the evidence fails; the write is final in the ledger, the Approval is
+    consumed, and no path of the writer reaches the sender.'
+  references:
+  - require.Equal
+  - controlledwrite.StateCompleted
+  - require.NoError
+  - assert.ErrorIs
+  - pkgwriter.WriteCreate
+  - pkgwriter.ErrExists
+  - assert.Error
+  - m5evidence.Result
+  - pkgwriter.ErrNotVerified
+  - pkgwriter.ErrBodyMismatch
+  - pkgwriter.ErrNoDate
+  - pkgwriter.ErrNoInteraction
+  - controlledwrite.Outcome
+  - controlledwrite.StateUncertain
+  - pkgwriter.ErrNotCompleted
+  - pkgwriter.WriteUpdate
+  - pkgwriter.Update
+  - assert.Empty
+  - assert.Equal
+  - approvalledger.StateCompleted
+  - controlledwrite.CreateInput
+  - controlledwrite.ModuleRequest
+  - require.Error
+  calls:
+  - ExecuteCreate
+  - State
+  - assert.Empty
+  - assert.Equal
+  - assert.Error
+  - assert.ErrorIs
+  - pkgwriter.WriteCreate
+  - pkgwriter.WriteUpdate
+  - require.Equal
+  - require.Error
+  - require.NoError
+- name: TestARuntimeUpdatePackageVerifiesAndNamesTheInteraction
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - require.True
+  - realizationrel.ParseSCS
+  - realizationrel.ParseObserved
+  - realizationrel.Derive
+  - pkgwriter.Update
+  - m5evidence.Result
+  - m5evidence.Verify
+  - pkgwriter.WriteUpdate
+  - m5evidence.VerifyFacts
+  - m5evidence.KindUpdate
+  - assert.Equal
+  calls:
+  - Execute
+  - SignDecision
+  - Succeeded
+  - assert.Equal
+  - m5evidence.Verify
+  - m5evidence.VerifyFacts
+  - pkgwriter.WriteUpdate
+  - realizationrel.Derive
+  - realizationrel.ParseObserved
+  - realizationrel.ParseSCS
+  - require.NoError
+  - require.True
+- name: observation
+  kind: func
+  description: 'observation is the evidence a resolution of the world''s create rests
+    on: the host''s record of one list read of the scope, the headers document it
+    digests (the paging header observed and absent) and the response body.'
+  references:
+  - hostsign.ResponseHeadersDocument
+  - hostsign.CanonicalQuery
+  - hostsign.Record
+  - hostsign.RecordFormHeaders
+  - hostsign.RecordIntent
+  - resolutionjudge.Assemble
+  calls:
+  - hostsign.CanonicalQuery
+  - hostsign.ResponseHeadersDocument
+  - resolutionjudge.Assemble
+- name: tryResolve
+  kind: method
+  receiver: world
+  description: tryResolve presents evidence for the outcome to the controller and
+    returns its answer, without requiring success.
+  references:
+  - controlledwrite.Outcome
+  - approval.KindResolutionDecision
+  - synthetic.Bytes
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - controlledwrite.ResolveInput
+  calls:
+  - ApprovalFor
+  - Digest
+  - Resolve
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - synthetic.Bytes
+- name: TestTheJudgeSeparatesThePresentFromTheCause
+  kind: func
+  description: 'TestTheJudgeSeparatesThePresentFromTheCause: the same judge is the
+    controller''s and the verifier''s. A listing shows what is there now; only an
+    object that carries the marker of the uncertain create is its effect, and absence
+    never closes the request.'
+  references:
+  - assert.Equal
+  - approvalledger.StateUncertain
+  - require.Error
+  - m5evidence.VerifyResolution
+  - require.True
+  - m5evidence.ReasonEvidenceRejected
+  calls:
+  - State
+  - assert.Equal
+  - m5evidence.VerifyResolution
+  - require.Error
+  - require.True
+- name: theJudge
+  kind: var
+  description: 'theJudge is the judge of the world''s create: the pinned list read
+    and the marker the create puts into the object.'
+  references: []
