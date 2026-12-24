@@ -91,6 +91,9 @@ def run_shard_isolated(
     )
     t0 = time.monotonic()
     facts, problems = init(worker, state, lower, modcache)
+    lower = Path(
+        facts.get("task_lower") or lower
+    )  # the worker's own copy below the overlay
     report["isolation"]["init_seconds"] = round(time.monotonic() - t0, 3)
     report["isolation"]["init"] = {
         k: v for k, v in facts.items() if k != "probe_sandbox"

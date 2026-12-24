@@ -127,9 +127,12 @@ objects:
   - facts.get
   - os.environ.get
   - lower.mkdir
-  - sb.unreadable_by_others
-  - shutil.rmtree
+  - time.monotonic
+  - own.exists
+  - own.parent.mkdir
+  - shutil.copytree
   - sb.own_paths
+  - shutil.rmtree
   - sb.spec
   - sb.run
   - sb.problems
