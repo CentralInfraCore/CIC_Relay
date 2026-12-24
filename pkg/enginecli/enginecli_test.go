@@ -33,6 +33,22 @@ func script(t *testing.T, body string) (path, pin string) {
 	return p, pinOf(b)
 }
 
+// hang is a shell line that waits like `sleep 30` - an engine that never answers in time - but ends as soon as the test
+// does: it polls a file that the test removes in its cleanup (and t.TempDir removes it too). A mutant that breaks the
+// kill of the engine's process group is still caught by the test's own assertions, within the same 30 s bound as
+// before; what changes is that the engine's processes do not outlive the test - under the old `sleep 30` they did, by up
+// to 30 s, and a mutation run that checks for leftover processes refused the whole package for it.
+func hang(t *testing.T) string {
+	t.Helper()
+	alive := filepath.Join(t.TempDir(), "alive")
+	require.NoError(t, os.WriteFile(alive, nil, 0o600))
+	t.Cleanup(func() {
+		_ = os.Remove(alive)
+		time.Sleep(200 * time.Millisecond) // a polling loop sees the file gone within 50 ms and exits
+	})
+	return `i=0; while [ -e ` + alive + ` ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done`
+}
+
 func client(t *testing.T, body string, mut func(*Config)) *Client {
 	t.Helper()
 	p, pin := script(t, body)
@@ -107,7 +123,7 @@ func TestATimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "child-survived")
 	// the engine starts a background child that would create the marker after the timeout, then hangs itself
 	body := `(sleep 1.5; touch ` + marker + `) &
-sleep 30`
+` + hang(t)
 	c := client(t, body, func(c *Config) { c.Timeout = 300 * time.Millisecond })
 	start := time.Now()
 	_, err := c.Evaluate(context.Background(), []byte(`{"protocol":1}`))
@@ -120,7 +136,7 @@ sleep 30`
 }
 
 func TestAnOversizedResponseIsCutOffAndRefused(t *testing.T) {
-	c := client(t, `yes x | head -c 1000000; sleep 30`, func(c *Config) { c.MaxResponseBytes = 1000 })
+	c := client(t, `yes x | head -c 1000000; `+hang(t), func(c *Config) { c.MaxResponseBytes = 1000 })
 	start := time.Now()
 	_, err := c.Evaluate(context.Background(), []byte(`{"protocol":1}`))
 	cd, _ := code(t, err)
