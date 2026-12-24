@@ -670,3 +670,14 @@ objects:
   - mp.teardown
   - p.wait
   - x.startswith
+- name: test_every_phase_of_a_worker_is_timed_and_adds_up
+  kind: function
+  decorators: []
+  description: 'Instrumentation: each cleanup record carries the task''s phases and wall stamps;
+    each worker''s summary carries its init, its phase totals and the cost of its log calls.
+    The phases of a task fit within its claimed..done.'
+  references: []
+  calls:
+  - mp.Log
+  - L.one
+  - L.records

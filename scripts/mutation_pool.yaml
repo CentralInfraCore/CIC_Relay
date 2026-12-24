@@ -394,6 +394,35 @@ objects:
   references: []
   calls:
   - env.update
+- name: TimedLog
+  kind: class
+  decorators: []
+  description: 'A Log whose writes and refreshes are timed: the coordination and logging cost
+    of a worker. Instrumentation only: every call goes to the log unchanged, in the same order,
+    with the same result.'
+  references: []
+  calls:
+  - threading.Lock
+  - time.monotonic
+  - self._cost.setdefault
+  - self._log.write_once
+  - self._add
+  - self._log.refresh
+  - self._cost.items
+  - rel.split
+  methods:
+  - name: __init__
+    description: Time the calls to log.
+  - name: __getattr__
+    description: Everything else is the log's own.
+  - name: _add
+    description: Count one call of key (the heartbeat thread writes too).
+  - name: write_once
+    description: Log.write_once, timed per record kind (the first path segment).
+  - name: refresh
+    description: Log.refresh, timed.
+  - name: cost
+    description: '{kind: {n, seconds}} so far.'
 - name: Heartbeat
   kind: class
   decorators: []
@@ -510,6 +539,16 @@ objects:
   calls:
   - shutil.which
   - out.append
+- name: tree_size
+  kind: function
+  decorators: []
+  description: '{files, bytes} of a directory tree (no links followed); zeros if it is not
+    there.'
+  references: []
+  calls:
+  - os.walk
+  - os.lstat
+  - os.path.join
 - name: exec_unit_sandboxed
   kind: function
   decorators: []
@@ -517,6 +556,7 @@ objects:
     or None, the sandbox report).'
   references: []
   calls:
+  - time.monotonic
   - io.mkdir
   - shutil.copyfile
   - sb.own_paths
@@ -544,22 +584,27 @@ objects:
   references: []
   calls:
   - time.monotonic
+  - time.time
   - log.write_once
   - logs_dir.mkdir
   - gocache.mkdir
   - os.environ.get
   - policy.get
   - hb.start
+  - phases.items
   - subprocess.run
   - os.getpid
   - time.sleep
   - hb.stop
+  - tlog.cost
   - log.sealed
+  - totals.get
   - sb.problems
   - sb_rep.get
   - Path.home
   - log.clock
   - doc.get
+  - totals.items
   - hashlib.sha256
   - r.stderr.strip
   - sb.task_user

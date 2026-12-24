@@ -1,0 +1,35 @@
+---
+module: test_proc_sampler
+description: 'scripts/proc_sampler.py: classification, and a real sampling run that sees a
+  process of each kind it is shown.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: REPO
+  kind: const
+  description: ''
+  references: []
+- name: test_the_classes_of_programs
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - ps.classify
+- name: test_a_sampling_run_sees_a_test_binary_and_reports_it
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - subprocess.Popen
+  - time.sleep
+  - child.wait
+  - smp.send_signal
+  - json.loads
+  - smp.wait
+  - out.read_text

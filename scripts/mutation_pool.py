@@ -54,7 +54,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -802,6 +802,53 @@ def task_env(policy: dict, ws: dict, gocache: Path, modcache: str) -> dict:
 # --------------------------------------------------------------------------- the worker (N3)
 
 
+class TimedLog:
+    """A Log whose writes and refreshes are timed: the coordination and logging cost of a worker. Instrumentation
+    only: every call goes to the log unchanged, in the same order, with the same result.
+    """
+
+    def __init__(self, log: Log):
+        """Time the calls to log."""
+        self._log = log
+        self._lock = threading.Lock()
+        self._cost: dict[str, dict[str, float]] = {}
+
+    def __getattr__(self, name: str) -> Any:
+        """Everything else is the log's own."""
+        return getattr(self._log, name)
+
+    def _add(self, key: str, seconds: float) -> None:
+        """Count one call of key (the heartbeat thread writes too)."""
+        with self._lock:
+            c = self._cost.setdefault(key, {"n": 0, "seconds": 0.0})
+            c["n"] += 1
+            c["seconds"] += seconds
+
+    def write_once(self, rel: str, body: dict) -> bool:
+        """Log.write_once, timed per record kind (the first path segment)."""
+        t = time.monotonic()
+        try:
+            return self._log.write_once(rel, body)
+        finally:
+            self._add("write:" + rel.split("/")[0], time.monotonic() - t)
+
+    def refresh(self) -> None:
+        """Log.refresh, timed."""
+        t = time.monotonic()
+        try:
+            self._log.refresh()
+        finally:
+            self._add("refresh", time.monotonic() - t)
+
+    def cost(self) -> dict[str, dict[str, float]]:
+        """{kind: {n, seconds}} so far."""
+        with self._lock:
+            return {
+                k: {"n": v["n"], "seconds": round(v["seconds"], 3)}
+                for k, v in self._cost.items()
+            }
+
+
 class Heartbeat(threading.Thread):
     """Writes beats/<task>/<epoch>/<n> every interval until stopped: the lease stays alive while the worker is."""
 
@@ -978,6 +1025,9 @@ def sandbox_init(
     if problems:
         return facts, problems
     uid, gid = facts["uid"], facts["gid"]
+    facts["lower_cache"] = tree_size(
+        lower
+    )  # what every task of this worker may reuse, read-only
     lower.mkdir(parents=True, exist_ok=True)
     sb.own_paths(
         [str(lower)], uid, gid
@@ -1055,6 +1105,19 @@ def tool_dirs() -> list[str]:
     return out
 
 
+def tree_size(d: Path) -> dict:
+    """{files, bytes} of a directory tree (no links followed); zeros if it is not there."""
+    files = size = 0
+    for root, _, names in os.walk(d):
+        for n in names:
+            try:
+                size += os.lstat(os.path.join(root, n)).st_size
+                files += 1
+            except OSError:
+                pass
+    return {"files": files, "bytes": size}
+
+
 def exec_unit_sandboxed(
     ws: dict,
     plan_path: Path,
@@ -1068,6 +1131,7 @@ def exec_unit_sandboxed(
 ) -> tuple[dict | None, str | None, dict]:
     """exec_unit inside the task's sandbox: (the unit's document or None, an error or None, the sandbox report)."""
     uid, gid = ids
+    t_pre = time.monotonic()
     io = ws["base"] / "io"
     io.mkdir()
     shutil.copyfile(plan_path, io / "plan.json")
@@ -1107,11 +1171,18 @@ def exec_unit_sandboxed(
         uid=uid,
         gid=gid,
     )
+    pre = time.monotonic() - t_pre
     rep = sb.run(s, unit, ws["base"] / "spec.json", policy["task_timeout_seconds"])
+    t_post = time.monotonic()
     # everything of the task back to the worker: the teardown reads the worktree and removes the base
     _run_quiet(
         ["sudo", "-n", "chown", "-R", f"{os.getuid()}:{os.getgid()}", str(ws["base"])]
     )
+    rep["pre_seconds"] = round(pre, 3)
+    rep["post_seconds"] = round(time.monotonic() - t_post, 3)
+    rep["cache_upper"] = tree_size(
+        ws["base"] / "ov" / "upper"
+    )  # what the task wrote to its build cache
     log_text = ""
     if (io / "exec.log").is_file():
         log_text = (io / "exec.log").read_text(encoding="utf-8", errors="replace")
@@ -1137,6 +1208,10 @@ def sandbox_summary(rep: dict, problems: list[str]) -> dict:
         "outer_seconds",
         "timed_out",
         "unit",
+        "setup_seconds",
+        "pre_seconds",
+        "post_seconds",
+        "cache_upper",
     )
     out = {k: rep.get(k) for k in keep}
     out["exec_log_sha256"] = hashlib.sha256(
@@ -1157,9 +1232,16 @@ def worker_loop(
     tools: Callable[[Path], tuple[bool, str]] = check_tools,
     poll: float = 0.5,
 ) -> int:
-    """One worker: initialise once, then claim and measure until no task is left. Exit 0, or 3 if quarantined."""
+    """One worker: initialise once, then claim and measure until no task is left. Exit 0, or 3 if quarantined.
+
+    Every phase is timed (instrumentation, recorded in the cleanup records and in workers/<id>/summary.json): the
+    wait for a task, the claims, the worktree, the sandbox's preparation, set-up and teardown, the task itself,
+    the teardown, and every write and refresh of the log."""
     set_subreaper()
+    tlog = TimedLog(log)
+    log = cast(Log, tlog)
     t0 = time.monotonic()
+    wall0 = time.time()
     ok, text = tools(repo)
     modcache = os.environ.get("GOMODCACHE") or str(Path.home() / "go" / "pkg" / "mod")
     init_steps = {"check_tools_seconds": round(time.monotonic() - t0, 3)}
@@ -1202,6 +1284,7 @@ def worker_loop(
             "detail": text,
             "steps": init_steps,
             "seconds": round(time.monotonic() - t0, 3),
+            "wall_start": wall0,
             "pid": os.getpid(),
             "isolation": policy.get("isolation", "process"),
             "sandbox": sandbox_facts,
@@ -1216,14 +1299,52 @@ def worker_loop(
     gocache.mkdir(parents=True, exist_ok=True)
     last_pkg = None
     commit = taskset["commit"]
+    init_seconds = time.monotonic() - t0
+    totals: dict[str, float] = {}
+    tasks_done = 0
+
+    def finish(code: int) -> int:
+        """The worker's own account of its time, then its exit code."""
+        log.write_once(
+            f"workers/{worker}/summary.json",
+            {
+                "kind": "worker-summary",
+                "worker": worker,
+                "exit": code,
+                "tasks": tasks_done,
+                "init_seconds": round(init_seconds, 3),
+                "phase_seconds": {k: round(v, 3) for k, v in sorted(totals.items())},
+                "log_cost": tlog.cost(),
+                "wall_start": wall0,
+                "wall_end": time.time(),
+                "seconds": round(time.monotonic() - t0, 3),
+            },
+        )
+        return code
+
+    idle_from = time.monotonic()
+    claim_s = 0.0
+    claims = 0
     while True:
+        tc = time.monotonic()
         got = claim(log, taskset, policy, worker, last_pkg)
+        claim_s += time.monotonic() - tc
+        claims += 1
         if got is None:
             if log.sealed() or all_final(fold(log, taskset, policy, log.clock())):
-                return 0
+                totals["wait_after_last_task"] = time.monotonic() - idle_from
+                totals["claim_calls"] = totals.get("claim_calls", 0.0) + claim_s
+                return finish(0)
             time.sleep(poll)
             continue
         task, epoch = got
+        phases: dict[str, Any] = {
+            "wait": round(time.monotonic() - idle_from, 3),
+            "claim_calls": round(claim_s, 3),
+            "claim_attempts": claims,
+        }
+        wall_claimed = time.time()
+        claim_s, claims = 0.0, 0
         tid = plain(task["task_id"])
         hb = Heartbeat(log, task["task_id"], epoch, worker, policy["heartbeat_seconds"])
         hb.start()
@@ -1234,9 +1355,12 @@ def worker_loop(
         started = time.monotonic()
         try:
             try:
+                tp = time.monotonic()
                 ws = make_workspace(
                     repo, commit, state_dir / "ws" / worker / f"{tid[:16]}-{epoch}"
                 )
+                phases["workspace"] = round(time.monotonic() - tp, 3)
+                tp = time.monotonic()
                 env = task_env(policy, ws, gocache, modcache)
                 if sandboxed:
                     got_doc, err, sb_rep = exec_unit_sandboxed(
@@ -1268,6 +1392,8 @@ def worker_loop(
                         policy["gremlins_workers"],
                         policy["task_timeout_seconds"],
                     )
+                phases["execute"] = round(time.monotonic() - tp, 3)
+                tp = time.monotonic()
                 log.write_once(
                     f"results/{tid}/{epoch_name(epoch)}",
                     {
@@ -1284,6 +1410,7 @@ def worker_loop(
                         "exec_log_sha256": exec_log_sha,
                     },
                 )
+                phases["result_log"] = round(time.monotonic() - tp, 3)
             except PoolError as exc:
                 log.write_once(
                     f"failed/{tid}/{epoch_name(epoch)}",
@@ -1298,10 +1425,15 @@ def worker_loop(
         finally:
             # the beats stop first: a log on git refs writes through git child processes of this worker, which the
             # teardown would otherwise count (and kill) as what the task left behind
+            tp = time.monotonic()
             hb.stop()
+            phases["heartbeat_stop"] = round(time.monotonic() - tp, 3)
+            tp = time.monotonic()
             problems = sb_problems + teardown(
                 repo, ws, commit
             )  # whatever happened above, the task is torn down
+            phases["teardown"] = round(time.monotonic() - tp, 3)
+            phases["heartbeats"] = hb.n
         cache = (
             {"mb": 0.0, "trimmed": False, "note": "per-task overlay, thrown away"}
             if sandboxed
@@ -1320,8 +1452,26 @@ def worker_loop(
                 "sandbox": (
                     sandbox_summary(sb_rep, problems) if sb_rep is not None else None
                 ),
+                "phases": phases,
+                "wall_stamps": {"claimed": wall_claimed, "done": time.time()},
             },
         )
+        for k, v in phases.items():
+            if k not in ("claim_attempts", "heartbeats"):
+                totals[k] = totals.get(k, 0.0) + v
+        if sb_rep is not None:
+            for k in (
+                "pre_seconds",
+                "setup_seconds",
+                "seconds",
+                "outer_seconds",
+                "post_seconds",
+            ):
+                totals["sandbox_" + k] = totals.get("sandbox_" + k, 0.0) + (
+                    sb_rep.get(k) or 0.0
+                )
+        tasks_done += 1
+        idle_from = time.monotonic()
         last_pkg = task["unit"]["pkg"]
         if problems:
             log.write_once(
@@ -1333,7 +1483,9 @@ def worker_loop(
                     "problems": problems,
                 },
             )
-            return 3  # a worker whose task left something behind takes no further task
+            return finish(
+                3
+            )  # a worker whose task left something behind takes no further task
 
 
 def cmd_exec_unit(a: argparse.Namespace) -> int:

@@ -1,0 +1,102 @@
+---
+module: proc_sampler
+description: 'CIR-01 P2: a passive sampler of the processes of a runner, the same in both
+  arms of the A/B measurement.'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: BUILD_TOOLS
+  kind: const
+  description: ''
+  references: []
+- name: CLASSES
+  kind: const
+  description: ''
+  references: []
+- name: classify
+  kind: function
+  decorators: []
+  description: (class, program) of a process by the first word of its command line.
+  references: []
+  calls:
+  - os.path.basename
+  - base.endswith
+- name: read_proc
+  kind: function
+  decorators: []
+  description: (start time in ticks, CPU seconds so far, name) of a process, None if it is
+    gone.
+  references: []
+  calls:
+  - raw.rfind
+  - raw.find
+- name: argv0_of
+  kind: function
+  decorators: []
+  description: The first word of a process's command line ('' for a kernel thread), None if
+    it is gone.
+  references: []
+  calls: []
+- name: CLK
+  kind: const
+  description: ''
+  references: []
+- name: Sampler
+  kind: class
+  decorators: []
+  description: The state of one sampling run.
+  references: []
+  calls:
+  - time.time
+  - os.listdir
+  - self.per_second.setdefault
+  - self.seen.values
+  - programs.get
+  - os.getpid
+  - self.seen.get
+  - alive.add
+  - pid.isdigit
+  - self.wall.items
+  - cpu.items
+  - self.per_second.items
+  methods:
+  - name: __init__
+    description: Sample every interval seconds.
+  - name: tick
+    description: One sample of every process.
+  - name: report
+    description: What was sampled.
+- name: run
+  kind: function
+  decorators: []
+  description: Sample until SIGTERM or SIGINT, then write the report to out.
+  references: []
+  calls:
+  - signal.signal
+  - time.monotonic
+  - tmp.write_text
+  - tmp.rename
+  - smp.tick
+  - time.sleep
+  - json.dumps
+  - smp.report
+- name: main
+  kind: function
+  decorators: []
+  description: CLI.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - r.add_argument
+  - ap.parse_args
+  - __doc__.split

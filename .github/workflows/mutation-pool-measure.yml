@@ -161,12 +161,34 @@ jobs:
           name: mutation-plan
           path: plan
 
+      - name: Start the process sampler (passive; the same in both arms)
+        run: |
+          nohup python3 scripts/proc_sampler.py run --out "$RUNNER_TEMP/proc-sample.json" \
+            > "$RUNNER_TEMP/proc-sampler.err" 2>&1 &
+          echo $! > "$RUNNER_TEMP/proc-sampler.pid"
+
       - name: Mutation of this shard of the planned Go mutants
         env:
           GOFLAGS: "-mod=readonly -trimpath"
         run: |
           python3 scripts/go_shards.py run --plan plan/go-shards-plan.json \
             --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} --out go-shard-${{ matrix.shard }}.json
+
+      - name: Stop the process sampler
+        if: ${{ always() }}
+        run: |
+          pid=$(cat "$RUNNER_TEMP/proc-sampler.pid" 2>/dev/null) || exit 0
+          kill -TERM "$pid" 2>/dev/null || true
+          for _ in $(seq 1 50); do [ -f "$RUNNER_TEMP/proc-sample.json" ] && break; sleep 0.2; done
+          ls -la "$RUNNER_TEMP/proc-sample.json"
+
+      - name: Keep the process sample
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: proc-sample-go-${{ matrix.shard }}
+          path: ${{ runner.temp }}/proc-sample.json
+          if-no-files-found: warn
 
       - name: Hand in the shard report
         if: ${{ always() }}
@@ -282,6 +304,12 @@ jobs:
           name: mutation-plan
           path: plan
 
+      - name: Start the process sampler (passive; the same in both arms)
+        run: |
+          nohup python3 scripts/proc_sampler.py run --out "$RUNNER_TEMP/proc-sample.json" \
+            > "$RUNNER_TEMP/proc-sampler.err" 2>&1 &
+          echo $! > "$RUNNER_TEMP/proc-sampler.pid"
+
       - name: One worker on this runner, until every task is final
         env:
           COORD_TOKEN: ${{ github.token }}
@@ -297,6 +325,22 @@ jobs:
           python3 scripts/mutation_pool.py worker --plan plan/go-shards-plan.json --tasks plan/pool-tasks.json \
             --policy "$POOL_POLICY" --log . --log-remote origin --log-namespace "$NAMESPACE" \
             --repo . --state "$RUNNER_TEMP/pool-state" --id "r${{ matrix.shard }}"
+
+      - name: Stop the process sampler
+        if: ${{ always() }}
+        run: |
+          pid=$(cat "$RUNNER_TEMP/proc-sampler.pid" 2>/dev/null) || exit 0
+          kill -TERM "$pid" 2>/dev/null || true
+          for _ in $(seq 1 50); do [ -f "$RUNNER_TEMP/proc-sample.json" ] && break; sleep 0.2; done
+          ls -la "$RUNNER_TEMP/proc-sample.json"
+
+      - name: Keep the process sample
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: proc-sample-pool-${{ matrix.shard }}
+          path: ${{ runner.temp }}/proc-sample.json
+          if-no-files-found: warn
 
       - name: Keep the task logs (gremlins output of every task, bound by digest in the result records)
         if: ${{ always() }}
@@ -414,10 +458,10 @@ jobs:
           import go_shards as g
           plan = g.load_plan("plan/go-shards-plan.json")
           for sh in plan["shards"]:
-              for u in sh["units"]:
+              for n, u in enumerate(sh["units"]):
                   if u["pkg"] == "./core/nexus/iac":
                       muts = g.run_unit(plan, sh["index"], u, 2)
-                      json.dump(muts, open(f"probe/iac-{sys.argv[1]}.json", "w"))
+                      json.dump(muts, open(f"probe/iac-{sys.argv[1]}-s{sh['index']}u{n}.json", "w"))
                       k = "./core/nexus/iac|source_git.go|CONDITIONALS_NEGATION|81:9"
                       print("the mutant:", [m["status"] for m in muts if m["id"] == k])
           PY

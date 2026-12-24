@@ -1350,3 +1350,49 @@ def test_a_leftover_process_is_named_in_the_record(world, tmp_path):
         x.startswith("PROCESS_LEFTOVER: 1 processes") and "sleep 30" in x
         for x in problems
     )
+
+
+def test_every_phase_of_a_worker_is_timed_and_adds_up(world):
+    """Instrumentation: each cleanup record carries the task's phases and wall stamps; each worker's summary carries
+    its init, its phase totals and the cost of its log calls. The phases of a task fit within its claimed..done.
+    """
+    pol_path, _ = write_policy(world, workers=2)
+    log = world["tmp"] / "log"
+    r = run_pool(world, log, pol_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    L = mp.Log(log)
+    cleanups = [
+        rec
+        for d in sorted((log / "cleanup").iterdir())
+        for rec in L.records(f"cleanup/{d.name}").values()
+    ]
+    assert cleanups
+    for c in cleanups:
+        ph = c["phases"]
+        for k in (
+            "wait",
+            "claim_calls",
+            "workspace",
+            "execute",
+            "result_log",
+            "heartbeat_stop",
+            "teardown",
+        ):
+            assert isinstance(ph[k], float) and ph[k] >= 0, (k, ph)
+        inside = sum(
+            ph[k]
+            for k in (
+                "workspace",
+                "execute",
+                "result_log",
+                "heartbeat_stop",
+                "teardown",
+            )
+        )
+        assert inside <= c["wall_stamps"]["done"] - c["wall_stamps"]["claimed"] + 0.05
+    summaries = [L.one(f"workers/w{i}/summary.json") for i in range(2)]
+    assert sum(s["tasks"] for s in summaries) == len(cleanups)
+    for s in summaries:
+        assert s["exit"] == 0 and s["init_seconds"] >= 0
+        assert s["log_cost"]["write:claims"]["n"] >= 1 and "refresh" in s["log_cost"]
+        assert s["wall_end"] >= s["wall_start"]
