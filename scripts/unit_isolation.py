@@ -10,9 +10,9 @@ the unit's result.
 
     unit_isolation.py exec-unit --plan P --task T --out O --workers N     (inside the worktree / the sandbox)
 
-Both callers use these functions; neither has an implementation of its own:
-  scripts/mutation_pool.py      the dynamic worker pool (claims a unit, runs it here, records the outcome)
-  scripts/shard_isolated.py     the static shard (runs its planned units here, one after the other)
+Callers: scripts/shard_isolated.py (the static shards: the planned units of a shard, one after the other) and the
+CIR-01 worker pool (scripts/mutation_pool.py, #334: the unit a worker claims). Neither has an implementation of its
+own.
 """
 
 from __future__ import annotations

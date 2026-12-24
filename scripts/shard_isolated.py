@@ -17,8 +17,8 @@ A unit that is not proven clean is refused, and so is every later unit of the sh
 contamination that was not contained): the report carries an error, the shard fails, and verify refuses it. Nothing
 is retried and nothing is accepted on the strength of an earlier result.
 
-The policy supplies env_pass, env_set and task_timeout_seconds (the same file as the pool's, so that both
-isolated models run units in the same environment). POOL_TOKEN_SHA256 (the digest of the job's token) is what the
+The policy supplies env_pass, env_set and task_timeout_seconds (scripts/unit_policy.json in production; a
+measurement may give the static and the dynamic isolated models one file, so that both run units alike). POOL_TOKEN_SHA256 (the digest of the job's token) is what the
 sandbox probe looks for from inside; the token itself is not in this process's environment.
 """
 

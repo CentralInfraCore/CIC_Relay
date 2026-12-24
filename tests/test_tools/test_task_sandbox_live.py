@@ -294,7 +294,7 @@ def test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure
     processes; mounts): every fingerprint equals T0's. On the host after each task: the lower layer unchanged, no
     process of the task user, the task's directory removed; teardown problems only where the task earned them
     (T3: TASK_TIMEOUT, which in the pool quarantines the worker)."""
-    import mutation_pool as mp
+    import unit_isolation as mp  # the shared isolation of a unit (the worker uses the same functions)
 
     uid, gid = ids
     repo = Path(REPO)
