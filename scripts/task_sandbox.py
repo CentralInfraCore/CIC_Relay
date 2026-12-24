@@ -599,26 +599,50 @@ def _walk_files(roots: list[str], limit: int) -> tuple[list[str], bool]:
     return out, False
 
 
-def _scan_file(f: str) -> tuple[bool, set[str]]:
-    """(read, sha256 of every token candidate) of one file: regular files only, opened without blocking (a FIFO or
-    a device would hold the probe forever), at most 1 MiB outside /proc."""
+PROBE_CTIME_MARGIN = 3600  # seconds before boot still read: a clock stepped after boot cannot hide a file
+
+
+def boot_time() -> float | None:
+    """The kernel's boot time (/proc/stat btime), or None."""
+    try:
+        for line in Path("/proc/stat").read_text(encoding="ascii").splitlines():
+            if line.startswith("btime "):
+                return float(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _scan_file(f: str, since: float | None = None) -> tuple[str, set[str]]:
+    """("read" | "old" | "skip", sha256 of every token candidate) of one file: regular files only, opened without
+    blocking (a FIFO or a device would hold the probe forever), at most 1 MiB outside /proc. A file whose inode
+    has not changed since `since` ("old") is not read: the job's token exists only after boot, and ctime is set by
+    the kernel on every change of content or metadata and cannot be set back from user space.
+    """
     try:
         st = os.lstat(f)
         if not stat.S_ISREG(st.st_mode):
-            return False, set()
+            return "skip", set()
+        if since is not None and st.st_ctime < since and not f.startswith("/proc/"):
+            return "old", set()
         if st.st_size > 1 << 20 and not f.startswith("/proc/"):
-            return False, set()
+            return "skip", set()
         fd = os.open(f, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         with os.fdopen(fd, "rb") as fh:
             data = fh.read(4 << 20)
     except OSError:
-        return False, set()
-    return True, {
+        return "skip", set()
+    return "read", {
         hashlib.sha256(m.group(0)).hexdigest() for m in TOKEN_RE.finditer(data)
     }
 
 
-def probe_inside(out_path: str, roots: list[str], gocache: str | None = None) -> int:
+def probe_inside(
+    out_path: str,
+    roots: list[str],
+    gocache: str | None = None,
+    since: float | None = -1.0,
+) -> int:
     """Run as a task: report what the sandbox lets a task see and do. Token candidates only as sha256."""
     rep: dict[str, Any] = {
         "schema": PROBE_SCHEMA,
@@ -653,12 +677,21 @@ def probe_inside(out_path: str, roots: list[str], gocache: str | None = None) ->
     t1 = time.monotonic()
     files += [f"/proc/{p}/environ" for p in rep["visible_pids"]]
     files += [f"/proc/{p}/cmdline" for p in rep["visible_pids"]]
+    # files unchanged since well before boot cannot hold the job's token; without a boot time everything is read
+    if since == -1.0:
+        bt = boot_time()
+        since = None if bt is None else bt - PROBE_CTIME_MARGIN
+    rep["read_since"] = since
     hashes: set[str] = set()
-    scanned = 0
+    scanned = old_files = 0
     with concurrent.futures.ThreadPoolExecutor(PROBE_READERS) as pool:
-        for read, found in pool.map(_scan_file, files, chunksize=256):
-            scanned += read
+        for what, found in pool.map(
+            lambda f: _scan_file(f, since), files, chunksize=256
+        ):
+            scanned += what == "read"
+            old_files += what == "old"
             hashes |= found
+    rep["files_unchanged_since_boot"] = old_files
     if gocache:
         # the build cache as the task gets it: a task must be able to add entries to the directories that are
         # already there (overlay keeps the lower layer's owner and mode), or go fails in misleading ways

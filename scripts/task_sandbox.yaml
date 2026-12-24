@@ -279,12 +279,26 @@ objects:
   - out.append
   - os.path.join
   - os.path.islink
+- name: PROBE_CTIME_MARGIN
+  kind: const
+  description: ''
+  references: []
+- name: boot_time
+  kind: function
+  decorators: []
+  description: The kernel's boot time (/proc/stat btime), or None.
+  references: []
+  calls:
+  - line.startswith
+  - line.split
 - name: _scan_file
   kind: function
   decorators: []
-  description: '(read, sha256 of every token candidate) of one file: regular files only, opened
-    without blocking (a FIFO or a device would hold the probe forever), at most 1 MiB outside
-    /proc.'
+  description: '("read" | "old" | "skip", sha256 of every token candidate) of one file: regular
+    files only, opened without blocking (a FIFO or a device would hold the probe forever),
+    at most 1 MiB outside /proc. A file whose inode has not changed since `since` ("old")
+    is not read: the job''s token exists only after boot, and ctime is set by the kernel on
+    every change of content or metadata and cannot be set back from user space.'
   references: []
   calls:
   - os.lstat

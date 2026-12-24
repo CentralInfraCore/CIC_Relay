@@ -320,6 +320,8 @@ def sandbox_init(
             "writable_system_dirs",
             "files_scanned",
             "files_listed",
+            "files_unchanged_since_boot",
+            "read_since",
             "walk_truncated",
             "walk_seconds",
             "scan_seconds",

@@ -321,3 +321,35 @@ def test_the_probe_finds_build_cache_directories_the_task_cannot_add_to(tmp_path
     assert rep["gocache_unwritable"] == ["bb: PermissionError"]
     assert sorted(p.name for p in (cache / "aa").iterdir()) == []  # nothing left behind
     assert any("build cache" in p for p in sb.probe_verdict(rep, None))
+
+
+def test_the_probe_reads_what_changed_since_boot_and_counts_the_rest(tmp_path):
+    """The token exists only after boot: a file whose inode is older is counted, not read. Without a boot time
+    (since=None) everything is read, as before."""
+    import time
+
+    token = b"ghs_" + b"Q" * 36
+    (tmp_path / "t").write_bytes(token)
+    (tmp_path / "u").write_bytes(b"plain")
+    out = tmp_path / "o.json"
+    want = [hashlib.sha256(token).hexdigest()]
+
+    def probe(since):
+        sb.probe_inside(str(out), [str(tmp_path)], None, since)
+        return json.loads(out.read_text(encoding="utf-8"))
+
+    rep = probe(-1.0)  # the default: the kernel's boot time less the margin
+    assert rep["token_candidate_sha256"] == want
+    assert rep["read_since"] == sb.boot_time() - sb.PROBE_CTIME_MARGIN
+    rep = probe(None)
+    assert (
+        rep["token_candidate_sha256"] == want and rep["files_unchanged_since_boot"] == 0
+    )
+    rep = probe(time.time() + 3600)  # everything older than since: counted, not read
+    assert rep["token_candidate_sha256"] == []
+    assert rep["files_unchanged_since_boot"] >= 2
+
+
+def test_the_boot_time_is_read_from_the_kernel():
+    bt = sb.boot_time()
+    assert bt is not None and 0 < bt < __import__("time").time()
