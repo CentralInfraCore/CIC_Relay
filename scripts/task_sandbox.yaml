@@ -248,17 +248,42 @@ objects:
   calls:
   - rep.get
   - out.append
+- name: PROBE_WALK_LIMIT
+  kind: const
+  description: ''
+  references: []
+- name: PROBE_READERS
+  kind: const
+  description: ''
+  references: []
 - name: _walk_files
   kind: function
   decorators: []
   description: Up to limit files under roots, without following directory links or entering
-    pseudo file systems.
+    pseudo file systems; and whether the limit cut the walk short.
   references: []
   calls:
   - os.walk
   - out.append
   - os.path.join
   - os.path.islink
+- name: _scan_file
+  kind: function
+  decorators: []
+  description: '(read, sha256 of every token candidate) of one file: regular files only, opened
+    without blocking (a FIFO or a device would hold the probe forever), at most 1 MiB outside
+    /proc.'
+  references: []
+  calls:
+  - os.lstat
+  - os.open
+  - stat.S_ISREG
+  - os.fdopen
+  - fh.read
+  - f.startswith
+  - TOKEN_RE.finditer
+  - hashlib.sha256
+  - m.group
 - name: probe_inside
   kind: function
   decorators: []
@@ -266,25 +291,18 @@ objects:
     only as sha256.'
   references: []
   calls:
+  - time.monotonic
   - os.getuid
   - os.geteuid
-  - TOKEN_RE.finditer
+  - concurrent.futures.ThreadPoolExecutor
+  - pool.map
   - json.dumps
   - os.path.isdir
   - os.access
   - writable.append
-  - os.lstat
-  - os.open
-  - hashes.add
   - os.listdir
   - d.isdigit
   - socket.create_connection
-  - stat.S_ISREG
-  - os.fdopen
-  - fh.read
-  - f.startswith
-  - hashlib.sha256
-  - m.group
 - name: probe_verdict
   kind: function
   decorators: []

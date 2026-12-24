@@ -178,3 +178,42 @@ def test_a_policy_without_the_unit_keys_is_refused(tmp_path):
     p.write_text(json.dumps({"env_pass": []}))
     with pytest.raises(si.ui.IsolationError, match="POLICY_INVALID"):
         si.load_unit_policy(str(p))
+
+
+def test_the_sandboxed_unit_writes_no_bytecode_into_the_worktree(tmp_path, monkeypatch):
+    """Smoke 51652881740: every pool unit was refused WORKSPACE_DIRTY for scripts/__pycache__/*.pyc, written by the
+    sandboxed interpreter into the worktree under measurement. The argv of the unit, run as built (the worktree's own
+    scripts), leaves the worktree byte-identical."""
+    import unit_isolation as ui
+
+    seen = {}
+
+    class Built(Exception):
+        pass
+
+    def spec(**kw):
+        seen.update(kw)
+        raise Built
+
+    monkeypatch.setattr(ui.sb, "own_paths", lambda *a, **k: None)
+    monkeypatch.setattr(ui.sb, "spec", spec)
+    wt = tmp_path / "wt"
+    (wt / "scripts").mkdir(parents=True)
+    for f in Path(ui.__file__).parent.glob("*.py"):
+        (wt / "scripts" / f.name).write_bytes(f.read_bytes())
+    plan = tmp_path / "plan.json"
+    plan.write_text("{}", encoding="utf-8")
+    ws = {"base": tmp_path, "wt": wt, "home": tmp_path, "tmp": tmp_path}
+    with pytest.raises(Built):
+        ui.exec_unit_sandboxed(
+            ws, plan, {}, {}, {"gremlins_workers": 1}, (0, 0), "u", "", tmp_path
+        )
+    argv = seen["argv"]
+    py = argv[argv.index(sys.executable) :]
+    assert py[1:3] == ["-I", "-B"]
+    before = sorted(p.relative_to(wt) for p in wt.rglob("*"))
+    run = subprocess.run(
+        py[: py.index("exec-unit") + 1] + ["--help"], capture_output=True, text=True
+    )
+    assert run.returncode == 0, run.stderr
+    assert sorted(p.relative_to(wt) for p in wt.rglob("*")) == before

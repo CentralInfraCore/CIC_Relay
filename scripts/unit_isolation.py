@@ -266,6 +266,7 @@ def sandbox_init(
         argv=[
             sys.executable,
             "-I",
+            "-B",
             str(Path(sb.__file__).resolve()),
             "probe-inside",
             "--out",
@@ -304,6 +305,10 @@ def sandbox_init(
             "network",
             "writable_system_dirs",
             "files_scanned",
+            "files_listed",
+            "walk_truncated",
+            "walk_seconds",
+            "scan_seconds",
             "env_keys",
         )
     }
@@ -372,6 +377,7 @@ def exec_unit_sandboxed(
             'exec "$0" "$@" >"$EXEC_LOG" 2>&1',
             sys.executable,
             "-I",
+            "-B",  # no bytecode written into the worktree under measurement: teardown proves it unchanged
             str(ws["wt"] / "scripts" / "unit_isolation.py"),
             "exec-unit",
             "--plan",
