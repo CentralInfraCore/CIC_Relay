@@ -180,7 +180,8 @@ objects:
 - name: _walk_files
   kind: function
   decorators: []
-  description: ''
+  description: Up to limit files under roots, without following directory links or entering
+    pseudo file systems.
   references: []
   calls:
   - os.walk

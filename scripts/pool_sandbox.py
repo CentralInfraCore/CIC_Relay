@@ -404,6 +404,7 @@ def problems(rep: dict) -> list[str]:
 
 
 def _walk_files(roots: list[str], limit: int) -> list[str]:
+    """Up to limit files under roots, without following directory links or entering pseudo file systems."""
     out: list[str] = []
     for r in roots:
         for root, dirs, files in os.walk(r):
