@@ -139,3 +139,48 @@ objects:
   - p.relative_to
   - wt.rglob
   - py.index
+- name: _fake_test_binary
+  kind: function
+  decorators: []
+  description: 'A child that looks like an orphaned Go test binary: its own -test.timeout
+    on the command line.'
+  references: []
+  calls:
+  - subprocess.Popen
+- name: test_the_test_timeout_of_a_go_test_command_line_is_read
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - ui.test_timeout_seconds
+- name: test_the_drain_waits_for_a_process_that_ends_by_its_own_timeout_and_kills_nothing
+  kind: function
+  decorators: []
+  description: '#337 run 51661038668 shard 14: gremlins killed `go test` at a mutant''s deadline;
+    merkle.test (-test.timeout=2.91s) outlived the unit by a moment and the unit was refused
+    PROCESS_LEFTOVER.'
+  references: []
+  calls:
+  - ui.drain
+  - p.poll
+- name: test_a_process_alive_past_its_bound_is_left_alive_for_the_leftover_check
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - ui.drain
+  - p.kill
+  - p.wait
+  - p.poll
+- name: test_the_orphan_watch_sees_what_go_shards_did_not_start_and_reaps_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - w.summary
+  - ui.OrphanWatch
+  - time.sleep
+  - p.wait

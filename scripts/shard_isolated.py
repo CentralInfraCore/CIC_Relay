@@ -146,6 +146,11 @@ def run_shard_isolated(
                     lower,
                 )
                 rec["execute_seconds"] = round(time.monotonic() - tp, 3)
+                if (
+                    doc is not None
+                ):  # recorded on refusal too: what the unit left and how it ended
+                    rec["orphans"] = doc.get("orphans")
+                    rec["drain"] = doc.get("drain")
                 problems += sb.problems(rep)
             except ui.IsolationError as exc:
                 problems.append(str(exc))

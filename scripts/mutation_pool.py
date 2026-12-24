@@ -1020,6 +1020,8 @@ def worker_loop(
                         "mutants": doc.get("mutants"),
                         "error": doc.get("error"),
                         "timings": doc.get("timings"),
+                        "orphans": doc.get("orphans"),
+                        "drain": doc.get("drain"),
                         "seconds": round(time.monotonic() - started, 3),
                         "exec_log_sha256": exec_log_sha,
                     },
