@@ -1,0 +1,278 @@
+name: mutation-pool-measure
+
+# CIR-01 P2: a measurement, not a gate. It is no required check, it judges no pull request and it changes nothing of
+# mutation-pr, mutation or nightly. It measures the Go FULL of one commit two ways, so that the two can be compared on
+# the same commit, the same plan and the same runners:
+#
+#   shards  the arm of today: the plan cut into fixed shards ahead of time (scripts/go_shards.py), one runner per
+#           shard, then verify + judge - the very steps of nightly.yml's go and completeness jobs.
+#   pool    the same plan as tasks of a dynamic pool (scripts/mutation_pool.py): as many runners as the shards arm has,
+#           one long-lived worker on each, initialised once, pulling the dearest open task until every task is final.
+#           The log is shared through git refs of this repository (refs/pool/<run>/..., scripts/pool_gitref.py): a
+#           claim is a create-only push, granted to exactly one worker; a newer epoch fences every older one. The seal
+#           runs the unchanged go_shards verify + judge on the reports the pool rebuilds from its accepted results.
+#
+# The arm is chosen by the branch: a push to cir01/measure/shards-* runs the shards arm, cir01/measure/pool-* the
+# pool. Several branches on one commit give several comparable series.
+#
+# Write access: only the pool jobs get contents: write, to create the refs of the log under refs/pool/ and delete
+# them afterwards. The workflow runs only on a push to a branch of this repository (no pull_request trigger), so the
+# code that holds that token is code someone with write access pushed here, never code of a fork or of a pull request.
+on:
+  push:
+    branches: ["cir01/measure/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-pool-measure-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HEAD_SHA: ${{ github.sha }}
+  ARM: ${{ startsWith(github.ref_name, 'cir01/measure/pool-') && 'pool' || 'shards' }}
+  NAMESPACE: pool/${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      arm: ${{ steps.arm.outputs.arm }}
+      go_shards: ${{ steps.goplan.outputs.go_shards }}
+      go_shard_count: ${{ steps.goplan.outputs.go_shard_count }}
+      go_plan_digest: ${{ steps.goplan.outputs.go_plan_digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Arm
+        id: arm
+        run: echo "arm=$ARM" | tee -a "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+
+      - name: Plan - everything (the FULL)
+        id: plan
+        run: python3 scripts/mutation_plan.py --all --head "$HEAD_SHA"
+
+      - name: Resolve the measurement reference
+        uses: ./.github/actions/measurement-reference
+
+      - name: Setup Go (to list the mutants)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+
+      - name: Install gremlins
+        run: |
+          go mod download || true
+          go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+
+      - name: Check the measuring tools of the Go plan (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-go \
+            --tool "go=$(go version | awk '{print $3}')" \
+            --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
+
+      - name: Plan the Go shards
+        id: goplan
+        env:
+          GO_PKGS: ${{ steps.plan.outputs.go_pkgs }}
+          GOFLAGS: "-mod=readonly -trimpath"
+        run: |
+          set -e
+          mkdir -p plan
+          python3 scripts/go_shards.py plan --pkgs $GO_PKGS --source mutation_plan.py \
+            --out plan/go-shards-plan.json --github-output "$GITHUB_OUTPUT"
+          grep -q '^go_shard_count=' "$GITHUB_OUTPUT" || { echo "::error::the Go plan gave no shard count"; exit 1; }
+
+      - name: The task view of the plan (pool arm)
+        if: env.ARM == 'pool'
+        run: |
+          python3 scripts/mutation_pool.py tasks --plan plan/go-shards-plan.json --policy scripts/pool_policy.json \
+            --checkout . --out plan/pool-tasks.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan/
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------- the shards arm (nightly.yml go + completeness)
+  go:
+    name: go (shard ${{ matrix.shard }}/${{ needs.plan.outputs.go_shard_count }})
+    needs: plan
+    if: ${{ needs.plan.outputs.arm == 'shards' && needs.plan.outputs.go_shard_count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.go_shards) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+
+      - name: Go mod download
+        run: go mod download || true
+
+      - name: Install gremlins
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+
+      - name: Resolve the measurement reference
+        uses: ./.github/actions/measurement-reference
+
+      - name: Check the measuring tools (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-go \
+            --tool "go=$(go version | awk '{print $3}')" \
+            --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
+
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      - name: Mutation of this shard of the planned Go mutants
+        env:
+          GOFLAGS: "-mod=readonly -trimpath"
+        run: |
+          python3 scripts/go_shards.py run --plan plan/go-shards-plan.json \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} --out go-shard-${{ matrix.shard }}.json
+
+      - name: Hand in the shard report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-shard-${{ matrix.shard }}
+          path: go-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+
+  completeness:
+    needs: [plan, go]
+    if: ${{ always() && needs.plan.outputs.arm == 'shards' && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      - name: Download the Go shard reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: go-shard-*
+          merge-multiple: true
+          path: reports/go
+
+      - name: Planned equals measured, then the ratchet
+        run: |
+          python3 scripts/go_shards.py verify \
+            --plan plan/go-shards-plan.json --reports reports/go \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} \
+            --costs scripts/mutation-costs.json --budget scripts/shard_budget.json
+
+  # ---------------------------------------------------------------- the pool arm
+  pool:
+    name: pool (runner ${{ matrix.shard }})
+    needs: plan
+    if: ${{ needs.plan.outputs.arm == 'pool' && needs.plan.outputs.go_shard_count != '0' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # A worker that dies is not the verdict: its task goes back to the queue when the lease runs out, and the seal
+    # refuses unless every task is final. The seal job decides; this job's result does not.
+    continue-on-error: true
+    permissions:
+      contents: write  # claims, heartbeats and results are refs under refs/pool/<run>/
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.go_shards) }}  # as many runners as the shards arm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.12"
+
+      - name: Go mod download
+        run: go mod download || true
+
+      - name: Install gremlins
+        run: go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0
+
+      - name: Resolve the measurement reference
+        uses: ./.github/actions/measurement-reference
+
+      - name: Check the measuring tools (fail closed)
+        run: |
+          python3 "${MR_GATE:?the measurement reference step did not run}" check-tools \
+            --pins "${MR_PINS:?}" --reference "${MR_RECORD:?}" \
+            --surface mutation-go \
+            --tool "go=$(go version | awk '{print $3}')" \
+            --tool "gremlins=$(go version -m "$(command -v gremlins)" | awk '$1=="mod" && $2 ~ /go-gremlins\/gremlins$/ {print $3, $4}')"
+
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      - name: One worker on this runner, until every task is final
+        run: |
+          python3 scripts/mutation_pool.py worker --plan plan/go-shards-plan.json --tasks plan/pool-tasks.json \
+            --policy scripts/pool_policy.json --log . --log-remote origin --log-namespace "$NAMESPACE" \
+            --repo . --state "$RUNNER_TEMP/pool-state" --id "r${{ matrix.shard }}"
+
+  seal:
+    needs: [plan, pool]
+    if: ${{ always() && needs.plan.outputs.arm == 'pool' && needs.plan.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write  # the seal is a ref of the log; the refs of the run are deleted once the log is saved
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download the plan
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-plan
+          path: plan
+
+      - name: Seal - every task final, the unchanged verify + judge
+        run: |
+          python3 scripts/mutation_pool.py seal --plan plan/go-shards-plan.json --tasks plan/pool-tasks.json \
+            --policy scripts/pool_policy.json --log . --log-remote origin --log-namespace "$NAMESPACE" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the log, delete the refs of this run
+        if: ${{ always() }}
+        run: |
+          mkdir -p evidence
+          python3 scripts/pool_gitref.py save-and-delete --repo . --remote origin --namespace "$NAMESPACE" \
+            --out evidence/pool-log.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pool-evidence
+          path: evidence/
+          if-no-files-found: warn
