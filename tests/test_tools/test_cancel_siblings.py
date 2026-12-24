@@ -78,12 +78,58 @@ def test_a_run_of_another_change_or_a_measurement_is_never_chosen(other):
     assert cs.select(FAILED, [], [FAILED, other])[0] == []
 
 
-def test_a_pull_request_from_a_fork_is_matched_by_its_head_repository_and_branch():
-    """GitHub names no pull request for a fork's run: the head repository and branch identify it."""
+def test_the_unfinished_gate_runs_of_the_same_push_are_chosen():
+    failed = {**FAILED, "event": "push", "pull_requests": []}
+    same = run(2, event="push", pull_requests=[])
+    other = run(3, event="push", pull_requests=[], head_branch="c")
+    assert ids(cs.select(failed, [], [failed, same, other])) == [2]
+
+
+def test_a_pull_request_from_a_fork_cancels_nothing():
+    """GitHub names no pull request for a fork's run: which pull request failed is uncertain, so nothing stops."""
     failed = {**FAILED, "pull_requests": [], "head_repository": {"full_name": "fork/r"}}
     same = run(2, pull_requests=[], head_repository={"full_name": "fork/r"})
-    other = run(3, pull_requests=[], head_repository={"full_name": "fork2/r"})
-    assert ids(cs.select(failed, [], [failed, same, other])) == [2]
+    chosen, why = cs.select(failed, [], [failed, same])
+    assert chosen == [] and "uncertain" in why
+
+
+@pytest.mark.parametrize(
+    "failed_over, sibling_over",
+    [
+        (
+            {"pull_requests": [{"number": 7}, {"number": 8}]},
+            {},
+        ),  # one branch, two pull requests
+        ({}, {"pull_requests": []}),  # the sibling names none
+        (
+            {},
+            {"pull_requests": [{"number": 7}, {"number": 8}]},
+        ),  # the sibling names another too
+        ({"head_repository": None}, {"head_repository": None}),  # no head repository
+        ({"head_branch": None}, {"head_branch": None}),  # no head branch
+    ],
+)
+def test_an_uncertain_change_cancels_nothing(failed_over, sibling_over):
+    failed = {**FAILED, **failed_over}
+    assert cs.select(failed, [], [failed, run(2, **sibling_over)])[0] == []
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        "schedule",
+        "workflow_dispatch",
+        "workflow_run",
+        "pull_request_target",
+        "merge_group",
+    ],
+)
+def test_a_run_that_is_not_of_a_push_or_a_pull_request_cancels_nothing(event):
+    """A nightly, dispatched or chained run is not the verdict of a change: it stops nothing, not even its own kind."""
+    failed = {**FAILED, "event": event, "pull_requests": []}
+    assert (
+        cs.select(failed, [], [failed, run(2, event=event, pull_requests=[])])[0] == []
+    )
 
 
 @pytest.mark.parametrize("conclusion", ["success", "cancelled", "skipped", None])
@@ -135,20 +181,20 @@ def test_the_workflow_holds_actions_write_only_and_checks_out_no_change():
 
 
 def test_no_gate_holds_a_write_token():
-    """The gates run the code of a pull request: none of them may grant itself actions or contents write."""
+    """The gates run the code of a pull request: each declares its permissions at the top (the repository's default
+    token may be write) and none grants itself a write scope, at the top or in a job."""
     for f in os.listdir(WF):
         doc = load(f)
         if doc.get("name") not in cs.GATES:
             continue
-        scopes = [doc.get("permissions") or {}] + [
-            j.get("permissions") or {} for j in doc["jobs"].values()
+        top = doc.get("permissions")
+        assert isinstance(top, dict) and top, f"{f}: no top-level permissions"
+        scopes = [top] + [
+            j["permissions"] for j in doc["jobs"].values() if "permissions" in j
         ]
         for s in scopes:
-            if isinstance(s, dict):
-                assert s.get("actions") != "write", f
-                assert s.get("contents") != "write", f
-            else:
-                assert s not in ("write-all",), f
+            assert isinstance(s, dict), f"{f}: {s!r}"
+            assert "write" not in s.values(), f"{f}: {s}"
 
 
 def test_the_required_check_names_are_still_job_names_of_pull_request_workflows():

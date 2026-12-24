@@ -9,11 +9,12 @@ either, so nothing turns green by it.
 Which runs are siblings is decided here, from the failed run alone, and narrowly:
   - only a run that FAILED is a verdict; and not when one of its own jobs was cancelled (a newer push, a concurrency
     group): a job that fails because its inputs were cancelled is not a gate's verdict, and must not spread;
+  - only a push or a pull_request run is a verdict of a change; a scheduled, dispatched or other run cancels nothing;
   - a sibling is an unfinished run of one of the GATES, other than the failed run, of the same event, the same head
-    commit, the same head branch and the same head repository; for a pull request also of the same pull request when
-    both runs name theirs (GitHub names none for a pull request from a fork; the head repository and branch then
-    identify it). So the run of another pull request, another branch or another commit is never touched, even when it
-    has the same head commit;
+    commit, the same head branch and the same head repository; for a pull request also of the same, single pull
+    request, named by both runs. When the pull request is uncertain - GitHub names none (a pull request from a fork)
+    or more than one (one branch, several pull requests) - nothing is cancelled. So the run of another pull request,
+    another branch or another commit is never touched, even when it has the same head commit;
   - measurements (object-evidence, mutation-pool-measure, nightly, mutation) are not GATES: never cancelled.
 
 The workflow runs on workflow_run, in the context of the default branch: it checks out no code of the change and
@@ -43,6 +44,10 @@ GATES = (
 )
 
 
+# The events whose run is the verdict of one change: a push, or a pull request.
+EVENTS = ("push", "pull_request")
+
+
 def _head_repo(run: dict[str, Any]) -> str | None:
     """The full name of the repository a run's head commit came from."""
     repo = run.get("head_repository") or {}
@@ -50,7 +55,8 @@ def _head_repo(run: dict[str, Any]) -> str | None:
 
 
 def _prs(run: dict[str, Any]) -> set[int]:
-    """The pull request numbers GitHub names for a run (none for a pull request from a fork)."""
+    """The pull request numbers GitHub names for a run (none for a pull request from a fork, several for a branch
+    that is the head of several)."""
     return {p["number"] for p in run.get("pull_requests") or [] if "number" in p}
 
 
@@ -70,7 +76,21 @@ def select(
             [],
             f"run {failed['id']} has cancelled job(s) {stopped}: its failure follows a cancellation",
         )
+    event = failed.get("event")
+    if event not in EVENTS:
+        return [], f"run {failed['id']} is a {event} run: not the verdict of a change"
+    if (
+        not _head_repo(failed)
+        or not failed.get("head_sha")
+        or not failed.get("head_branch")
+    ):
+        return [], f"run {failed['id']} names no head repository, commit or branch"
     mine = _prs(failed)
+    if event == "pull_request" and len(mine) != 1:
+        return (
+            [],
+            f"run {failed['id']} names {len(mine)} pull request(s): which change failed is uncertain",
+        )
     out = []
     for r in runs:
         if (
@@ -83,9 +103,8 @@ def select(
             or _head_repo(r) != _head_repo(failed)
         ):
             continue
-        theirs = _prs(r)
-        if mine and theirs and not mine & theirs:
-            continue  # another pull request on the same head
+        if event == "pull_request" and _prs(r) != mine:
+            continue  # another, or an unnamed, pull request on the same head
         out.append(r)
     return out, f"{len(out)} sibling run(s) of {failed['name']} {failed['id']}"
 

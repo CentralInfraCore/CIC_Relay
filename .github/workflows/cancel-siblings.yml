@@ -4,12 +4,13 @@ name: cancel-siblings
 #
 # It runs on workflow_run, that is from the default branch's copy of this file and of the script, in the context of
 # this repository: it checks out no code of the change and runs none. It is the only job with actions: write, so the
-# gates themselves - which run the code of a pull request - keep their read-only tokens. For a pull request from a fork
-# it works the same (the token of workflow_run is this repository's).
+# gates themselves - which run the code of a pull request, and each declare read-only permissions - keep their
+# read-only tokens.
 #
-# A run is a sibling only if it is of the same event, head commit, head branch, head repository (and pull request,
-# when GitHub names it): the runs of another pull request or branch on the same commit are never touched. A cancelled
-# required check is not a success, so nothing turns green by a cancellation. This is no check of its own and no
+# A run is a sibling only if it is of the same event (push or pull_request), head commit, head branch, head repository
+# and, for a pull request, the same single pull request named by both runs: the runs of another pull request or branch
+# on the same commit are never touched. When the pull request is uncertain (a fork's run names none) nothing is
+# cancelled. A cancelled required check is not a success, so nothing turns green by a cancellation. This is no check of its own and no
 # required check; the names of the required checks do not change.
 on:
   workflow_run:

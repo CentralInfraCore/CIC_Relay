@@ -8,6 +8,10 @@ on:
   push:
     branches: ["main"]
 
+# The job runs the code of a pull request: read only, whatever the repository's default token permission is.
+permissions:
+  contents: read
+
 jobs:
   manifest:
     runs-on: ubuntu-latest
