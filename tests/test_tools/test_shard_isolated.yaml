@@ -184,3 +184,13 @@ objects:
   - ui.OrphanWatch
   - time.sleep
   - p.wait
+- name: test_the_drain_reads_the_timeout_past_the_shortened_record
+  kind: function
+  decorators: []
+  description: 'Smoke 51665915126 shard 14: the record keeps 160 characters, and merkle.test''s
+    -test.timeout=2.76s was cut to "-test.timeout=2.76": the bound fell back to the margin.'
+  references: []
+  calls:
+  - subprocess.Popen
+  - ui.drain
+  - p.wait

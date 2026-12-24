@@ -268,6 +268,49 @@ objects:
   kind: const
   description: ''
   references: []
+- name: ProbeProgress
+  kind: class
+  decorators: []
+  description: 'Where the probe is, written beside its report every `interval` seconds while
+    it runs: a probe killed at its deadline then still tells what it was doing (smoke 51665915151,
+    worker r0: TASK_TIMEOUT, no report, while the probe took 32-39 s on the other workers).'
+  references: []
+  calls:
+  - threading.Lock
+  - threading.Event
+  - time.monotonic
+  - threading.Thread
+  - self.write
+  - self._thread.start
+  - self._stop.set
+  - self._thread.join
+  - self._inflight.pop
+  - os.replace
+  - self._stop.wait
+  - self.counts.get
+  - json.dumps
+  - self._inflight.items
+  - self.snapshot
+  methods:
+  - name: __init__
+    description: ''
+  - name: set
+    description: Enter a phase.
+  - name: start
+    description: A file read begins.
+  - name: done
+    description: A file read ended.
+  - name: snapshot
+    description: 'The state now: phase, counts, current directory, the reads in flight longest
+      first.'
+  - name: write
+    description: Replace the progress file atomically (nothing if there is no path).
+  - name: _run
+    description: The writer loop (a daemon thread) until stopped.
+  - name: __enter__
+    description: ''
+  - name: __exit__
+    description: ''
 - name: _walk_files
   kind: function
   decorators: []
@@ -317,15 +360,24 @@ objects:
     only as sha256.'
   references: []
   calls:
-  - time.monotonic
   - os.getuid
   - os.geteuid
+- name: _probe
+  kind: function
+  decorators: []
+  description: The body of probe_inside, phase by phase under its progress record.
+  references: []
+  calls:
+  - progress.set
+  - time.monotonic
+  - progress.start
   - concurrent.futures.ThreadPoolExecutor
   - pool.map
   - json.dumps
   - os.path.isdir
   - os.access
   - writable.append
+  - progress.done
   - os.listdir
   - d.isdigit
   - socket.create_connection

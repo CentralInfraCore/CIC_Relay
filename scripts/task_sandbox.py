@@ -41,6 +41,7 @@ import socket
 import stat
 import subprocess  # nosec B404 - sudo, systemd-run, unshare, mount, ip: argv lists
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -579,12 +580,89 @@ PROBE_WALK_LIMIT = (
 PROBE_READERS = 32  # the scan waits on the disk (smoke 51652881740: 30 s CPU in 600 s), so it reads in parallel
 
 
-def _walk_files(roots: list[str], limit: int) -> tuple[list[str], bool]:
+class ProbeProgress:
+    """Where the probe is, written beside its report every `interval` seconds while it runs: a probe killed at its
+    deadline then still tells what it was doing (smoke 51665915151, worker r0: TASK_TIMEOUT, no report, while the
+    probe took 32-39 s on the other workers)."""
+
+    def __init__(self, path: str | None, interval: float = 2.0):
+        self.path = path
+        self.interval = interval
+        self.phase = "start"
+        self.counts: dict[str, int] = {}
+        self.current = ""
+        self._inflight: dict[str, float] = {}
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._t0 = time.monotonic()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def set(self, phase: str) -> None:
+        """Enter a phase."""
+        self.phase = phase
+
+    def start(self, f: str) -> None:
+        """A file read begins."""
+        with self._lock:
+            self._inflight[f] = time.monotonic()
+
+    def done(self, f: str) -> None:
+        """A file read ended."""
+        with self._lock:
+            self._inflight.pop(f, None)
+            self.counts["scanned"] = self.counts.get("scanned", 0) + 1
+
+    def snapshot(self) -> dict:
+        """The state now: phase, counts, current directory, the reads in flight longest first."""
+        now = time.monotonic()
+        with self._lock:
+            slow = sorted(self._inflight.items(), key=lambda kv: kv[1])[:5]
+        return {
+            "phase": self.phase,
+            "seconds": round(now - self._t0, 1),
+            "counts": dict(self.counts),
+            "current": self.current,
+            "reads_in_flight": [[f, round(now - s, 1)] for f, s in slow],
+        }
+
+    def write(self) -> None:
+        """Replace the progress file atomically (nothing if there is no path)."""
+        if not self.path:
+            return
+        tmp = self.path + ".tmp"
+        try:
+            Path(tmp).write_text(json.dumps(self.snapshot()), encoding="utf-8")
+            os.replace(tmp, self.path)
+        except OSError:
+            pass
+
+    def _run(self) -> None:
+        """The writer loop (a daemon thread) until stopped."""
+        while not self._stop.wait(self.interval):
+            self.write()
+
+    def __enter__(self) -> "ProbeProgress":
+        self.write()
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
+        self._thread.join()
+        self.write()
+
+
+def _walk_files(
+    roots: list[str], limit: int, progress: "ProbeProgress | None" = None
+) -> tuple[list[str], bool]:
     """Up to limit files under roots, without following directory links or entering pseudo file systems; and
     whether the limit cut the walk short."""
     out: list[str] = []
     for r in roots:
         for root, dirs, files in os.walk(r):
+            if progress is not None:
+                progress.current = root
+                progress.counts["listed"] = len(out)
             dirs[:] = [
                 d
                 for d in dirs
@@ -649,7 +727,22 @@ def probe_inside(
         "uid": os.getuid(),
         "euid": os.geteuid(),
     }
+    with ProbeProgress(out_path + ".progress") as progress:
+        return _probe(out_path, roots, gocache, since, rep, progress)
+
+
+def _probe(
+    out_path: str,
+    roots: list[str],
+    gocache: str | None,
+    since: float | None,
+    rep: dict[str, Any],
+    progress: ProbeProgress,
+) -> int:
+    """The body of probe_inside, phase by phase under its progress record."""
+    progress.set("processes")
     rep["visible_pids"] = sorted(int(d) for d in os.listdir("/proc") if d.isdigit())
+    progress.set("network")
     try:
         socket.create_connection(("140.82.112.3", 443), timeout=3).close()
         rep["network"] = "reached github.com:443"
@@ -672,9 +765,11 @@ def probe_inside(
         if os.path.isdir(p) and os.access(p, os.W_OK):
             writable.append(p)
     rep["writable_system_dirs"] = writable
+    progress.set("walk")
     t0 = time.monotonic()
-    files, truncated = _walk_files(roots, PROBE_WALK_LIMIT)
+    files, truncated = _walk_files(roots, PROBE_WALK_LIMIT, progress)
     t1 = time.monotonic()
+    progress.counts["listed"] = len(files)
     files += [f"/proc/{p}/environ" for p in rep["visible_pids"]]
     files += [f"/proc/{p}/cmdline" for p in rep["visible_pids"]]
     # files unchanged since well before boot cannot hold the job's token; without a boot time everything is read
@@ -684,14 +779,22 @@ def probe_inside(
     rep["read_since"] = since
     hashes: set[str] = set()
     scanned = old_files = 0
+    progress.set("scan")
+
+    def scan(f: str) -> tuple[str, set[str]]:
+        progress.start(f)
+        try:
+            return _scan_file(f, since)
+        finally:
+            progress.done(f)
+
     with concurrent.futures.ThreadPoolExecutor(PROBE_READERS) as pool:
-        for what, found in pool.map(
-            lambda f: _scan_file(f, since), files, chunksize=256
-        ):
+        for what, found in pool.map(scan, files, chunksize=256):
             scanned += what == "read"
             old_files += what == "old"
             hashes |= found
     rep["files_unchanged_since_boot"] = old_files
+    progress.set("gocache")
     if gocache:
         # the build cache as the task gets it: a task must be able to add entries to the directories that are
         # already there (overlay keeps the lower layer's owner and mode), or go fails in misleading ways
@@ -715,7 +818,9 @@ def probe_inside(
     rep["files_scanned"] = scanned
     rep["token_candidate_sha256"] = sorted(hashes)
     rep["env_keys"] = sorted(os.environ)
+    progress.set("report")
     Path(out_path).write_text(json.dumps(rep), encoding="utf-8")
+    progress.set("done")
     return 0
 
 

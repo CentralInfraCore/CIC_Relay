@@ -310,6 +310,13 @@ def sandbox_init(
     except (OSError, ValueError):
         probe = {}
         problems.append("the probe wrote no report")
+        try:  # where it was when it stopped
+            facts["probe_progress"] = json.loads(
+                (base / "io" / "probe.json.progress").read_text(encoding="utf-8")
+            )
+            problems.append(f"the probe stopped at {facts['probe_progress']}")
+        except (OSError, ValueError):
+            problems.append("the probe left no progress record either")
     problems += sb.probe_verdict(probe, token_sha)
     if facts["lower_cache"]["files"] and not probe.get("gocache_dirs_tried"):
         problems.append("the probe tried no directory of the build cache: unproven")
@@ -563,8 +570,19 @@ def drain(cap: float = DRAIN_CAP, margin: float = DRAIN_MARGIN) -> dict:
         now = time.monotonic()
         for pid in live:
             if pid not in waited:
-                cmd = cmdline(pid)
-                waited[pid] = {"cmd": cmd, "test_timeout": test_timeout_seconds(cmd)}
+                try:  # the whole command line: the shortened record can cut the timeout's unit off
+                    full = (
+                        Path(f"/proc/{pid}/cmdline")
+                        .read_bytes()
+                        .replace(b"\0", b" ")
+                        .decode(errors="replace")
+                    )
+                except OSError:
+                    full = ""
+                waited[pid] = {
+                    "cmd": cmdline(pid),
+                    "test_timeout": test_timeout_seconds(full),
+                }
                 tt = waited[pid]["test_timeout"]
                 if tt is not None:
                     deadline = max(deadline, min(t0 + tt + margin, t0 + cap))

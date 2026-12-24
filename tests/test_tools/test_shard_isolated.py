@@ -282,3 +282,24 @@ def test_the_orphan_watch_sees_what_go_shards_did_not_start_and_reaps_nothing():
     assert s["orphans_seen"] >= 1 and s["orphan_seconds"] > 0
     assert any("-test.timeout=5s" in c for c in s["examples"])
     assert p.wait() == 0  # its exit status was still ours to collect
+
+
+def test_the_drain_reads_the_timeout_past_the_shortened_record():
+    """Smoke 51665915126 shard 14: the record keeps 160 characters, and merkle.test's -test.timeout=2.76s was
+    cut to "-test.timeout=2.76": the bound fell back to the margin."""
+    import unit_isolation as ui
+
+    p = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import time; time.sleep(0.5)",
+            "x" * 200,
+            "-test.timeout=1.5s",
+        ]
+    )
+    out = ui.drain(cap=30, margin=1.0)
+    p.wait()
+    (rec,) = [r for r in out["processes"] if str(p.pid) in r["cmd"]]
+    assert len(rec["cmd"]) <= 170 and "-test.timeout" not in rec["cmd"]
+    assert rec["test_timeout"] == 1.5
