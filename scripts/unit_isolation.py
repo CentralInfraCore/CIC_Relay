@@ -22,10 +22,12 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess  # nosec B404 - git, go, sudo: argv lists
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -472,6 +474,113 @@ def sandbox_summary(rep: dict, problems: list[str]) -> dict:
     return out
 
 
+DRAIN_MARGIN = 5.0  # seconds past the longest test timeout a process of the unit may take to end by itself
+DRAIN_CAP = 600.0
+_TEST_TIMEOUT = re.compile(r"-test\.timeout=([0-9.]+)(ms|s|m)\b")
+_NOT_ORPHANS = {"gremlins", "go", "git"}  # what go_shards itself runs as our children
+
+
+def _children(pid: int) -> list[tuple[int, str]]:
+    """(pid, command line) of the live direct children of pid; read only (nothing reaped)."""
+    out = []
+    for d in Path("/proc").iterdir():
+        if not d.name.isdigit():
+            continue
+        try:
+            st = (d / "stat").read_text()
+            fields = st[st.rindex(")") + 2 :].split()
+            if fields[0] == "Z" or int(fields[1]) != pid:
+                continue
+            raw = (d / "cmdline").read_bytes()
+        except (OSError, ValueError, IndexError):
+            continue
+        out.append((int(d.name), raw.replace(b"\0", b" ").decode(errors="replace")))
+    return out
+
+
+def test_timeout_seconds(cmd: str) -> float | None:
+    """The -test.timeout of a Go test binary's command line, in seconds."""
+    m = _TEST_TIMEOUT.search(cmd)
+    if not m:
+        return None
+    return float(m.group(1)) * {"ms": 0.001, "s": 1.0, "m": 60.0}[m.group(2)]
+
+
+class OrphanWatch:
+    """While the unit runs: the processes orphaned to this subreaper that go_shards did not start itself (gremlins
+    kills only `go test` at a mutant's deadline, the test binary lives on until its own -test.timeout). Read only:
+    reaping here would take the exit status of go_shards' own subprocesses."""
+
+    def __init__(self, interval: float = 0.25):
+        self.interval = interval
+        self.seen: dict[int, dict] = {}
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        """The sampling loop (a daemon thread) until the watch is left."""
+        me = os.getpid()
+        while not self._stop.is_set():
+            now = time.monotonic()
+            for pid, cmd in _children(me):
+                name = os.path.basename(cmd.split(" ", 1)[0])
+                if name in _NOT_ORPHANS:
+                    continue
+                rec = self.seen.setdefault(pid, {"cmd": cmd[:160], "first": now})
+                rec["last"] = now
+            self._stop.wait(self.interval)
+
+    def __enter__(self) -> "OrphanWatch":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
+        self._thread.join()
+
+    def summary(self) -> dict:
+        """How many orphans the unit had, and for how long they ran beside it (sampled)."""
+        return {
+            "orphans_seen": len(self.seen),
+            "orphan_seconds": round(
+                sum(r["last"] - r["first"] for r in self.seen.values()), 2
+            ),
+            "examples": [r["cmd"] for r in list(self.seen.values())[:3]],
+        }
+
+
+def drain(cap: float = DRAIN_CAP, margin: float = DRAIN_MARGIN) -> dict:
+    """After the unit: wait, without killing anything, until every descendant has ended by itself, for at most the
+    longest -test.timeout among them plus margin (margin alone if none carries one). What is still alive then is
+    left for PID 1 to list as a leftover: the unit is refused (K9). Every process waited for is recorded.
+    """
+    t0 = time.monotonic()
+    me = os.getpid()
+    waited: dict[int, dict] = {}
+    deadline = t0 + margin
+    while True:
+        live = descendants(me)  # reaps the ended ones first
+        now = time.monotonic()
+        for pid in live:
+            if pid not in waited:
+                cmd = cmdline(pid)
+                waited[pid] = {"cmd": cmd, "test_timeout": test_timeout_seconds(cmd)}
+                tt = waited[pid]["test_timeout"]
+                if tt is not None:
+                    deadline = max(deadline, min(t0 + tt + margin, t0 + cap))
+        for pid, rec in waited.items():
+            if pid not in live and "ended_after" not in rec:
+                rec["ended_after"] = round(now - t0, 3)
+        if not live or now >= deadline:
+            break
+        time.sleep(0.05)
+    return {
+        "waited_seconds": round(time.monotonic() - t0, 3),
+        "processes": list(waited.values())[:20],
+        "alive_at_bound": [cmdline(p) for p in live],
+    }
+
+
 def cmd_exec_unit(a: argparse.Namespace) -> int:
     """`exec-unit`: run go_shards.run_unit on one unit here (the worktree) and write its mutants and step timings."""
     plan = g.load_plan(a.plan)
@@ -494,15 +603,19 @@ def cmd_exec_unit(a: argparse.Namespace) -> int:
             )
 
     g.measure = timed
-    try:
-        muts = g.run_unit(plan, task["shard"], task["unit"], a.workers)
-        doc: dict[str, Any] = {
-            "mutants": [{"id": m["id"], "status": m["status"]} for m in muts],
-            "error": None,
-        }
-    except g.ShardError as exc:
-        doc = {"mutants": None, "error": str(exc)}
+    set_subreaper()  # orphaned test binaries stay ours: watched while the unit runs, waited for after it
+    with OrphanWatch() as watch:
+        try:
+            muts = g.run_unit(plan, task["shard"], task["unit"], a.workers)
+            doc: dict[str, Any] = {
+                "mutants": [{"id": m["id"], "status": m["status"]} for m in muts],
+                "error": None,
+            }
+        except g.ShardError as exc:
+            doc = {"mutants": None, "error": str(exc)}
     doc["timings"] = timings
+    doc["orphans"] = watch.summary()
+    doc["drain"] = drain()
     Path(a.out).write_text(json.dumps(doc), encoding="utf-8")
     return 0
 

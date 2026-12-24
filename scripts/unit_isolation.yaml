@@ -193,6 +193,88 @@ objects:
   calls:
   - rep.get
   - hashlib.sha256
+- name: DRAIN_MARGIN
+  kind: const
+  description: ''
+  references: []
+- name: DRAIN_CAP
+  kind: const
+  description: ''
+  references: []
+- name: _TEST_TIMEOUT
+  kind: const
+  description: ''
+  references: []
+- name: _NOT_ORPHANS
+  kind: const
+  description: ''
+  references: []
+- name: _children
+  kind: function
+  decorators: []
+  description: (pid, command line) of the live direct children of pid; read only (nothing
+    reaped).
+  references: []
+  calls:
+  - out.append
+  - d.name.isdigit
+  - raw.replace
+  - st.rindex
+- name: test_timeout_seconds
+  kind: function
+  decorators: []
+  description: The -test.timeout of a Go test binary's command line, in seconds.
+  references: []
+  calls:
+  - _TEST_TIMEOUT.search
+  - m.group
+- name: OrphanWatch
+  kind: class
+  decorators: []
+  description: 'While the unit runs: the processes orphaned to this subreaper that go_shards
+    did not start itself (gremlins kills only `go test` at a mutant''s deadline, the test
+    binary lives on until its own -test.timeout). Read only: reaping here would take the exit
+    status of go_shards'' own subprocesses.'
+  references: []
+  calls:
+  - threading.Event
+  - threading.Thread
+  - os.getpid
+  - self._thread.start
+  - self._stop.set
+  - self._thread.join
+  - self._stop.is_set
+  - time.monotonic
+  - self._stop.wait
+  - os.path.basename
+  - self.seen.setdefault
+  - cmd.split
+  - self.seen.values
+  methods:
+  - name: __init__
+    description: ''
+  - name: _run
+    description: The sampling loop (a daemon thread) until the watch is left.
+  - name: __enter__
+    description: ''
+  - name: __exit__
+    description: ''
+  - name: summary
+    description: How many orphans the unit had, and for how long they ran beside it (sampled).
+- name: drain
+  kind: function
+  decorators: []
+  description: 'After the unit: wait, without killing anything, until every descendant has
+    ended by itself, for at most the longest -test.timeout among them plus margin (margin
+    alone if none carries one). What is still alive then is left for PID 1 to list as a leftover:
+    the unit is refused (K9). Every process waited for is recorded.'
+  references: []
+  calls:
+  - time.monotonic
+  - os.getpid
+  - waited.items
+  - time.sleep
+  - waited.values
 - name: cmd_exec_unit
   kind: function
   decorators: []
@@ -202,10 +284,11 @@ objects:
   calls:
   - g.load_plan
   - json.loads
+  - watch.summary
   - time.monotonic
-  - g.run_unit
   - json.dumps
   - timings.append
+  - g.run_unit
 - name: main
   kind: function
   decorators: []

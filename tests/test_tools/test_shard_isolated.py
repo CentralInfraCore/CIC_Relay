@@ -217,3 +217,68 @@ def test_the_sandboxed_unit_writes_no_bytecode_into_the_worktree(tmp_path, monke
     )
     assert run.returncode == 0, run.stderr
     assert sorted(p.relative_to(wt) for p in wt.rglob("*")) == before
+
+
+def _fake_test_binary(seconds, timeout):
+    """A child that looks like an orphaned Go test binary: its own -test.timeout on the command line."""
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            f"import time; time.sleep({seconds})",
+            f"-test.timeout={timeout}",
+        ]
+    )
+
+
+def test_the_test_timeout_of_a_go_test_command_line_is_read():
+    import unit_isolation as ui
+
+    assert (
+        ui.test_timeout_seconds("x.test -test.paniconexit0 -test.timeout=2.91s") == 2.91
+    )
+    assert ui.test_timeout_seconds("x.test -test.timeout=1500ms") == 1.5
+    assert ui.test_timeout_seconds("x.test -test.timeout=2m") == 120.0
+    assert ui.test_timeout_seconds("gremlins unleash") is None
+
+
+def test_the_drain_waits_for_a_process_that_ends_by_its_own_timeout_and_kills_nothing():
+    """#337 run 51661038668 shard 14: gremlins killed `go test` at a mutant's deadline; merkle.test
+    (-test.timeout=2.91s) outlived the unit by a moment and the unit was refused PROCESS_LEFTOVER.
+    """
+    import unit_isolation as ui
+
+    p = _fake_test_binary(1.0, "1.5s")
+    out = ui.drain(cap=30, margin=1.0)
+    assert out["alive_at_bound"] == []
+    (rec,) = [r for r in out["processes"] if str(p.pid) in r["cmd"]]
+    assert rec["test_timeout"] == 1.5 and 0.5 < rec["ended_after"] < 2.5
+    assert p.poll() == 0  # it ended by itself (exit 0), not by a signal
+
+
+def test_a_process_alive_past_its_bound_is_left_alive_for_the_leftover_check():
+    import unit_isolation as ui
+
+    p = _fake_test_binary(30, "0.2s")
+    try:
+        out = ui.drain(cap=30, margin=0.3)
+        assert any(str(p.pid) in c for c in out["alive_at_bound"])
+        assert out["waited_seconds"] < 2
+        assert p.poll() is None  # not killed: PID 1 lists it, the unit is refused
+    finally:
+        p.kill()
+        p.wait()
+
+
+def test_the_orphan_watch_sees_what_go_shards_did_not_start_and_reaps_nothing():
+    import time
+
+    import unit_isolation as ui
+
+    p = _fake_test_binary(0.8, "5s")
+    with ui.OrphanWatch(interval=0.05) as w:
+        time.sleep(0.4)
+    s = w.summary()
+    assert s["orphans_seen"] >= 1 and s["orphan_seconds"] > 0
+    assert any("-test.timeout=5s" in c for c in s["examples"])
+    assert p.wait() == 0  # its exit status was still ours to collect
