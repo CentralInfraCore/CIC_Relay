@@ -102,6 +102,22 @@ def run_shard_isolated(
         report["error"] = "ISOLATION_UNPROVEN: sandbox init: " + "; ".join(problems)
         return report
     ids = (facts["uid"], facts["gid"])
+    census = bool(os.environ.get(g.CENSUS_ENV))
+    low: dict[str, list] = {}
+    if (
+        census
+    ):  # research only: the cache every unit starts from, then what each unit adds above it
+        tc = time.monotonic()
+        low = g.cache_census(lower)
+        g.write_census(
+            f"s{index}-lower",
+            {
+                "shard": index,
+                "gocache": str(lower),
+                "entries": low,
+                "census_seconds": round(time.monotonic() - tc, 3),
+            },
+        )
     commit, status0 = checkout_state(repo)
     report["isolation"]["commit"] = commit
     logs = state / "task-logs"
@@ -154,6 +170,23 @@ def run_shard_isolated(
                 problems += sb.problems(rep)
             except ui.IsolationError as exc:
                 problems.append(str(exc))
+        if census and ws is not None:
+            tc = time.monotonic()
+            up = g.cache_census(ws["base"] / "ov" / "upper")
+            g.write_census(
+                f"s{index}-u{n:04d}",
+                {
+                    "shard": index,
+                    "unit": n,
+                    "pkg": unit["pkg"],
+                    "files": unit["files"],
+                    "new": {a: v for a, v in up.items() if a not in low},
+                    "copied_up": sum(
+                        1 for a in up if a in low
+                    ),  # lower entries the unit only touched
+                    "census_seconds": round(time.monotonic() - tc, 3),
+                },
+            )
         tp = time.monotonic()
         problems += ui.teardown(repo, ws, commit)
         rec["teardown_seconds"] = round(time.monotonic() - tp, 3)

@@ -1184,11 +1184,12 @@ def test_the_cost_table_arithmetic():
     plan = {
         "shards": [
             {
+                "predicted_seconds": 1,
                 "units": [
                     {"pkg": "./a", "runnable": 20},
                     {"pkg": "./a", "runnable": 30},
                     {"pkg": "./z", "runnable": 0},
-                ]
+                ],
             }
         ]
     }
@@ -1876,3 +1877,97 @@ def test_file_seconds_of_an_unknown_package_or_a_unit_without_a_count_are_ignore
             "packages"
         ]
     )
+
+
+# --------------------------------------------------------------------------- build-cache census (CIR-01 P3, research)
+
+
+def _entry(cache, action, output, size):
+    d = cache / action[:2]
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{action}-a").write_text(f"v1 {action} {output} {size:20d} {1:20d}\n")
+    (d / f"{output}-d").write_bytes(b"x" * size)
+
+
+def test_cache_census_reads_the_go_entries(tmp_path):
+    c = tmp_path / "gocache"
+    _entry(c, "aa11", "bb22", 7)
+    _entry(c, "cc33", "dd44", 0)
+    (c / "aa" / "ee55-a").write_text("garbage\n")  # not a go entry: skipped
+    (c / "aa" / "ff66-a").write_text(
+        "v1 0000 bb22 1 1\n"
+    )  # names another action: skipped
+    os.symlink(
+        c / "aa" / "aa11-a", c / "aa" / "ab12-a"
+    )  # links are not entries of this cache
+    (c / "README").write_text("x")
+    (c / "trim.txt").write_text("1")
+    assert g.cache_census(c) == {"aa11": ["bb22", 7], "cc33": ["dd44", 0]}
+    assert g.cache_census(tmp_path / "missing") == {}
+
+
+def test_cache_census_does_not_reread_known_entries(tmp_path):
+    c = tmp_path / "gocache"
+    _entry(c, "aa11", "bb22", 7)
+    assert g.cache_census(c, {"aa11": ["known", 1]}) == {"aa11": ["known", 1]}
+
+
+def test_write_census_only_when_asked(tmp_path, monkeypatch):
+    monkeypatch.delenv(g.CENSUS_ENV, raising=False)
+    g.write_census("s0-lower", {"x": 1})
+    assert not list(tmp_path.iterdir())
+    monkeypatch.setenv(g.CENSUS_ENV, str(tmp_path / "census"))
+    g.write_census("s0-lower", {"x": 1})
+    assert json.loads((tmp_path / "census" / "s0-lower.json").read_text()) == {"x": 1}
+
+
+def test_run_shard_records_what_every_unit_adds(tmp_path, monkeypatch):
+    c = tmp_path / "gocache"
+    _entry(c, "aa11", "bb22", 7)
+    plan = {
+        "digest": "sha256:0",
+        "shards": [
+            {
+                "predicted_seconds": 1,
+                "units": [
+                    {"pkg": "./p", "files": None, "runnable": 1},
+                    {"pkg": "./q", "files": ["q.go"], "runnable": 1},
+                ],
+            }
+        ],
+    }
+    adds = iter([("cc33", "dd44", 3), ("ee55", "ff66", 5)])
+
+    def fake_unit(plan_, index, unit, workers):
+        _entry(c, *next(adds))
+        return [{"id": unit["pkg"] + "|m", "status": "KILLED"}]
+
+    monkeypatch.setattr(g, "run_unit", fake_unit)
+    monkeypatch.setattr(g, "go_cache_dir", lambda: c)
+    monkeypatch.setenv(g.CENSUS_ENV, str(tmp_path / "census"))
+    rep = g.run_shard(plan, 0, 1)
+    assert rep["error"] is None and len(rep["mutants"]) == 2
+    d = tmp_path / "census"
+    assert json.loads((d / "s0-lower.json").read_text())["entries"] == {
+        "aa11": ["bb22", 7]
+    }
+    u0 = json.loads((d / "s0-u0000.json").read_text())
+    u1 = json.loads((d / "s0-u0001.json").read_text())
+    assert (u0["pkg"], u0["new"], u0["gone"]) == ("./p", {"cc33": ["dd44", 3]}, 0)
+    assert (u1["files"], u1["new"]) == (["q.go"], {"ee55": ["ff66", 5]})
+
+
+def test_run_shard_without_census_touches_nothing(tmp_path, monkeypatch):
+    plan = {
+        "digest": "sha256:0",
+        "shards": [
+            {
+                "predicted_seconds": 1,
+                "units": [{"pkg": "./p", "files": None, "runnable": 1}],
+            }
+        ],
+    }
+    monkeypatch.delenv(g.CENSUS_ENV, raising=False)
+    monkeypatch.setattr(g, "run_unit", lambda *a: [])
+    monkeypatch.setattr(g, "go_cache_dir", lambda: pytest.fail("no census asked"))
+    assert g.run_shard(plan, 0, 1)["error"] is None

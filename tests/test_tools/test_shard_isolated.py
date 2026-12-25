@@ -303,3 +303,55 @@ def test_the_drain_reads_the_timeout_past_the_shortened_record():
     (rec,) = [r for r in out["processes"] if str(p.pid) in r["cmd"]]
     assert len(rec["cmd"]) <= 170 and "-test.timeout" not in rec["cmd"]
     assert rec["test_timeout"] == 1.5
+
+
+def _entry(cache, action, output, size):
+    d = cache / action[:2]
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{action}-a").write_text(f"v1 {action} {output} {size:20d} {1:20d}\n")
+
+
+def test_the_census_records_what_every_unit_adds_above_the_lower_cache(
+    world, tmp_path, monkeypatch
+):
+    lower = tmp_path / "lower"
+    _entry(lower, "aa11", "bb22", 7)
+
+    def init(worker, state, lower_, modcache):
+        facts, problems = init_ok(worker, state, lower_, modcache)
+        return {**facts, "task_lower": str(lower)}, problems
+
+    def adds(action, output, size, touched=None):
+        def b(ws, rep):
+            up = ws["base"] / "ov" / "upper"
+            _entry(up, action, output, size)
+            if touched:  # a lower entry copied up when only its time changed
+                _entry(up, touched, "bb22", 7)
+
+        return b
+
+    monkeypatch.setenv(g.CENSUS_ENV, str(tmp_path / "census"))
+    rep, _ = go(
+        world,
+        {0: adds("cc33", "dd44", 3, touched="aa11"), 1: adds("ee55", "ff66", 5)},
+        init=init,
+    )
+    assert rep["error"] is None
+    d = tmp_path / "census"
+    assert json.loads((d / "s0-lower.json").read_text())["entries"] == {
+        "aa11": ["bb22", 7]
+    }
+    u0 = json.loads((d / "s0-u0000.json").read_text())
+    assert (u0["pkg"], u0["new"], u0["copied_up"]) == (
+        "./p0",
+        {"cc33": ["dd44", 3]},
+        1,
+    )
+    assert json.loads((d / "s0-u0001.json").read_text())["new"] == {"ee55": ["ff66", 5]}
+    assert json.loads((d / "s0-u0002.json").read_text())["new"] == {}
+
+
+def test_without_the_census_nothing_is_written(world, tmp_path, monkeypatch):
+    monkeypatch.delenv(g.CENSUS_ENV, raising=False)
+    monkeypatch.setattr(g, "cache_census", lambda *a: pytest.fail("no census asked"))
+    assert go(world)[0]["error"] is None

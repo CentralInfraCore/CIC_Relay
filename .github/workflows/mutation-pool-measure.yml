@@ -175,6 +175,7 @@ jobs:
       - name: Mutation of this shard of the planned Go mutants
         env:
           GOFLAGS: "-mod=readonly -trimpath"
+          CIR_CACHE_CENSUS: ${{ runner.temp }}/cache-census
         run: |
           python3 scripts/go_shards.py run --plan plan/go-shards-plan.json \
             --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} --out go-shard-${{ matrix.shard }}.json
@@ -193,6 +194,14 @@ jobs:
         with:
           name: proc-sample-go-${{ matrix.shard }}
           path: ${{ runner.temp }}/proc-sample.json
+          if-no-files-found: warn
+
+      - name: Keep the build-cache census (CIR-01 P3, research only)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cache-census-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cache-census/
           if-no-files-found: warn
 
       - name: Hand in the shard report
@@ -259,6 +268,7 @@ jobs:
       - name: Mutation of this shard of the planned Go mutants, every unit isolated
         env:
           GOFLAGS: "-mod=readonly -trimpath"
+          CIR_CACHE_CENSUS: ${{ runner.temp }}/cache-census
           COORD_TOKEN: ${{ github.token }}
         run: |
           # only the digest of the job's token, for the sandbox probe; the token itself is unset here
@@ -291,6 +301,14 @@ jobs:
         with:
           name: shard-unit-logs-${{ matrix.shard }}
           path: ${{ runner.temp }}/shard-state/task-logs/
+          if-no-files-found: warn
+
+      - name: Keep the build-cache census (CIR-01 P3, research only)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: cache-census-${{ matrix.shard }}
+          path: ${{ runner.temp }}/cache-census/
           if-no-files-found: warn
 
       - name: Hand in the shard report

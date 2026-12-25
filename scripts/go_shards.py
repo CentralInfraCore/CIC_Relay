@@ -512,6 +512,62 @@ def unit_expectation(plan: dict, unit: dict) -> list[str]:
     ]
 
 
+CENSUS_ENV = "CIR_CACHE_CENSUS"  # research only (CIR-01 P3): a directory; set, every unit's new build-cache entries are recorded
+
+
+def cache_census(gocache: Path, known: dict | None = None) -> dict[str, list]:
+    """{action id: [output id, size]} of the Go build cache under gocache, read from the go command's own `*-a` entries.
+
+    Only regular files count (overlay whiteouts and links are skipped); an entry already in `known` is not read again.
+    """
+    out: dict[str, list] = {}
+    if not gocache.is_dir():
+        return out
+    for sub in sorted(gocache.iterdir()):
+        if len(sub.name) != 2 or not sub.is_dir() or sub.is_symlink():
+            continue
+        for f in sub.iterdir():
+            if not f.name.endswith("-a"):
+                continue
+            action = f.name[:-2]
+            if known is not None and action in known:
+                out[action] = known[action]
+                continue
+            try:
+                if f.is_symlink() or not f.is_file():
+                    continue
+                parts = f.read_text(encoding="ascii", errors="replace").split()
+            except OSError:
+                continue
+            if (
+                len(parts) >= 4
+                and parts[0] == "v1"
+                and parts[1] == action
+                and parts[3].isdigit()
+            ):
+                out[action] = [parts[2], int(parts[3])]
+    return out
+
+
+def write_census(name: str, doc: dict) -> None:
+    """Write one census record to $CIR_CACHE_CENSUS/<name>.json; nothing when the variable is unset."""
+    d = os.environ.get(CENSUS_ENV)
+    if not d:
+        return
+    Path(d).mkdir(parents=True, exist_ok=True)
+    (Path(d) / f"{name}.json").write_text(
+        json.dumps(doc, sort_keys=True), encoding="utf-8"
+    )
+
+
+def go_cache_dir() -> Path | None:
+    """The go command's GOCACHE, or None."""
+    r = subprocess.run(
+        ["go", "env", "GOCACHE"], capture_output=True, text=True, check=False
+    )
+    return Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+
+
 def run_unit(plan: dict, index: int, unit: dict, workers: int) -> list[dict]:
     """Measure one unit. Before anything is run, a dry run has to select exactly the planned mutants of the unit."""
     expected = unit_expectation(plan, unit)
@@ -570,10 +626,42 @@ def run_shard(plan: dict, index: int, workers: int) -> dict:
         f"shard {index}",
         f"start: {len(plan['shards'][index]['units'])} units, predicted {plan['shards'][index]['predicted_seconds']} s",
     )
+    gocache = go_cache_dir() if os.environ.get(CENSUS_ENV) else None
+    known: dict[str, list] = {}
+    if gocache is not None:
+        tc = time.monotonic()
+        known = cache_census(gocache)
+        write_census(
+            f"s{index}-lower",
+            {
+                "shard": index,
+                "gocache": str(gocache),
+                "entries": known,
+                "census_seconds": round(time.monotonic() - tc, 3),
+            },
+        )
     try:
-        for unit in plan["shards"][index]["units"]:
+        for n, unit in enumerate(plan["shards"][index]["units"]):
             t0 = time.monotonic()
             muts = run_unit(plan, index, unit, workers)
+            if (
+                gocache is not None
+            ):  # the one cache of the shard: what this unit added to it
+                tc = time.monotonic()
+                now = cache_census(gocache, known)
+                write_census(
+                    f"s{index}-u{n:04d}",
+                    {
+                        "shard": index,
+                        "unit": n,
+                        "pkg": unit["pkg"],
+                        "files": unit["files"],
+                        "new": {a: v for a, v in now.items() if a not in known},
+                        "gone": sum(1 for a in known if a not in now),
+                        "census_seconds": round(time.monotonic() - tc, 3),
+                    },
+                )
+                known = now
             report["mutants"] += [{"id": m["id"], "status": m["status"]} for m in muts]
             # the measured time of the unit: evidence for the cost table, never an input of what is measured
             report["units"].append(
