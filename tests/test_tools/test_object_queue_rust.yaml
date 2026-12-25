@@ -117,6 +117,14 @@ objects:
   references: []
   calls:
   - pytest.raises
+- name: test_the_tree_named_by_the_worker_binds_the_prepared_digest
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - monkeypatch.setenv
+  - pytest.raises
 - name: test_the_rust_queue_runs_end_to_end_through_object_queue
   kind: function
   decorators: []

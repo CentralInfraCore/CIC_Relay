@@ -1,7 +1,7 @@
 ---
 module: mutation_pool
-description: 'CIR-01 P1A: a dynamic worker pool over the unchanged Go mutation plan (research
-  fork only).'
+description: A dynamic worker pool over the unchanged Go mutation plan (CIR-01; not used by
+  any gate).
 tags:
 - executor
 category: []
@@ -61,19 +61,6 @@ objects:
   kind: const
   description: ''
   references: []
-- name: PR_SET_CHILD_SUBREAPER
-  kind: const
-  description: ''
-  references: []
-- name: PoolError
-  kind: class
-  decorators: []
-  description: A refusal of the pool; carries a machine-readable code like go_shards.ShardError.
-  references: []
-  calls: []
-  methods:
-  - name: __init__
-    description: Keep the code and the sentence.
 - name: canon
   kind: function
   decorators: []
@@ -138,14 +125,6 @@ objects:
     timeouts that are not the tests''.'
   references: []
   calls: []
-- name: git
-  kind: function
-  decorators: []
-  description: Run git in repo and return its standard output; a failure is a PoolError (GIT_FAILED).
-  references: []
-  calls:
-  - subprocess.run
-  - r.stderr.strip
 - name: tree_blobs
   kind: function
   decorators: []
@@ -255,6 +234,9 @@ objects:
     description: The record at rel, if it exists and is valid.
   - name: sealed
     description: The seal, if there is one.
+  - name: refresh
+    description: Bring the view of the log up to date before a decision; a local directory
+      is always current.
 - name: epoch_name
   kind: function
   decorators: []
@@ -284,6 +266,7 @@ objects:
   - r.get
   - beats.values
   - clean.get
+  - policy.get
 - name: fold
   kind: function
   decorators: []
@@ -297,6 +280,7 @@ objects:
     last); None if there is none.
   references: []
   calls:
+  - log.refresh
   - log.sealed
   - log.clock
   - log.write_once
@@ -307,75 +291,35 @@ objects:
   references: []
   calls:
   - states.values
-- name: set_subreaper
-  kind: function
+- name: TimedLog
+  kind: class
   decorators: []
-  description: Make this process the reaper of its orphaned descendants, so a daemon a task
-    leaves behind stays visible.
+  description: 'A Log whose writes and refreshes are timed: the coordination and logging cost
+    of a worker. Instrumentation only: every call goes to the log unchanged, in the same order,
+    with the same result.'
   references: []
   calls:
-  - ctypes.CDLL
-  - libc.prctl
-- name: descendants
-  kind: function
-  decorators: []
-  description: The live descendants of pid (zombies are reaped first, they are not processes
-    any more).
-  references: []
-  calls:
-  - frontier.pop
-  - d.name.isdigit
-  - os.waitpid
-  - parent.items
-  - stat.rindex
-- name: kill_all
-  kind: function
-  decorators: []
-  description: SIGKILL every pid and reap the ones that are our children.
-  references: []
-  calls:
+  - threading.Lock
   - time.monotonic
-  - time.sleep
-  - os.kill
-  - os.getpid
-- name: workspace_status
-  kind: function
-  decorators: []
-  description: 'Everything git sees in a worktree beyond its commit: changed, untracked and
-    ignored files.'
-  references: []
-  calls: []
-- name: make_workspace
-  kind: function
-  decorators: []
-  description: A disposable worktree at the plan commit, with its own HOME and TMPDIR, proven
-    clean before use.
-  references: []
-  calls:
-  - base.mkdir
-  - subprocess.run
-  - time.sleep
-  - r.stderr.strip
-- name: teardown
-  kind: function
-  decorators: []
-  description: Kill what the task left, prove the worktree unchanged, remove everything; the
-    problems found (none = clean).
-  references: []
-  calls:
-  - wt.exists
-  - shutil.rmtree
-  - os.getpid
-  - problems.append
-  - st.strip
-- name: task_env
-  kind: function
-  decorators: []
-  description: 'The whole environment of a task: an allowlist, the policy''s settings, and
-    the worker''s own paths. Nothing else.'
-  references: []
-  calls:
-  - env.update
+  - self._cost.setdefault
+  - self._log.write_once
+  - self._add
+  - self._log.refresh
+  - self._cost.items
+  - rel.split
+  methods:
+  - name: __init__
+    description: Time the calls to log.
+  - name: __getattr__
+    description: Everything else is the log's own.
+  - name: _add
+    description: Count one call of key (the heartbeat thread writes too).
+  - name: write_once
+    description: Log.write_once, timed per record kind (the first path segment).
+  - name: refresh
+    description: Log.refresh, timed.
+  - name: cost
+    description: '{kind: {n, seconds}} so far.'
 - name: Heartbeat
   kind: class
   decorators: []
@@ -456,33 +400,32 @@ objects:
   references: []
   calls:
   - time.monotonic
+  - time.time
   - log.write_once
+  - logs_dir.mkdir
   - gocache.mkdir
   - os.environ.get
+  - policy.get
   - hb.start
-  - hb.stop
+  - phases.items
   - subprocess.run
   - os.getpid
   - time.sleep
-  - policy.get
+  - hb.stop
+  - sandbox_facts.get
+  - tlog.cost
   - log.sealed
+  - totals.get
+  - sb.problems
+  - sb_rep.get
   - Path.home
   - log.clock
   - doc.get
+  - totals.items
+  - hashlib.sha256
   - r.stderr.strip
-- name: cmd_exec_unit
-  kind: function
-  decorators: []
-  description: '`exec-unit`: run go_shards.run_unit on one unit here (the worktree) and write
-    its mutants and step timings.'
-  references: []
-  calls:
-  - g.load_plan
-  - json.loads
-  - time.monotonic
-  - g.run_unit
-  - json.dumps
-  - timings.append
+  - sb.task_user
+  - exec_log.encode
 - name: classify
   kind: function
   decorators: []
@@ -550,6 +493,7 @@ objects:
     write the seal once.
   references: []
   calls:
+  - log.refresh
   - log.sealed
   - ev.mkdir
   - log.clock
@@ -602,6 +546,17 @@ objects:
   - g.write_json
   - g.load_costs
   - g.load_budget
+  - policy.get
+- name: open_log
+  kind: function
+  decorators: []
+  description: 'The log of a command: the directory --log, or with --log-remote the git refs
+    refs/<--log-namespace>/ of that remote (scripts/pool_gitref.py), held in the local clone
+    --log, for workers on several machines.'
+  references: []
+  calls:
+  - pool_gitref.GitRefLog
+  - log.refresh
 - name: cmd_worker
   kind: function
   decorators: []
@@ -618,6 +573,7 @@ objects:
   calls:
   - g.load_plan
   - time.monotonic
+  - log.refresh
   - procs.append
   - p.wait
   - log.clock

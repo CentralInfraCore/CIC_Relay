@@ -252,6 +252,18 @@ def test_a_shared_setup_of_another_session_is_refused(fake):
     assert out[1]["timeout_ms"] == 31_000 and out[1]["shared_from_another_session"]
 
 
+def test_the_tree_named_by_the_worker_binds_the_prepared_digest(fake, monkeypatch):
+    # in the task sandbox git cannot see the worktree's .git: the worker names the tree, and another tree is
+    # another session (its shared timeout is refused)
+    monkeypatch.setenv("OBJMUTEXEC_TREE", "a" * 40)
+    a = serve(fake, {"compute": True}, [])[0]["prepared_digest"]
+    monkeypatch.setenv("OBJMUTEXEC_TREE", "b" * 40)
+    b = serve(fake, {"compute": True}, [])[0]["prepared_digest"]
+    assert a != b
+    with pytest.raises(mx.ExecError):
+        serve(fake, {"shared": {"prepared_digest": a, "timeout_ms": 1000}}, [])
+
+
 def test_the_rust_queue_runs_end_to_end_through_object_queue(fake, remote):
     cargo, write = fake
     write()

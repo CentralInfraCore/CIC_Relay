@@ -44,71 +44,36 @@ objects:
 - name: GitRefLog
   kind: class
   decorators: []
-  description: 'mutation_pool.Log on a git remote: write_once, records, one and sealed, read
-    from a refreshed snapshot.'
+  description: 'The one git-ref log (scripts/pool_gitref.py, shared with the Gremlins pool),
+    under the queue''s own mirror prefix, plus write_many: the atomic push of a batch''s claims.'
   references: []
   calls:
-  - subprocess.run
   - mp.digest
   - self._git
-  - self.snapshot.get
-  - self.refresh
-  - namespace.strip
+  - self.ref
+  - recs.append
+  - time.sleep
   - self.clock
   - self.wall
   - mp.PoolError
-  - self.ref
-  - time.sleep
-  - recs.append
-  - ln.split
-  - out.index
-  - self._parse
-  - json.loads
-  - self.corrupt.append
-  - rel.rstrip
-  - mp.canon
+  - x.startswith
   - r.stdout.decode
   - r.stderr.decode
-  - line.startswith
-  - x.startswith
-  - rec.get
+  - mp.canon
   - blob.stdout.decode
-  - self.snapshot.items
-  - k.startswith
-  - text.splitlines
-  - listing.stdout.decode
-  - rec.items
-  - blob.stderr.decode
   - text.strip
-  - f.stderr.decode
+  - blob.stderr.decode
+  - text.splitlines
   methods:
   - name: __init__
     description: 'repo: a local clone that holds the objects; remote: where the refs live;
-      namespace: refs/<namespace>/.'
-  - name: _run
-    description: git in the repo, output captured.
-  - name: ref
-    description: The remote ref of a record.
-  - name: write_once
-    description: Create the record rel with body (stamped, digested); False if it exists already.
-      Retried, then refused.
+      namespace: refs/<namespace>/; auth: take_git_auth''s config, given to this log''s git
+      calls only.'
   - name: write_many
     description: 'Create several records in ONE atomic push (git push --atomic, a create-only
       lease per ref): all are created, or none (False when one of them exists already; last_conflicts
       then names those that exist, as far as the push said). Retried on an I/O error, then
       refused.'
-  - name: refresh
-    description: Read every record of the namespace from the remote (one fetch), verifying
-      each digest.
-  - name: _parse
-    description: A record from its bytes, or None if it is not one (remembered in corrupt).
-  - name: records
-    description: '{name: record} of the records directly under rel.'
-  - name: one
-    description: The record at rel, if it exists and is valid.
-  - name: delete_all
-    description: Delete every ref of the namespace on the remote (after the log was saved);
-      the count deleted.
 - name: tree_of
   kind: function
   decorators: []
@@ -239,6 +204,60 @@ objects:
     description: One request, one answer.
   - name: close
     description: End the session.
+- name: with_isolation
+  kind: function
+  decorators: []
+  description: 'The task set bound to an isolation (its plan digest covers it): sandbox makes
+    finalize require clean session records of every worker whose results it accepts.'
+  references: []
+  calls:
+  - mp.digest
+  - ts.items
+- name: end_session
+  kind: function
+  decorators: []
+  description: Close the executor; a sandboxed one writes its session record (finalize reads
+    it). Its problems.
+  references: []
+  calls:
+  - ex.close
+  - log.write_once
+  - ex.session.record
+- name: make_executor
+  kind: function
+  decorators: []
+  description: 'The executor of a worker: a plain child, or (--isolation sandbox) the sandboxed
+    session.'
+  references: []
+  calls:
+  - env.update
+  - kv.split
+  - subprocess.run
+- name: SandboxedExecutor
+  kind: class
+  decorators: []
+  description: 'The same session inside the task sandbox of #337 (scripts/executor_sandbox.py):
+    every answer is checked before the worker records it, and a refused answer quarantines
+    the session (its later requests are refused).'
+  references: []
+  calls:
+  - xs.SandboxSession
+  - self._line
+  - self.session.ready
+  - self.session.check
+  - mp.PoolError
+  - self.session.close
+  - self.closed.insert
+  methods:
+  - name: __init__
+    description: Probe, start the sandboxed session and read its prepared line.
+  - name: setup
+    description: As Executor.setup; then the executor's own processes are known.
+  - name: measure
+    description: 'One request, one answer, proven: no process left, the worktree unchanged;
+      else an error answer.'
+  - name: close
+    description: End the session; its problems are kept for the session record.
 - name: control_timeout_ms
   kind: function
   decorators: []
@@ -505,6 +524,16 @@ objects:
   calls:
   - log.refresh
   - om.write
+- name: add_isolation_args
+  kind: function
+  decorators: []
+  description: '--isolation and the sandbox''s paths (covering and worker: the commands that
+    run an executor).'
+  references: []
+  calls:
+  - p.add_argument
+  - os.path.join
+  - os.environ.get
 - name: main
   kind: function
   decorators: []
@@ -526,7 +555,6 @@ objects:
   - log.one
   - om.write
   - os.environ.get
-  - ex.close
   - om.read
   - mp.PoolError
   - ex.setup
@@ -537,5 +565,4 @@ objects:
   - log.delete_all
   - shared.delete_all
   - a.static.split
-  - math.ceil
   - ex.prepared.items

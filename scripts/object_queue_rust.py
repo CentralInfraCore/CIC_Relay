@@ -243,6 +243,7 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--max-workers", type=int, default=4)
     t.add_argument("--worker-seconds", type=float, default=0.0)
     t.add_argument("--max-seconds", type=float, default=0.0)
+    t.add_argument("--isolation", choices=("process", "sandbox"), default="process")
     t.add_argument("--decision")
     t.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args(argv)
@@ -271,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
             a.max_task_seconds,
             sel,
         )
+        ts = oq.with_isolation(ts, a.isolation)
     except (mp.PoolError, object_model.ModelError) as e:
         print(f"REFUSED {e}", file=sys.stderr)
         return 2

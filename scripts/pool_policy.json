@@ -1,0 +1,23 @@
+{
+ "schema": "pool-policy/1",
+ "note": "CIR-01 P1A worker pool (scripts/mutation_pool.py). Only the order and place of work depend on this file: the task set, the mutants, the input hashes and the thresholds do not (P0 section 6, I8). workers x gremlins_workers must fit the CPU quota (affinity and cgroup cpu.max), else CPU_OVERCOMMIT. env_pass and env_set are the whole environment of a task besides its own HOME, TMPDIR, GOTMPDIR, GOCACHE and GOMODCACHE; GOFLAGS is the one of the mutation-pr shard job. gocache_max_mb: above it a worker runs `go clean -cache` between tasks (gremlins builds every mutant, and the Go build cache does not trim itself within a run; measured: an unbounded cache filled a 16 GiB tmpfs).",
+ "workers": 4,
+ "gremlins_workers": 2,
+ "lease_seconds": 120,
+ "heartbeat_seconds": 15,
+ "task_timeout_seconds": 5400,
+ "max_attempts": 3,
+ "priority": "longest-first",
+ "affinity": true,
+ "env_pass": [
+  "PATH",
+  "LANG",
+  "LC_ALL"
+ ],
+ "env_set": {
+  "GOFLAGS": "-mod=readonly -trimpath",
+  "GOTOOLCHAIN": "local",
+  "GOPROXY": "off"
+ },
+ "gocache_max_mb": 1024
+}

@@ -1,7 +1,10 @@
 # CIR-01 research arm (D4 + D5): go-mutants per object, a dynamic queue shared by GitHub runners.
 #
 # It measures; it gates nothing in the Relay's own pipeline. Two modes:
-#   full  a push to a research/cir-01-objqueue* branch: the fixed research scope (four packages, every mutant)
+#   full  a push to a research/cir-01-objqueue* branch, the nightly arm, or a call: the whole of go-mutants - every
+#         package of the module, every operator family (--profile all), the tests covering each mutant (about 40.6k
+#         mutants), weighted batches with the covering map's controls split over the workers. The research arms
+#         below narrow it only when the branch or profile names them (-gremlinslike, -batch without -ctl, -t900)
 #   diff  every pull request into main (and into a research/cir-01-diffdemo-base* branch, the prototype's demo base),
 #         next to the Relay's mutation-pr, which it does not replace: scripts/object_diff.py narrows mutation_plan's packages to
 #         the objects the diff reaches; a changed test function reaches the objects it covers (the covering map of
@@ -36,7 +39,9 @@ on:
   push:
     branches: ["research/cir-01-objqueue*"]  # research/cir-01-objqueue-module*: the whole module (FULL_SCOPE below)
   pull_request:
-    branches: ["main", "research/cir-01-diffdemo-base*"]
+    # main is added once the acceptance runs of the integration have passed (an unproven workflow has no automatic
+    # trigger of its own); until then: the demo base of the research fork only
+    branches: ["research/cir-01-diffdemo-base*"]
   # (CIR-01 research nightly arm, cir01-nightly-queue.yml: the full mode, its arms chosen by `profile` instead of the
   # branch name; empty: the branch name, as on a push)
   workflow_call:
@@ -65,15 +70,15 @@ env:
   # and the covering map could not be shared between them
   PYTHONDONTWRITEBYTECODE: "1"
   # an object dearer than this (predicted seconds of one worker) is cut into parts; the result stays the object's
-  MAX_TASK_SECONDS: ${{ endsWith((inputs.profile || github.ref_name), '-t900') && '900' || startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && '300' || '60' }}
+  MAX_TASK_SECONDS: ${{ endsWith((inputs.profile || github.ref_name), '-t900') && '900' || '300' }}
   # the full mode's fixed research scope
   # (CIR-01 P3: on a research/cir-01-objqueue-module* branch every package of the module, as gremlins' FULL measures)
-  FULL_SCOPE: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && 'module' || 'pkg/m5evidence/*.go pkg/hostsign/*.go tools/cidag/*.go pkg/principal/*.go' }}
+  FULL_SCOPE: module
   # (CIR-01 P3: on a research/cir-01-objqueue-module-gremlinslike* branch go-mutants is narrowed towards what gremlins
   # measures: the families nearest to gremlins' five operators, and only the tests of the mutant's own package)
   GM_OPERATORS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike') && 'comparison condition-negation integer-arithmetic float-arithmetic arithmetic-assignment' || '' }}
   GM_TESTS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike') && 'own' || 'covering' }}
-  MAX_WORKERS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && '15' || '16' }}
+  MAX_WORKERS: "20"  # the full mode: 20 workers (CIR-01 integration; GitHub runs at most 20 jobs of an account at once)
   # (CIR-01 P3: on a research/cir-01-objqueue-module-gremlinslike-static* branch the same task set is measured in
   # STATIC fixed shares, one per worker (object_queue.py worker --static K/N): the queue's records, epochs, fencing and
   # finalize are kept, its coordination (refresh between tasks, claim races, standby) is not; a measurement of the tool
@@ -88,7 +93,7 @@ env:
   # (diff mode, a pull request: the batch policy too. github.ref_name is then "<n>/merge", so the branch-name arms
   # above never match a pull request; -ctl is not used there: the plan computes the covering map before any worker
   # starts, so there is no one to split its control runs with)
-  POLICY: ${{ github.event_name == 'pull_request' && 'scripts/objqueue_policy_batch.json' || startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && contains((inputs.profile || github.ref_name), '-batch') && (endsWith((inputs.profile || github.ref_name), '-ctl') && 'scripts/objqueue_policy_batch_ctl.json' || 'scripts/objqueue_policy_batch.json') || 'scripts/objqueue_policy.json' }}
+  POLICY: ${{ github.event_name == 'pull_request' && 'scripts/objqueue_policy_batch.json' || contains((inputs.profile || github.ref_name), '-batch') && !endsWith((inputs.profile || github.ref_name), '-ctl') && 'scripts/objqueue_policy_batch.json' || 'scripts/objqueue_policy_batch_ctl.json' }}
   MUTANT_SECONDS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike-batch') && 'scripts/objqueue_mutant_seconds_gremlinslike.json' || '' }}
   STATIC: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike-static') && '15' || '' }}
   # (CIR-01 P3: on a branch with -gocache in its name the go build cache is carried between runs: a worker restores
@@ -97,7 +102,15 @@ env:
   # compiles with it (go test -c) and runs the binaries itself, so no test result comes from the cache)
   # (diff mode: always on; the plan, which prepares the session and computes the covering map there, restores and
   # saves it, and a pull request can also restore the cache of its base branch)
-  GOCACHE_ARM: ${{ (github.event_name == 'pull_request' || contains((inputs.profile || github.ref_name), '-gocache')) && 'true' || '' }}
+  # (sandbox: no build cache crosses runs. What a session writes stays in its overlay and is thrown away with it, and
+  # a cache saved by an earlier, unsandboxed run is not handed to a sandboxed one: only -nosandbox research arms keep
+  # -gocache)
+  GOCACHE_ARM: ${{ contains((inputs.profile || github.ref_name), '-nosandbox') && contains((inputs.profile || github.ref_name), '-gocache') && 'true' || '' }}
+  # every executor session runs in the task sandbox of #337 (scripts/executor_sandbox.py): a user of its own,
+  # namespaces, no network, no token, a fresh worktree, every task proven (no process left, the worktree unchanged)
+  # before its result is recorded, and finalize requires a clean session record of every worker it accepts. A research
+  # arm turns it off by -nosandbox in its name; a pull request always runs sandboxed
+  ISOLATION: ${{ contains((inputs.profile || github.ref_name), '-nosandbox') && 'process' || 'sandbox' }}
   # diff mode: one worker per this many predicted seconds of tasks (at most 16)
   WORKER_SECONDS: "240"
   # diff mode: the plan is a pull request's only runner (no write token, no workers); a task set predicted over this
@@ -131,7 +144,7 @@ jobs:
         run: |
           go install "$GO_MUTANTS"
           (cd tools/objinventory && go build -o "$RUNNER_TEMP/objinventory" .)
-          (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objmutexec" .)
+          (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objq-tools/objmutexec" .)
           go mod download
       - name: Go build cache of an earlier run (diff mode)
         id: plancache
@@ -148,8 +161,22 @@ jobs:
           T: ${{ runner.temp }}/plan
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PROBE_TOKEN: ${{ github.token }}  # hashed by sandbox_args, then unset
         run: |
           set -euo pipefail
+          # the task sandbox's arguments (#337): the executor and Go read-only, no build cache from an earlier run
+          sandbox_args() {
+            mkdir -p "$RUNNER_TEMP/objq-lower"
+            sbx=(--isolation "$ISOLATION" --sandbox-lower "$RUNNER_TEMP/objq-lower" --sandbox-modcache "$(go env GOMODCACHE)"
+                 --sandbox-ro "$RUNNER_TEMP/objq-tools" --sandbox-ro "$(go env GOMODCACHE)" --sandbox-ro "$(go env GOROOT)"
+                 --sandbox-env GOFLAGS=-mod=readonly --sandbox-env GOTOOLCHAIN=local --sandbox-env GOPROXY=off
+                 --sandbox-env GOSUMDB=off --sandbox-env "GOMODCACHE=$(go env GOMODCACHE)"
+                 --sandbox-env PYTHONDONTWRITEBYTECODE=1 --sandbox-cache-env GOCACHE)
+            # the probe looks for the job token inside the sandbox by its digest only
+            POOL_TOKEN_SHA256=$(printf '%s' "$PROBE_TOKEN" | sha256sum | cut -d' ' -f1); export POOL_TOKEN_SHA256
+            unset PROBE_TOKEN
+          }
+          sandbox_args
           set -f  # the include patterns are globs for go-mutants, not for the shell
           mkdir -p "$T"
           sel=()
@@ -196,9 +223,9 @@ jobs:
             # diff mode: the plan prepares the session itself. Its covering map resolves the changed test functions and
             # is shared (the workers take it); and when one worker is enough, the plan measures the queue in this very
             # session, so no worker runner starts and nothing is prepared twice.
-            python3 scripts/object_queue.py covering "${remote[@]}" --namespace "$NAMESPACE" --out "$T/covering.json" \
-              --decision "$T/decision" --policy "$POLICY" \
-              --executor "$RUNNER_TEMP/objmutexec" serve --root . --jobs "$JOBS" "${inc[@]}" > "$T/plan-worker.log" 2>&1 &
+            python3 scripts/object_queue.py covering "${remote[@]}" "${sbx[@]}" --namespace "$NAMESPACE" \
+              --out "$T/covering.json" --decision "$T/decision" --policy "$POLICY" \
+              --executor "$RUNNER_TEMP/objq-tools/objmutexec" serve --root . --jobs "$JOBS" "${inc[@]}" > "$T/plan-worker.log" 2>&1 &
             solo=$!
             until [ -s "$T/covering.json" ]; do
               kill -0 "$solo" 2>/dev/null || { cat "$T/plan-worker.log"; exit 1; }
@@ -208,7 +235,7 @@ jobs:
           fi
           python3 scripts/object_queue.py tasks --catalogue "$T/catalogue.json" --inventory "$T/inventory.json" \
             --module centralrelay --root . --costs scripts/objqueue_costs.json \
-            --tools "$T/tools.json" --jobs "$JOBS" --max-task-seconds "$MAX_TASK_SECONDS" --max-workers "$maxw" \
+            --tools "$T/tools.json" --jobs "$JOBS" --max-task-seconds "$MAX_TASK_SECONDS" --max-workers "$maxw" --isolation "$ISOLATION" \
             --out "$T/taskset.json" "${sel[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -n "$solo" ]; then
             python3 scripts/object_queue.py publish "${remote[@]}" --namespace "$NAMESPACE" --taskset "$T/taskset.json"
@@ -294,7 +321,7 @@ jobs:
         env:
           GOFLAGS: "-mod=readonly"
         run: |
-          (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objmutexec" .)
+          (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objq-tools/objmutexec" .)
           go mod download
       - name: Prepare once, then measure objects from the queue
         if: ${{ steps.wanted.outputs.wanted == 'true' }}
@@ -302,8 +329,22 @@ jobs:
           GOFLAGS: "-mod=readonly"
           INCLUDE: ${{ needs.plan.outputs.include }}
           OBJQ_GIT_TOKEN: ${{ github.token }}  # the queue's own git only: object_queue.py takes it out of the environment
+          PROBE_TOKEN: ${{ github.token }}  # hashed by sandbox_args, then unset
         run: |
           set -o pipefail
+          # the task sandbox's arguments (#337): the executor and Go read-only, no build cache from an earlier run
+          sandbox_args() {
+            mkdir -p "$RUNNER_TEMP/objq-lower"
+            sbx=(--isolation "$ISOLATION" --sandbox-lower "$RUNNER_TEMP/objq-lower" --sandbox-modcache "$(go env GOMODCACHE)"
+                 --sandbox-ro "$RUNNER_TEMP/objq-tools" --sandbox-ro "$(go env GOMODCACHE)" --sandbox-ro "$(go env GOROOT)"
+                 --sandbox-env GOFLAGS=-mod=readonly --sandbox-env GOTOOLCHAIN=local --sandbox-env GOPROXY=off
+                 --sandbox-env GOSUMDB=off --sandbox-env "GOMODCACHE=$(go env GOMODCACHE)"
+                 --sandbox-env PYTHONDONTWRITEBYTECODE=1 --sandbox-cache-env GOCACHE)
+            # the probe looks for the job token inside the sandbox by its digest only
+            POOL_TOKEN_SHA256=$(printf '%s' "$PROBE_TOKEN" | sha256sum | cut -d' ' -f1); export POOL_TOKEN_SHA256
+            unset PROBE_TOKEN
+          }
+          sandbox_args
           census() { python3 - "$1" <<'PY'
           import json, os, subprocess, sys
           c = subprocess.run(["go", "env", "GOCACHE"], capture_output=True, text=True).stdout.strip()
@@ -330,8 +371,8 @@ jobs:
           ops=(); for o in $GM_OPERATORS; do ops+=(--operator "$o"); done
           st=(); if [ -n "$STATIC" ]; then st=(--static "${{ matrix.worker }}/$STATIC"); fi
           if [ -n "$MUTANT_SECONDS" ]; then st+=(--seconds "$MUTANT_SECONDS"); fi
-          python3 scripts/object_queue.py worker --namespace "$NAMESPACE" --policy "$POLICY" "${st[@]}" \
-            --name "w${{ matrix.worker }}" --executor "$RUNNER_TEMP/objmutexec" serve --root . --jobs "$JOBS" \
+          python3 scripts/object_queue.py worker --namespace "$NAMESPACE" --policy "$POLICY" "${st[@]}" "${sbx[@]}" \
+            --name "w${{ matrix.worker }}" --executor "$RUNNER_TEMP/objq-tools/objmutexec" serve --root . --jobs "$JOBS" \
             --tests "$GM_TESTS" "${ops[@]}" "${inc[@]}" | tee "$RUNNER_TEMP/worker.log"
           set +f
           census "$RUNNER_TEMP/census-after.json"

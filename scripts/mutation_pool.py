@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""CIR-01 P1A: a dynamic worker pool over the unchanged Go mutation plan (research fork only).
+"""A dynamic worker pool over the unchanged Go mutation plan (CIR-01; not used by any gate).
 
 The plan (`go_shards.py plan`, mutation-plan/2), the measurement of one unit (`go_shards.run_unit`), the completeness
 check (`go_shards.verify`) and the judgement (`go_shards.judge` -> gremlins_gate) are used as they are. What is new is
 only how the units of the plan reach a machine: long-lived workers pull them from an append-only log, one at a time,
 each in a disposable worktree, and the accepted results are handed back to the verifier as the very shard reports
-the plan describes (docs/research/cir-01/P0-FELTARAS.md, sections 5-6).
+the plan describes (CentralInfraResearch/CIC_Relay docs/research/cir-01/P0-FELTARAS.md, sections 5-6). The log is a
+local directory, or with --log-remote git refs shared by workers on several machines (scripts/pool_gitref.py).
 
   tasks      the task view of a plan: one task per unit, derived from the plan, never a second source of truth
   run        start W workers on a plan, wait until every task is final, then seal
@@ -40,7 +41,6 @@ the verdict fails); after the seal it becomes an audit event.
 from __future__ import annotations
 
 import argparse
-import ctypes
 import hashlib
 import json
 import math
@@ -53,11 +53,33 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import go_shards as g  # noqa: E402  the plan, the unit measurement, verify and judge, unchanged
+import task_sandbox as sb  # noqa: E402  the life-cycle isolation of a task (policy isolation = sandbox)
+from unit_isolation import (  # noqa: E402,F401  used here and by the tests as mutation_pool.<name>
+    IsolationError,
+    cmd_exec_unit,
+    cmdline,
+    descendants,
+    exec_unit_sandboxed,
+    git,
+    kill_all,
+    make_workspace,
+    sandbox_init,
+    sandbox_summary,
+    set_subreaper,
+    task_env,
+    teardown,
+    tool_dirs,
+    tree_size,
+    workspace_status,
+)
+
+PoolError = IsolationError  # one refusal type for the pool and the unit it isolates
+
 
 POLICY_SCHEMA = "pool-policy/1"
 TASKSET_SCHEMA = "pool-task-set/1"
@@ -70,23 +92,19 @@ TASK_PREFIX = b"CICTASKv1\x00"
 INPUT_PREFIX = b"CICINPUTv1\x00"
 # the rule of go_shards.run_unit that repeats a unit with one gremlins worker when timeouts dominate; part of what
 # is measured, so a change of it is a change of the input hash
-RULES = "go_shards.run_unit/timeouts-dominate-repeat/1"
+RULES = "go_shards.run_unit/timeouts-dominate-repeat/1+git-ceiling-at-the-worktree/1+git-hidden-from-the-task/1"
+# git-ceiling-at-the-worktree: a task runs with GIT_CEILING_DIRECTORIES at its worktree, so a git command of a test (or
+# of a mutant of the code it tests) run inside a package directory cannot find and change the measured repository.
+# Measured: the mutant `if dir != ""` -> `if dir == ""` of core/nexus/iac/source_git.go runs `git fetch origin` and
+# `git checkout main` in the package directory; without the ceiling it survives and moves the measured tree to main.
+# git-hidden-from-the-task: the ceiling does not reach a copy of the tree that a tool makes elsewhere (gremlins measures
+# in copies of the module, and a copied .git link still names the worktree's repository: measured, HEAD moved under the
+# ceiling). So while the task runs, the worktree has no .git at all; the teardown puts it back before checking.
 DETECTED = frozenset(
     {"KILLED", "TIMED OUT"}
 )  # gremlins_gate: killed + timed out is a detection, the split is load
 WORKFLOW = "cir-01-pool"
 STEP_IDS = ("plan", "execute", "verify")
-PR_SET_CHILD_SUBREAPER = 36
-
-
-class PoolError(Exception):
-    """A refusal of the pool; carries a machine-readable code like go_shards.ShardError."""
-
-    def __init__(self, code: str, detail: str):
-        """Keep the code and the sentence."""
-        super().__init__(f"{code}: {detail}")
-        self.code = code
-        self.detail = detail
 
 
 # --------------------------------------------------------------------------- canonical bytes and digests
@@ -152,6 +170,8 @@ def load_policy(path: str | Path) -> dict:
         isinstance(v, str) for v in p["env_set"].values()
     ):
         raise PoolError("POLICY_INVALID", f"{path}: env_set maps names to strings")
+    if p.get("isolation", "process") not in ("process", "sandbox"):
+        raise PoolError("POLICY_INVALID", f"{path}: isolation is process or sandbox")
     reserved = {"HOME", "TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE"}
     if reserved & (set(p["env_pass"]) | set(p["env_set"])):
         raise PoolError(
@@ -208,18 +228,6 @@ def check_cpu(policy: dict, quota: int) -> None:
 
 
 # --------------------------------------------------------------------------- git
-
-
-def git(repo: str | Path, *args: str, check: bool = True) -> str:
-    """Run git in repo and return its standard output; a failure is a PoolError (GIT_FAILED)."""
-    r = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=False
-    )
-    if check and r.returncode != 0:
-        raise PoolError(
-            "GIT_FAILED", f"git {' '.join(args)}: {r.stderr.strip()[-300:]}"
-        )
-    return r.stdout
 
 
 def tree_blobs(repo: str | Path, commit: str) -> dict[str, str]:
@@ -280,8 +288,13 @@ def input_hash(
     blobs: dict[str, str],
     closure: list[str],
     env_set: dict,
+    isolation: str = "process",
 ) -> str:
-    """input_merkle_hash of one unit: what is measured, never how or where (no workers, no policy, no costs)."""
+    """input_merkle_hash of one unit: what is measured, never how or where (no workers, no policy, no costs).
+
+    The isolation of a task is part of what is measured (a test that can reach git or the network measures something
+    else in a sandbox), so a sandboxed unit has another input hash than an unsandboxed one.
+    """
     pkg_dir = unit["pkg"].removeprefix("./").rstrip("/")
     own = [p for p in blobs if pkg_dir == "" or p.startswith(pkg_dir + "/")]
     sources = {}
@@ -303,6 +316,8 @@ def input_hash(
             if k.startswith("GO") or k == "CGO_ENABLED"
         },
     }
+    if isolation != "process":
+        body["isolation"] = isolation + "/" + sb.SCHEMA
     return digest(body, INPUT_PREFIX)
 
 
@@ -323,6 +338,7 @@ def task_view(
     blobs: dict[str, str],
     closure: Callable[[str], list[str]],
     env_set: dict,
+    isolation: str = "process",
 ) -> dict:
     """The pool-task-set/1 of a plan at a commit. The tasks partition the planned mutants (I1) or nothing is returned."""
     if g.canonical_digest(costs) != plan["costs_digest"]:
@@ -346,7 +362,7 @@ def task_view(
                     "expected": expected,
                     "cost": unit_cost(u, costs, budget),
                     "input_merkle_hash": input_hash(
-                        u, expected, blobs, closures[u["pkg"]], env_set
+                        u, expected, blobs, closures[u["pkg"]], env_set, isolation
                     ),
                 }
             )
@@ -473,6 +489,9 @@ class Log:
         """The seal, if there is one."""
         return self.one("seal.json")
 
+    def refresh(self) -> None:
+        """Bring the view of the log up to date before a decision; a local directory is always current."""
+
 
 def epoch_name(e: int) -> str:
     """The file name of an epoch."""
@@ -542,6 +561,10 @@ def task_state(
             reason = problem
         elif not clean.get("ok"):
             reason = "ISOLATION: " + "; ".join(clean.get("problems") or [])
+        elif policy.get("isolation") == "sandbox" and not (
+            clean.get("sandbox") or {}
+        ).get("proven"):
+            reason = "ISOLATION: the sandbox of the task is not proven"
         else:
             return {**out, "state": "DONE", "result": res}
     elif now - last > policy["lease_seconds"]:
@@ -573,6 +596,7 @@ def claim(
     it (I2). The state is read before the claim is written, and the lease of the previous epoch is judged at that
     moment; a claim that wins makes every older epoch of the task dead, whatever arrives from it later (fencing).
     """
+    log.refresh()
     if log.sealed():
         return None
     now = log.clock()
@@ -605,143 +629,54 @@ def all_final(states: dict[str, dict]) -> bool:
 # --------------------------------------------------------------------------- isolation (I9)
 
 
-def set_subreaper() -> bool:
-    """Make this process the reaper of its orphaned descendants, so a daemon a task leaves behind stays visible."""
-    try:
-        libc = ctypes.CDLL(None, use_errno=True)
-        return libc.prctl(PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) == 0
-    except (OSError, AttributeError):
-        return False
-
-
-def descendants(pid: int) -> list[int]:
-    """The live descendants of pid (zombies are reaped first, they are not processes any more)."""
-    while True:
-        try:
-            if os.waitpid(-1, os.WNOHANG) == (0, 0):
-                break
-        except ChildProcessError:
-            break
-    parent: dict[int, int] = {}
-    for d in Path("/proc").iterdir():
-        if not d.name.isdigit():
-            continue
-        try:
-            stat = (d / "stat").read_text()
-        except OSError:
-            continue
-        fields = stat[stat.rindex(")") + 2 :].split()
-        if fields[0] != "Z":
-            parent[int(d.name)] = int(fields[1])
-    out, frontier = [], [pid]
-    while frontier:
-        p = frontier.pop()
-        kids = [c for c, pp in parent.items() if pp == p]
-        out += kids
-        frontier += kids
-    return sorted(out)
-
-
-def kill_all(pids: list[int]) -> None:
-    """SIGKILL every pid and reap the ones that are our children."""
-    for p in pids:
-        try:
-            os.kill(p, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline and descendants(os.getpid()):
-        time.sleep(0.05)
-
-
-def workspace_status(wt: Path) -> str:
-    """Everything git sees in a worktree beyond its commit: changed, untracked and ignored files."""
-    return git(wt, "status", "--porcelain=v1", "--ignored", "--untracked-files=all")
-
-
-def make_workspace(repo: Path, commit: str, base: Path) -> dict:
-    """A disposable worktree at the plan commit, with its own HOME and TMPDIR, proven clean before use."""
-    base.mkdir(parents=True, exist_ok=True)
-    ws = {"base": base, "wt": base / "wt", "home": base / "home", "tmp": base / "tmp"}
-    ws["home"].mkdir()
-    ws["tmp"].mkdir()
-    for attempt in range(
-        5
-    ):  # two workers adding a worktree at once can meet git's lock
-        r = subprocess.run(
-            [
-                "git",
-                "-C",
-                str(repo),
-                "worktree",
-                "add",
-                "--detach",
-                "--force",
-                str(ws["wt"]),
-                commit,
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if r.returncode == 0:
-            break
-        time.sleep(0.2 * (attempt + 1))
-    else:
-        raise PoolError("WORKSPACE", f"worktree add: {r.stderr.strip()[-300:]}")
-    if git(ws["wt"], "rev-parse", "HEAD").strip() != commit:
-        raise PoolError("WORKSPACE", "the worktree is not at the plan commit")
-    if workspace_status(ws["wt"]):
-        raise PoolError("WORKSPACE", "a fresh worktree is not clean")
-    return ws
-
-
-def teardown(repo: Path, ws: dict | None, commit: str) -> list[str]:
-    """Kill what the task left, prove the worktree unchanged, remove everything; the problems found (none = clean)."""
-    problems = []
-    left = descendants(os.getpid())
-    if left:
-        problems.append(f"PROCESS_LEFTOVER: {len(left)} processes outlived the task")
-        kill_all(left)
-    if ws is None:
-        return problems
-    wt = ws["wt"]
-    if wt.exists():
-        try:
-            st = workspace_status(wt)
-            if st:
-                problems.append(
-                    "WORKSPACE_DIRTY: " + "; ".join(st.strip().splitlines()[:5])
-                )
-            if git(wt, "rev-parse", "HEAD").strip() != commit:
-                problems.append("WORKSPACE_DIRTY: HEAD moved")
-        except PoolError as exc:
-            problems.append(f"WORKSPACE_UNREADABLE: {exc}")
-    git(repo, "worktree", "remove", "--force", str(wt), check=False)
-    shutil.rmtree(ws["base"], ignore_errors=True)
-    git(repo, "worktree", "prune", check=False)
-    if ws["base"].exists():
-        problems.append("WORKSPACE_NOT_REMOVED")
-    return problems
-
-
-def task_env(policy: dict, ws: dict, gocache: Path, modcache: str) -> dict:
-    """The whole environment of a task: an allowlist, the policy's settings, and the worker's own paths. Nothing else."""
-    env = {k: os.environ[k] for k in policy["env_pass"] if k in os.environ}
-    env.update(policy["env_set"])
-    env.update(
-        {
-            "HOME": str(ws["home"]),
-            "TMPDIR": str(ws["tmp"]),
-            "GOTMPDIR": str(ws["tmp"]),
-            "GOCACHE": str(gocache),
-            "GOMODCACHE": modcache,
-        }
-    )
-    return env
-
-
 # --------------------------------------------------------------------------- the worker (N3)
+
+
+class TimedLog:
+    """A Log whose writes and refreshes are timed: the coordination and logging cost of a worker. Instrumentation
+    only: every call goes to the log unchanged, in the same order, with the same result.
+    """
+
+    def __init__(self, log: Log):
+        """Time the calls to log."""
+        self._log = log
+        self._lock = threading.Lock()
+        self._cost: dict[str, dict[str, float]] = {}
+
+    def __getattr__(self, name: str) -> Any:
+        """Everything else is the log's own."""
+        return getattr(self._log, name)
+
+    def _add(self, key: str, seconds: float) -> None:
+        """Count one call of key (the heartbeat thread writes too)."""
+        with self._lock:
+            c = self._cost.setdefault(key, {"n": 0, "seconds": 0.0})
+            c["n"] += 1
+            c["seconds"] += seconds
+
+    def write_once(self, rel: str, body: dict) -> bool:
+        """Log.write_once, timed per record kind (the first path segment)."""
+        t = time.monotonic()
+        try:
+            return self._log.write_once(rel, body)
+        finally:
+            self._add("write:" + rel.split("/")[0], time.monotonic() - t)
+
+    def refresh(self) -> None:
+        """Log.refresh, timed."""
+        t = time.monotonic()
+        try:
+            self._log.refresh()
+        finally:
+            self._add("refresh", time.monotonic() - t)
+
+    def cost(self) -> dict[str, dict[str, float]]:
+        """{kind: {n, seconds}} so far."""
+        with self._lock:
+            return {
+                k: {"n": v["n"], "seconds": round(v["seconds"], 3)}
+                for k, v in self._cost.items()
+            }
 
 
 class Heartbeat(threading.Thread):
@@ -761,15 +696,20 @@ class Heartbeat(threading.Thread):
         """Beat until halted."""
         while not self.halt.wait(self.interval):
             self.n += 1
-            self.log.write_once(
-                f"beats/{plain(self.tid)}/{self.epoch:06d}/{self.n:06d}.json",
-                {
-                    "kind": "beat",
-                    "task_id": self.tid,
-                    "epoch": self.epoch,
-                    "worker": self.worker,
-                },
-            )
+            try:
+                self.log.write_once(
+                    f"beats/{plain(self.tid)}/{self.epoch:06d}/{self.n:06d}.json",
+                    {
+                        "kind": "beat",
+                        "task_id": self.tid,
+                        "epoch": self.epoch,
+                        "worker": self.worker,
+                    },
+                )
+            except (
+                PoolError
+            ) as exc:  # a lost beat costs at most the lease; the next beat tries again
+                print(f"beat {self.n} not written: {exc}", file=sys.stderr)
 
     def stop(self) -> None:
         """Stop beating and wait for the thread."""
@@ -905,9 +845,16 @@ def worker_loop(
     tools: Callable[[Path], tuple[bool, str]] = check_tools,
     poll: float = 0.5,
 ) -> int:
-    """One worker: initialise once, then claim and measure until no task is left. Exit 0, or 3 if quarantined."""
+    """One worker: initialise once, then claim and measure until no task is left. Exit 0, or 3 if quarantined.
+
+    Every phase is timed (instrumentation, recorded in the cleanup records and in workers/<id>/summary.json): the
+    wait for a task, the claims, the worktree, the sandbox's preparation, set-up and teardown, the task itself,
+    the teardown, and every write and refresh of the log."""
     set_subreaper()
+    tlog = TimedLog(log)
+    log = cast(Log, tlog)
     t0 = time.monotonic()
+    wall0 = time.time()
     ok, text = tools(repo)
     modcache = os.environ.get("GOMODCACHE") or str(Path.home() / "go" / "pkg" / "mod")
     init_steps = {"check_tools_seconds": round(time.monotonic() - t0, 3)}
@@ -921,6 +868,27 @@ def worker_loop(
             if r.returncode != 0:
                 ok, text = False, f"{' '.join(step)}: {r.stderr.strip()[-300:]}"
                 break
+    sandboxed = policy.get("isolation") == "sandbox"
+    sandbox_facts: dict | None = None
+    lower = Path(".")
+    if ok and sandboxed:
+        t1 = time.monotonic()
+        lower = Path(
+            subprocess.run(
+                ["go", "env", "GOCACHE"], capture_output=True, text=True, check=False
+            ).stdout.strip()
+            or str(state_dir / "gocache-lower")
+        )
+        try:
+            sandbox_facts, init_problems = sandbox_init(
+                worker, state_dir, lower, modcache
+            )
+        except (OSError, RuntimeError, KeyError) as exc:
+            sandbox_facts, init_problems = {}, [f"sandbox init: {exc}"]
+        init_steps["sandbox_seconds"] = round(time.monotonic() - t1, 3)
+        lower = Path(sandbox_facts.get("task_lower") or lower)  # the worker's own copy
+        if init_problems:
+            ok, text = False, "SANDBOX: " + "; ".join(init_problems)
     log.write_once(
         f"workers/{worker}/init.json",
         {
@@ -930,42 +898,116 @@ def worker_loop(
             "detail": text,
             "steps": init_steps,
             "seconds": round(time.monotonic() - t0, 3),
+            "wall_start": wall0,
             "pid": os.getpid(),
+            "isolation": policy.get("isolation", "process"),
+            "sandbox": sandbox_facts,
         },
     )
     if not ok:
-        return 4  # a worker that cannot prove its tools claims nothing (K10)
+        return 4  # a worker that cannot prove its tools (or its sandbox) claims nothing (K10)
+    ids = (sandbox_facts["uid"], sandbox_facts["gid"]) if sandbox_facts else (0, 0)
+    logs_dir = state_dir / "task-logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
     gocache = state_dir / "gocache" / worker
     gocache.mkdir(parents=True, exist_ok=True)
     last_pkg = None
     commit = taskset["commit"]
+    init_seconds = time.monotonic() - t0
+    totals: dict[str, float] = {}
+    tasks_done = 0
+
+    def finish(code: int) -> int:
+        """The worker's own account of its time, then its exit code."""
+        log.write_once(
+            f"workers/{worker}/summary.json",
+            {
+                "kind": "worker-summary",
+                "worker": worker,
+                "exit": code,
+                "tasks": tasks_done,
+                "init_seconds": round(init_seconds, 3),
+                "phase_seconds": {k: round(v, 3) for k, v in sorted(totals.items())},
+                "log_cost": tlog.cost(),
+                "wall_start": wall0,
+                "wall_end": time.time(),
+                "seconds": round(time.monotonic() - t0, 3),
+            },
+        )
+        return code
+
+    idle_from = time.monotonic()
+    claim_s = 0.0
+    claims = 0
     while True:
+        tc = time.monotonic()
         got = claim(log, taskset, policy, worker, last_pkg)
+        claim_s += time.monotonic() - tc
+        claims += 1
         if got is None:
             if log.sealed() or all_final(fold(log, taskset, policy, log.clock())):
-                return 0
+                totals["wait_after_last_task"] = time.monotonic() - idle_from
+                totals["claim_calls"] = totals.get("claim_calls", 0.0) + claim_s
+                return finish(0)
             time.sleep(poll)
             continue
         task, epoch = got
+        phases: dict[str, Any] = {
+            "wait": round(time.monotonic() - idle_from, 3),
+            "claim_calls": round(claim_s, 3),
+            "claim_attempts": claims,
+        }
+        wall_claimed = time.time()
+        claim_s, claims = 0.0, 0
         tid = plain(task["task_id"])
         hb = Heartbeat(log, task["task_id"], epoch, worker, policy["heartbeat_seconds"])
         hb.start()
         ws = None
+        sb_rep: dict | None = None
+        sb_problems: list[str] = []
+        exec_log_sha = None
         started = time.monotonic()
         try:
             try:
+                tp = time.monotonic()
                 ws = make_workspace(
                     repo, commit, state_dir / "ws" / worker / f"{tid[:16]}-{epoch}"
                 )
+                phases["workspace"] = round(time.monotonic() - tp, 3)
+                tp = time.monotonic()
                 env = task_env(policy, ws, gocache, modcache)
-                doc = exec_unit(
-                    ws,
-                    plan_path,
-                    task,
-                    env,
-                    policy["gremlins_workers"],
-                    policy["task_timeout_seconds"],
-                )
+                if sandboxed:
+                    got_doc, err, sb_rep = exec_unit_sandboxed(
+                        ws,
+                        plan_path,
+                        task,
+                        env,
+                        policy,
+                        ids,
+                        f"cirpool-{sb.task_user(worker)}-{tid[:12]}-{epoch}",
+                        modcache,
+                        lower,
+                    )
+                    sb_problems = sb.problems(sb_rep)
+                    exec_log = sb_rep.get("exec_log", "")
+                    (logs_dir / f"{tid}-{epoch_name(epoch)}.log").write_text(
+                        exec_log, encoding="utf-8"
+                    )
+                    exec_log_sha = hashlib.sha256(exec_log.encode()).hexdigest()
+                    if err is not None or got_doc is None:
+                        raise PoolError("TASK_FAILED", err or "no result")
+                    doc = got_doc
+                else:
+                    doc = exec_unit(
+                        ws,
+                        plan_path,
+                        task,
+                        env,
+                        policy["gremlins_workers"],
+                        policy["task_timeout_seconds"],
+                    )
+                phases["execute"] = round(time.monotonic() - tp, 3)
+                tp = time.monotonic()
                 log.write_once(
                     f"results/{tid}/{epoch_name(epoch)}",
                     {
@@ -978,9 +1020,13 @@ def worker_loop(
                         "mutants": doc.get("mutants"),
                         "error": doc.get("error"),
                         "timings": doc.get("timings"),
+                        "orphans": doc.get("orphans"),
+                        "drain": doc.get("drain"),
                         "seconds": round(time.monotonic() - started, 3),
+                        "exec_log_sha256": exec_log_sha,
                     },
                 )
+                phases["result_log"] = round(time.monotonic() - tp, 3)
             except PoolError as exc:
                 log.write_once(
                     f"failed/{tid}/{epoch_name(epoch)}",
@@ -993,10 +1039,22 @@ def worker_loop(
                     },
                 )
         finally:
-            problems = teardown(
+            # the beats stop first: a log on git refs writes through git child processes of this worker, which the
+            # teardown would otherwise count (and kill) as what the task left behind
+            tp = time.monotonic()
+            hb.stop()
+            phases["heartbeat_stop"] = round(time.monotonic() - tp, 3)
+            tp = time.monotonic()
+            problems = sb_problems + teardown(
                 repo, ws, commit
             )  # whatever happened above, the task is torn down
-        cache = trim_cache(gocache, policy.get("gocache_max_mb"), modcache)
+            phases["teardown"] = round(time.monotonic() - tp, 3)
+            phases["heartbeats"] = hb.n
+        cache = (
+            {"mb": 0.0, "trimmed": False, "note": "per-task overlay, thrown away"}
+            if sandboxed
+            else trim_cache(gocache, policy.get("gocache_max_mb"), modcache)
+        )
         log.write_once(
             f"cleanup/{tid}/{epoch_name(epoch)}",
             {
@@ -1007,9 +1065,29 @@ def worker_loop(
                 "ok": not problems,
                 "problems": problems,
                 "gocache": cache,
+                "sandbox": (
+                    sandbox_summary(sb_rep, problems) if sb_rep is not None else None
+                ),
+                "phases": phases,
+                "wall_stamps": {"claimed": wall_claimed, "done": time.time()},
             },
         )
-        hb.stop()
+        for k, v in phases.items():
+            if k not in ("claim_attempts", "heartbeats"):
+                totals[k] = totals.get(k, 0.0) + v
+        if sb_rep is not None:
+            for k in (
+                "pre_seconds",
+                "setup_seconds",
+                "seconds",
+                "outer_seconds",
+                "post_seconds",
+            ):
+                totals["sandbox_" + k] = totals.get("sandbox_" + k, 0.0) + (
+                    sb_rep.get(k) or 0.0
+                )
+        tasks_done += 1
+        idle_from = time.monotonic()
         last_pkg = task["unit"]["pkg"]
         if problems:
             log.write_once(
@@ -1021,42 +1099,9 @@ def worker_loop(
                     "problems": problems,
                 },
             )
-            return 3  # a worker whose task left something behind takes no further task
-
-
-def cmd_exec_unit(a: argparse.Namespace) -> int:
-    """`exec-unit`: run go_shards.run_unit on one unit here (the worktree) and write its mutants and step timings."""
-    plan = g.load_plan(a.plan)
-    task = json.loads(Path(a.task).read_text(encoding="utf-8"))
-    timings: list[dict] = []
-    original = g.measure
-
-    def timed(pkg, excluded, dry, workers, tag=""):
-        """go_shards.measure, timed: instrumentation of the step, not of its result."""
-        t = time.monotonic()
-        try:
-            return original(pkg, excluded, dry, workers, tag)
-        finally:
-            timings.append(
-                {
-                    "step": "dry-run" if dry else "measure",
-                    "workers": workers,
-                    "seconds": round(time.monotonic() - t, 3),
-                }
-            )
-
-    g.measure = timed
-    try:
-        muts = g.run_unit(plan, task["shard"], task["unit"], a.workers)
-        doc: dict[str, Any] = {
-            "mutants": [{"id": m["id"], "status": m["status"]} for m in muts],
-            "error": None,
-        }
-    except g.ShardError as exc:
-        doc = {"mutants": None, "error": str(exc)}
-    doc["timings"] = timings
-    Path(a.out).write_text(json.dumps(doc), encoding="utf-8")
-    return 0
+            return finish(
+                3
+            )  # a worker whose task left something behind takes no further task
 
 
 # --------------------------------------------------------------------------- comparison of executions
@@ -1240,6 +1285,7 @@ def seal(
     An existing seal is never rewritten (SEALED). The evidence files are written once, read-only, and named by
     their digest in the seal, so `check-seal` can prove that nothing of the package changed afterwards.
     """
+    log.refresh()
     if log.sealed():
         raise PoolError(
             "SEALED", "the verdict of this log is sealed; it does not change"
@@ -1446,6 +1492,7 @@ def cmd_tasks(a: argparse.Namespace) -> int:
         tree_blobs(ref, commit),
         (lambda pkg: go_closure(ref, pkg)) if not a.no_closure else (lambda pkg: []),
         policy["env_set"],
+        policy.get("isolation", "process"),
     )
     g.write_json(a.out, ts)
     print(
@@ -1454,12 +1501,25 @@ def cmd_tasks(a: argparse.Namespace) -> int:
     return 0
 
 
+def open_log(a: argparse.Namespace) -> Log:
+    """The log of a command: the directory --log, or with --log-remote the git refs refs/<--log-namespace>/ of that
+    remote (scripts/pool_gitref.py), held in the local clone --log, for workers on several machines.
+    """
+    if not getattr(a, "log_remote", None):
+        return Log(a.log)
+    import pool_gitref  # noqa: PLC0415  (only the shared-log commands need git)
+
+    log = pool_gitref.GitRefLog(a.log, a.log_remote, a.log_namespace)
+    log.refresh()
+    return log
+
+
 def cmd_worker(a: argparse.Namespace) -> int:
     """`worker`: one long-lived worker on a log."""
     plan = g.load_plan(a.plan)
     ts = load_taskset(a.tasks, plan)
     return worker_loop(
-        Log(a.log),
+        open_log(a),
         Path(a.repo).resolve(),
         Path(a.plan).resolve(),
         ts,
@@ -1475,7 +1535,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     policy = load_policy(a.policy)
     check_cpu(policy, cpu_quota())
     ts = load_taskset(a.tasks, plan)
-    log = Log(a.log)
+    log = open_log(a)
     started = time.monotonic()
     procs = []
     for i in range(policy["workers"]):
@@ -1499,9 +1559,12 @@ def cmd_run(a: argparse.Namespace) -> int:
             "--id",
             wid,
         ]
+        if a.log_remote:  # the workers share the log the run was given
+            cmd += ["--log-remote", a.log_remote, "--log-namespace", a.log_namespace]
         procs.append((wid, subprocess.Popen(cmd)))
     codes = {wid: p.wait() for wid, p in procs}
     print(f"workers done in {time.monotonic() - started:.0f} s: {codes}")
+    log.refresh()  # the workers wrote to the log; a shared log is read again
     states = fold(log, ts, policy, log.clock())
     if not all_final(states):
         print("not every task is final (every worker stopped); run again to continue")
@@ -1521,7 +1584,7 @@ def cmd_seal(a: argparse.Namespace) -> int:
     """`seal`: seal a finished log."""
     plan = g.load_plan(a.plan)
     s = seal(
-        Log(a.log),
+        open_log(a),
         plan,
         Path(a.plan),
         load_taskset(a.tasks, plan),
@@ -1535,7 +1598,7 @@ def cmd_seal(a: argparse.Namespace) -> int:
 
 def cmd_check_seal(a: argparse.Namespace) -> int:
     """`check-seal`: recompute the sealed package."""
-    s = check_seal(Log(a.log), g.load_plan(a.plan))
+    s = check_seal(open_log(a), g.load_plan(a.plan))
     print(f"seal intact {s['digest']}: pass={s['verdict']['pass']}")
     return 0
 
@@ -1543,7 +1606,7 @@ def cmd_check_seal(a: argparse.Namespace) -> int:
 def cmd_audit(a: argparse.Namespace) -> int:
     """`audit`: write the events after the seal."""
     plan = g.load_plan(a.plan)
-    events = audit(Log(a.log), load_taskset(a.tasks, plan))
+    events = audit(open_log(a), load_taskset(a.tasks, plan))
     print(
         f"{len(events)} audit events: "
         + ", ".join(sorted({e["event"] for e in events}))
@@ -1826,9 +1889,14 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p: argparse.ArgumentParser, *names: str) -> None:
-        """The shared options."""
+        """The shared options; a command with --log can also hold it on git refs (--log-remote, --log-namespace)."""
         for n in names:
             p.add_argument(f"--{n}", required=True)
+        if "log" in names:
+            p.add_argument(
+                "--log-remote", help="a git remote: the log is refs/<namespace>/ there"
+            )
+            p.add_argument("--log-namespace", default="pool/local")
 
     p = sub.add_parser("tasks")
     common(p, "plan", "policy", "checkout", "out")

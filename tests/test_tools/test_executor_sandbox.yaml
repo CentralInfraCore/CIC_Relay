@@ -1,0 +1,136 @@
+---
+module: test_tools.test_executor_sandbox
+description: Tests of scripts/executor_sandbox.py and the sandboxed executor of scripts/object_queue.py.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: DIRTY
+  kind: const
+  description: ''
+  references: []
+- name: remote
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: A bare remote and a clone holding one commit with p/f.go (as test_object_queue's).
+  references: []
+  calls: []
+- name: sandbox
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: 'task_sandbox without root: run the spec''s command as this user; no chown;
+    a controllable process list.'
+  references: []
+  calls:
+  - monkeypatch.setattr
+  - subprocess.run
+  - reports.append
+- name: init_ok
+  kind: function
+  decorators: []
+  description: unit_isolation.sandbox_init's answer for a clean probe.
+  references: []
+  calls:
+  - lower.mkdir
+  - os.getuid
+  - os.getgid
+- name: executor
+  kind: function
+  decorators: []
+  description: A sandboxed fake objmutexec over the checkout `remote`.
+  references: []
+  calls:
+  - fake.write_text
+  - oq.SandboxedExecutor
+  - FAKE_OBJMUTEXEC.replace
+  - json.dumps
+  - subprocess.run
+- name: test_a_clean_sandboxed_session_is_recorded_and_finalize_accepts_it
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.with_isolation
+  - oq.check_taskset
+  - oq.GitRefLog
+  - log.write_once
+  - ex.setup
+  - oq.worker
+  - log.refresh
+  - log.one
+  - oq.finalize
+  - oq.end_session
+  - subprocess.run
+  - wts.strip
+- name: test_a_process_left_by_a_task_refuses_the_task_and_quarantines_the_session
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.with_isolation
+  - oq.GitRefLog
+  - log.write_once
+  - ex.setup
+  - ex.measure
+  - oq.end_session
+  - log.refresh
+  - pytest.raises
+  - log.one
+- name: test_a_task_that_changes_the_worktree_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - ex.setup
+  - ex.measure
+  - oq.GitRefLog
+  - oq.end_session
+- name: test_finalize_refuses_a_sandboxed_task_set_without_clean_session_records
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.with_isolation
+  - oq.GitRefLog
+  - log.write_once
+  - fake.write_text
+  - oq.Executor
+  - ex.setup
+  - oq.worker
+  - ex.close
+  - log2.write_once
+  - pytest.raises
+  - oq.finalize
+  - json.dumps
+- name: test_a_probe_that_finds_anything_claims_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pytest.raises
+- name: test_an_executor_that_dies_before_its_fifos_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pytest.raises
+- name: test_with_isolation_binds_it_into_the_plan_digest
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.with_isolation
+  - oq.check_taskset
+  - pytest.raises

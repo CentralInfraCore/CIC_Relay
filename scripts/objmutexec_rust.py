@@ -129,7 +129,11 @@ class Session:
         )
         if b.returncode:
             raise ExecError(f"test build: {b.stderr.strip()[-400:]}")
-        tree = self._version(["git", "rev-parse", "HEAD^{tree}"])
+        # in the task sandbox the worktree's .git is hidden (#337): the worker, which made the worktree at the commit
+        # under test, names its tree instead
+        tree = os.environ.get("OBJMUTEXEC_TREE") or self._version(
+            ["git", "rev-parse", "HEAD^{tree}"]
+        )
         toolchain = self._version(["rustc", "--version"])
         tool = self._version([self.cargo, "mutants", "--version"])
         digest = oqr.catalogue_digest(self.listing)

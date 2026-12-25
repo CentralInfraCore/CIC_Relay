@@ -529,6 +529,54 @@ def test_a_result_is_accepted_only_after_a_clean_teardown(world, tmp_path):
     assert st["state"] == "READY" and st["reason"].startswith("ISOLATION")
 
 
+def test_a_sandboxed_result_needs_a_proven_sandbox(world, tmp_path):
+    """Policy isolation = sandbox: a clean teardown without a proven sandbox is not enough; with one it is."""
+    log, clock = mk_log(tmp_path)
+    pol = policy(lease_seconds=10, isolation="sandbox")
+    t = world["ts"]["tasks"][0]
+    one = only(world["ts"], pol, t)
+    mp.claim(log, one, pol, "A")
+    put_result(log, world["ts"], t, 1)  # a clean teardown, but no sandbox attestation
+    st = state(log, world["ts"], t, pol)
+    assert st["state"] == "READY" and "sandbox" in st["reason"]
+    assert mp.claim(log, one, pol, "B") == (t, 2)
+    tid = mp.plain(t["task_id"])
+    log.write_once(
+        f"results/{tid}/{mp.epoch_name(2)}",
+        {
+            "kind": "result",
+            "task_id": t["task_id"],
+            "epoch": 2,
+            "plan_digest": world["ts"]["plan_digest"],
+            "input_merkle_hash": t["input_merkle_hash"],
+            "error": None,
+            "mutants": [{"id": m, "status": "KILLED"} for m in t["expected"]],
+        },
+    )
+    log.write_once(
+        f"cleanup/{tid}/{mp.epoch_name(2)}",
+        {
+            "kind": "cleanup",
+            "task_id": t["task_id"],
+            "epoch": 2,
+            "ok": True,
+            "problems": [],
+            "sandbox": {"proven": True},
+        },
+    )
+    assert state(log, world["ts"], t, pol)["state"] == "DONE"
+
+
+def test_the_isolation_enters_the_input_hash_and_the_policy_shape(world, tmp_path):
+    u = world["ts"]["tasks"][0]["unit"]
+    args = (u, ["m"], {"go.mod": "x"}, [], {"GOFLAGS": "-mod=readonly"})
+    assert mp.input_hash(*args) == mp.input_hash(*args, "process")
+    assert mp.input_hash(*args) != mp.input_hash(*args, "sandbox")
+    path, _ = write_policy(world, isolation="container")
+    with pytest.raises(mp.PoolError, match="isolation"):
+        mp.load_policy(path)
+
+
 def test_attempts_are_bounded(world, tmp_path):
     """After max_attempts dead epochs the task is FAILED for good, and nothing claims it again."""
     log, clock = mk_log(tmp_path)
@@ -1040,7 +1088,14 @@ def test_k9c_a_task_sees_only_its_allowlisted_environment(world):
     allowed = (
         set(ENV_PASS)
         | set(pol["env_set"])
-        | {"HOME", "TMPDIR", "GOTMPDIR", "GOCACHE", "GOMODCACHE"}
+        | {
+            "HOME",
+            "TMPDIR",
+            "GOTMPDIR",
+            "GOCACHE",
+            "GOMODCACHE",
+            "GIT_CEILING_DIRECTORIES",
+        }
     )
     seen = [set(json.loads(line)) for line in envlog.read_text().splitlines()]
     assert len(seen) == len(world["ts"]["tasks"])
@@ -1260,3 +1315,84 @@ def test_remeasure_is_fail_closed_on_a_dead_path_and_resumable(world):
         assert len(envlog.read_text().splitlines()) == n  # nothing measured again
     finally:
         del os.environ["FAKE_ENVLOG"]
+
+
+def test_the_task_sees_no_git_and_the_teardown_puts_it_back(world, tmp_path):
+    """git-hidden-from-the-task: no .git in the worktree while the task runs; a clean teardown restores and removes."""
+    ws = mp.make_workspace(world["repo"], world["commit"], tmp_path / "ws")
+    assert not os.path.lexists(ws["wt"] / ".git")
+    r = subprocess.run(
+        ["git", "rev-parse", "--git-dir"],
+        cwd=ws["wt"] / "a",
+        env={**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode != 0  # the measured tree is no repository while the task runs
+    assert mp.teardown(world["repo"], ws, world["commit"]) == []
+    assert not ws["base"].exists()
+
+
+def test_a_task_that_creates_git_in_its_worktree_is_caught(world, tmp_path):
+    ws = mp.make_workspace(world["repo"], world["commit"], tmp_path / "ws")
+    (ws["wt"] / ".git").mkdir()
+    problems = mp.teardown(world["repo"], ws, world["commit"])
+    assert "WORKSPACE_DIRTY: the task created .git" in problems
+
+
+def test_a_leftover_process_is_named_in_the_record(world, tmp_path):
+    ws = mp.make_workspace(world["repo"], world["commit"], tmp_path / "ws")
+    mp.set_subreaper()
+    p = subprocess.Popen(["sleep", "30"])
+    problems = mp.teardown(world["repo"], ws, world["commit"])
+    p.wait(timeout=10)
+    assert any(
+        x.startswith("PROCESS_LEFTOVER: 1 processes") and "sleep 30" in x
+        for x in problems
+    )
+
+
+def test_every_phase_of_a_worker_is_timed_and_adds_up(world):
+    """Instrumentation: each cleanup record carries the task's phases and wall stamps; each worker's summary carries
+    its init, its phase totals and the cost of its log calls. The phases of a task fit within its claimed..done.
+    """
+    pol_path, _ = write_policy(world, workers=2)
+    log = world["tmp"] / "log"
+    r = run_pool(world, log, pol_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    L = mp.Log(log)
+    cleanups = [
+        rec
+        for d in sorted((log / "cleanup").iterdir())
+        for rec in L.records(f"cleanup/{d.name}").values()
+    ]
+    assert cleanups
+    for c in cleanups:
+        ph = c["phases"]
+        for k in (
+            "wait",
+            "claim_calls",
+            "workspace",
+            "execute",
+            "result_log",
+            "heartbeat_stop",
+            "teardown",
+        ):
+            assert isinstance(ph[k], float) and ph[k] >= 0, (k, ph)
+        inside = sum(
+            ph[k]
+            for k in (
+                "workspace",
+                "execute",
+                "result_log",
+                "heartbeat_stop",
+                "teardown",
+            )
+        )
+        assert inside <= c["wall_stamps"]["done"] - c["wall_stamps"]["claimed"] + 0.05
+    summaries = [L.one(f"workers/w{i}/summary.json") for i in range(2)]
+    assert sum(s["tasks"] for s in summaries) == len(cleanups)
+    for s in summaries:
+        assert s["exit"] == 0 and s["init_seconds"] >= 0
+        assert s["log_cost"]["write:claims"]["n"] >= 1 and "refresh" in s["log_cost"]
+        assert s["wall_end"] >= s["wall_start"]

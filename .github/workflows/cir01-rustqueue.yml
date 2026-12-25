@@ -45,7 +45,9 @@ on:
   push:
     branches: ["research/cir-01-rustqueue*"]
   pull_request:
-    branches: ["main", "research/cir-01-diffdemo-base*"]
+    # main is added once the acceptance runs of the integration have passed (an unproven workflow has no automatic
+    # trigger of its own); until then: the demo base of the research fork only
+    branches: ["research/cir-01-diffdemo-base*"]
   # (CIR-01 research nightly arm, cir01-nightly-queue.yml: the full mode, its arms chosen by `profile` instead of the
   # branch name; empty: the branch name, as on a push)
   workflow_call:
@@ -74,7 +76,10 @@ env:
   PR_MAX_SECONDS: "900"
   POLICY: scripts/objqueue_policy_batch_rust.json  # the Go batch policy with jobs 1 (in-place: one mutant at a time)
   COSTS: scripts/objqueue_costs_rust.json
-  CACHE_ARM: ${{ (github.event_name == 'pull_request' || contains((inputs.profile || github.ref_name), '-cache')) && 'true' || '' }}
+  # (sandbox: no build cache crosses runs, as Go: only -nosandbox research arms keep -cache)
+  CACHE_ARM: ${{ contains((inputs.profile || github.ref_name), '-nosandbox') && contains((inputs.profile || github.ref_name), '-cache') && 'true' || '' }}
+  # every executor session in the task sandbox of #337, as Go (scripts/executor_sandbox.py); -nosandbox turns it off
+  ISOLATION: ${{ contains((inputs.profile || github.ref_name), '-nosandbox') && 'process' || 'sandbox' }}
 
 jobs:
   plan:
@@ -116,8 +121,24 @@ jobs:
           T: ${{ runner.temp }}/plan
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PROBE_TOKEN: ${{ github.token }}  # hashed by sandbox_args, then unset
         run: |
           set -euo pipefail
+          # the task sandbox's arguments (#337): the toolchain and cargo-mutants read-only, the crates of Cargo.lock
+          # fetched here (the session has no network) and copied writable into its home, no build cache of an earlier run
+          sandbox_args() {
+            cargo fetch --locked >/dev/null
+            tc="$(dirname "$(rustup which cargo)")"
+            mkdir -p "$RUNNER_TEMP/objq-lower"
+            sbx=(--isolation "$ISOLATION" --sandbox-lower "$RUNNER_TEMP/objq-lower" --sandbox-modcache "$HOME/.cargo/registry"
+                 --sandbox-ro "$(dirname "$tc")" --sandbox-ro "$HOME/.cargo/bin"
+                 --sandbox-home-copy ".cargo/registry=$HOME/.cargo/registry"
+                 --sandbox-env "PATH=$tc:$HOME/.cargo/bin:/usr/bin:/bin" --sandbox-env CARGO_NET_OFFLINE=true
+                 --sandbox-env "OBJMUTEXEC_TREE=$(git rev-parse 'HEAD^{tree}')"
+                 --sandbox-env PYTHONDONTWRITEBYTECODE=1 --sandbox-cache-env CARGO_TARGET_DIR)
+            POOL_TOKEN_SHA256=$(printf '%s' "$PROBE_TOKEN" | sha256sum | cut -d' ' -f1); export POOL_TOKEN_SHA256
+            unset PROBE_TOKEN
+          }
           mkdir -p "$T"
           diff=(--max-workers "$FULL_WORKERS")
           remote=()
@@ -158,11 +179,12 @@ jobs:
             "$(rustc --version | awk '{print $2}')" > "$T/tools.json"
           python3 scripts/object_queue_rust.py tasks --rust-list "$T/rust-list.json" --llvm-cov "$T/llvm-cov.json" \
             --root . --prefix "$PWD/" --costs "$COSTS" --tools "$T/tools.json" --jobs 1 --min-task-seconds 30 \
-            --out "$T/taskset.json" --catalogue-out "$T/catalogue.json" "${diff[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+            --isolation "$ISOLATION" --out "$T/taskset.json" --catalogue-out "$T/catalogue.json" "${diff[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -f "$T/decision" ] && grep -qx work "$T/decision"; then
             # diff mode: the plan measures alone (no worker job starts), after its coverage build
             python3 scripts/object_queue.py publish "${remote[@]}" --namespace "$NAMESPACE" --taskset "$T/taskset.json"
-            python3 scripts/object_queue.py covering "${remote[@]}" --namespace "$NAMESPACE" --out "$T/setup.json" \
+            sandbox_args
+            python3 scripts/object_queue.py covering "${remote[@]}" "${sbx[@]}" --namespace "$NAMESPACE" --out "$T/setup.json" \
               --decision "$T/decision" --policy "$POLICY" \
               --executor python3 scripts/objmutexec_rust.py serve --root . 2>&1 | tee "$T/plan-worker.log"
           fi
@@ -232,9 +254,26 @@ jobs:
         if: ${{ steps.wanted.outputs.wanted == 'true' }}
         env:
           OBJQ_GIT_TOKEN: ${{ github.token }}  # the queue's own git only: object_queue.py takes it out of the environment
+          PROBE_TOKEN: ${{ github.token }}  # hashed by sandbox_args, then unset
         run: |
           set -o pipefail
-          python3 scripts/object_queue.py worker --namespace "$NAMESPACE" --policy "$POLICY" \
+          # the task sandbox's arguments (#337): the toolchain and cargo-mutants read-only, the crates of Cargo.lock
+          # fetched here (the session has no network) and copied writable into its home, no build cache of an earlier run
+          sandbox_args() {
+            cargo fetch --locked >/dev/null
+            tc="$(dirname "$(rustup which cargo)")"
+            mkdir -p "$RUNNER_TEMP/objq-lower"
+            sbx=(--isolation "$ISOLATION" --sandbox-lower "$RUNNER_TEMP/objq-lower" --sandbox-modcache "$HOME/.cargo/registry"
+                 --sandbox-ro "$(dirname "$tc")" --sandbox-ro "$HOME/.cargo/bin"
+                 --sandbox-home-copy ".cargo/registry=$HOME/.cargo/registry"
+                 --sandbox-env "PATH=$tc:$HOME/.cargo/bin:/usr/bin:/bin" --sandbox-env CARGO_NET_OFFLINE=true
+                 --sandbox-env "OBJMUTEXEC_TREE=$(git rev-parse 'HEAD^{tree}')"
+                 --sandbox-env PYTHONDONTWRITEBYTECODE=1 --sandbox-cache-env CARGO_TARGET_DIR)
+            POOL_TOKEN_SHA256=$(printf '%s' "$PROBE_TOKEN" | sha256sum | cut -d' ' -f1); export POOL_TOKEN_SHA256
+            unset PROBE_TOKEN
+          }
+          sandbox_args
+          python3 scripts/object_queue.py worker --namespace "$NAMESPACE" --policy "$POLICY" "${sbx[@]}" \
             --name "w${{ matrix.worker }}" --executor python3 scripts/objmutexec_rust.py serve --root . \
             | tee "$RUNNER_TEMP/worker.log"
       - name: Does this worker save the build cache? (-cache)

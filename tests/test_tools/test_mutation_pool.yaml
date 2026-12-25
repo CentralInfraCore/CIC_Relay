@@ -1,5 +1,5 @@
 ---
-module: test_tools.test_mutation_pool
+module: test_mutation_pool
 description: 'CIR-01 P1A worker pool (scripts/mutation_pool.py): the positive and negative
   controls of P0 section 7.1.'
 tags:
@@ -236,6 +236,26 @@ objects:
   - mp.claim
   - mp.plain
   - log.write_once
+- name: test_a_sandboxed_result_needs_a_proven_sandbox
+  kind: function
+  decorators: []
+  description: 'Policy isolation = sandbox: a clean teardown without a proven sandbox is not
+    enough; with one it is.'
+  references: []
+  calls:
+  - mp.claim
+  - mp.plain
+  - log.write_once
+  - mp.epoch_name
+- name: test_the_isolation_enters_the_input_hash_and_the_policy_shape
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mp.input_hash
+  - pytest.raises
+  - mp.load_policy
 - name: test_attempts_are_bounded
   kind: function
   decorators: []
@@ -619,3 +639,45 @@ objects:
   - mp.main
   - json.loads
   - envlog.read_text
+- name: test_the_task_sees_no_git_and_the_teardown_puts_it_back
+  kind: function
+  decorators: []
+  description: 'git-hidden-from-the-task: no .git in the worktree while the task runs; a clean
+    teardown restores and removes.'
+  references: []
+  calls:
+  - mp.make_workspace
+  - subprocess.run
+  - os.path.lexists
+  - mp.teardown
+- name: test_a_task_that_creates_git_in_its_worktree_is_caught
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mp.make_workspace
+  - mp.teardown
+- name: test_a_leftover_process_is_named_in_the_record
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mp.make_workspace
+  - mp.set_subreaper
+  - subprocess.Popen
+  - mp.teardown
+  - p.wait
+  - x.startswith
+- name: test_every_phase_of_a_worker_is_timed_and_adds_up
+  kind: function
+  decorators: []
+  description: 'Instrumentation: each cleanup record carries the task''s phases and wall stamps;
+    each worker''s summary carries its init, its phase totals and the cost of its log calls.
+    The phases of a task fit within its claimed..done.'
+  references: []
+  calls:
+  - mp.Log
+  - L.one
+  - L.records

@@ -41,6 +41,7 @@ from typing import Any, Callable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mutation_pool as mp  # noqa: E402  (unchanged: the log interface, fold, claim, result_problem, Heartbeat)
 import object_mutation as om  # noqa: E402  (attribution to object-id/1, the per-object report)
+import pool_gitref  # noqa: E402  (the one git-ref log)
 
 TASKSET_SCHEMA = "object-queue-task-set/1"
 FINAL_SCHEMA = "object-queue-final/1"
@@ -80,8 +81,9 @@ def take_git_auth(environ: Any = None) -> dict[str, str]:
     }
 
 
-class GitRefLog(mp.Log):
-    """mutation_pool.Log on a git remote: write_once, records, one and sealed, read from a refreshed snapshot."""
+class GitRefLog(pool_gitref.GitRefLog):
+    """The one git-ref log (scripts/pool_gitref.py, shared with the Gremlins pool), under the queue's own mirror
+    prefix, plus write_many: the atomic push of a batch's claims."""
 
     def __init__(
         self,
@@ -94,68 +96,15 @@ class GitRefLog(mp.Log):
     ):
         """repo: a local clone that holds the objects; remote: where the refs live; namespace: refs/<namespace>/;
         auth: take_git_auth's config, given to this log's git calls only."""
-        super().__init__(repo, clock=clock, wall=clock)
-        self.repo, self.remote, self.ns = str(repo), remote, namespace.strip("/")
-        self.auth = dict(auth or {})
-        self.mirror = "refs/objq-mirror/" + self.ns
-        self.snapshot: dict[str, dict] = {}
-        self._git = git or self._run
-
-    def _run(
-        self, *args: str, data: bytes | None = None
-    ) -> subprocess.CompletedProcess:
-        """git in the repo, output captured."""
-        return subprocess.run(
-            ["git", "-C", self.repo, *args],
-            input=data,
-            capture_output=True,
-            check=False,
-            env={**os.environ, **self.auth} if self.auth else None,
+        super().__init__(
+            repo,
+            remote,
+            namespace,
+            clock=clock,
+            git=git,
+            mirror="refs/objq-mirror/",
+            auth=auth,
         )
-
-    def ref(self, rel: str) -> str:
-        """The remote ref of a record."""
-        return f"refs/{self.ns}/{rel}"
-
-    def write_once(self, rel: str, body: dict) -> bool:
-        """Create the record rel with body (stamped, digested); False if it exists already. Retried, then refused."""
-        rec = {
-            "schema": mp.RECORD_SCHEMA,
-            **body,
-            "at": self.clock(),
-            "wall": self.wall(),
-        }
-        rec["digest"] = mp.digest(rec)
-        blob = self._git("hash-object", "-w", "--stdin", data=mp.canon(rec))
-        if blob.returncode:
-            raise mp.PoolError(
-                "LOG_IO",
-                f"{rel}: hash-object: {blob.stderr.decode(errors='replace').strip()}",
-            )
-        sha, ref = blob.stdout.decode().strip(), self.ref(rel)
-        for attempt in range(5):
-            r = self._git(
-                "push",
-                "--porcelain",
-                self.remote,
-                f"--force-with-lease={ref}:",
-                f"{sha}:{ref}",
-            )
-            text = r.stdout.decode(errors="replace") + r.stderr.decode(errors="replace")
-            line = next(
-                (x for x in text.splitlines() if ref in x and x[:1] in "*!= "), ""
-            )
-            if r.returncode == 0 and line.startswith("*"):
-                self.snapshot[rel] = rec
-                return True
-            if line.startswith("!") and (
-                "already exists" in line or "stale info" in line
-            ):
-                return False
-            if attempt == 4:
-                raise mp.PoolError("LOG_IO", f"{rel}: push: {text.strip()[-400:]}")
-            time.sleep(1.0 * (attempt + 1))
-        return False  # not reached
 
     def write_many(self, items: list[tuple[str, dict]]) -> bool:
         """Create several records in ONE atomic push (git push --atomic, a create-only lease per ref): all are created,
@@ -211,84 +160,6 @@ class GitRefLog(mp.Log):
                 raise mp.PoolError("LOG_IO", f"atomic push: {text.strip()[-400:]}")
             time.sleep(1.0 * (attempt + 1))
         return False  # not reached
-
-    def refresh(self) -> None:
-        """Read every record of the namespace from the remote (one fetch), verifying each digest."""
-        f = self._git(
-            "fetch",
-            "--no-tags",
-            "--prune",
-            self.remote,
-            f"+refs/{self.ns}/*:{self.mirror}/*",
-        )
-        if f.returncode:
-            raise mp.PoolError(
-                "LOG_IO", f"fetch: {f.stderr.decode(errors='replace').strip()[-400:]}"
-            )
-        listing = self._git(
-            "for-each-ref", "--format=%(objectname) %(refname)", self.mirror + "/"
-        )
-        pairs = [ln.split(" ", 1) for ln in listing.stdout.decode().splitlines() if ln]
-        if not pairs:
-            self.snapshot = {}
-            return
-        cat = self._git(
-            "cat-file", "--batch", data="".join(sha + "\n" for sha, _ in pairs).encode()
-        )
-        out, snap, pos = cat.stdout, {}, 0
-        for sha, name in pairs:
-            nl = out.index(b"\n", pos)
-            header = out[pos:nl].decode().split()
-            size = int(header[2]) if len(header) == 3 else -1
-            content = out[nl + 1 : nl + 1 + size] if size >= 0 else b""
-            pos = nl + 1 + max(size, 0) + (1 if size >= 0 else 0)
-            rel = name[len(self.mirror) + 1 :]
-            rec = self._parse(content, rel)
-            if rec is not None:
-                snap[rel] = rec
-        self.snapshot = snap
-
-    def _parse(self, content: bytes, rel: str) -> dict | None:
-        """A record from its bytes, or None if it is not one (remembered in corrupt)."""
-        try:
-            rec = json.loads(content)
-        except ValueError:
-            rec = None
-        if not isinstance(rec, dict) or rec.get("digest") != mp.digest(
-            {k: v for k, v in rec.items() if k != "digest"}
-        ):
-            self.corrupt.append(rel)
-            return None
-        return rec
-
-    def records(self, rel: str) -> dict[str, dict]:
-        """{name: record} of the records directly under rel."""
-        pre = rel.rstrip("/") + "/"
-        return {
-            k[len(pre) :]: v
-            for k, v in sorted(self.snapshot.items())
-            if k.startswith(pre) and "/" not in k[len(pre) :]
-        }
-
-    def one(self, rel: str) -> dict | None:
-        """The record at rel, if it exists and is valid."""
-        return self.snapshot.get(rel)
-
-    def delete_all(self) -> int:
-        """Delete every ref of the namespace on the remote (after the log was saved); the count deleted."""
-        self.refresh()
-        refs = [self.ref(rel) for rel in self.snapshot]
-        for i in range(0, len(refs), 200):
-            r = self._git("push", self.remote, *(":" + x for x in refs[i : i + 200]))
-            if r.returncode:
-                raise mp.PoolError(
-                    "LOG_IO",
-                    f"delete: {r.stderr.decode(errors='replace').strip()[-400:]}",
-                )
-        return len(refs)
-
-
-# --------------------------------------------------------------------------- the task set
 
 
 def tree_of(repo: str) -> str:
@@ -642,6 +513,99 @@ class Executor:
         if self.proc.stdin:
             self.proc.stdin.close()
         self.proc.wait(timeout=120)
+
+
+class SandboxedExecutor(Executor):
+    """The same session inside the task sandbox of #337 (scripts/executor_sandbox.py): every answer is checked before
+    the worker records it, and a refused answer quarantines the session (its later requests are refused).
+    """
+
+    def __init__(self, argv: list[str], **session: Any):
+        """Probe, start the sandboxed session and read its prepared line."""
+        import executor_sandbox as xs
+
+        self.session = xs.SandboxSession(argv=argv, **session)
+        self.proc = self.session.proc  # type: ignore[assignment]
+        self.quarantined = ""
+        self.closed: list[str] | None = None
+        self.prepared = self._line("before it was prepared")
+        self.session.ready()  # the executor's own processes, before any test of it runs
+        self.ready = {}
+
+    def setup(self, shared: dict | None) -> dict:
+        """As Executor.setup; then the executor's own processes are known."""
+        ready = super().setup(shared)
+        self.session.ready()
+        return ready
+
+    def measure(self, task: str, ids: list[str]) -> dict:
+        """One request, one answer, proven: no process left, the worktree unchanged; else an error answer."""
+        if self.quarantined:
+            raise mp.PoolError(
+                "ISOLATION", f"the session is quarantined: {self.quarantined}"
+            )
+        resp = super().measure(task, ids)
+        problems = self.session.check()
+        if problems:
+            self.quarantined = "; ".join(problems)[:400]
+            return {"task": task, "error": f"ISOLATION: {self.quarantined}"}
+        return resp
+
+    def close(self) -> None:
+        """End the session; its problems are kept for the session record."""
+        if self.closed is None:
+            self.closed = self.session.close()
+            if self.quarantined:
+                self.closed.insert(0, f"QUARANTINED: {self.quarantined}")
+
+
+def make_executor(a: argparse.Namespace, name: str) -> Executor:
+    """The executor of a worker: a plain child, or (--isolation sandbox) the sandboxed session."""
+    if getattr(a, "isolation", "process") != "sandbox":
+        return Executor(a.executor)
+    env = {k: os.environ[k] for k in a.sandbox_pass if k in os.environ}
+    env.update(dict(kv.split("=", 1) for kv in a.sandbox_env))
+    return SandboxedExecutor(
+        a.executor,
+        worker=name,
+        repo=Path(a.repo).resolve(),
+        commit=subprocess.run(
+            ["git", "-C", a.repo, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip(),
+        state_dir=Path(a.sandbox_state).resolve(),
+        env=env,
+        ro=a.sandbox_ro,
+        lower=Path(a.sandbox_lower).resolve(),
+        modcache=a.sandbox_modcache,
+        cache_env=a.sandbox_cache_env,
+        timeout=a.sandbox_timeout,
+        home_copies=[
+            (rel, src) for rel, src in (kv.split("=", 1) for kv in a.sandbox_home_copy)
+        ],
+    )
+
+
+def end_session(log: GitRefLog, ex: Executor, name: str) -> list[str]:
+    """Close the executor; a sandboxed one writes its session record (finalize reads it). Its problems."""
+    ex.close()
+    if not isinstance(ex, SandboxedExecutor):
+        return []
+    problems = list(ex.closed or [])
+    log.write_once(f"sessions/{name}.json", ex.session.record(problems))
+    return problems
+
+
+def with_isolation(ts: dict, isolation: str) -> dict:
+    """The task set bound to an isolation (its plan digest covers it): sandbox makes finalize require clean
+    session records of every worker whose results it accepts."""
+    if isolation == "process":
+        return ts
+    body = {k: v for k, v in ts.items() if k != "plan_digest"}
+    body["isolation"] = isolation
+    return {**body, "plan_digest": mp.digest(body)}
 
 
 def control_timeout_ms(second_ns: list[int]) -> int:
@@ -1612,6 +1576,19 @@ def finalize(log: GitRefLog, ts: dict, policy: dict, catalogue: dict) -> dict:
         if problem:
             raise mp.PoolError("RESULT", f"{t['task_id'][:20]}: {problem}")
         epochs[st["epoch"]] += 1
+        if ts.get("isolation") == "sandbox":
+            w = st["result"]["worker"]
+            rec = log.one(f"sessions/{w}.json")
+            if not rec or rec.get("isolation") != "sandbox" or rec.get("problems"):
+                raise mp.PoolError(
+                    "ISOLATION",
+                    f"{t['task_id'][:20]}: worker {w} has "
+                    + (
+                        f"session problems {rec['problems'][:3]}"
+                        if rec
+                        else "no sandboxed session record"
+                    ),
+                )
         for v in st["result"]["mutants"]:
             if v["id"] in seen:
                 raise mp.PoolError("DUPLICATE", v["id"])
@@ -1665,6 +1642,50 @@ def save_log(log: GitRefLog, path: str) -> None:
 # --------------------------------------------------------------------------- command line
 
 
+def add_isolation_args(p: argparse.ArgumentParser) -> None:
+    """--isolation and the sandbox's paths (covering and worker: the commands that run an executor)."""
+    p.add_argument("--isolation", choices=("process", "sandbox"), default="process")
+    p.add_argument(
+        "--sandbox-state",
+        default=os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "objq-sandbox"),
+    )
+    p.add_argument(
+        "--sandbox-lower",
+        default=os.path.join(os.environ.get("RUNNER_TEMP", "/tmp"), "objq-lower"),
+    )
+    p.add_argument("--sandbox-modcache", default="/usr")
+    p.add_argument(
+        "--sandbox-ro",
+        action="append",
+        default=[],
+        help="a path put back read-only (repeatable)",
+    )
+    p.add_argument(
+        "--sandbox-env",
+        action="append",
+        default=[],
+        help="K=V in the session's environment",
+    )
+    p.add_argument(
+        "--sandbox-pass",
+        action="append",
+        default=["PATH", "LANG"],
+        help="a variable copied in",
+    )
+    p.add_argument(
+        "--sandbox-cache-env",
+        default="GOCACHE",
+        help="the variable naming the overlaid build cache",
+    )
+    p.add_argument("--sandbox-timeout", type=float, default=10800.0)
+    p.add_argument(
+        "--sandbox-home-copy",
+        action="append",
+        default=[],
+        help="REL=SRC: a copy of SRC at HOME/REL of the session, writable by it (repeatable)",
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     """Command line entry; a refusal exits 2."""
     ap = argparse.ArgumentParser(
@@ -1688,6 +1709,7 @@ def main(argv: list[str] | None = None) -> int:
         help="with --github-output: one worker per this many seconds of tasks (1..--max-workers)",
     )
     p.add_argument("--max-workers", type=int, default=16)
+    p.add_argument("--isolation", choices=("process", "sandbox"), default="process")
     p.add_argument(
         "--max-seconds",
         type=float,
@@ -1715,6 +1737,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     c.add_argument("--policy", help="with --decision: the queue policy")
     c.add_argument("--wait-decision", type=float, default=900.0)
+    add_isolation_args(c)
     c.add_argument("--executor", nargs=argparse.REMAINDER, required=True)
     for name in ("worker", "wanted", "finalize", "publish", "cleanup"):
         q = sub.add_parser(name)
@@ -1732,6 +1755,7 @@ def main(argv: list[str] | None = None) -> int:
                 "(another one is refused)",
             )
     w = sub.choices["worker"]
+    add_isolation_args(w)
     w.add_argument("--name", required=True)
     w.add_argument("--executor", nargs=argparse.REMAINDER, required=True)
     w.add_argument("--wait-taskset", type=float, default=900.0)
@@ -1772,6 +1796,7 @@ def main(argv: list[str] | None = None) -> int:
                 om.read(a.selection, "selection") if a.selection else None,
                 om.read(a.covering, "covering map") if a.covering else None,
             )
+            ts = with_isolation(ts, a.isolation)
             om.write(a.out, ts)
             if a.github_output:
                 worker_plan(
@@ -1789,7 +1814,7 @@ def main(argv: list[str] | None = None) -> int:
         auth = take_git_auth()  # before any executor starts: none inherits the token
         log = GitRefLog(a.repo, a.remote, a.namespace, auth=auth)
         if a.cmd == "covering":
-            ex = Executor(a.executor)
+            ex = make_executor(a, "plan")
             shared_log = GitRefLog(
                 a.repo, a.remote, a.namespace.rstrip("/") + "-shared", auth=auth
             )
@@ -1815,7 +1840,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(
                         f"plan: leaving the queue to the workers ({said or 'no decision'})"
                     )
-            ex.close()
+            problems = end_session(log, ex, "plan")
+            if problems:
+                raise mp.PoolError("ISOLATION", f"plan: {problems[:5]}")
             return 0
         if a.cmd == "publish":
             ts = om.read(a.taskset, "task set")
@@ -1860,15 +1887,19 @@ def main(argv: list[str] | None = None) -> int:
                 )
             if a.static:
                 share, shares = (int(x) for x in a.static.split("/"))
-                ex = Executor(a.executor)
+                ex = make_executor(a, a.name)
                 print(
                     f"{a.name}: session prepared {json.dumps({key: v for key, v in ex.prepared.items() if key != 'mutants'})}"
                 )
-                acct = static_worker(
-                    log, ts, policy, a.name, ex, share, shares, shared=shared
-                )
-                ex.close()
+                try:
+                    acct = static_worker(
+                        log, ts, policy, a.name, ex, share, shares, shared=shared
+                    )
+                finally:
+                    problems = end_session(log, ex, a.name)
                 print(json.dumps(acct))
+                if problems:
+                    raise mp.PoolError("ISOLATION", f"{a.name}: {problems[:5]}")
                 return 0 if not acct["failed"] else 2
             why = work_for(log, ts, policy)
             if not why:
@@ -1877,7 +1908,7 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 return 0
             print(f"{why}; preparing")
-            ex = Executor(a.executor)
+            ex = make_executor(a, a.name)
             print(
                 f"{a.name}: session prepared {json.dumps({k: v for k, v in ex.prepared.items() if k != 'mutants'})}"
             )
@@ -1887,11 +1918,20 @@ def main(argv: list[str] | None = None) -> int:
                     if a.seconds
                     else None
                 )
-                acct = batch_worker(log, ts, policy, a.name, ex, secs, shared=shared)
+                try:
+                    acct = batch_worker(
+                        log, ts, policy, a.name, ex, secs, shared=shared
+                    )
+                finally:
+                    problems = end_session(log, ex, a.name)
             else:
-                acct = worker(log, ts, policy, a.name, ex, shared=shared)
-            ex.close()
+                try:
+                    acct = worker(log, ts, policy, a.name, ex, shared=shared)
+                finally:
+                    problems = end_session(log, ex, a.name)
             print(json.dumps(acct))
+            if problems:
+                raise mp.PoolError("ISOLATION", f"{a.name}: {problems[:5]}")
             return 0
         log.refresh()
         rec = log.one("taskset.json")

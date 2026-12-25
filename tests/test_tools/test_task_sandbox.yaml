@@ -1,0 +1,284 @@
+---
+module: test_task_sandbox
+description: 'scripts/task_sandbox.py: what a sandbox report must prove, what a probe must
+  not find, and the shape of a spec.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: REPO
+  kind: const
+  description: ''
+  references: []
+- name: GOOD
+  kind: const
+  description: ''
+  references: []
+- name: test_a_clean_report_proves_the_isolation
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.problems
+- name: test_anything_unproven_or_left_is_a_problem
+  kind: function
+  decorators:
+  - 'pytest.mark.parametrize(''over, code'', [({''leftovers'': [''7: sleep 30'']}, ''PROCESS_LEFTOVER''),
+    ({''cgroup_left'': [''4242'']}, ''ISOLATION_UNPROVEN''), ({''uid_processes'': [''4242:
+    sleep 30'']}, ''ISOLATION_UNPROVEN''), ({''pidns'': None}, ''ISOLATION_UNPROVEN''), ({''netns'':
+    ''''}, ''ISOLATION_UNPROVEN''), ({''setup_error'': ''mount: denied''}, ''ISOLATION_UNPROVEN''),
+    ({''timed_out'': True}, ''TASK_TIMEOUT'')])'
+  description: ''
+  references: []
+  calls:
+  - pytest.mark.parametrize
+  - sb.problems
+  - p.startswith
+- name: test_a_missing_report_proves_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.problems
+- name: test_a_killed_leftover_is_still_a_leftover
+  kind: function
+  decorators: []
+  description: The kernel kills what is left when PID 1 exits; the report lists it first,
+    and the list decides.
+  references: []
+  calls:
+  - p.startswith
+  - sb.problems
+- name: PROBE_OK
+  kind: const
+  description: ''
+  references: []
+- name: test_a_clean_probe_passes
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.probe_verdict
+- name: test_a_probe_that_finds_what_a_task_must_not_have_fails
+  kind: function
+  decorators:
+  - 'pytest.mark.parametrize(''over, token, word'', [({''uid'': 0}, ''bb'', ''root''), ({''visible_pids'':
+    [1, 2, 3, 4, 5]}, ''bb'', ''PID namespace''), ({''network'': ''reached github.com:443''},
+    ''bb'', ''network''), ({''writable_system_dirs'': [''/etc'']}, ''bb'', ''write''), ({},
+    ''aa'', ''token''), ({''env_keys'': [''PATH'', ''GITHUB_TOKEN'']}, ''bb'', ''environment''),
+    ({''env_keys'': [''PATH'', ''GIT_CONFIG_COUNT'']}, ''bb'', ''environment''), ({''files_scanned'':
+    3}, ''bb'', ''unproven''), ({''walk_truncated'': True}, ''bb'', ''stopped at its limit''),
+    ({''gocache_unwritable'': [''ab: PermissionError'']}, ''bb'', ''build cache''), ({''walk_truncated'':
+    None}, ''bb'', ''did not say'')])'
+  description: ''
+  references: []
+  calls:
+  - pytest.mark.parametrize
+  - sb.probe_verdict
+- name: test_the_token_pattern_matches_github_tokens_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - m.group
+  - sb.TOKEN_RE.finditer
+- name: test_a_spec_refuses_root_and_relative_paths
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pytest.raises
+  - sb.spec
+- name: test_task_users_are_per_worker_and_valid_names
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.task_user
+- name: test_a_gone_cgroup_is_none_and_an_unknown_one_is_a_problem
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.cgroup_left
+- name: test_processes_of_sees_the_own_user
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - p.startswith
+  - sb.processes_of
+  - os.getuid
+  - os.getpid
+- name: test_a_task_over_its_time_in_pid_1_is_a_timeout_with_what_was_killed
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.problems
+- name: test_a_missing_report_still_carries_the_outer_evidence
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.problems
+- name: test_the_probe_reads_regular_files_and_never_waits_on_a_fifo
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - os.mkfifo
+  - json.loads
+  - sb.probe_inside
+  - out.read_text
+  - hashlib.sha256
+- name: test_release_gives_back_owner_and_owner_access_confined
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - monkeypatch.setattr
+  - base.mkdir
+  - sb.release
+  - calls.append
+- name: test_confine_refuses_links_roots_and_paths_outside
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - os.symlink
+  - sb.confine
+  - pytest.raises
+- name: test_a_cache_others_cannot_read_is_reported
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.unreadable_by_others
+- name: test_the_walk_says_when_its_limit_cut_it_short
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb._walk_files
+- name: test_the_parallel_scan_finds_a_planted_token_and_reads_regular_files_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - os.mkfifo
+  - os.symlink
+  - out.parent.mkdir
+  - json.loads
+  - sb.probe_inside
+  - out.read_text
+  - hashlib.sha256
+- name: test_killed_processes_are_reaped_before_anything_is_listed
+  kind: function
+  decorators: []
+  description: 'L12 t3 (smoke 51658600153): processes killed at the deadline must be gone,
+    not listed as survivors.'
+  references: []
+  calls:
+  - time.monotonic
+  - sb._reap_killed
+  - os.fork
+  - kids.append
+  - os.kill
+  - time.sleep
+  - os._exit
+  - pytest.raises
+  - os.waitpid
+- name: test_a_child_that_does_not_die_is_left_after_the_bound
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - os.fork
+  - time.sleep
+  - os._exit
+  - time.monotonic
+  - sb._reap_killed
+  - os.kill
+  - os.waitpid
+- name: test_the_probe_finds_build_cache_directories_the_task_cannot_add_to
+  kind: function
+  decorators: []
+  description: '#337 run 51658574189: cache directories owned by the runner below the overlay;
+    go then failed as "package ... is not in std". The probe tries every existing directory
+    of the cache it is given.'
+  references: []
+  calls:
+  - os.chmod
+  - json.loads
+  - out.read_text
+  - sb.probe_inside
+  - sb.probe_verdict
+- name: test_the_probe_reads_what_changed_since_boot_and_counts_the_rest
+  kind: function
+  decorators: []
+  description: 'The token exists only after boot: a file whose inode is older is counted,
+    not read. Without a boot time (since=None) everything is read, as before.'
+  references: []
+  calls:
+  - sb.probe_inside
+  - json.loads
+  - out.read_text
+  - sb.boot_time
+  - time.time
+  - hashlib.sha256
+- name: test_the_boot_time_is_read_from_the_kernel
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.boot_time
+- name: test_a_finished_probe_leaves_its_last_progress_beside_the_report
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - json.loads
+  - sb.probe_inside
+- name: test_a_stuck_probe_says_where_it_is_stuck
+  kind: function
+  decorators: []
+  description: 'Smoke 51665915151, worker r0: the probe hit its deadline and left nothing.
+    A read that does not return shows up in the progress record with its age.'
+  references: []
+  calls:
+  - threading.Event
+  - monkeypatch.setattr
+  - out.parent.mkdir
+  - threading.Thread
+  - th.start
+  - f.endswith
+  - release.set
+  - th.join
+  - release.wait
+  - time.monotonic
+  - prog.get
+  - time.sleep
+  - json.loads
