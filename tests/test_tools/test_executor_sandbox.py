@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -153,12 +154,15 @@ def test_a_process_left_by_a_task_refuses_the_task_and_quarantines_the_session(
     log.write_once("taskset.json", {"kind": "taskset", "taskset": ts})
     ex = executor(remote, tmp_path, ts["catalogue_ids"])
     ex.setup(None)
-    sandbox["procs"]["extra"] = ["4242: sleep 1000"]  # what the next task leaves
+    left = subprocess.Popen(["sleep", "1000"])  # a live process the next task "leaves"
+    sandbox["procs"]["extra"] = [f"{left.pid}: sleep 1000"]
     task = ts["tasks"][0]
     resp = ex.measure(task["task_id"], task["expected"])
     assert resp["error"].startswith("ISOLATION: PROCESS_LEFTOVER")
     with pytest.raises(mp.PoolError, match="quarantined"):
         ex.measure(task["task_id"], task["expected"])
+    left.kill()
+    left.wait()
     sandbox["procs"]["extra"] = []
     problems = oq.end_session(log, ex, "w1")
     assert problems and problems[0].startswith("QUARANTINED: PROCESS_LEFTOVER")
@@ -284,3 +288,28 @@ def test_an_executor_that_ends_before_its_prepared_line_is_refused_with_its_stde
             timeout=60,
             init=init_ok,
         )
+
+
+def test_an_exited_orphan_a_zombie_is_not_a_leftover_and_is_counted(
+    remote, tmp_path, sandbox
+):
+    # the rule of #337: a zombie has exited. In a session the sandbox's PID 1 does not reap a test's orphans until
+    # the end, so they stay zombies (fork run 51861254381 quarantined its sessions on 24 of them)
+    ts = taskset(remote)
+    log = oq.GitRefLog(remote, "origin", "objq/sbx6")
+    ex = executor(remote, tmp_path, ts["catalogue_ids"])
+    ex.setup(None)
+    z = subprocess.Popen(["true"])  # exits; not waited for: a zombie of this process
+    deadline = time.monotonic() + 10
+    while Path(f"/proc/{z.pid}/stat").read_text().split(") ")[1][0] != "Z":
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+    sandbox["procs"]["extra"] = [f"{z.pid}: "]
+    task = ts["tasks"][0]
+    resp = ex.measure(task["task_id"], task["expected"])
+    assert "error" not in resp
+    z.wait()
+    sandbox["procs"]["extra"] = []
+    assert oq.end_session(log, ex, "w1") == []
+    log.refresh()
+    assert log.one("sessions/w1.json")["zombies_seen"] == 1

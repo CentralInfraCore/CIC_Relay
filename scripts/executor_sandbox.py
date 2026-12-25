@@ -182,6 +182,9 @@ class SandboxSession:
             os.fdopen(rfd, "r", encoding="utf-8"),
         )
         self.allowed: set[str] | None = None
+        self.zombies: set[str] = (
+            set()
+        )  # exited orphans seen (not leftovers; counted in the session record)
 
     def _wait_open(self, box: dict, what: str) -> int:
         """The fd once the executor opened the other end; a refusal if the sandbox ended first."""
@@ -242,6 +245,22 @@ class SandboxSession:
         if self.allowed is None:
             self.allowed = self.pids()
 
+    def live(self, entry: str) -> bool:
+        """A process of the task user that still runs: not a zombie. The rule of #337 (task_sandbox._alive_others
+        skips zombies): a zombie has exited and holds nothing but its pid. In a session the sandbox's PID 1 waits
+        only for the executor, so a test's orphans that exited stay zombies until the session ends (fork run
+        51861254381: 24 of them, no command line, counted as leftovers and quarantining the session).
+        """
+        pid = entry.split(":", 1)[0]
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+        except OSError:
+            return False  # gone
+        if stat[stat.rindex(")") + 2] == "Z":
+            self.zombies.add(pid)
+            return False
+        return True
+
     def check(self) -> list[str]:
         """What the last task left: processes of the task user beyond the executor's, or a changed worktree."""
         problems = []
@@ -250,7 +269,7 @@ class SandboxSession:
             extra = [
                 p
                 for p in sb.processes_of(self.uid)
-                if p.split(":", 1)[0] not in (self.allowed or set())
+                if p.split(":", 1)[0] not in (self.allowed or set()) and self.live(p)
             ]
             if not extra or time.monotonic() > deadline:
                 break
@@ -305,5 +324,6 @@ class SandboxSession:
                 k: rep.get(k)
                 for k in ("pidns", "netns", "mntns", "cgroup", "exit", "seconds")
             },
+            "zombies_seen": len(self.zombies),
             "probe": self.facts.get("probe"),
         }

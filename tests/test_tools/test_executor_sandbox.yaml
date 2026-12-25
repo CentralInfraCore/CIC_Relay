@@ -152,3 +152,19 @@ objects:
   - pytest.raises
   - oq.SandboxedExecutor
   - subprocess.run
+- name: test_an_exited_orphan_a_zombie_is_not_a_leftover_and_is_counted
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.GitRefLog
+  - ex.setup
+  - subprocess.Popen
+  - ex.measure
+  - z.wait
+  - log.refresh
+  - time.monotonic
+  - time.sleep
+  - oq.end_session
+  - log.one
