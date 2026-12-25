@@ -25,6 +25,7 @@ Refusals print `REFUSED <CODE>: detail` and exit 2.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import math
@@ -55,6 +56,29 @@ STATUS_OUTCOME = {
 
 # --------------------------------------------------------------------------- the log on git refs
 
+AUTH_ENV = "OBJQ_GIT_TOKEN"
+
+
+def take_git_auth(environ: Any = None) -> dict[str, str]:
+    """The queue's own credentials, taken OUT of the environment.
+
+    The checkouts of the queue persist no credentials (persist-credentials: false), so no git command of an executor,
+    a test or a mutant finds a token in .git/config. The job token reaches the queue as OBJQ_GIT_TOKEN; it is removed
+    from this process's environment here, before any executor starts (so none inherits it), and handed only to the
+    queue's own git calls, as the http.extraheader actions/checkout would have persisted. Empty: no token (a local
+    remote, as in diff mode). It does not separate users: a process of the same user can still read an ancestor's
+    initial environment; that separation is the task sandbox's (#337)."""
+    env = os.environ if environ is None else environ
+    token = env.pop(AUTH_ENV, "")
+    if not token:
+        return {}
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.https://github.com/.extraheader",
+        "GIT_CONFIG_VALUE_0": f"AUTHORIZATION: basic {basic}",
+    }
+
 
 class GitRefLog(mp.Log):
     """mutation_pool.Log on a git remote: write_once, records, one and sealed, read from a refreshed snapshot."""
@@ -66,10 +90,13 @@ class GitRefLog(mp.Log):
         namespace: str,
         clock: Callable[[], float] = time.time,
         git: Callable[..., subprocess.CompletedProcess] | None = None,
+        auth: dict[str, str] | None = None,
     ):
-        """repo: a local clone that holds the objects; remote: where the refs live; namespace: refs/<namespace>/."""
+        """repo: a local clone that holds the objects; remote: where the refs live; namespace: refs/<namespace>/;
+        auth: take_git_auth's config, given to this log's git calls only."""
         super().__init__(repo, clock=clock, wall=clock)
         self.repo, self.remote, self.ns = str(repo), remote, namespace.strip("/")
+        self.auth = dict(auth or {})
         self.mirror = "refs/objq-mirror/" + self.ns
         self.snapshot: dict[str, dict] = {}
         self._git = git or self._run
@@ -83,6 +110,7 @@ class GitRefLog(mp.Log):
             input=data,
             capture_output=True,
             check=False,
+            env={**os.environ, **self.auth} if self.auth else None,
         )
 
     def ref(self, rel: str) -> str:
@@ -1676,6 +1704,12 @@ def main(argv: list[str] | None = None) -> int:
             q.add_argument("--policy", required=True)
         if name == "publish":
             q.add_argument("--taskset", required=True)
+            q.add_argument(
+                "--if-absent",
+                action="store_true",
+                help="every worker publishes the plan's task set: the first creates it, the others find the same one "
+                "(another one is refused)",
+            )
     w = sub.choices["worker"]
     w.add_argument("--name", required=True)
     w.add_argument("--executor", nargs=argparse.REMAINDER, required=True)
@@ -1726,11 +1760,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"{len(ts['tasks'])} tasks, {len(ts['catalogue_ids'])} mutants, plan {ts['plan_digest']}"
             )
             return 0
-        log = GitRefLog(a.repo, a.remote, a.namespace)
+        auth = take_git_auth()  # before any executor starts: none inherits the token
+        log = GitRefLog(a.repo, a.remote, a.namespace, auth=auth)
         if a.cmd == "covering":
             ex = Executor(a.executor)
             shared_log = GitRefLog(
-                a.repo, a.remote, a.namespace.rstrip("/") + "-shared"
+                a.repo, a.remote, a.namespace.rstrip("/") + "-shared", auth=auth
             )
             taken = shared_setup(shared_log, ex, "plan", 600.0)
             if not ex.ready:
@@ -1760,11 +1795,20 @@ def main(argv: list[str] | None = None) -> int:
             ts = om.read(a.taskset, "task set")
             check_taskset(ts)
             if not log.write_once("taskset.json", {"kind": "taskset", "taskset": ts}):
-                raise mp.PoolError(
-                    "TASKSET", "a task set is already published in this namespace"
-                )
+                if not a.if_absent:
+                    raise mp.PoolError(
+                        "TASKSET", "a task set is already published in this namespace"
+                    )
+                if wait_taskset(log, 60.0) != ts:
+                    raise mp.PoolError(
+                        "TASKSET",
+                        "another task set is already published in this namespace",
+                    )
+                print("the same task set is already published")
             return 0
-        shared = GitRefLog(a.repo, a.remote, a.namespace.rstrip("/") + "-shared")
+        shared = GitRefLog(
+            a.repo, a.remote, a.namespace.rstrip("/") + "-shared", auth=auth
+        )
         if a.cmd == "cleanup":
             print(
                 f"deleted {log.delete_all()} refs of {log.ns}, {shared.delete_all()} of {shared.ns}"

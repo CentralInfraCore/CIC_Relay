@@ -25,6 +25,22 @@ objects:
   kind: const
   description: ''
   references: []
+- name: AUTH_ENV
+  kind: const
+  description: ''
+  references: []
+- name: take_git_auth
+  kind: function
+  decorators: []
+  description: 'The queue''s own credentials, taken OUT of the environment: OBJQ_GIT_TOKEN
+    is removed before any executor starts (none inherits it) and handed only to the
+    queue''s own git calls, as the http.extraheader actions/checkout would have persisted
+    (the checkouts persist no credentials). Empty: no token (a local remote, as in diff
+    mode). It does not separate users; that is the task sandbox''s (#337).'
+  references: []
+  calls:
+  - env.pop
+  - base64.b64encode
 - name: GitRefLog
   kind: class
   decorators: []

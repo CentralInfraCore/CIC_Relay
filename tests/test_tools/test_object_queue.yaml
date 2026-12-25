@@ -193,6 +193,45 @@ objects:
   - json.dumps
   - oq.main
   - capsys.readouterr
+- name: test_publish_if_absent_accepts_the_same_task_set_and_refuses_another
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mp.digest
+  - json.dumps
+  - oq.main
+  - ts.items
+  - capsys.readouterr
+- name: test_the_token_leaves_the_environment_and_reaches_only_the_queues_git
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.take_git_auth
+  - base64.b64encode
+- name: test_a_log_gives_its_auth_to_its_own_git_calls_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - monkeypatch.setattr
+  - oq.GitRefLog
+  - with_auth.write_once
+  - seen.clear
+  - seen.append
+  - kw.get
+- name: test_main_takes_the_token_out_before_anything_runs
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - monkeypatch.setenv
+  - oq.main
 - name: test_one_worker_computes_the_covering_map_and_the_others_take_it
   kind: function
   decorators: []
@@ -348,6 +387,30 @@ objects:
   - oq.main
   - capsys.readouterr
   - cov.read_text
+- name: test_the_plan_measures_alone_in_batches_under_a_batch_policy
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - fake.write_text
+  - oq.GitRefLog
+  - log.write_once
+  - decision.write_text
+  - json.loads
+  - json.dumps
+  - oq.main
+  - oq.finalize
+  - capsys.readouterr
+- name: test_worker_plan_gives_one_worker_per_worker_seconds_and_the_plan_measures_one
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.worker_plan
+  - decision.read_text
+  - out.read_text
 - name: test_write_many_creates_all_records_or_none
   kind: function
   decorators: []

@@ -8,7 +8,8 @@
 #         the session, computed once by the plan and taken by the workers). The workers are as many as the tasks need.
 #
 #   plan      the catalogue (go-mutants list), the objects (tools/objinventory, object-id/1) and the task set
-#             (scripts/object_queue.py tasks: whole objects, the dearest first), published as one write-once ref
+#             (scripts/object_queue.py tasks: whole objects, the dearest first), handed to the workers as an artifact;
+#             the first worker publishes it as one write-once ref (the plan holds no write token)
 #   worker    N runners, started at once with the plan: each prepares ONE go-mutants session (tools/objmutexec: the
 #             instrumented tree and the test binaries are built once per runner). The covering map and the timeout of
 #             that prepared session are measured by the first worker only and shared with the others under the
@@ -16,7 +17,15 @@
 #             until every task is final. The queue is the P1A pool's log on git refs of this fork
 #             (refs/objq/<run>/...): a claim is a create-only push, which the server grants to exactly one worker.
 #   finalize  every task DONE, every catalogued mutant measured exactly once (else refused); the log is saved as
-#             evidence, the result per object is written, the refs of the run are deleted.
+#             evidence, the result per object is written
+#   cleanup   full mode: the refs of the run are deleted
+#
+# Tokens. No checkout persists credentials, so no git command of go-mutants, a test or a mutant finds one. Only the
+# full mode's worker and cleanup jobs hold contents: write; the job token reaches the queue's own git calls as
+# OBJQ_GIT_TOKEN, which scripts/object_queue.py takes out of its environment before any executor starts. A pull request
+# (diff mode) gets no write token at all: the plan measures alone (one worker, its own prepared session) on a queue
+# that is a bare repository of its runner, handed to finalize in the plan artifact; it checks out the pull request's
+# head commit, the commit object_diff selected from, as mutation-pr does.
 #
 # go-mutants is pinned as cic-primitive-forms pins it (p1-proof.yml); tools/objmutexec pins the same version in its
 # go.mod, verified by go.sum and the Go checksum database. Go is the Relay's pinned 1.26.12.
@@ -91,7 +100,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write  # the task set (and in diff mode the covering map) are published as refs of the queue
+      contents: read  # full mode: the workers publish the task set; diff mode: the queue is local to this runner
     outputs:
       include: ${{ steps.plan.outputs.include }}
       measure: ${{ steps.plan.outputs.measure }}
@@ -101,6 +110,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}  # diff mode: the merge base
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
+          persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
         with:
           go-version: "1.26.12"
@@ -132,7 +143,15 @@ jobs:
           set -f  # the include patterns are globs for go-mutants, not for the shell
           mkdir -p "$T"
           sel=()
+          remote=()
+          maxw="$MAX_WORKERS"
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # the tree measured is the tree selected from: the pull request's head commit, not a merge with its base
+            [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "the checkout is not the head commit $HEAD_SHA"; exit 1; }
+            # no write token: the queue is a bare repository of this runner, and the plan is its only worker
+            git init -q --bare "$T/queue.git"
+            remote=(--remote "$T/queue.git")
+            maxw=1
             python3 scripts/object_diff.py --base "$BASE_SHA" --head "$HEAD_SHA" --module centralrelay \
               --objinventory "$RUNNER_TEMP/objinventory" --out "$T/selection.json" | tee -a "$GITHUB_STEP_SUMMARY"
             include=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["include"]))' "$T/selection.json")
@@ -161,7 +180,7 @@ jobs:
             # diff mode: the plan prepares the session itself. Its covering map resolves the changed test functions and
             # is shared (the workers take it); and when one worker is enough, the plan measures the queue in this very
             # session, so no worker runner starts and nothing is prepared twice.
-            python3 scripts/object_queue.py covering --namespace "$NAMESPACE" --out "$T/covering.json" \
+            python3 scripts/object_queue.py covering "${remote[@]}" --namespace "$NAMESPACE" --out "$T/covering.json" \
               --decision "$T/decision" --policy "$POLICY" \
               --executor "$RUNNER_TEMP/objmutexec" serve --root . --jobs "$JOBS" "${inc[@]}" > "$T/plan-worker.log" 2>&1 &
             solo=$!
@@ -173,10 +192,10 @@ jobs:
           fi
           python3 scripts/object_queue.py tasks --catalogue "$T/catalogue.json" --inventory "$T/inventory.json" \
             --module centralrelay --root . --costs scripts/objqueue_costs.json \
-            --tools "$T/tools.json" --jobs "$JOBS" --max-task-seconds "$MAX_TASK_SECONDS" --max-workers "$MAX_WORKERS" \
+            --tools "$T/tools.json" --jobs "$JOBS" --max-task-seconds "$MAX_TASK_SECONDS" --max-workers "$maxw" \
             --out "$T/taskset.json" "${sel[@]}"
-          python3 scripts/object_queue.py publish --namespace "$NAMESPACE" --taskset "$T/taskset.json"
           if [ -n "$solo" ]; then
+            python3 scripts/object_queue.py publish "${remote[@]}" --namespace "$NAMESPACE" --taskset "$T/taskset.json"
             [ -f "$T/decision" ] || echo leave > "$T/decision"  # nothing to measure: tasks wrote no decision
             wait "$solo" || { cat "$T/plan-worker.log"; exit 1; }
             echo "plan worker: $(cat "$T/decision")" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -214,19 +233,31 @@ jobs:
     # instrumented verification) does not turn the run red; finalize does, and it names the workers that did not join.
     continue-on-error: true
     needs: plan
-    if: ${{ needs.plan.outputs.measure == 'true' && needs.plan.outputs.workers != '[]' }}
+    if: ${{ github.event_name != 'pull_request' && needs.plan.outputs.measure == 'true' && needs.plan.outputs.workers != '[]' }}
     permissions:
-      contents: write  # claims and results are refs of the queue
+      contents: write  # the task set, claims and results are refs of the queue (only the queue's git gets the token)
     strategy:
       fail-fast: false
       matrix:
         worker: ${{ fromJSON(needs.plan.outputs.workers) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: objqueue-plan
+          path: ${{ runner.temp }}/plan
+      - name: The plan's task set, published once (the first worker creates it, the others find the same one)
+        env:
+          OBJQ_GIT_TOKEN: ${{ github.token }}
+        run: python3 scripts/object_queue.py publish --namespace "$NAMESPACE" --taskset "$RUNNER_TEMP/plan/taskset.json" --if-absent
       # a worker that got its runner after every task was claimed and every standby slot taken would only build, prepare
       # (one to one and a half minutes) and leave: it leaves here instead (round 4: four workers came that late)
       - name: Is there work for this worker?
         id: wanted
+        env:
+          OBJQ_GIT_TOKEN: ${{ github.token }}
         run: |
           if [ -n "$STATIC" ]; then echo "wanted=true" >> "$GITHUB_OUTPUT"; echo "static share ${{ matrix.worker }}/$STATIC"; exit 0; fi
           python3 scripts/object_queue.py wanted --namespace "$NAMESPACE" --policy "$POLICY"
@@ -254,6 +285,7 @@ jobs:
         env:
           GOFLAGS: "-mod=readonly"
           INCLUDE: ${{ needs.plan.outputs.include }}
+          OBJQ_GIT_TOKEN: ${{ github.token }}  # the queue's own git only: object_queue.py takes it out of the environment
         run: |
           set -o pipefail
           census() { python3 - "$1" <<'PY'
@@ -316,9 +348,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write  # the refs of the run are deleted once the log is saved
+      contents: read  # it only reads the queue; the refs of a full run are deleted by cleanup
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
           name: objqueue-plan
@@ -328,10 +363,12 @@ jobs:
           T: ${{ runner.temp }}/plan
           F: ${{ runner.temp }}/final
           WORKERS: ${{ needs.plan.outputs.workers }}
+          OBJQ_GIT_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$F"
-          python3 scripts/object_queue.py finalize --namespace "$NAMESPACE" --policy "$POLICY" \
+          remote=(); if [ "$GITHUB_EVENT_NAME" = pull_request ]; then remote=(--remote "$T/queue.git"); fi  # diff mode: the plan's local queue
+          python3 scripts/object_queue.py finalize "${remote[@]}" --namespace "$NAMESPACE" --policy "$POLICY" \
             --catalogue "$T/catalogue.json" --out "$F/final.json" --log-out "$F/log.json"
           python3 scripts/object_mutation.py objects --merged "$F/final.json" --inventory "$T/inventory.json" \
             --module centralrelay --root . --out "$F/objects.json" --markdown > "$F/objects.md"
@@ -372,6 +409,20 @@ jobs:
           name: objqueue-final
           path: ${{ runner.temp }}/final/
           if-no-files-found: warn
-      - name: Delete the refs of this run (the log is in the artifact)
-        if: ${{ always() }}
+
+  cleanup:
+    name: objqueue (cleanup)
+    needs: [plan, worker, finalize]
+    if: ${{ always() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # the refs of the run are deleted (finalize saved the log in its artifact)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Delete the refs of this run
+        env:
+          OBJQ_GIT_TOKEN: ${{ github.token }}
         run: python3 scripts/object_queue.py cleanup --namespace "$NAMESPACE"

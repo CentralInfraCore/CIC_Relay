@@ -1,7 +1,9 @@
 """Tests of scripts/object_queue.py: the log on git refs (against a real bare remote), the object task set, the worker
 loop with a fake executor, fencing and the final check."""
 
+import base64
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -468,6 +470,57 @@ def test_main_tasks_publish_and_a_second_publish_is_refused(remote, tmp_path, ca
     assert oq.main(pub) == 2
     assert "REFUSED TASKSET" in capsys.readouterr().err
     assert oq.main(["cleanup", "--repo", str(remote), "--namespace", "objq/run8"]) == 0
+
+
+def test_publish_if_absent_accepts_the_same_task_set_and_refuses_another(
+    remote, tmp_path, capsys
+):
+    ts = taskset(remote)
+    (tmp_path / "ts.json").write_text(json.dumps(ts))
+    other = {k: v for k, v in ts.items() if k != "plan_digest"}
+    other["tree"] = "another tree"  # intact, but another plan
+    other["plan_digest"] = mp.digest(other)
+    (tmp_path / "other.json").write_text(json.dumps(other))
+    pub = ["publish", "--repo", str(remote), "--namespace", "objq/run9", "--if-absent"]
+    assert oq.main(pub + ["--taskset", str(tmp_path / "ts.json")]) == 0
+    assert oq.main(pub + ["--taskset", str(tmp_path / "ts.json")]) == 0
+    assert "the same task set is already published" in capsys.readouterr().out
+    assert oq.main(pub + ["--taskset", str(tmp_path / "other.json")]) == 2
+    assert "another task set is already published" in capsys.readouterr().err
+
+
+def test_the_token_leaves_the_environment_and_reaches_only_the_queues_git():
+    env = {"OBJQ_GIT_TOKEN": "tok", "KEEP": "1"}
+    auth = oq.take_git_auth(env)
+    assert env == {"KEEP": "1"}  # no executor started after this inherits it
+    assert auth["GIT_CONFIG_KEY_0"] == "http.https://github.com/.extraheader"
+    basic = base64.b64encode(b"x-access-token:tok").decode()
+    assert auth["GIT_CONFIG_VALUE_0"] == f"AUTHORIZATION: basic {basic}"
+    assert oq.take_git_auth({}) == {}
+
+
+def test_a_log_gives_its_auth_to_its_own_git_calls_only(remote, monkeypatch):
+    seen = []
+    real = subprocess.run
+
+    def run(argv, **kw):
+        seen.append(kw.get("env"))
+        return real(argv, **kw)
+
+    monkeypatch.setattr(oq.subprocess, "run", run)
+    with_auth = oq.GitRefLog(remote, "origin", "objq/a1", auth={"GIT_X": "1"})
+    with_auth.write_once("r.json", {"kind": "x"})
+    assert seen and all(e is not None and e["GIT_X"] == "1" for e in seen)
+    seen.clear()
+    oq.GitRefLog(remote, "origin", "objq/a2").write_once("r.json", {"kind": "x"})
+    assert seen and all(e is None for e in seen)
+    assert "GIT_X" not in os.environ
+
+
+def test_main_takes_the_token_out_before_anything_runs(remote, monkeypatch):
+    monkeypatch.setenv("OBJQ_GIT_TOKEN", "tok")
+    assert oq.main(["cleanup", "--repo", str(remote), "--namespace", "objq/run10"]) == 0
+    assert "OBJQ_GIT_TOKEN" not in os.environ
 
 
 def test_one_worker_computes_the_covering_map_and_the_others_take_it(remote):
