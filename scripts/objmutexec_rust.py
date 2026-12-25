@@ -128,7 +128,13 @@ class Session:
             text=True,
         )
         if b.returncode:
-            raise ExecError(f"test build: {b.stderr.strip()[-400:]}")
+            # the whole cause to stderr (the worker shows its tail); the refusal names the first error
+            sys.stderr.write(b.stderr[-6000:])
+            first = next(
+                (ln for ln in b.stderr.splitlines() if ln.startswith("error")),
+                b.stderr.strip()[-400:],
+            )
+            raise ExecError(f"test build: {first}")
         # in the task sandbox the worktree's .git is hidden (#337): the worker, which made the worktree at the commit
         # under test, names its tree instead
         tree = os.environ.get("OBJMUTEXEC_TREE") or self._version(
