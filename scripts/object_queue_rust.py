@@ -242,6 +242,7 @@ def main(argv: list[str] | None = None) -> int:
     # how many workers (object_queue.worker_plan): the same rule and outputs as the Go task set
     t.add_argument("--max-workers", type=int, default=4)
     t.add_argument("--worker-seconds", type=float, default=0.0)
+    t.add_argument("--max-seconds", type=float, default=0.0)
     t.add_argument("--decision")
     t.add_argument("--github-output", default=os.environ.get("GITHUB_OUTPUT"))
     a = ap.parse_args(argv)
@@ -276,7 +277,14 @@ def main(argv: list[str] | None = None) -> int:
     json.dump(ts, open(a.out, "w"), indent=1, sort_keys=True)
     json.dump(catalogue_doc(listing), open(a.catalogue_out, "w"), sort_keys=True)
     if a.github_output:
-        oq.worker_plan(ts, a.max_workers, a.worker_seconds, a.decision, a.github_output)
+        oq.worker_plan(
+            ts,
+            a.max_workers,
+            a.worker_seconds,
+            a.decision,
+            a.github_output,
+            a.max_seconds,
+        )
     owned = sum(1 for t_ in ts["tasks"] for o in t_["objects"] if o.startswith("rust:"))
     if sel is not None:
         print(

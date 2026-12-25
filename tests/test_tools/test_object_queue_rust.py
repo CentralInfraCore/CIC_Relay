@@ -515,6 +515,14 @@ def test_the_cli_reads_mutation_plans_output_and_plans_the_workers(
         and "solo=true" in gh.read_text()
         and "workers=[]" in gh.read_text()
     )
+    # over its budget (--max-seconds): not measured here at all, and said so
+    gh.write_text("")
+    assert oqr.main(args + ["--max-seconds", "1"]) == 0
+    assert dec.read_text() == "leave\n" and gh.read_text().splitlines() == [
+        "measure=false",
+        "solo=false",
+        "workers=[]",
+    ]
 
 
 def test_an_empty_in_diff_listing_is_no_mutant_and_a_malformed_one_is_refused(tmp_path):

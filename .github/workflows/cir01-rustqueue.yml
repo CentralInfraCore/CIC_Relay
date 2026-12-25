@@ -23,7 +23,8 @@
 #
 # Two modes, as the Go queue:
 #   full  a push to a research/cir-01-rustqueue* branch: every listed mutant, 4 workers (production's 4 shards)
-#   diff  a pull request into a research/cir-01-diffdemo-base* branch: what mutation-pr measures for it, unchanged.
+#   diff  every pull request into main (and into a research/cir-01-diffdemo-base* branch): what mutation-pr measures
+#         for it, unchanged, next to mutation-pr (which it does not replace).
 #         scripts/mutation_plan.py decides whether Rust is measured (rust) and whether it is narrowed (rust_full false:
 #         `cargo mutants --in-diff` of the pull request's diff); on its escalations every mutant is selected. The
 #         catalogue stays the full listing (every session holds it); the tasks hold the selected mutants. One worker
@@ -44,7 +45,7 @@ on:
   push:
     branches: ["research/cir-01-rustqueue*"]
   pull_request:
-    branches: ["research/cir-01-diffdemo-base*"]
+    branches: ["main", "research/cir-01-diffdemo-base*"]
   # (CIR-01 research nightly arm, cir01-nightly-queue.yml: the full mode, its arms chosen by `profile` instead of the
   # branch name; empty: the branch name, as on a push)
   workflow_call:
@@ -57,11 +58,20 @@ on:
 permissions:
   contents: read
 
+# a new push to a pull request cancels its older diff run (its queue is local: nothing is left behind); a full run,
+# pushed or called, is never cancelled by another (its own run id)
+concurrency:
+  group: cir01-rustqueue-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   NAMESPACE: rq/${{ github.run_id }}-${{ github.run_attempt }}
   PYTHONUNBUFFERED: "1"
   FULL_WORKERS: "4"  # full mode: as the production mutation-rust job's 4 shards
   WORKER_SECONDS: "240"  # diff mode: one worker per this many predicted seconds of tasks (at most 16), as Go
+  # diff mode: the plan is a pull request's only runner; a task set predicted over this is not measured here (an
+  # escalation to FULL, a large diff): mutation-pr and the nightly FULL measure it, as Go
+  PR_MAX_SECONDS: "900"
   POLICY: scripts/objqueue_policy_batch_rust.json  # the Go batch policy with jobs 1 (in-place: one mutant at a time)
   COSTS: scripts/objqueue_costs_rust.json
   CACHE_ARM: ${{ (github.event_name == 'pull_request' || contains((inputs.profile || github.ref_name), '-cache')) && 'true' || '' }}
@@ -121,7 +131,7 @@ jobs:
             GITHUB_OUTPUT="$T/mutation-plan.out" python3 scripts/mutation_plan.py --base "$BASE_SHA" --head "$HEAD_SHA"
             grep -E '^(rust|rust_full|full_reasons)=' "$T/mutation-plan.out" | tee -a "$GITHUB_STEP_SUMMARY"
             diff=(--plan-output "$T/mutation-plan.out" --base "$BASE_SHA" --head "$HEAD_SHA" --max-workers 1 \
-                  --worker-seconds "$WORKER_SECONDS" --decision "$T/decision")
+                  --worker-seconds "$WORKER_SECONDS" --max-seconds "$PR_MAX_SECONDS" --decision "$T/decision")
             nothing=""
             if grep -qx 'rust=false' "$T/mutation-plan.out"; then
               nothing="mutation_plan selects no Rust for this change"

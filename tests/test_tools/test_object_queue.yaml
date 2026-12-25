@@ -411,6 +411,16 @@ objects:
   - oq.worker_plan
   - decision.read_text
   - out.read_text
+- name: test_worker_plan_leaves_a_task_set_over_its_budget_unmeasured_and_says_so
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oq.worker_plan
+  - decision.read_text
+  - capsys.readouterr
+  - out.read_text
 - name: test_write_many_creates_all_records_or_none
   kind: function
   decorators: []

@@ -979,6 +979,20 @@ def test_worker_plan_gives_one_worker_per_worker_seconds_and_the_plan_measures_o
     assert "solo=true" in lines
 
 
+def test_worker_plan_leaves_a_task_set_over_its_budget_unmeasured_and_says_so(
+    tmp_path, capsys
+):
+    out, decision = tmp_path / "out", tmp_path / "decision"
+    ts = {"tasks": [{"cost": 600.0}, {"cost": 400.0}]}
+    assert oq.worker_plan(ts, 1, 240.0, str(decision), str(out), 900.0) == []
+    assert decision.read_text() == "leave\n"
+    assert out.read_text().splitlines() == ["measure=false", "solo=false", "workers=[]"]
+    assert "NOT MEASURED HERE" in capsys.readouterr().out
+    assert oq.worker_plan(ts, 1, 240.0, str(decision), str(out), 1000.0) == []
+    assert decision.read_text() == "work\n"  # at the budget: the plan measures it
+    assert oq.worker_plan(ts, 16, 240.0, None, str(out), 0.0) == [1, 2, 3, 4, 5]
+
+
 # --------------------------------------------------------------------------- static shares (CIR-01 P3)
 
 

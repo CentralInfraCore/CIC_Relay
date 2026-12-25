@@ -123,7 +123,9 @@ objects:
     task cost, at most max_workers (all of them when worker_seconds is 0). With a decision
     file, one worker is the plan itself ("work"), else "leave". Writes measure, solo
     and workers to github_output; returns the workers. Shared by the Go and the Rust
-    task sets.'
+    task sets. max_seconds (0: none): a task set predicted to cost more is not measured
+    here at all (measure=false, "leave"), said aloud; a pull request has one runner and
+    no write token, so it is left to mutation-pr and the nightly FULL.'
   references: []
   calls:
   - math.ceil

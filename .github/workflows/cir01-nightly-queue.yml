@@ -4,20 +4,25 @@
 # cargo-mutants FULL, the completeness ratchet and the failure issue). It gates nothing and opens no issue.
 #
 #   changed     the nightly's own rule (scripts/nightly_last_full.py, with this workflow, branch and joining job):
-#               the FULL runs only if the last SUCCESSFUL run of this arm measured another commit (force: always)
-#   go          cir01-objqueue.yml, called in its full mode with the profile of the measured best setup: the whole
-#               module, go-mutants narrowed towards gremlins' operators (about 14.5k mutants), weighted batches,
-#               the go build cache, the controls split over the workers (C2/C2R: 9.1-9.2 min, 109-111 runner-min).
-#               go-mutants, not gremlins: a research comparison; it replaces gremlins nowhere (D11 stays on HOLD)
+#               the FULL runs only if the last SUCCESSFUL run of this arm measured another commit (force: always).
+#               A night whose commit was measured already runs nothing; a failed night does not count, so the next
+#               one measures the same commit again
+#   go          cir01-objqueue.yml, called in its full mode with the whole of go-mutants: every package of the module,
+#               every operator family (--profile all), the tests covering each mutant (about 40.6k mutants, 839 tasks
+#               in F0), weighted batches, the go build cache, the controls split over the workers. Its duration is not
+#               measured yet (F0 was cancelled after 25 min). go-mutants, not gremlins: it replaces gremlins nowhere
+#               (D11 stays on HOLD)
 #   rust        cir01-rustqueue.yml, called in its full mode with the cache arm (R3b: 4.0 min, verdicts identical to
 #               production's cargo-mutants FULL)
 #   queue-full  the joining job: green only when both FULL runs finalized (every task DONE, every mutant once)
 #
-# Started by hand (workflow_dispatch), no schedule: running it is a decision of its own. It measures the branch it is
-# started from.
+# Every night on the default branch (a schedule runs there only), after the production nightly (01:30 UTC), so the two
+# do not compete for runners; by hand on any branch (force: even an already measured commit).
 name: cir01-nightly-queue
 
 on:
+  schedule:
+    - cron: "30 3 * * *"  # 03:30 UTC: 04:30 CET, 05:30 CEST
   workflow_dispatch:
     inputs:
       force:
@@ -61,16 +66,16 @@ jobs:
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     permissions:
-      contents: write  # the queue's claims and results are refs of this fork
+      contents: write  # the queue's claims and results are refs of this repository (worker and cleanup jobs only)
     uses: ./.github/workflows/cir01-objqueue.yml
     with:
-      profile: research/cir-01-objqueue-module-gremlinslike-batch-gocache-ctl
+      profile: research/cir-01-objqueue-module-full-batch-gocache-ctl
 
   rust:
     needs: changed
     if: ${{ needs.changed.outputs.run == 'true' }}
     permissions:
-      contents: write  # the queue's claims and results are refs of this fork
+      contents: write  # the queue's claims and results are refs of this repository (worker and cleanup jobs only)
     uses: ./.github/workflows/cir01-rustqueue.yml
     with:
       profile: research/cir-01-rustqueue-cache

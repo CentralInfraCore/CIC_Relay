@@ -454,12 +454,27 @@ def worker_plan(
     worker_seconds: float,
     decision: str | None,
     github_output: str,
+    max_seconds: float = 0.0,
 ) -> list[int]:
     """How many workers a task set gets: one per worker_seconds of predicted task cost, at most max_workers (all of
     them when worker_seconds is 0). With a decision file, one worker is the plan itself ("work"; the plan's prepared
     session measures, no worker job starts), else "leave". Writes measure, solo and workers to github_output; returns
-    the workers. Shared by the Go and the Rust task sets."""
+    the workers. Shared by the Go and the Rust task sets.
+
+    max_seconds (0: none): a task set predicted to cost more is not measured here at all (measure=false, "leave"),
+    said aloud: a pull request has one runner and no write token, so a diff that escalates to FULL or reaches too much
+    is left to mutation-pr and the nightly FULL instead of a run that cannot finish."""
     total = sum(t["cost"] for t in ts["tasks"])
+    if max_seconds > 0 and total > max_seconds:
+        print(
+            f"NOT MEASURED HERE: the tasks are predicted at {total:.0f} s, over the {max_seconds:.0f} s of one runner "
+            "(an escalation to FULL or a large diff); mutation-pr and the nightly FULL measure them"
+        )
+        if decision:
+            Path(decision).write_text("leave\n")
+        with open(github_output, "a", encoding="utf-8") as fh:
+            fh.write("measure=false\nsolo=false\nworkers=[]\n")
+        return []
     n = (
         min(max_workers, max(1, math.ceil(total / worker_seconds)))
         if worker_seconds > 0
@@ -1674,6 +1689,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--max-workers", type=int, default=16)
     p.add_argument(
+        "--max-seconds",
+        type=float,
+        default=0.0,
+        help="with --github-output: a task set predicted over this many seconds is not measured (0: no limit)",
+    )
+    p.add_argument(
         "--decision",
         help="the plan measures too (`covering --decision`): write `work` here when one worker is enough, so no "
         "worker job starts (workers=[]); else `leave`",
@@ -1754,7 +1775,12 @@ def main(argv: list[str] | None = None) -> int:
             om.write(a.out, ts)
             if a.github_output:
                 worker_plan(
-                    ts, a.max_workers, a.worker_seconds, a.decision, a.github_output
+                    ts,
+                    a.max_workers,
+                    a.worker_seconds,
+                    a.decision,
+                    a.github_output,
+                    a.max_seconds,
                 )
             print(
                 f"{len(ts['tasks'])} tasks, {len(ts['catalogue_ids'])} mutants, plan {ts['plan_digest']}"

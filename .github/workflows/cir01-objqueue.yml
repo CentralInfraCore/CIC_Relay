@@ -2,8 +2,8 @@
 #
 # It measures; it gates nothing in the Relay's own pipeline. Two modes:
 #   full  a push to a research/cir-01-objqueue* branch: the fixed research scope (four packages, every mutant)
-#   diff  a pull request into a research/cir-01-diffdemo-base* branch (the diff-mode prototype, compared with the
-#         Relay's mutation-pr on the same pull request): scripts/object_diff.py narrows mutation_plan's packages to
+#   diff  every pull request into main (and into a research/cir-01-diffdemo-base* branch, the prototype's demo base),
+#         next to the Relay's mutation-pr, which it does not replace: scripts/object_diff.py narrows mutation_plan's packages to
 #         the objects the diff reaches; a changed test function reaches the objects it covers (the covering map of
 #         the session, computed once by the plan and taken by the workers). The workers are as many as the tasks need.
 #
@@ -36,7 +36,7 @@ on:
   push:
     branches: ["research/cir-01-objqueue*"]  # research/cir-01-objqueue-module*: the whole module (FULL_SCOPE below)
   pull_request:
-    branches: ["research/cir-01-diffdemo-base*"]
+    branches: ["main", "research/cir-01-diffdemo-base*"]
   # (CIR-01 research nightly arm, cir01-nightly-queue.yml: the full mode, its arms chosen by `profile` instead of the
   # branch name; empty: the branch name, as on a push)
   workflow_call:
@@ -48,6 +48,12 @@ on:
 
 permissions:
   contents: read
+
+# a new push to a pull request cancels its older diff run (its queue is local: nothing is left behind); a full run,
+# pushed or called, is never cancelled by another (its own run id)
+concurrency:
+  group: cir01-objqueue-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GO_MUTANTS: github.com/P4suta/go-mutants/cmd/go-mutants@v0.0.0-20261021125843-e9c9682eed15
@@ -94,6 +100,9 @@ env:
   GOCACHE_ARM: ${{ (github.event_name == 'pull_request' || contains((inputs.profile || github.ref_name), '-gocache')) && 'true' || '' }}
   # diff mode: one worker per this many predicted seconds of tasks (at most 16)
   WORKER_SECONDS: "240"
+  # diff mode: the plan is a pull request's only runner (no write token, no workers); a task set predicted over this
+  # is not measured here (an escalation to FULL, a large diff): mutation-pr and the nightly FULL measure it
+  PR_MAX_SECONDS: "900"
 
 jobs:
   plan:
@@ -156,7 +165,7 @@ jobs:
             python3 scripts/object_diff.py --base "$BASE_SHA" --head "$HEAD_SHA" --module centralrelay \
               --objinventory "$RUNNER_TEMP/objinventory" --out "$T/selection.json" | tee -a "$GITHUB_STEP_SUMMARY"
             include=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["include"]))' "$T/selection.json")
-            sel=(--selection "$T/selection.json" --worker-seconds "$WORKER_SECONDS")
+            sel=(--selection "$T/selection.json" --worker-seconds "$WORKER_SECONDS" --max-seconds "$PR_MAX_SECONDS")
           elif [ "$FULL_SCOPE" = module ]; then
             include=$(go list -f '{{.Dir}}' ./... | sed "s#^$PWD/##; s#\$#/*.go#" | tr '\n' ' ')
           else
@@ -194,7 +203,7 @@ jobs:
           python3 scripts/object_queue.py tasks --catalogue "$T/catalogue.json" --inventory "$T/inventory.json" \
             --module centralrelay --root . --costs scripts/objqueue_costs.json \
             --tools "$T/tools.json" --jobs "$JOBS" --max-task-seconds "$MAX_TASK_SECONDS" --max-workers "$maxw" \
-            --out "$T/taskset.json" "${sel[@]}"
+            --out "$T/taskset.json" "${sel[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ -n "$solo" ]; then
             python3 scripts/object_queue.py publish "${remote[@]}" --namespace "$NAMESPACE" --taskset "$T/taskset.json"
             [ -f "$T/decision" ] || echo leave > "$T/decision"  # nothing to measure: tasks wrote no decision
