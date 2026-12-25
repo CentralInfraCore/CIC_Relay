@@ -164,6 +164,12 @@ jobs:
             maxw=1
             python3 scripts/object_diff.py --base "$BASE_SHA" --head "$HEAD_SHA" --module centralrelay \
               --objinventory "$RUNNER_TEMP/objinventory" --out "$T/selection.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["full"] else 1)' "$T/selection.json"; then
+              # an escalation to FULL is not incremental: before anything is built or prepared, as over PR_MAX_SECONDS
+              echo "NOT MEASURED HERE: the diff escalates to FULL (every package); mutation-pr and the nightly FULL measure it" | tee -a "$GITHUB_STEP_SUMMARY"
+              printf 'include=\nmeasure=false\nsolo=false\nworkers=[]\n' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             include=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["include"]))' "$T/selection.json")
             sel=(--selection "$T/selection.json" --worker-seconds "$WORKER_SECONDS" --max-seconds "$PR_MAX_SECONDS")
           elif [ "$FULL_SCOPE" = module ]; then

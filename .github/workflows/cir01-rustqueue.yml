@@ -135,7 +135,10 @@ jobs:
             nothing=""
             if grep -qx 'rust=false' "$T/mutation-plan.out"; then
               nothing="mutation_plan selects no Rust for this change"
-            elif ! grep -qx 'rust_full=true' "$T/mutation-plan.out"; then
+            elif grep -qx 'rust_full=true' "$T/mutation-plan.out"; then
+              # an escalation to FULL is not incremental: before the listing and the coverage build, as over PR_MAX_SECONDS
+              nothing="NOT MEASURED HERE: the diff escalates to FULL (every Rust mutant); mutation-pr and the nightly FULL measure it"
+            else
               git diff "$BASE_SHA...$HEAD_SHA" -- '*.rs' > "$T/pr.diff"
               cargo mutants --workspace --list --json --in-diff "$T/pr.diff" > "$T/in-diff.json"
               diff+=(--in-diff-list "$T/in-diff.json")
