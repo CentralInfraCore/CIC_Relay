@@ -1,0 +1,747 @@
+---
+module: mutation_pool
+description: 'CIR-01 P1A: a dynamic worker pool over the unchanged Go mutation plan (research
+  fork only).'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: POLICY_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: TASKSET_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: RECORD_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: SEAL_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: AUDIT_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: COMPARE_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: REMEASURE_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: TASK_PREFIX
+  kind: const
+  description: ''
+  references: []
+- name: INPUT_PREFIX
+  kind: const
+  description: ''
+  references: []
+- name: RULES
+  kind: const
+  description: ''
+  references: []
+- name: DETECTED
+  kind: const
+  description: ''
+  references: []
+- name: WORKFLOW
+  kind: const
+  description: ''
+  references: []
+- name: STEP_IDS
+  kind: const
+  description: ''
+  references: []
+- name: PR_SET_CHILD_SUBREAPER
+  kind: const
+  description: ''
+  references: []
+- name: PoolError
+  kind: class
+  decorators: []
+  description: A refusal of the pool; carries a machine-readable code like go_shards.ShardError.
+  references: []
+  calls: []
+  methods:
+  - name: __init__
+    description: Keep the code and the sentence.
+- name: canon
+  kind: function
+  decorators: []
+  description: The canonical JSON bytes (sorted keys, no whitespace); within the cidag profile
+    they equal pkg/canonicaljson.
+  references: []
+  calls:
+  - json.dumps
+- name: digest
+  kind: function
+  decorators: []
+  description: '`sha256:<hex>` of prefix || canon(obj).'
+  references: []
+  calls:
+  - hashlib.sha256
+- name: file_digest
+  kind: function
+  decorators: []
+  description: '`sha256:<hex>` of the raw bytes of a file.'
+  references: []
+  calls:
+  - hashlib.sha256
+- name: plain
+  kind: function
+  decorators: []
+  description: The hex part of a `sha256:` digest, for a file or directory name.
+  references: []
+  calls:
+  - d.split
+- name: load_policy
+  kind: function
+  decorators: []
+  description: Read and check a pool-policy/1 document; anything outside its shape is refused
+    (POLICY_INVALID).
+  references: []
+  calls:
+  - g.read_json
+  - p.get
+- name: cgroup_cpu_limit
+  kind: function
+  decorators: []
+  description: The tightest cgroup v2 cpu.max quota (CPUs) on the path of this process up
+    to the root; None if unlimited.
+  references: []
+  calls:
+  - line.startswith
+  - f.is_file
+  - f.read_text
+- name: cpu_quota
+  kind: function
+  decorators: []
+  description: 'The CPUs this process may actually use: its affinity set, cut by the cgroup
+    quota (floored, at least 1).'
+  references: []
+  calls:
+  - os.sched_getaffinity
+  - math.floor
+- name: check_cpu
+  kind: function
+  decorators: []
+  description: 'workers x gremlins workers must fit the quota: an overcommitted machine makes
+    timeouts that are not the tests''.'
+  references: []
+  calls: []
+- name: git
+  kind: function
+  decorators: []
+  description: Run git in repo and return its standard output; a failure is a PoolError (GIT_FAILED).
+  references: []
+  calls:
+  - subprocess.run
+  - r.stderr.strip
+- name: tree_blobs
+  kind: function
+  decorators: []
+  description: '{path: blob id} of every file of a commit (git''s own content address).'
+  references: []
+  calls:
+  - line.split
+  - meta.split
+- name: go_closure
+  kind: function
+  decorators: []
+  description: 'The in-module files a package and its tests build from: `go list -deps -test`,
+    main module only (relative).'
+  references: []
+  calls:
+  - subprocess.run
+  - json.JSONDecoder
+  - dec.raw_decode
+  - obj.get
+  - files.add
+  - path.is_relative_to
+  - r.stderr.strip
+  - path.relative_to
+- name: input_hash
+  kind: function
+  decorators: []
+  description: 'input_merkle_hash of one unit: what is measured, never how or where (no workers,
+    no policy, no costs).'
+  references: []
+  calls:
+  - blobs.get
+  - p.startswith
+  - env_set.items
+  - k.startswith
+- name: unit_cost
+  kind: function
+  decorators: []
+  description: The predicted seconds of a unit (only the order of work depends on it).
+  references: []
+  calls:
+  - g.package_cost
+  - rows.get
+- name: task_view
+  kind: function
+  decorators: []
+  description: The pool-task-set/1 of a plan at a commit. The tasks partition the planned
+    mutants (I1) or nothing is returned.
+  references: []
+  calls:
+  - g.canonical_digest
+  - g.unit_expectation
+  - tasks.append
+- name: load_taskset
+  kind: function
+  decorators: []
+  description: A task set bound to the plan, with an intact digest (TASKSET_INVALID otherwise).
+  references: []
+  calls:
+  - g.read_json
+  - ts.items
+  - ts.get
+- name: Log
+  kind: class
+  decorators: []
+  description: An append-only directory of write-once, self-digested records.
+  references: []
+  calls:
+  - self.one
+  - self.clock
+  - self.wall
+  - json.loads
+  - self.corrupt.append
+  - d.is_dir
+  - d.iterdir
+  - p.is_file
+  - self.read
+  - path.parent.mkdir
+  - os.open
+  - path.read_bytes
+  - rec.get
+  - f.is_file
+  - fh.write
+  - fh.flush
+  - os.fsync
+  - os.link
+  - os.close
+  - time.sleep
+  - os.unlink
+  - f.name.startswith
+  - os.getpid
+  - fh.fileno
+  - uuid.uuid4
+  - rec.items
+  methods:
+  - name: __init__
+    description: 'Use root as the log; clock orders and times leases (one machine: CLOCK_MONOTONIC
+      is shared by processes).'
+  - name: write_once
+    description: Create the record rel with body (stamped, digested); False if it exists already.
+  - name: read
+    description: One record, or None if it is unreadable or its digest does not match (remembered
+      in corrupt).
+  - name: records
+    description: '{name: record} of the valid records of a directory (temporary files are
+      not records).'
+  - name: one
+    description: The record at rel, if it exists and is valid.
+  - name: sealed
+    description: The seal, if there is one.
+- name: epoch_name
+  kind: function
+  decorators: []
+  description: The file name of an epoch.
+  references: []
+  calls: []
+- name: result_problem
+  kind: function
+  decorators: []
+  description: Why a result record cannot be accepted for (task, epoch) by its content (I3);
+    None if it can.
+  references: []
+  calls:
+  - rec.get
+  - m.get
+- name: task_state
+  kind: function
+  decorators: []
+  description: 'state(t) = fold(P, E, now, policy): READY, RUNNING, DONE (accepted) or FAILED.
+    Never a stored field.'
+  references: []
+  calls:
+  - log.one
+  - log.records
+  - n.split
+  - failed.get
+  - r.get
+  - beats.values
+  - clean.get
+- name: fold
+  kind: function
+  decorators: []
+  description: '{task_id: state} of every task.'
+  references: []
+  calls: []
+- name: claim
+  kind: function
+  decorators: []
+  description: Claim the next READY task (longest first, then the package this worker built
+    last); None if there is none.
+  references: []
+  calls:
+  - log.sealed
+  - log.clock
+  - log.write_once
+- name: all_final
+  kind: function
+  decorators: []
+  description: Every task is DONE or FAILED.
+  references: []
+  calls:
+  - states.values
+- name: set_subreaper
+  kind: function
+  decorators: []
+  description: Make this process the reaper of its orphaned descendants, so a daemon a task
+    leaves behind stays visible.
+  references: []
+  calls:
+  - ctypes.CDLL
+  - libc.prctl
+- name: descendants
+  kind: function
+  decorators: []
+  description: The live descendants of pid (zombies are reaped first, they are not processes
+    any more).
+  references: []
+  calls:
+  - frontier.pop
+  - d.name.isdigit
+  - os.waitpid
+  - parent.items
+  - stat.rindex
+- name: kill_all
+  kind: function
+  decorators: []
+  description: SIGKILL every pid and reap the ones that are our children.
+  references: []
+  calls:
+  - time.monotonic
+  - time.sleep
+  - os.kill
+  - os.getpid
+- name: workspace_status
+  kind: function
+  decorators: []
+  description: 'Everything git sees in a worktree beyond its commit: changed, untracked and
+    ignored files.'
+  references: []
+  calls: []
+- name: make_workspace
+  kind: function
+  decorators: []
+  description: A disposable worktree at the plan commit, with its own HOME and TMPDIR, proven
+    clean before use.
+  references: []
+  calls:
+  - base.mkdir
+  - subprocess.run
+  - time.sleep
+  - r.stderr.strip
+- name: teardown
+  kind: function
+  decorators: []
+  description: Kill what the task left, prove the worktree unchanged, remove everything; the
+    problems found (none = clean).
+  references: []
+  calls:
+  - wt.exists
+  - shutil.rmtree
+  - os.getpid
+  - problems.append
+  - st.strip
+- name: task_env
+  kind: function
+  decorators: []
+  description: 'The whole environment of a task: an allowlist, the policy''s settings, and
+    the worker''s own paths. Nothing else.'
+  references: []
+  calls:
+  - env.update
+- name: Heartbeat
+  kind: class
+  decorators: []
+  description: 'Writes beats/<task>/<epoch>/<n> every interval until stopped: the lease stays
+    alive while the worker is.'
+  references: []
+  calls:
+  - threading.Event
+  - self.halt.set
+  - self.join
+  - self.halt.wait
+  - self.log.write_once
+  methods:
+  - name: __init__
+    description: Beat for (task, epoch).
+  - name: run
+    description: Beat until halted.
+  - name: stop
+    description: Stop beating and wait for the thread.
+- name: tool_versions
+  kind: function
+  decorators: []
+  description: NAME=VERSION of go and gremlins, read the way mutation-pr.yml reads them.
+  references: []
+  calls:
+  - shutil.which
+  - subprocess.run
+  - line.split
+  - mod.splitlines
+- name: check_tools
+  kind: function
+  decorators: []
+  description: The unchanged fail-closed tool check (quality_gate.py check-tools, surface
+    mutation-go) against the pins of the measured checkout.
+  references: []
+  calls:
+  - subprocess.run
+- name: exec_unit
+  kind: function
+  decorators: []
+  description: Measure one unit with go_shards.run_unit in the worktree, in a new session,
+    with exactly env.
+  references: []
+  calls:
+  - tf.write_text
+  - json.loads
+  - out.unlink
+  - tf.unlink
+  - json.dumps
+  - subprocess.Popen
+  - out.read_text
+  - proc.wait
+  - out.is_file
+  - os.killpg
+- name: dir_mb
+  kind: function
+  decorators: []
+  description: The size of a directory tree in MiB.
+  references: []
+  calls:
+  - os.walk
+  - os.lstat
+  - os.path.join
+- name: trim_cache
+  kind: function
+  decorators: []
+  description: 'Keep the worker''s build cache under cap_mb: above it, `go clean -cache` (the
+    Go cache never trims itself within a run, and every mutant gremlins builds adds to it).
+    The cache stays the worker''s; nothing else changes.'
+  references: []
+  calls:
+  - subprocess.run
+- name: worker_loop
+  kind: function
+  decorators: []
+  description: 'One worker: initialise once, then claim and measure until no task is left.
+    Exit 0, or 3 if quarantined.'
+  references: []
+  calls:
+  - time.monotonic
+  - log.write_once
+  - gocache.mkdir
+  - os.environ.get
+  - hb.start
+  - hb.stop
+  - subprocess.run
+  - os.getpid
+  - time.sleep
+  - policy.get
+  - log.sealed
+  - Path.home
+  - log.clock
+  - doc.get
+  - r.stderr.strip
+- name: cmd_exec_unit
+  kind: function
+  decorators: []
+  description: '`exec-unit`: run go_shards.run_unit on one unit here (the worktree) and write
+    its mutants and step timings.'
+  references: []
+  calls:
+  - g.load_plan
+  - json.loads
+  - time.monotonic
+  - g.run_unit
+  - json.dumps
+  - timings.append
+- name: classify
+  kind: function
+  decorators: []
+  description: 'SAME, DETECTED_SPLIT (KILLED <-> TIMED OUT: the split follows the load) or
+    CONFLICT (anything else).'
+  references: []
+  calls: []
+- name: compare_maps
+  kind: function
+  decorators: []
+  description: Mutant-level comparison of two complete verdict maps over the same mutants.
+  references: []
+  calls: []
+- name: executions
+  kind: function
+  decorators: []
+  description: Every content-valid, cleanly torn-down result of a task, of any epoch (the
+    accepted one and the stale ones).
+  references: []
+  calls:
+  - log.one
+  - log.records
+  - clean.get
+  - out.append
+  - name.split
+- name: adapter_reports
+  kind: function
+  decorators: []
+  description: The planned shard reports (mutation-shard-report/2) rebuilt from the accepted
+    results, one per shard.
+  references: []
+  calls:
+  - by_shard.get
+  - reports.append
+  - by_shard.setdefault
+  - errors.append
+  - res.get
+  - st.get
+- name: cidag_evidence
+  kind: function
+  decorators: []
+  description: '{template, evidence} for `cidag build`: plan -> execute -> verify. The execute
+    step''s inputs are the plan and the configuration fixed before the run; the accepted evidence
+    is on its result side (the reports'' digest).'
+  references: []
+  calls: []
+- name: run_cidag
+  kind: function
+  decorators: []
+  description: Build the bundle with tools/cidag and verify it again; the CI root, or the
+    reason it is missing.
+  references: []
+  calls:
+  - subprocess.run
+  - json.loads
+  - json.dumps
+  - v.stdout.startswith
+  - v.stdout.split
+  - b.stderr.strip
+  - v.stderr.strip
+- name: seal
+  kind: function
+  decorators: []
+  description: Fold the log, rebuild the reports, run the unchanged verify and judge, and
+    write the seal once.
+  references: []
+  calls:
+  - log.sealed
+  - ev.mkdir
+  - log.clock
+  - p.chmod
+  - g.verify
+  - g.judge
+  - dag.get
+  - bp.chmod
+  - log.write_once
+  - fh.write
+  - lines.append
+  - stale.append
+  - states.items
+  - conflicts.append
+  - s.get
+- name: check_seal
+  kind: function
+  decorators: []
+  description: 'Recompute a sealed package: the seal''s own digest, every evidence file''s
+    digest, and verify on the files.'
+  references: []
+  calls:
+  - log.sealed
+  - ev.is_dir
+  - s.get
+  - g.verify
+  - g.read_json
+  - ev.iterdir
+  - p.name.startswith
+- name: audit
+  kind: function
+  decorators: []
+  description: Every record that arrived after the seal becomes one audit event (written once);
+    the seal is not touched.
+  references: []
+  calls:
+  - log.sealed
+  - log.one
+  - log.write_once
+  - events.append
+  - log.records
+  - rec.get
+- name: cmd_tasks
+  kind: function
+  decorators: []
+  description: '`tasks`: write the task view of a plan at a commit.'
+  references: []
+  calls:
+  - g.load_plan
+  - g.write_json
+  - g.load_costs
+  - g.load_budget
+- name: cmd_worker
+  kind: function
+  decorators: []
+  description: '`worker`: one long-lived worker on a log.'
+  references: []
+  calls:
+  - g.load_plan
+- name: cmd_run
+  kind: function
+  decorators: []
+  description: '`run`: W workers on the plan; when every task is final, seal. Restartable:
+    the log is the only state.'
+  references: []
+  calls:
+  - g.load_plan
+  - time.monotonic
+  - procs.append
+  - p.wait
+  - log.clock
+  - subprocess.Popen
+- name: cmd_seal
+  kind: function
+  decorators: []
+  description: '`seal`: seal a finished log.'
+  references: []
+  calls:
+  - g.load_plan
+- name: cmd_check_seal
+  kind: function
+  decorators: []
+  description: '`check-seal`: recompute the sealed package.'
+  references: []
+  calls:
+  - g.load_plan
+- name: cmd_audit
+  kind: function
+  decorators: []
+  description: '`audit`: write the events after the seal.'
+  references: []
+  calls:
+  - g.load_plan
+- name: verdict_map
+  kind: function
+  decorators: []
+  description: 'The verdicts of a complete source: a directory of shard reports, or a pool
+    log (its sealed evidence).'
+  references: []
+  calls:
+  - g.verify
+  - g.read_json
+  - d.glob
+- name: cmd_compare
+  kind: function
+  decorators: []
+  description: '`compare`: mutant-level comparison of two complete sources; exit 1 on any
+    CONFLICT.'
+  references: []
+  calls:
+  - g.load_plan
+  - g.write_json
+- name: remeasure_set
+  kind: function
+  decorators: []
+  description: 'The mutants a comparison leaves to a serial measurement: every KILLED <->
+    TIMED OUT split, and every conflict with TIMED OUT on one side (a timeout can stand in
+    for any verdict on an overloaded machine). A conflict between two run verdicts (KILLED
+    vs LIVED, ...) is never remeasured: it stays a conflict.'
+  references: []
+  calls:
+  - cmp_.get
+- name: measure_path_b
+  kind: function
+  decorators: []
+  description: 'Path B: the unit measured like a shard job measures it (the plain environment,
+    GOFLAGS of the job).'
+  references: []
+  calls:
+  - tf.write_text
+  - subprocess.run
+  - json.loads
+  - json.dumps
+- name: measure_path_c
+  kind: function
+  decorators: []
+  description: 'Path C: the unit measured by the pool''s exec-unit with the task environment.'
+  references: []
+  calls:
+  - os.environ.get
+  - Path.home
+- name: cmd_remeasure
+  kind: function
+  decorators: []
+  description: '`remeasure`: every unit holding a mutant of remeasure_set, measured with one
+    gremlins worker on both paths.'
+  references: []
+  calls:
+  - g.load_plan
+  - g.read_json
+  - done_dir.mkdir
+  - g.write_json
+  - done.is_file
+  - time.monotonic
+  - json.loads
+  - procs.items
+  - unit_rows.append
+  - done.write_text
+  - cmp_.get
+  - done.read_text
+  - base.parent.mkdir
+  - tf.write_text
+  - proc.wait
+  - json.dumps
+  - subprocess.Popen
+  - out.is_file
+  - problems.append
+  - bm.get
+  - cm.get
+  - out.read_text
+  - doc.get
+  - got.get
+- name: cmd_measure_path
+  kind: function
+  decorators: []
+  description: '`measure-path` (internal): one unit on path b or c, in this process; writes
+    {mutants, error, timings}.'
+  references: []
+  calls:
+  - json.loads
+  - json.dumps
+  - doc.get
+- name: main
+  kind: function
+  decorators: []
+  description: Command line entry; a refusal prints its code and exits 2.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - p.add_argument
+  - p.set_defaults
+  - ap.parse_args
+  - a.fn

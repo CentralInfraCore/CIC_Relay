@@ -1,0 +1,74 @@
+---
+module: test_tools.test_object_mutation
+description: 'Tests of scripts/object_mutation.py: costs, the whole-file plan, the completeness
+  check and object attribution.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: mid
+  kind: function
+  decorators: []
+  description: A 64-hex mutant id.
+  references: []
+  calls: []
+- name: test_costs_are_seconds_per_measured_mutant_per_file
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - om.costs
+  - pytest.approx
+  - pytest.raises
+- name: test_line_col_counts_bytes_like_go_token
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - om.line_col
+- name: test_objects_attribute_mutants_and_mark_a_cut_object_unverifiable
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - src.encode
+  - om.objects
+  - b.index
+  - om.markdown
+- name: test_attribute_names_the_object_of_each_mutant
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - src.encode
+  - b.index
+  - om.attribute
+  - pytest.raises
+- name: test_main_costs_and_objects
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - json.dumps
+  - om.main
+  - capsys.readouterr
+  - json.loads
+- name: test_regions_put_each_mutant_in_the_smallest_region_of_its_object
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - src.encode
+  - om.regions
+  - b.index
+  - om.regions_markdown
+  - text.encode

@@ -1,0 +1,621 @@
+---
+module: test_tools.test_mutation_pool
+description: 'CIR-01 P1A worker pool (scripts/mutation_pool.py): the positive and negative
+  controls of P0 section 7.1.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: SCRIPTS
+  kind: const
+  description: ''
+  references: []
+- name: POOL
+  kind: const
+  description: ''
+  references: []
+- name: FAKE_GREMLINS
+  kind: const
+  description: ''
+  references: []
+- name: FAKE_GO
+  kind: const
+  description: ''
+  references: []
+- name: k
+  kind: function
+  decorators: []
+  description: n KILLED mutants on consecutive lines.
+  references: []
+  calls: []
+- name: INV
+  kind: const
+  description: ''
+  references: []
+- name: BUDGET
+  kind: const
+  description: ''
+  references: []
+- name: COSTS
+  kind: const
+  description: ''
+  references: []
+- name: ENV_PASS
+  kind: const
+  description: ''
+  references: []
+- name: policy
+  kind: function
+  decorators: []
+  description: A fast test policy.
+  references: []
+  calls:
+  - p.update
+- name: Clock
+  kind: class
+  decorators: []
+  description: An injected monotonic clock.
+  references: []
+  calls: []
+  methods:
+  - name: __init__
+    description: Start at t.
+  - name: __call__
+    description: The current time.
+- name: world
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: A committed repo, the stand-in tools on PATH, a sealed plan and its task set.
+  references: []
+  calls:
+  - bin_.mkdir
+  - inv_file.write_text
+  - monkeypatch.setenv
+  - shutil.copy
+  - subprocess.run
+  - g.build_plan
+  - g.write_json
+  - mp.task_view
+  - baseline.write_text
+  - json.dumps
+  - monkeypatch.delenv
+  - g.inventory
+  - mp.tree_blobs
+  - mp.git
+- name: write_policy
+  kind: function
+  decorators: []
+  description: A policy file in the world.
+  references: []
+  calls:
+  - path.write_text
+  - json.dumps
+- name: run_pool
+  kind: function
+  decorators: []
+  description: '`mutation_pool.py run` as its own process (its workers are its children).'
+  references: []
+  calls:
+  - subprocess.run
+  - subprocess.Popen
+- name: reference
+  kind: function
+  decorators: []
+  description: 'The B path: go_shards.run_shard for every shard, the verdicts the pool has
+    to reproduce.'
+  references: []
+  calls:
+  - g.run_shard
+  - out.update
+- name: sealed
+  kind: function
+  decorators: []
+  description: The seal of a log directory.
+  references: []
+  calls:
+  - mp.Log
+- name: results_of
+  kind: function
+  decorators: []
+  description: '{epoch: record} of the results of a task.'
+  references: []
+  calls:
+  - mp.Log
+  - mp.plain
+- name: test_task_view_partitions_the_plan_and_binds_identities
+  kind: function
+  decorators: []
+  description: 'I1: one task per unit, the planned mutants exactly once; task_id from the
+    plan, the input hash from the code.'
+  references: []
+  calls:
+  - mp.task_view
+  - mp.tree_blobs
+- name: test_input_hash_ignores_scheduling_but_not_what_is_measured
+  kind: function
+  decorators: []
+  description: '6.1: workers, policy and order do not enter the input hash; a source blob,
+    the pins and GOFLAGS do.'
+  references: []
+  calls:
+  - mp.tree_blobs
+  - mp.input_hash
+  - pytest.raises
+  - p.startswith
+- name: test_task_view_refuses_a_cost_table_the_plan_was_not_cut_with
+  kind: function
+  decorators: []
+  description: 'Invariant 6 (approval): the cost table may cut a plan, but a fixed plan is
+    bound to the table it was cut with.'
+  references: []
+  calls:
+  - pytest.raises
+  - mp.task_view
+- name: test_a_different_cost_table_changes_the_cut_but_never_the_mutants
+  kind: function
+  decorators: []
+  description: 'Invariant 6: another cost table may change the units; the mandatory mutant
+    set and the gate stay the same.'
+  references: []
+  calls:
+  - g.inventory
+  - g.build_plan
+- name: test_write_once_never_replaces_and_hides_a_torn_write
+  kind: function
+  decorators: []
+  description: 'K12: the second writer of a name loses; a temporary file is no record; a damaged
+    record is ignored.'
+  references: []
+  calls:
+  - mp.Log
+  - log.write_once
+  - log.one
+  - log.records
+- name: mk_log
+  kind: function
+  decorators: []
+  description: A log with an injected clock.
+  references: []
+  calls:
+  - mp.Log
+- name: put_result
+  kind: function
+  decorators: []
+  description: A result and its teardown record for (task, epoch).
+  references: []
+  calls:
+  - mp.plain
+  - body.update
+  - log.write_once
+  - mp.epoch_name
+- name: state
+  kind: function
+  decorators: []
+  description: The folded state of one task.
+  references: []
+  calls:
+  - mp.task_state
+  - log.clock
+- name: only
+  kind: function
+  decorators: []
+  description: A task set reduced to one task (so claim has no other choice).
+  references: []
+  calls: []
+- name: test_claim_heartbeat_expiry_reclaim
+  kind: function
+  decorators: []
+  description: A claim lives while it beats; without a record for lease_seconds it expires
+    and the next epoch is claimable.
+  references: []
+  calls:
+  - log.write_once
+  - mp.claim
+  - mp.plain
+- name: test_a_result_of_a_fenced_epoch_is_never_accepted
+  kind: function
+  decorators: []
+  description: 'Fencing: once epoch 2 is claimed, epoch 1 is dead whatever it writes later
+    (result, teardown, heartbeat).'
+  references: []
+  calls:
+  - mp.claim
+  - log.write_once
+  - mp.plain
+- name: test_a_result_is_accepted_only_after_a_clean_teardown
+  kind: function
+  decorators: []
+  description: 'Approval point 4: a result without a teardown record is not accepted; a failed
+    teardown makes it dead.'
+  references: []
+  calls:
+  - mp.claim
+  - mp.plain
+  - log.write_once
+- name: test_attempts_are_bounded
+  kind: function
+  decorators: []
+  description: After max_attempts dead epochs the task is FAILED for good, and nothing claims
+    it again.
+  references: []
+  calls:
+  - mp.claim
+- name: test_k6_a_result_bound_to_something_else_is_refused
+  kind: function
+  decorators:
+  - 'pytest.mark.parametrize(''over, why'', [({''plan_digest'': ''sha256:'' + ''0'' * 64},
+    ''another plan''), ({''input_merkle_hash'': ''sha256:'' + ''0'' * 64}, ''another input''),
+    ({''epoch'': 7}, ''another task or epoch''), ({''error'': ''TOOL_FAILED: x''}, ''TOOL_FAILED'')])'
+  description: 'K6: another plan, another input hash, another epoch, or a reported error:
+    never accepted.'
+  references: []
+  calls:
+  - pytest.mark.parametrize
+  - mp.claim
+- name: test_k5_k11_a_foreign_missing_or_partial_mutant_list_is_refused
+  kind: function
+  decorators: []
+  description: 'K5, K11: exactly the planned mutants of the task, nothing more, nothing less,
+    no unknown status.'
+  references: []
+  calls:
+  - mp.Log
+  - mp.claim
+- name: CLAIMER
+  kind: const
+  description: ''
+  references: []
+- name: race_claims
+  kind: function
+  decorators: []
+  description: n processes claim at the same instant; the epochs they won.
+  references: []
+  calls:
+  - script.write_text
+  - tsf.write_text
+  - pf.write_text
+  - time.sleep
+  - go.write_text
+  - json.dumps
+  - subprocess.Popen
+  - json.loads
+  - p.communicate
+- name: test_k1_concurrent_claims_have_exactly_one_winner
+  kind: function
+  decorators: []
+  description: 'K1: 16 processes claim the one READY task at once; exactly one wins (I2).'
+  references: []
+  calls: []
+- name: test_concurrent_reclaims_of_an_expired_lease_have_exactly_one_winner
+  kind: function
+  decorators: []
+  description: 'Reclaim race: when epoch 1 has expired, 16 processes compete for epoch 2;
+    one wins, none makes epoch 3.'
+  references: []
+  calls:
+  - mp.claim
+  - time.sleep
+  - mp.Log
+- name: STRESS
+  kind: const
+  description: ''
+  references: []
+- name: test_stress_crashing_workers_leave_exactly_one_accepted_result_per_task
+  kind: function
+  decorators: []
+  description: 8 processes, random deaths before the result, before the teardown, failed teardowns;
+    leases expire and are reclaimed. At the end every task is DONE in its highest epoch, and
+    the rebuilt reports pass the unchanged verify.
+  references: []
+  calls:
+  - script.write_text
+  - tsf.write_text
+  - pf.write_text
+  - mp.Log
+  - mp.fold
+  - g.verify
+  - json.dumps
+  - subprocess.Popen
+  - log.clock
+  - log.records
+  - mp.adapter_reports
+  - p.wait
+  - mp.plain
+  - counts.values
+- name: finished_log
+  kind: function
+  decorators: []
+  description: A log in which every task has one accepted result (epoch 1).
+  references: []
+  calls:
+  - mp.plain
+  - log.write_once
+- name: do_seal
+  kind: function
+  decorators: []
+  description: Seal with the world's plan and baseline.
+  references: []
+  calls:
+  - mp.seal
+- name: test_seal_passes_the_unchanged_verify_and_judge
+  kind: function
+  decorators: []
+  description: 'Positive control: the rebuilt shard reports are exactly the planned set; verify
+    and judge pass.'
+  references: []
+  calls:
+  - mp.check_seal
+- name: test_k5b_an_adapter_that_misgroups_is_caught_by_the_unchanged_verify
+  kind: function
+  decorators: []
+  description: 'K5b: a mutant moved into another shard''s report -> MUTANT_FOREIGN from go_shards.verify
+    itself.'
+  references: []
+  calls:
+  - mp.fold
+  - mp.adapter_reports
+  - log.clock
+  - pytest.raises
+  - g.verify
+- name: test_k7_a_task_that_failed_for_good_fails_the_verdict
+  kind: function
+  decorators: []
+  description: 'K7: a task without an accepted result makes its shard report carry the error:
+    SHARD_FAILED, no pass.'
+  references: []
+  calls:
+  - mp.plain
+  - log.write_once
+- name: test_the_seal_refuses_an_unfinished_log
+  kind: function
+  decorators: []
+  description: No seal while a task is open.
+  references: []
+  calls:
+  - pytest.raises
+- name: stale_then_accepted
+  kind: function
+  decorators: []
+  description: 'Task 0: epoch 1 is fenced by epoch 2, but epoch 1 still hands in a clean result
+    with stale_statuses.'
+  references: []
+  calls:
+  - mp.plain
+  - shutil.rmtree
+  - log.write_once
+- name: test_k3_a_stale_result_is_kept_compared_and_never_accepted
+  kind: function
+  decorators: []
+  description: 'K3: the fenced epoch''s identical result is listed as stale; the accepted
+    one is the highest epoch.'
+  references: []
+  calls: []
+- name: test_k4_a_stale_result_with_another_verdict_is_a_measurement_conflict
+  kind: function
+  decorators: []
+  description: 'K4: the two executions of one input disagree (LIVED vs KILLED): MEASUREMENT_CONFLICT,
+    the verdict fails.'
+  references: []
+  calls: []
+- name: test_a_killed_timed_out_split_is_load_not_a_conflict
+  kind: function
+  decorators: []
+  description: KILLED <-> TIMED OUT between two executions is recorded as a split, not a conflict
+    (gremlins_gate's rule).
+  references: []
+  calls: []
+- name: test_point3_the_seal_is_immutable_and_late_records_become_audit_events
+  kind: function
+  decorators: []
+  description: 'Approval point 3: a second seal is refused; a changed evidence file is found;
+    a late conflicting result is an audit event of its own kind, and the seal stays byte for
+    byte what it was.'
+  references: []
+  calls:
+  - mp.plain
+  - log.write_once
+  - mp.audit
+  - victim.chmod
+  - victim.write_bytes
+  - pytest.raises
+  - mp.check_seal
+  - victim.read_bytes
+- name: test_point9_the_execute_step_takes_the_plan_and_config_and_yields_the_evidence
+  kind: function
+  decorators: []
+  description: 'Approval point 9: in the cidag binding, execute''s inputs are the plan and
+    the fixed configuration; the accepted evidence (the reports'' digest) is its result. The
+    independent Python cidag builds and verifies the bundle.'
+  references: []
+  calls:
+  - sys.path.insert
+  - mp.cidag_evidence
+  - ci.build
+  - ci.verify
+- name: test_point5_the_cpu_quota_is_the_cgroup_limit_and_overcommit_is_refused
+  kind: function
+  decorators: []
+  description: The quota is the tightest cpu.max on the cgroup path, floored; workers x gremlins
+    workers above it is refused.
+  references: []
+  calls:
+  - pc.write_text
+  - mp.check_cpu
+  - mp.cgroup_cpu_limit
+  - mp.cpu_quota
+  - pytest.raises
+  - os.sched_getaffinity
+- name: test_policy_shape_is_checked
+  kind: function
+  decorators: []
+  description: A policy outside its shape is refused; the worker's own paths cannot be overridden.
+  references: []
+  calls:
+  - f.write_text
+  - json.dumps
+  - pytest.raises
+  - mp.load_policy
+- name: test_compare_classifies_and_a_conflict_is_never_excused
+  kind: function
+  decorators: []
+  description: KILLED <-> TIMED OUT is a split; anything else is a conflict; a different mutant
+    set is refused.
+  references: []
+  calls:
+  - mp.compare_maps
+  - pytest.raises
+- name: test_e2e_the_pool_reproduces_the_static_shards_mutant_by_mutant
+  kind: function
+  decorators: []
+  description: 'Positive control (K14 shape): three workers, the seal passes, and every mutant
+    has the verdict B gives it.'
+  references: []
+  calls:
+  - mp.verdict_map
+  - mp.git
+  - mp.Log
+- name: test_k13_another_policy_gives_the_same_task_set_and_verdict
+  kind: function
+  decorators: []
+  description: 'K13: one worker, no affinity, another lease: the same task set, the same accepted
+    verdicts.'
+  references: []
+  calls:
+  - mp.verdict_map
+- name: test_k9_what_a_task_leaves_behind_is_found_and_its_result_is_not_accepted
+  kind: function
+  decorators:
+  - pytest.mark.parametrize('mode, problem', [('stray', 'WORKSPACE_DIRTY'), ('ignored', 'WORKSPACE_DIRTY'),
+    ('modify', 'WORKSPACE_DIRTY'), ('daemon', 'PROCESS_LEFTOVER')])
+  description: 'K9 (untracked, ignored, changed file), K9b (a daemon in its own session):
+    the teardown finds it, the result of that epoch is not accepted, the worker is quarantined,
+    another worker measures the task again.'
+  references: []
+  calls:
+  - pytest.mark.parametrize
+  - mark.mkdir
+  - mp.Log
+  - mp.verdict_map
+  - mp.descendants
+  - os.getpid
+  - L.one
+  - L.records
+  - mp.plain
+- name: test_k9c_a_task_sees_only_its_allowlisted_environment
+  kind: function
+  decorators: []
+  description: 'K9c: the environment of a task is the allowlist, the policy''s settings and
+    the worker''s paths; a secret of the worker''s environment never reaches it, and nothing
+    a task sets reaches the next one.'
+  references: []
+  calls:
+  - json.loads
+  - envlog.read_text
+- name: test_k10_a_worker_with_a_wrong_tool_claims_nothing
+  kind: function
+  decorators: []
+  description: 'K10: the unchanged check-tools refuses go1.25.0; no worker claims a task,
+    nothing is sealed.'
+  references: []
+  calls:
+  - mp.Log
+  - L.sealed
+  - L.one
+- name: wait_for
+  kind: function
+  decorators: []
+  description: Poll pred until it is true.
+  references: []
+  calls:
+  - time.monotonic
+  - time.sleep
+- name: test_k2_a_worker_killed_mid_task_loses_its_lease_and_the_task_is_redone
+  kind: function
+  decorators: []
+  description: 'K2: SIGKILL a worker while it measures; its lease expires, another worker
+    redoes the task; same verdicts.'
+  references: []
+  calls:
+  - mp.Log
+  - os.kill
+  - p.communicate
+  - mp.verdict_map
+  - L.one
+  - c.get
+  - L.records
+  - mp.plain
+- name: test_k8_the_coordinator_restarts_from_the_log
+  kind: function
+  decorators: []
+  description: 'K8: kill the coordinator and all its workers mid-run; a new run continues
+    from the log alone; nothing is lost and nothing is counted twice.'
+  references: []
+  calls:
+  - mp.Log
+  - os.killpg
+  - p.communicate
+  - L.sealed
+  - mp.verdict_map
+  - L.records
+  - mp.plain
+- name: test_remeasure_finds_a_deterministic_difference_the_noise_floor_cannot_hide
+  kind: function
+  decorators: []
+  description: 'Approval point 5: a C path that turns every KILLED into TIMED OUT looks like
+    load (a split), but measured serially on both paths it stays different: a deterministic
+    difference, exit 1. Without the fault: exit 0.'
+  references: []
+  calls:
+  - bdir.mkdir
+  - g.write_json
+  - mp.main
+  - g.run_shard
+  - json.loads
+  - cmp_path.read_text
+- name: test_the_build_cache_is_kept_under_its_cap
+  kind: function
+  decorators: []
+  description: A worker's GOCACHE above gocache_max_mb is cleaned between tasks; under it,
+    it is kept (D7).
+  references: []
+  calls:
+  - cache.mkdir
+  - mp.trim_cache
+  - cache.is_dir
+- name: test_k12_a_log_that_cannot_be_written_is_refused_not_torn
+  kind: function
+  decorators: []
+  description: 'K12: a persistent I/O error is retried, then refused (LOG_IO); no partial
+    record is left behind.'
+  references: []
+  calls:
+  - mp.Log
+  - d.mkdir
+  - d.chmod
+  - pytest.raises
+  - log.write_once
+  - d.iterdir
+- name: test_only_differences_with_a_timeout_on_one_side_are_remeasured
+  kind: function
+  decorators: []
+  description: A split and a TIMED OUT <-> LIVED conflict go to the serial measurement; KILLED
+    <-> LIVED stays a conflict.
+  references: []
+  calls:
+  - mp.remeasure_set
+- name: test_remeasure_is_fail_closed_on_a_dead_path_and_resumable
+  kind: function
+  decorators: []
+  description: 'A path that dies twice leaves its unit unresolved: a difference, exit 1. A
+    unit measured on both paths is kept, so a rerun after a crash does not measure it again.'
+  references: []
+  calls:
+  - cmp_path.write_text
+  - json.dumps
+  - mp.main
+  - json.loads
+  - envlog.read_text

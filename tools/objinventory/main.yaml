@@ -4,10 +4,19 @@ description: 'objinventory lists the top-level functions and methods of Go sourc
   files with their exact source spans, as JSON. It is the Go side of the object inventory
   of scripts/object_model.py (object-id/1): the Python side decides what an object
   is called and how coverage blocks are attributed, this tool only reports what the
-  syntax tree says. Usage: objinventory <file.go> [<file.go> ...] Only the standard
-  library is used and nothing is type checked. A function literal is not an object
-  of its own: it belongs to the top-level declaration whose span contains it (the
-  documented attribution rule), so only FuncDecl spans are listed.'
+  syntax tree says. Usage: objinventory [-regions] [-decls] <file.go> [<file.go> ...]
+  -regions adds, per function, the regions INSIDE it, for a report finer than the
+  object (the object stays the unit of identity): every case clause (switch, type
+  switch, select), and every statement directly in the function body or in the body
+  of a loop. A region is a span and a short label; regions nest, and a position belongs
+  to the smallest region containing it. Without -regions the output is unchanged.
+  -decls adds, per file, the spans of its top-level declarations that are not functions
+  (import, const, var, type): the diff mode of the object queue tells by them whether
+  a change outside every function reaches the whole package (a const, a var, a type)
+  or nothing measurable (an import). Without -decls the output is unchanged. Only
+  the standard library is used and nothing is type checked. A function literal is
+  not an object of its own: it belongs to the top-level declaration whose span contains
+  it (the documented attribution rule), so only FuncDecl spans are listed.'
 tags:
 - core
 - gateway
@@ -27,9 +36,21 @@ objects:
   description: Func is one top-level function or method.
   implements: []
   references: []
+- name: Region
+  kind: struct
+  description: 'Region is a part of a function body: a case clause, or a statement
+    of the function body or of a loop body.'
+  implements: []
+  references: []
 - name: File
   kind: struct
   description: File is the result for one input file.
+  implements: []
+  references: []
+- name: Decl
+  kind: struct
+  description: Decl is a top-level import, const, var or type declaration and its
+    span (the parenthesised group as one).
   implements: []
   references: []
 - name: Dump
@@ -37,6 +58,12 @@ objects:
   description: Dump is the whole output.
   implements: []
   references: []
+- name: refsOf
+  kind: func
+  description: refsOf lists the identifiers under n, sorted and unique (a selector's
+    field or method name included).
+  references: []
+  calls: []
 - name: recvName
   kind: func
   description: 'recvName returns the base type name of a receiver expression: T, *T,
@@ -61,6 +88,28 @@ objects:
   - Error
   - Pos
   - Position
+  - String
+- name: short
+  kind: func
+  description: short renders a node as one line of at most 70 characters.
+  references: []
+  calls: []
+- name: stmtLabel
+  kind: func
+  description: stmtLabel names a statement by its kind and, for a branch, its head.
+  references: []
+  calls: []
+- name: regionsOf
+  kind: func
+  description: 'regionsOf lists the regions of a function body in source order: the
+    statements of the body and of every loop body, and every case clause.'
+  references: []
+  calls: []
+- name: sortRegions
+  kind: func
+  description: sortRegions orders regions by start, the larger first at the same start.
+  references: []
+  calls: []
 - name: run
   kind: func
   description: 'run is main without the process: it returns the exit status.'

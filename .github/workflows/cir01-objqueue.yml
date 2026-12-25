@@ -1,0 +1,377 @@
+# CIR-01 research arm (D4 + D5): go-mutants per object, a dynamic queue shared by GitHub runners.
+#
+# It measures; it gates nothing in the Relay's own pipeline. Two modes:
+#   full  a push to a research/cir-01-objqueue* branch: the fixed research scope (four packages, every mutant)
+#   diff  a pull request into a research/cir-01-diffdemo-base* branch (the diff-mode prototype, compared with the
+#         Relay's mutation-pr on the same pull request): scripts/object_diff.py narrows mutation_plan's packages to
+#         the objects the diff reaches; a changed test function reaches the objects it covers (the covering map of
+#         the session, computed once by the plan and taken by the workers). The workers are as many as the tasks need.
+#
+#   plan      the catalogue (go-mutants list), the objects (tools/objinventory, object-id/1) and the task set
+#             (scripts/object_queue.py tasks: whole objects, the dearest first), published as one write-once ref
+#   worker    N runners, started at once with the plan: each prepares ONE go-mutants session (tools/objmutexec: the
+#             instrumented tree and the test binaries are built once per runner). The covering map and the timeout of
+#             that prepared session are measured by the first worker only and shared with the others under the
+#             session's PreparedDigest (refs/objq/<run>-shared/); then every worker claims objects from the queue
+#             until every task is final. The queue is the P1A pool's log on git refs of this fork
+#             (refs/objq/<run>/...): a claim is a create-only push, which the server grants to exactly one worker.
+#   finalize  every task DONE, every catalogued mutant measured exactly once (else refused); the log is saved as
+#             evidence, the result per object is written, the refs of the run are deleted.
+#
+# go-mutants is pinned as cic-primitive-forms pins it (p1-proof.yml); tools/objmutexec pins the same version in its
+# go.mod, verified by go.sum and the Go checksum database. Go is the Relay's pinned 1.26.12.
+name: cir01-objqueue
+
+on:
+  push:
+    branches: ["research/cir-01-objqueue*"]  # research/cir-01-objqueue-module*: the whole module (FULL_SCOPE below)
+  pull_request:
+    branches: ["research/cir-01-diffdemo-base*"]
+  # (CIR-01 research nightly arm, cir01-nightly-queue.yml: the full mode, its arms chosen by `profile` instead of the
+  # branch name; empty: the branch name, as on a push)
+  workflow_call:
+    inputs:
+      profile:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  GO_MUTANTS: github.com/P4suta/go-mutants/cmd/go-mutants@v0.0.0-20261021125843-e9c9682eed15
+  NAMESPACE: objq/${{ github.run_id }}-${{ github.run_attempt }}
+  JOBS: "4"
+  PYTHONUNBUFFERED: "1"
+  # no __pycache__ in the checkout: go-mutants snapshots the tree, and a .pyc (it carries its source's mtime, i.e. the
+  # checkout time) gave every runner another WorkspaceDigest, so another PreparedDigest (round 2: 7 for 16 workers),
+  # and the covering map could not be shared between them
+  PYTHONDONTWRITEBYTECODE: "1"
+  # an object dearer than this (predicted seconds of one worker) is cut into parts; the result stays the object's
+  MAX_TASK_SECONDS: ${{ endsWith((inputs.profile || github.ref_name), '-t900') && '900' || startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && '300' || '60' }}
+  # the full mode's fixed research scope
+  # (CIR-01 P3: on a research/cir-01-objqueue-module* branch every package of the module, as gremlins' FULL measures)
+  FULL_SCOPE: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && 'module' || 'pkg/m5evidence/*.go pkg/hostsign/*.go tools/cidag/*.go pkg/principal/*.go' }}
+  # (CIR-01 P3: on a research/cir-01-objqueue-module-gremlinslike* branch go-mutants is narrowed towards what gremlins
+  # measures: the families nearest to gremlins' five operators, and only the tests of the mutant's own package)
+  GM_OPERATORS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike') && 'comparison condition-negation integer-arithmetic float-arithmetic arithmetic-assignment' || '' }}
+  GM_TESTS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike') && 'own' || 'covering' }}
+  MAX_WORKERS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && '15' || '16' }}
+  # (CIR-01 P3: on a research/cir-01-objqueue-module-gremlinslike-static* branch the same task set is measured in
+  # STATIC fixed shares, one per worker (object_queue.py worker --static K/N): the queue's records, epochs, fencing and
+  # finalize are kept, its coordination (refresh between tasks, claim races, standby) is not; a measurement of the tool
+  # without the cost of the dynamic queue)
+  # (CIR-01 P3: on a research/cir-01-objqueue-module-gremlinslike-batch* branch the workers claim weighted batches:
+  # scripts/objqueue_policy_batch.json (batch_size, batch_weight_seconds), weighted by the measured seconds per mutant
+  # of the static reference runs; -t900 at the end of the branch: tasks of up to 900 predicted seconds)
+  # (-ctl at the end of a -batch branch: scripts/objqueue_policy_batch_ctl.json, the covering map's control runs split
+  # over the workers present, object_queue.shared_setup_split)
+  # (-batch anywhere in a research/cir-01-objqueue-module* branch: the batch policy; so the full go-mutants mode
+  # (research/cir-01-objqueue-module-full-batch...) uses it too, weighted by the task set's predicted cost)
+  # (diff mode, a pull request: the batch policy too. github.ref_name is then "<n>/merge", so the branch-name arms
+  # above never match a pull request; -ctl is not used there: the plan computes the covering map before any worker
+  # starts, so there is no one to split its control runs with)
+  POLICY: ${{ github.event_name == 'pull_request' && 'scripts/objqueue_policy_batch.json' || startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module') && contains((inputs.profile || github.ref_name), '-batch') && (endsWith((inputs.profile || github.ref_name), '-ctl') && 'scripts/objqueue_policy_batch_ctl.json' || 'scripts/objqueue_policy_batch.json') || 'scripts/objqueue_policy.json' }}
+  MUTANT_SECONDS: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike-batch') && 'scripts/objqueue_mutant_seconds_gremlinslike.json' || '' }}
+  STATIC: ${{ startsWith((inputs.profile || github.ref_name), 'research/cir-01-objqueue-module-gremlinslike-static') && '15' || '' }}
+  # (CIR-01 P3: on a branch with -gocache in its name the go build cache is carried between runs: a worker restores
+  # the latest saved one, and the worker that computed the covering map (whose cache holds the instrumented build and
+  # the coverage binaries) saves its cache at the end. The go command keys its cache by content, and go-mutants only
+  # compiles with it (go test -c) and runs the binaries itself, so no test result comes from the cache)
+  # (diff mode: always on; the plan, which prepares the session and computes the covering map there, restores and
+  # saves it, and a pull request can also restore the cache of its base branch)
+  GOCACHE_ARM: ${{ (github.event_name == 'pull_request' || contains((inputs.profile || github.ref_name), '-gocache')) && 'true' || '' }}
+  # diff mode: one worker per this many predicted seconds of tasks (at most 16)
+  WORKER_SECONDS: "240"
+
+jobs:
+  plan:
+    name: objqueue (plan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write  # the task set (and in diff mode the covering map) are published as refs of the queue
+    outputs:
+      include: ${{ steps.plan.outputs.include }}
+      measure: ${{ steps.plan.outputs.measure }}
+      solo: ${{ steps.plan.outputs.solo }}
+      workers: ${{ steps.plan.outputs.workers }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}  # diff mode: the merge base
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
+        with:
+          go-version: "1.26.12"
+      - name: Tools, go-mutants (pinned), objinventory and objmutexec
+        env:
+          GOFLAGS: "-mod=readonly"
+        run: |
+          go install "$GO_MUTANTS"
+          (cd tools/objinventory && go build -o "$RUNNER_TEMP/objinventory" .)
+          (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objmutexec" .)
+          go mod download
+      - name: Go build cache of an earlier run (diff mode)
+        id: plancache
+        if: ${{ github.event_name == 'pull_request' && env.GOCACHE_ARM == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: cir01-gocache-go1.26.12-${{ github.run_id }}
+          restore-keys: cir01-gocache-go1.26.12-
+      - name: Scope, catalogue, objects and the task set
+        id: plan
+        env:
+          GOFLAGS: "-mod=readonly"
+          T: ${{ runner.temp }}/plan
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          set -f  # the include patterns are globs for go-mutants, not for the shell
+          mkdir -p "$T"
+          sel=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            python3 scripts/object_diff.py --base "$BASE_SHA" --head "$HEAD_SHA" --module centralrelay \
+              --objinventory "$RUNNER_TEMP/objinventory" --out "$T/selection.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            include=$(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["include"]))' "$T/selection.json")
+            sel=(--selection "$T/selection.json" --worker-seconds "$WORKER_SECONDS")
+          elif [ "$FULL_SCOPE" = module ]; then
+            include=$(go list -f '{{.Dir}}' ./... | sed "s#^$PWD/##; s#\$#/*.go#" | tr '\n' ' ')
+          else
+            include="$FULL_SCOPE"
+          fi
+          echo "include=$include" >> "$GITHUB_OUTPUT"
+          if [ -z "$include" ]; then
+            echo "nothing to measure: the diff reaches no Go object" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf 'measure=false\nworkers=[]\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          inc=(); for i in $include; do inc+=(--include "$i"); done
+          ops=(); for o in $GM_OPERATORS; do ops+=(--operator "$o"); done
+          go-mutants list --json --profile all "${ops[@]}" "${inc[@]}" > "$T/catalogue.json"
+          set +f
+          for i in $include; do ls $i; done | command grep -v '_test\.go$' | sort > "$T/files.txt"
+          set -f
+          "$RUNNER_TEMP/objinventory" $(cat "$T/files.txt") > "$T/inventory.json"
+          printf '{"go-mutants": "%s", "objmutexec_go_sum": "%s"}\n' "$GO_MUTANTS" "$(sha256sum tools/objmutexec/go.sum | cut -d' ' -f1)" > "$T/tools.json"
+          solo=""
+          if [ -f "$T/selection.json" ]; then
+            # diff mode: the plan prepares the session itself. Its covering map resolves the changed test functions and
+            # is shared (the workers take it); and when one worker is enough, the plan measures the queue in this very
+            # session, so no worker runner starts and nothing is prepared twice.
+            python3 scripts/object_queue.py covering --namespace "$NAMESPACE" --out "$T/covering.json" \
+              --decision "$T/decision" --policy "$POLICY" \
+              --executor "$RUNNER_TEMP/objmutexec" serve --root . --jobs "$JOBS" "${inc[@]}" > "$T/plan-worker.log" 2>&1 &
+            solo=$!
+            until [ -s "$T/covering.json" ]; do
+              kill -0 "$solo" 2>/dev/null || { cat "$T/plan-worker.log"; exit 1; }
+              sleep 2
+            done
+            sel+=(--covering "$T/covering.json" --decision "$T/decision")
+          fi
+          python3 scripts/object_queue.py tasks --catalogue "$T/catalogue.json" --inventory "$T/inventory.json" \
+            --module centralrelay --root . --costs scripts/objqueue_costs.json \
+            --tools "$T/tools.json" --jobs "$JOBS" --max-task-seconds "$MAX_TASK_SECONDS" --max-workers "$MAX_WORKERS" \
+            --out "$T/taskset.json" "${sel[@]}"
+          python3 scripts/object_queue.py publish --namespace "$NAMESPACE" --taskset "$T/taskset.json"
+          if [ -n "$solo" ]; then
+            [ -f "$T/decision" ] || echo leave > "$T/decision"  # nothing to measure: tasks wrote no decision
+            wait "$solo" || { cat "$T/plan-worker.log"; exit 1; }
+            echo "plan worker: $(cat "$T/decision")" | tee -a "$GITHUB_STEP_SUMMARY"
+            cat "$T/plan-worker.log"
+          fi
+          python3 - "$T/taskset.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          ts = json.load(open(sys.argv[1]))
+          sel = ts.get("selection")
+          print(f"planned: {len(ts.get('selected_ids', ts['catalogue_ids']))} of {len(ts['catalogue_ids'])} mutants "
+                f"of the prepared packages, {len(ts['tasks'])} tasks")
+          for t in (sel or {}).get("tests_covering_nothing", []):
+              print(f"NOT MEASURABLE HERE: changed test {t} covers no mutant of its package in this environment (skipped?)")
+          PY
+      # diff mode: the plan computed the covering map (and may have measured alone), so its cache is the one to keep;
+      # no worker computes one then, so no worker saves (the same key: one save per run)
+      - name: Save the go build cache (diff mode)
+        if: ${{ github.event_name == 'pull_request' && env.GOCACHE_ARM == 'true' && steps.plan.outputs.measure == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: cir01-gocache-go1.26.12-${{ github.run_id }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: objqueue-plan
+          path: ${{ runner.temp }}/plan/
+          if-no-files-found: error
+
+  worker:
+    name: objqueue (worker ${{ matrix.worker }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    # A worker's failure is not the verdict: its tasks go back to the queue when the lease runs out, and finalize refuses
+    # unless every task is DONE and every mutant has exactly one result. So a worker that dies (round 3: w2, a failed
+    # instrumented verification) does not turn the run red; finalize does, and it names the workers that did not join.
+    continue-on-error: true
+    needs: plan
+    if: ${{ needs.plan.outputs.measure == 'true' && needs.plan.outputs.workers != '[]' }}
+    permissions:
+      contents: write  # claims and results are refs of the queue
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: ${{ fromJSON(needs.plan.outputs.workers) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      # a worker that got its runner after every task was claimed and every standby slot taken would only build, prepare
+      # (one to one and a half minutes) and leave: it leaves here instead (round 4: four workers came that late)
+      - name: Is there work for this worker?
+        id: wanted
+        run: |
+          if [ -n "$STATIC" ]; then echo "wanted=true" >> "$GITHUB_OUTPUT"; echo "static share ${{ matrix.worker }}/$STATIC"; exit 0; fi
+          python3 scripts/object_queue.py wanted --namespace "$NAMESPACE" --policy "$POLICY"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
+        if: ${{ steps.wanted.outputs.wanted == 'true' }}
+        with:
+          go-version: "1.26.12"
+      - name: Go build cache of an earlier run (CIR-01 P3, -gocache)
+        id: gocache
+        if: ${{ steps.wanted.outputs.wanted == 'true' && env.GOCACHE_ARM == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: cir01-gocache-go1.26.12-${{ github.run_id }}
+          restore-keys: cir01-gocache-go1.26.12-
+      - name: Tool, objmutexec (go-mutants engine API, pinned in its go.mod)
+        if: ${{ steps.wanted.outputs.wanted == 'true' }}
+        env:
+          GOFLAGS: "-mod=readonly"
+        run: |
+          (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objmutexec" .)
+          go mod download
+      - name: Prepare once, then measure objects from the queue
+        if: ${{ steps.wanted.outputs.wanted == 'true' }}
+        env:
+          GOFLAGS: "-mod=readonly"
+          INCLUDE: ${{ needs.plan.outputs.include }}
+        run: |
+          set -o pipefail
+          census() { python3 - "$1" <<'PY'
+          import json, os, subprocess, sys
+          c = subprocess.run(["go", "env", "GOCACHE"], capture_output=True, text=True).stdout.strip()
+          out = {}
+          for sub in sorted(os.listdir(c)) if os.path.isdir(c) else []:
+              d = os.path.join(c, sub)
+              if len(sub) != 2 or not os.path.isdir(d):
+                  continue
+              for n in os.listdir(d):
+                  if n.endswith("-a"):
+                      try:
+                          p = open(os.path.join(d, n)).read().split()
+                      except OSError:
+                          continue
+                      if len(p) >= 4 and p[0] == "v1" and p[1] == n[:-2]:
+                          out[n[:-2]] = [p[2], int(p[3])]
+          json.dump(out, open(sys.argv[1], "w"))
+          print(len(out), "cache entries")
+          PY
+          }
+          census "$RUNNER_TEMP/census-before.json"  # CIR-01 P3: the go command's cache entries before and after
+          set -f  # the include patterns are globs for go-mutants, not for the shell
+          inc=(); for i in $INCLUDE; do inc+=(--include "$i"); done
+          ops=(); for o in $GM_OPERATORS; do ops+=(--operator "$o"); done
+          st=(); if [ -n "$STATIC" ]; then st=(--static "${{ matrix.worker }}/$STATIC"); fi
+          if [ -n "$MUTANT_SECONDS" ]; then st+=(--seconds "$MUTANT_SECONDS"); fi
+          python3 scripts/object_queue.py worker --namespace "$NAMESPACE" --policy "$POLICY" "${st[@]}" \
+            --name "w${{ matrix.worker }}" --executor "$RUNNER_TEMP/objmutexec" serve --root . --jobs "$JOBS" \
+            --tests "$GM_TESTS" "${ops[@]}" "${inc[@]}" | tee "$RUNNER_TEMP/worker.log"
+          set +f
+          census "$RUNNER_TEMP/census-after.json"
+      - name: Does this worker save the go build cache? (CIR-01 P3, -gocache)
+        id: gosave
+        if: ${{ steps.wanted.outputs.wanted == 'true' && env.GOCACHE_ARM == 'true' }}
+        run: |
+          echo "restored: ${{ steps.gocache.outputs.cache-matched-key }}"
+          if grep -q "computed and shared the covering map" "$RUNNER_TEMP/worker.log"; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Save the go build cache (CIR-01 P3, -gocache)
+        if: ${{ steps.gosave.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: cir01-gocache-go1.26.12-${{ github.run_id }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: ${{ always() && steps.wanted.outputs.wanted == 'true' }}
+        with:
+          name: objqueue-census-w${{ matrix.worker }}
+          path: |
+            ${{ runner.temp }}/census-before.json
+            ${{ runner.temp }}/census-after.json
+            ${{ runner.temp }}/worker.log
+          if-no-files-found: warn
+
+  finalize:
+    name: objqueue (finalize)
+    needs: [plan, worker]
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write  # the refs of the run are deleted once the log is saved
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: objqueue-plan
+          path: ${{ runner.temp }}/plan
+      - name: Every task done, every mutant once; the result per object
+        env:
+          T: ${{ runner.temp }}/plan
+          F: ${{ runner.temp }}/final
+          WORKERS: ${{ needs.plan.outputs.workers }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$F"
+          python3 scripts/object_queue.py finalize --namespace "$NAMESPACE" --policy "$POLICY" \
+            --catalogue "$T/catalogue.json" --out "$F/final.json" --log-out "$F/log.json"
+          python3 scripts/object_mutation.py objects --merged "$F/final.json" --inventory "$T/inventory.json" \
+            --module centralrelay --root . --out "$F/objects.json" --markdown > "$F/objects.md"
+          python3 - "$F/final.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, os, sys
+          from collections import Counter, defaultdict
+          doc = json.load(open(sys.argv[1]))
+          by = defaultdict(Counter)
+          for m in doc["mutants"]:
+              by[os.path.dirname(m["path"])]["uncovered" if m["uncovered"] else m["outcome"]] += 1
+          print("| package | mutants | killed | timed out | survived | uncovered | not viable | efficacy |")
+          print("|---|---|---|---|---|---|---|---|")
+          for p, c in sorted(by.items()):
+              k = c["killed"] + c["timed-out"]
+              e = "%.2f%%" % (100 * k / (k + c["survived"])) if k + c["survived"] else "-"
+              print(f"| {p} | {sum(c.values())} | {c['killed']} | {c['timed-out']} | {c['survived']} | {c['uncovered']} | {c['not-viable']} | {e} |")
+          print()
+          print("tasks:", doc["tasks"], "epochs:", json.dumps(doc["epochs"]), "statuses:", json.dumps(doc["statuses"]))
+          print()
+          print("| worker | prepare s | covering s | control s | timeout s | covering map |")
+          print("|---|---|---|---|---|---|")
+          for w, r in sorted(doc["workers"].items()):
+              src = "shared" if r.get("shared_from_another_session") else "computed"
+              print(f"| {w} | {r['prepare_ms']/1000:.0f} | {r.get('covering_ms', 0)/1000:.0f} | {r.get('control_ms', 0)/1000:.0f} "
+                    f"| {r['timeout_ms']/1000:.0f} | {src} |")
+          tasks = Counter(m["worker"] for m in doc["mutants"])
+          planned = json.loads(os.environ["WORKERS"])
+          absent = sorted({f"w{i}" for i in planned} - set(doc["workers"]), key=lambda w: int(w[1:]))
+          idle = sorted(set(doc["workers"]) - set(tasks), key=lambda w: int(w[1:]))
+          print()
+          print("workers that never joined (failed before ready, see the job log):", ", ".join(absent) or "none")
+          print("workers that joined after the queue was empty:", ", ".join(idle) or "none")
+          PY
+          { echo; echo "### Weakest objects"; cat "$F/objects.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: objqueue-final
+          path: ${{ runner.temp }}/final/
+          if-no-files-found: warn
+      - name: Delete the refs of this run (the log is in the artifact)
+        if: ${{ always() }}
+        run: python3 scripts/object_queue.py cleanup --namespace "$NAMESPACE"

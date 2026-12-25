@@ -1,0 +1,90 @@
+# CIR-01 research arm: the nightly FULL mutation run on the object queue, for Go and Rust.
+#
+# A research arm next to the production nightly (nightly.yml, unchanged: it keeps the security scan, the gremlins and
+# cargo-mutants FULL, the completeness ratchet and the failure issue). It gates nothing and opens no issue.
+#
+#   changed     the nightly's own rule (scripts/nightly_last_full.py, with this workflow, branch and joining job):
+#               the FULL runs only if the last SUCCESSFUL run of this arm measured another commit (force: always)
+#   go          cir01-objqueue.yml, called in its full mode with the profile of the measured best setup: the whole
+#               module, go-mutants narrowed towards gremlins' operators (about 14.5k mutants), weighted batches,
+#               the go build cache, the controls split over the workers (C2/C2R: 9.1-9.2 min, 109-111 runner-min).
+#               go-mutants, not gremlins: a research comparison; it replaces gremlins nowhere (D11 stays on HOLD)
+#   rust        cir01-rustqueue.yml, called in its full mode with the cache arm (R3b: 4.0 min, verdicts identical to
+#               production's cargo-mutants FULL)
+#   queue-full  the joining job: green only when both FULL runs finalized (every task DONE, every mutant once)
+#
+# Started by hand (workflow_dispatch), no schedule: running it is a decision of its own. It measures the branch it is
+# started from.
+name: cir01-nightly-queue
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "run the FULL even if the last successful run of this arm measured this commit already"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cir01-nightly-queue-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.c.outputs.run }}
+    permissions:
+      contents: read
+      actions: read  # the earlier runs of this arm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - id: c
+        env:
+          FORCE: ${{ inputs.force }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -e
+          if [ "$FORCE" = "true" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "forced by hand: the FULL runs"; exit 0; fi
+          python3 scripts/nightly_last_full.py --repo "$REPO" --head "$GITHUB_SHA" --current "$RUN_ID" \
+            --workflow cir01-nightly-queue.yml --branch "$GITHUB_REF_NAME" --job queue-full >> "$GITHUB_OUTPUT"
+
+  go:
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    permissions:
+      contents: write  # the queue's claims and results are refs of this fork
+    uses: ./.github/workflows/cir01-objqueue.yml
+    with:
+      profile: research/cir-01-objqueue-module-gremlinslike-batch-gocache-ctl
+
+  rust:
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    permissions:
+      contents: write  # the queue's claims and results are refs of this fork
+    uses: ./.github/workflows/cir01-rustqueue.yml
+    with:
+      profile: research/cir-01-rustqueue-cache
+
+  queue-full:
+    needs: [changed, go, rust]
+    if: ${{ always() && needs.changed.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both FULL runs finalized
+        env:
+          GO: ${{ needs.go.result }}
+          RUST: ${{ needs.rust.result }}
+        run: |
+          echo "go: $GO, rust: $RUST" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$GO" = success ] && [ "$RUST" = success ]
