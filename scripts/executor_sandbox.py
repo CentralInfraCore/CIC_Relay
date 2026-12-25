@@ -209,7 +209,7 @@ class SandboxSession:
                 pass
 
     def _log_tail(self) -> str:
-        """The end of the executor's stderr (readable by the worker: the I/O directory is the task user's)."""
+        """The end of the executor's stderr (a file of the worker the task user may append to)."""
         try:
             return self.log.read_text(encoding="utf-8", errors="replace")[-400:]
         except OSError:

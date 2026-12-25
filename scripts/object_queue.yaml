@@ -248,9 +248,13 @@ objects:
   - mp.PoolError
   - self.session.close
   - self.closed.insert
+  - self.session._log_tail
   methods:
   - name: __init__
     description: Probe, start the sandboxed session and read its prepared line.
+  - name: _line
+    description: As Executor._line; a refusal carries the end of the executor's stderr (it
+      goes to a file of the session, not to the worker's log).
   - name: setup
     description: As Executor.setup; then the executor's own processes are known.
   - name: measure

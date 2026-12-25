@@ -142,3 +142,13 @@ objects:
   calls:
   - ex.close
   - p.startswith
+- name: test_an_executor_that_ends_before_its_prepared_line_is_refused_with_its_stderr
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - fake.write_text
+  - pytest.raises
+  - oq.SandboxedExecutor
+  - subprocess.run

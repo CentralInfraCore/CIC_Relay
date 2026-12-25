@@ -254,3 +254,33 @@ def test_the_pipes_stay_the_workers_the_task_user_reads_requests_and_writes_answ
     }
     assert modes == {"req": "0o644", "resp": "0o622", "exec.log": "0o622"}
     ex.close()
+
+
+def test_an_executor_that_ends_before_its_prepared_line_is_refused_with_its_stderr(
+    remote, tmp_path, sandbox
+):
+    fake = tmp_path / "dies.py"
+    fake.write_text(
+        "import sys\nsys.stderr.write('error: no such toolchain\\n')\nsys.exit(1)\n"
+    )
+    commit = subprocess.run(
+        ["git", "-C", str(remote), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    with pytest.raises(mp.PoolError, match="before it was prepared.*no such toolchain"):
+        oq.SandboxedExecutor(
+            [sys.executable, str(fake)],
+            worker="w1",
+            repo=remote,
+            commit=commit,
+            state_dir=tmp_path / "state",
+            env={"PATH": os.environ["PATH"]},
+            ro=[],
+            lower=tmp_path / "lower",
+            modcache="/usr",
+            cache_env="GOCACHE",
+            timeout=60,
+            init=init_ok,
+        )

@@ -532,6 +532,16 @@ class SandboxedExecutor(Executor):
         self.session.ready()  # the executor's own processes, before any test of it runs
         self.ready = {}
 
+    def _line(self, when: str) -> dict:
+        """As Executor._line; a refusal carries the end of the executor's stderr (it goes to a file of the session,
+        not to the worker's log)."""
+        try:
+            return super()._line(when)
+        except mp.PoolError as exc:
+            raise mp.PoolError(
+                exc.code, f"{exc.detail}: {self.session._log_tail()}"
+            ) from exc
+
     def setup(self, shared: dict | None) -> dict:
         """As Executor.setup; then the executor's own processes are known."""
         ready = super().setup(shared)
