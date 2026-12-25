@@ -2,6 +2,7 @@
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -108,9 +109,27 @@ def test_objects_attribute_mutants_and_mark_a_cut_object_unverifiable(tmp_path):
     assert rows["go:mod/p.A"]["mutation"] == {
         "state": "MEASURED",
         "efficacy": 50.0,
+        "efficacy_without_timeouts": 50.0,
     }  # the uncovered one is apart
-    assert rows["go:mod/p.B"]["mutation"] == {"state": "MEASURED", "efficacy": 100.0}
+    assert rows["go:mod/p.B"]["mutation"] == {
+        "state": "MEASURED",
+        "efficacy": 100.0,
+        "efficacy_without_timeouts": 100.0,
+    }
     assert "go:mod/p.A" in om.markdown(doc)
+
+
+def test_a_timeout_raises_only_the_tools_efficacy_and_never_the_conservative_one():
+    c = Counter({"killed": 1, "timed-out": 1, "survived": 2, "uncovered": 5})
+    assert om.efficacies(c) == {"efficacy": 50.0, "efficacy_without_timeouts": 25.0}
+    assert om.efficacies(Counter({"timed-out": 3})) == {
+        "efficacy": 100.0,
+        "efficacy_without_timeouts": 0.0,
+    }
+    assert om.efficacies(Counter({"uncovered": 2})) == {
+        "efficacy": None,
+        "efficacy_without_timeouts": None,
+    }
 
 
 def test_attribute_names_the_object_of_each_mutant(tmp_path):

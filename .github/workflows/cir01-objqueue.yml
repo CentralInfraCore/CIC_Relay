@@ -18,7 +18,8 @@
 #             (refs/objq/<run>/...): a claim is a create-only push, which the server grants to exactly one worker.
 #   finalize  every task DONE, every catalogued mutant measured exactly once (else refused); the log is saved as
 #             evidence, the result per object is written
-#   cleanup   full mode: the refs of the run are deleted
+#   cleanup   full mode, after a successful finalize only: the refs of the run are deleted (a failed finalize
+#             keeps them)
 #
 # Tokens. No checkout persists credentials, so no git command of go-mutants, a test or a mutant finds one. Only the
 # full mode's worker and cleanup jobs hold contents: write; the job token reaches the queue's own git calls as
@@ -379,12 +380,15 @@ jobs:
           by = defaultdict(Counter)
           for m in doc["mutants"]:
               by[os.path.dirname(m["path"])]["uncovered" if m["uncovered"] else m["outcome"]] += 1
-          print("| package | mutants | killed | timed out | survived | uncovered | not viable | efficacy |")
-          print("|---|---|---|---|---|---|---|---|")
+          # two efficacies, never one for the other: go-mutants' own (a timeout counted as a kill) and the conservative
+          # one (a timeout is not a kill); a timeout must not make the result look better than its kills show
+          print("| package | mutants | killed | timed out | survived | uncovered | not viable | efficacy | without timeouts |")
+          print("|---|---|---|---|---|---|---|---|---|")
           for p, c in sorted(by.items()):
-              k = c["killed"] + c["timed-out"]
-              e = "%.2f%%" % (100 * k / (k + c["survived"])) if k + c["survived"] else "-"
-              print(f"| {p} | {sum(c.values())} | {c['killed']} | {c['timed-out']} | {c['survived']} | {c['uncovered']} | {c['not-viable']} | {e} |")
+              n = c["killed"] + c["timed-out"] + c["survived"]
+              e = "%.2f%%" % (100 * (c["killed"] + c["timed-out"]) / n) if n else "-"
+              e0 = "%.2f%%" % (100 * c["killed"] / n) if n else "-"
+              print(f"| {p} | {sum(c.values())} | {c['killed']} | {c['timed-out']} | {c['survived']} | {c['uncovered']} | {c['not-viable']} | {e} | {e0} |")
           print()
           print("tasks:", doc["tasks"], "epochs:", json.dumps(doc["epochs"]), "statuses:", json.dumps(doc["statuses"]))
           print()
@@ -408,16 +412,23 @@ jobs:
         with:
           name: objqueue-final
           path: ${{ runner.temp }}/final/
-          if-no-files-found: warn
+          if-no-files-found: error  # no evidence saved: finalize fails, and cleanup keeps the refs
+      - name: The refs of this run are kept (finalize or its evidence did not succeed)
+        if: ${{ failure() && github.event_name != 'pull_request' }}
+        run: |
+          echo "kept: refs/$NAMESPACE/ and refs/$NAMESPACE-shared/ (cleanup runs only after a successful finalize)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "delete them once they are no longer needed: python3 scripts/object_queue.py cleanup --namespace $NAMESPACE" | tee -a "$GITHUB_STEP_SUMMARY"
 
   cleanup:
     name: objqueue (cleanup)
     needs: [plan, worker, finalize]
-    if: ${{ always() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' }}
+    # only after a successful finalize, whose evidence (the log, the result) is saved in its artifact; a failed
+    # finalize keeps the refs of the run as they are
+    if: ${{ always() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' && needs.finalize.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write  # the refs of the run are deleted (finalize saved the log in its artifact)
+      contents: write  # the refs of the run are deleted (finalize saved the log and the result in its artifact)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:

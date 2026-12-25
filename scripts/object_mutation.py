@@ -9,7 +9,8 @@ The work queue that measures the objects is scripts/object_queue.py.
   costs   --run RUN.json... --out COSTS.json
           seconds per mutant per file, from go-mutants run reports (run-report-v1: duration_ms of every measured mutant)
   objects --merged MERGED.json --inventory INV.json --module MOD --root DIR --out OBJ.json [--markdown]
-          per object: mutants, killed, timed out, survived, uncovered, efficacy
+          per object: mutants, killed, timed out, survived, uncovered, efficacy (a timeout as a kill) and
+          efficacy_without_timeouts (a timeout as no kill)
   regions --merged MERGED.json --inventory INV.json (objinventory -regions) --module MOD --root DIR --out R.json
           [--object ID]... [--markdown]
           the same per region INSIDE an object (case clauses, statements of the body and of loop bodies): where in a
@@ -35,6 +36,21 @@ COSTS_SCHEMA = "object-mutation-costs/1"
 MERGED_SCHEMA = "object-mutation-merged/1"
 OBJECTS_SCHEMA = "object-mutation-objects/1"
 DONE = ("killed", "timed-out", "survived")
+
+
+def efficacies(c: Counter) -> dict[str, float | None]:
+    """Two efficacies of the measured mutants (killed, timed out, survived), never one for the other.
+
+    efficacy: go-mutants' and gremlins' own, a timed-out mutant counted as killed. efficacy_without_timeouts: the
+    conservative one, a timed-out mutant counted as not killed. A timeout is not proof that a test caught the
+    mutant, so it must not make a result look better than its kills show (the 3x3 study found up to 5.56 points).
+    """
+    k, t, s = c["killed"], c["timed-out"], c["survived"]
+    n = k + t + s
+    return {
+        "efficacy": round(100 * (k + t) / n, 2) if n else None,
+        "efficacy_without_timeouts": round(100 * k / n, 2) if n else None,
+    }
 
 
 class Refused(Exception):
@@ -188,7 +204,6 @@ def objects(merged: dict, inventory: dict, module: str, root: str) -> dict:
         stats.update(st)
         for oid, _, _ in funcs:
             c = Counter(b[5] for b in res["blocks"][oid])
-            k = c["killed"] + c["timed-out"]
             row: dict[str, Any] = {
                 "object": oid,
                 "file": rel,
@@ -202,14 +217,7 @@ def objects(merged: dict, inventory: dict, module: str, root: str) -> dict:
             elif not row["mutants"]:
                 row["mutation"] = object_model.not_applicable("NO_MUTANT")
             else:
-                row["mutation"] = object_model.field(
-                    "MEASURED",
-                    efficacy=(
-                        round(100 * k / (k + c["survived"]), 2)
-                        if k + c["survived"]
-                        else None
-                    ),
-                )
+                row["mutation"] = object_model.field("MEASURED", **efficacies(c))
             rows.append(row)
     inv_files = {f["file"] for f in inventory.get("files", [])}
     stats["mutants_in_files_not_in_inventory"] = sum(
@@ -267,7 +275,6 @@ def regions(
             for (label, start, end), c in sorted(
                 counts.items(), key=lambda kv: (kv[0][1], kv[0][2])
             ):
-                k = c["killed"] + c["timed-out"]
                 rows.append(
                     {
                         "object": oid,
@@ -275,11 +282,7 @@ def regions(
                         "lines": [start[0], end[0]],
                         "mutants": sum(c.values()),
                         **{o: c[o] for o in (*DONE, "uncovered")},
-                        "efficacy": (
-                            round(100 * k / (k + c["survived"]), 2)
-                            if k + c["survived"]
-                            else None
-                        ),
+                        **efficacies(c),
                     }
                 )
     return rows
@@ -288,21 +291,24 @@ def regions(
 def regions_markdown(rows: list[dict]) -> str:
     """The regions as a table, in source order."""
     out = [
-        "| object | lines | region | mutants | survived | uncovered | efficacy |",
-        "|---|---|---|---|---|---|---|",
+        "| object | lines | region | mutants | timed out | survived | uncovered | efficacy | without timeouts |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
-        e = f"{r['efficacy']:.2f}%" if r["efficacy"] is not None else "-"
+        e = " | ".join(
+            f"{r[f]:.2f}%" if r[f] is not None else "-"
+            for f in ("efficacy", "efficacy_without_timeouts")
+        )
         lines = f"{r['lines'][0]}-{r['lines'][1]}" if r["lines"][0] else "-"
         label = r["region"].replace("|", "\\|")
         out.append(
-            f"| `{r['object'].rsplit('.', 1)[-1]}` | {lines} | `{label}` | {r['mutants']} | {r['survived']} | {r['uncovered']} | {e} |"
+            f"| `{r['object'].rsplit('.', 1)[-1]}` | {lines} | `{label}` | {r['mutants']} | {r['timed-out']} | {r['survived']} | {r['uncovered']} | {e} |"
         )
     return "\n".join(out)
 
 
 def markdown(doc: dict, limit: int = 40) -> str:
-    """The weakest measured objects first, as a table."""
+    """The weakest measured objects first (by the conservative efficacy, a timeout not a kill), as a table."""
     measured = [
         r
         for r in doc["objects"]
@@ -310,15 +316,21 @@ def markdown(doc: dict, limit: int = 40) -> str:
         and r["mutation"].get("efficacy") is not None
     ]
     measured.sort(
-        key=lambda r: (r["mutation"]["efficacy"], -r["survived"], r["object"])
+        key=lambda r: (
+            r["mutation"]["efficacy_without_timeouts"],
+            -r["survived"],
+            r["object"],
+        )
     )
     out = [
-        "| object | mutants | survived | uncovered | efficacy |",
-        "|---|---|---|---|---|",
+        "| object | mutants | timed out | survived | uncovered | efficacy | without timeouts |",
+        "|---|---|---|---|---|---|---|",
     ]
     for r in measured[:limit]:
+        m = r["mutation"]
         out.append(
-            f"| `{r['object']}` | {r['mutants']} | {r['survived']} | {r['uncovered']} | {r['mutation']['efficacy']:.2f}% |"
+            f"| `{r['object']}` | {r['mutants']} | {r['timed-out']} | {r['survived']} | {r['uncovered']} "
+            f"| {m['efficacy']:.2f}% | {m['efficacy_without_timeouts']:.2f}% |"
         )
     a = doc["attribution"]
     unv = sum(1 for r in doc["objects"] if r["mutation"].get("state") == "UNVERIFIABLE")

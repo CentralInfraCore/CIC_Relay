@@ -24,6 +24,13 @@ objects:
   kind: const
   description: ''
   references: []
+- name: efficacies
+  kind: function
+  decorators: []
+  description: Two efficacies of the measured mutants (killed, timed out, survived), never
+    one for the other.
+  references: []
+  calls: []
 - name: Refused
   kind: class
   decorators: []

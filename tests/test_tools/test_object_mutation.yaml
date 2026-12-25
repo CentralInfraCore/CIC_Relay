@@ -41,6 +41,13 @@ objects:
   - om.objects
   - b.index
   - om.markdown
+- name: test_a_timeout_raises_only_the_tools_efficacy_and_never_the_conservative_one
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - om.efficacies
 - name: test_attribute_names_the_object_of_each_mutant
   kind: function
   decorators: []

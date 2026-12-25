@@ -13,7 +13,8 @@
 #             the session's PreparedDigest; then every worker claims weighted batches until every task is final;
 #             a task runs `cargo mutants --in-place --baseline skip --timeout T -F <its exact mutants>`
 #   finalize  every task DONE, every listed mutant exactly once (else refused); the log saved
-#   cleanup   full mode: the refs of the run are deleted
+#   cleanup   full mode, after a successful finalize only: the refs of the run are deleted (a failed finalize
+#             keeps them)
 #
 # Tokens, as the Go queue: no checkout persists credentials; only the full mode's worker and cleanup jobs hold
 # contents: write, and the token reaches only the queue's own git calls (OBJQ_GIT_TOKEN, taken out of the environment
@@ -298,16 +299,23 @@ jobs:
         with:
           name: rustqueue-final
           path: ${{ runner.temp }}/final/
-          if-no-files-found: warn
+          if-no-files-found: error  # no evidence saved: finalize fails, and cleanup keeps the refs
+      - name: The refs of this run are kept (finalize or its evidence did not succeed)
+        if: ${{ failure() && github.event_name != 'pull_request' }}
+        run: |
+          echo "kept: refs/$NAMESPACE/ and refs/$NAMESPACE-shared/ (cleanup runs only after a successful finalize)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "delete them once they are no longer needed: python3 scripts/object_queue.py cleanup --namespace $NAMESPACE" | tee -a "$GITHUB_STEP_SUMMARY"
 
   cleanup:
     name: rustqueue (cleanup)
     needs: [plan, worker, finalize]
-    if: ${{ always() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' }}
+    # only after a successful finalize, whose evidence (the log, the result) is saved in its artifact; a failed
+    # finalize keeps the refs of the run as they are
+    if: ${{ always() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' && needs.finalize.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write  # the refs of the run are deleted (finalize saved the log in its artifact)
+      contents: write  # the refs of the run are deleted (finalize saved the log and the result in its artifact)
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
         with:
