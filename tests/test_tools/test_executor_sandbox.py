@@ -73,10 +73,11 @@ def sandbox(monkeypatch):
         return rep
 
     monkeypatch.setattr(xs.sb, "run", run)
-    monkeypatch.setattr(xs.sb, "own_paths", lambda *a, **k: None)
+    owned: list[str] = []
+    monkeypatch.setattr(xs.sb, "own_paths", lambda paths, *a, **k: owned.extend(paths))
     monkeypatch.setattr(xs.sb, "release", lambda *a, **k: None)
     monkeypatch.setattr(xs.sb, "processes_of", lambda uid: list(procs["extra"]))
-    return {"procs": procs, "reports": reports}
+    return {"procs": procs, "reports": reports, "owned": owned}
 
 
 def init_ok(worker, state_dir, lower, modcache):
@@ -239,3 +240,17 @@ def test_with_isolation_binds_it_into_the_plan_digest(remote):
     forged = dict(ts, isolation="sandbox")  # added after the digest: not intact
     with pytest.raises(mp.PoolError):
         oq.check_taskset(forged)
+
+
+def test_the_pipes_stay_the_workers_the_task_user_reads_requests_and_writes_answers(
+    remote, tmp_path, sandbox
+):
+    ts = taskset(remote)
+    ex = executor(remote, tmp_path, ts["catalogue_ids"])
+    io = tmp_path / "state" / "session" / "w1" / "io"
+    assert not any(p.startswith(str(io)) for p in sandbox["owned"])
+    modes = {
+        f: oct((io / f).stat().st_mode & 0o777) for f in ("req", "resp", "exec.log")
+    }
+    assert modes == {"req": "0o644", "resp": "0o622", "exec.log": "0o622"}
+    ex.close()

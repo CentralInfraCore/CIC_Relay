@@ -111,11 +111,17 @@ class SandboxSession:
         self.gitdir = (
             self.ws["gitlink"].read_text(encoding="utf-8").split(":", 1)[1].strip()
         )
+        # the pipes stay the worker's (handing them to the task user locked the worker out of its own end: run
+        # 51857892863); the task user may only read the requests and write the answers and its stderr
         io = base / "io"
         io.mkdir()
+        io.chmod(0o755)
         self.req, self.resp, self.log = io / "req", io / "resp", io / "exec.log"
-        os.mkfifo(self.req, 0o600)
-        os.mkfifo(self.resp, 0o600)
+        os.mkfifo(self.req)
+        os.mkfifo(self.resp)
+        self.log.touch()
+        for f, mode in ((self.req, 0o644), (self.resp, 0o622), (self.log, 0o622)):
+            f.chmod(mode)
         # copies the session may write, made by the worker before it starts (cargo's registry: its crates are
         # checked against Cargo.lock; the session has no network to fetch one)
         for rel, src in home_copies or []:
@@ -123,7 +129,7 @@ class SandboxSession:
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(src, dst, symlinks=True)
         sb.own_paths(
-            [str(self.ws["wt"]), str(self.ws["home"]), str(self.ws["tmp"]), str(io)],
+            [str(self.ws["wt"]), str(self.ws["home"]), str(self.ws["tmp"])],
             self.uid,
             self.gid,
             str(base),

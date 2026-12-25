@@ -134,3 +134,11 @@ objects:
   - oq.with_isolation
   - oq.check_taskset
   - pytest.raises
+- name: test_the_pipes_stay_the_workers_the_task_user_reads_requests_and_writes_answers
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - ex.close
+  - p.startswith
