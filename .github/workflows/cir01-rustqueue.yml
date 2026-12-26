@@ -1,0 +1,380 @@
+# CIR-01 research arm: cargo-mutants per object, the same dynamic queue as cir01-objqueue (Go).
+#
+# It measures; it gates nothing (the production mutation-rust job in mutation.yml is unchanged). One queue, two
+# executors: scripts/object_queue.py (records, batches, fencing, exactly-once acceptance, finalize) is the Go queue's;
+# Rust has its own task set builder and executor only.
+#
+#   plan      the listing (cargo mutants --workspace --list --json; .cargo/mutants.toml applies), the objects
+#             (object_model.py's object-id/1 for Rust from cargo llvm-cov, the evidence record's join) and the task set
+#             (scripts/object_queue_rust.py tasks), handed to the workers as an artifact; the first worker publishes
+#             it as one write-once ref (the plan holds no write token)
+#   worker    N runners: each prepares ONE session (scripts/objmutexec_rust.py: the listing and a test build); the
+#             first computes cargo-mutants' own baseline and its test timeout rule, the others take that timeout under
+#             the session's PreparedDigest; then every worker claims weighted batches until every task is final;
+#             a task runs `cargo mutants --in-place --baseline skip --timeout T -F <its exact mutants>`
+#   finalize  every task DONE, every listed mutant exactly once (else refused); the log saved
+#   cleanup   full mode, after a successful finalize only: the refs of the run are deleted (a failed finalize
+#             keeps them)
+#
+# Tokens, as the Go queue: no checkout persists credentials; only the full mode's worker and cleanup jobs hold
+# contents: write, and the token reaches only the queue's own git calls (OBJQ_GIT_TOKEN, taken out of the environment
+# by scripts/object_queue.py before any executor starts). A pull request gets no write token: the plan measures alone
+# on a bare repository of its runner, handed to finalize in the plan artifact, at the pull request's head commit.
+#
+# Two modes, as the Go queue:
+#   full  a push to a research/cir-01-rustqueue* branch: every listed mutant, 4 workers (production's 4 shards)
+#   diff  every pull request into main (and into a research/cir-01-diffdemo-base* branch): what mutation-pr measures
+#         for it, unchanged, next to mutation-pr (which it does not replace).
+#         scripts/mutation_plan.py decides whether Rust is measured (rust) and whether it is narrowed (rust_full false:
+#         `cargo mutants --in-diff` of the pull request's diff); on its escalations every mutant is selected. The
+#         catalogue stays the full listing (every session holds it); the tasks hold the selected mutants. One worker
+#         alone, the plan (object_queue.py covering, after its coverage build: a session's baseline mutates in
+#         place), with no write token (above).
+#
+# Not carried over from the Go arm: the controls split over the workers (-ctl). cargo-mutants' timeout is computed
+# from the whole workspace's baseline test time; splitting it per package would change the timeout semantics (HOLD).
+#
+# (-cache in the branch name: target/ and the cargo registry are carried between runs of the branch, as the Go arm
+# carries GOCACHE: restored by every worker, saved by the worker that computed the baseline; the plan's instrumented
+# llvm-cov build (target/llvm-cov-target) has its own key, restored and saved by the plan. Measured (R3b): a worker
+# prepared in 5-6 s from it, the test build found up to date. No test result comes from it: cargo-mutants builds and
+# tests every mutant itself. Diff mode: always on; a pull request also restores its base branch's cache)
+name: cir01-rustqueue
+
+on:
+  push:
+    branches: ["research/cir-01-rustqueue*"]
+  pull_request:
+    # main is added once the acceptance runs of the integration have passed (an unproven workflow has no automatic
+    # trigger of its own); until then: the demo base of the research fork only
+    branches: ["research/cir-01-diffdemo-base*"]
+  # (CIR-01 research nightly arm, cir01-nightly-queue.yml: the full mode, its arms chosen by `profile` instead of the
+  # branch name; empty: the branch name, as on a push)
+  workflow_call:
+    inputs:
+      profile:
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# a new push to a pull request cancels its older diff run (its queue is local: nothing is left behind); a full run,
+# pushed or called, is never cancelled by another (its own run id)
+concurrency:
+  group: cir01-rustqueue-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NAMESPACE: rq/${{ github.run_id }}-${{ github.run_attempt }}
+  PYTHONUNBUFFERED: "1"
+  FULL_WORKERS: "4"  # full mode: as the production mutation-rust job's 4 shards
+  WORKER_SECONDS: "240"  # diff mode: one worker per this many predicted seconds of tasks (at most 16), as Go
+  # diff mode: the plan is a pull request's only runner; a task set predicted over this is not measured here (an
+  # escalation to FULL, a large diff): mutation-pr and the nightly FULL measure it, as Go
+  PR_MAX_SECONDS: "900"
+  POLICY: scripts/objqueue_policy_batch_rust.json  # the Go batch policy with jobs 1 (in-place: one mutant at a time)
+  COSTS: scripts/objqueue_costs_rust.json
+  # (sandbox: no build cache crosses runs, as Go: only -nosandbox research arms keep -cache)
+  CACHE_ARM: ${{ contains((inputs.profile || github.ref_name), '-nosandbox') && contains((inputs.profile || github.ref_name), '-cache') && 'true' || '' }}
+  # every executor session in the task sandbox of #337, as Go (scripts/executor_sandbox.py); -nosandbox turns it off
+  ISOLATION: ${{ contains((inputs.profile || github.ref_name), '-nosandbox') && 'process' || 'sandbox' }}
+
+jobs:
+  plan:
+    name: rustqueue (plan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read  # full mode: the workers publish the task set; diff mode: the queue is local to this runner
+    outputs:
+      measure: ${{ steps.plan.outputs.measure }}
+      workers: ${{ steps.plan.outputs.workers }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}  # diff mode: the merge base
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
+          persist-credentials: false
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add llvm-tools-preview
+      - name: Install cargo-llvm-cov and cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.2,cargo-mutants@27.1.0
+      - name: Coverage build cache of an earlier run (-cache)
+        if: ${{ env.CACHE_ARM == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+          key: cir01-rustcov-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: cir01-rustcov-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-
+      - name: Listing, objects, task set
+        id: plan
+        env:
+          T: ${{ runner.temp }}/plan
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PROBE_TOKEN: ${{ github.token }}  # hashed by sandbox_args, then unset
+        run: |
+          set -euo pipefail
+          # the task sandbox's arguments (#337): the toolchain and cargo-mutants read-only, the crates of Cargo.lock
+          # fetched here (the session has no network) and copied writable into its home: the registry and the git
+          # sources (vault-client-rs is a git dependency; without them the test build failed, run 51859912957), no build cache of an earlier run
+          sandbox_args() {
+            cargo fetch --locked >/dev/null
+            tc="$(dirname "$(rustup which cargo)")"
+            mkdir -p "$RUNNER_TEMP/objq-lower"
+            sbx=(--isolation "$ISOLATION" --sandbox-lower "$RUNNER_TEMP/objq-lower" --sandbox-modcache "$HOME/.cargo/registry"
+                 --sandbox-ro "$(dirname "$tc")" --sandbox-ro "$HOME/.cargo/bin"
+                 --sandbox-home-copy ".cargo/registry=$HOME/.cargo/registry" --sandbox-home-copy ".cargo/git=$HOME/.cargo/git"
+                 --sandbox-env "PATH=$tc:$HOME/.cargo/bin:/usr/bin:/bin" --sandbox-env CARGO_NET_OFFLINE=true
+                 --sandbox-env "OBJMUTEXEC_TREE=$(git rev-parse 'HEAD^{tree}')"
+                 --sandbox-env PYTHONDONTWRITEBYTECODE=1 --sandbox-cache-env CARGO_TARGET_DIR)
+            POOL_TOKEN_SHA256=$(printf '%s' "$PROBE_TOKEN" | sha256sum | cut -d' ' -f1); export POOL_TOKEN_SHA256
+            unset PROBE_TOKEN
+          }
+          mkdir -p "$T"
+          diff=(--max-workers "$FULL_WORKERS")
+          remote=()
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # the tree measured is the tree selected from: the pull request's head commit, not a merge with its base
+            [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] || { echo "the checkout is not the head commit $HEAD_SHA"; exit 1; }
+            # no write token: the queue is a bare repository of this runner, and the plan is its only worker
+            git init -q --bare "$T/queue.git"
+            remote=(--remote "$T/queue.git")
+            # mutation-pr's rule, unchanged: mutation_plan.py and, when it narrows, cargo mutants --in-diff
+            GITHUB_OUTPUT="$T/mutation-plan.out" python3 scripts/mutation_plan.py --base "$BASE_SHA" --head "$HEAD_SHA"
+            grep -E '^(rust|rust_full|full_reasons)=' "$T/mutation-plan.out" | tee -a "$GITHUB_STEP_SUMMARY"
+            diff=(--plan-output "$T/mutation-plan.out" --base "$BASE_SHA" --head "$HEAD_SHA" --max-workers 1 \
+                  --worker-seconds "$WORKER_SECONDS" --max-seconds "$PR_MAX_SECONDS" --decision "$T/decision")
+            nothing=""
+            if grep -qx 'rust=false' "$T/mutation-plan.out"; then
+              nothing="mutation_plan selects no Rust for this change"
+            elif grep -qx 'rust_full=true' "$T/mutation-plan.out"; then
+              # an escalation to FULL is not incremental: before the listing and the coverage build, as over PR_MAX_SECONDS
+              nothing="NOT MEASURED HERE: the diff escalates to FULL (every Rust mutant); mutation-pr and the nightly FULL measure it"
+            else
+              git diff "$BASE_SHA...$HEAD_SHA" -- '*.rs' > "$T/pr.diff"
+              cargo mutants --workspace --list --json --in-diff "$T/pr.diff" > "$T/in-diff.json"
+              diff+=(--in-diff-list "$T/in-diff.json")
+              n=$(python3 -c 'import sys; sys.path.insert(0, "scripts"); import object_queue_rust as q; print(len(q.read_in_diff(sys.argv[1])))' "$T/in-diff.json")
+              echo "rust mutants in the diff: $n" | tee -a "$GITHUB_STEP_SUMMARY"
+              [ "$n" != 0 ] || nothing="the diff reaches no Rust mutant"
+            fi
+            if [ -n "$nothing" ]; then
+              echo "nothing to measure: $nothing" | tee -a "$GITHUB_STEP_SUMMARY"
+              printf 'measure=false\nsolo=false\nworkers=[]\n' >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          cargo mutants --workspace --list --json > "$T/rust-list.json"
+          cargo llvm-cov --all --locked --json --output-path "$T/llvm-cov.json"
+          printf '{"cargo-mutants": "%s", "rustc": "%s"}\n' "$(cargo mutants --version | awk '{print $2}')" \
+            "$(rustc --version | awk '{print $2}')" > "$T/tools.json"
+          python3 scripts/object_queue_rust.py tasks --rust-list "$T/rust-list.json" --llvm-cov "$T/llvm-cov.json" \
+            --root . --prefix "$PWD/" --costs "$COSTS" --tools "$T/tools.json" --jobs 1 --min-task-seconds 30 \
+            --isolation "$ISOLATION" --out "$T/taskset.json" --catalogue-out "$T/catalogue.json" "${diff[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -f "$T/decision" ] && grep -qx work "$T/decision"; then
+            # diff mode: the plan measures alone (no worker job starts), after its coverage build
+            python3 scripts/object_queue.py publish "${remote[@]}" --namespace "$NAMESPACE" --taskset "$T/taskset.json"
+            sandbox_args
+            python3 scripts/object_queue.py covering "${remote[@]}" "${sbx[@]}" --namespace "$NAMESPACE" --out "$T/setup.json" \
+              --decision "$T/decision" --policy "$POLICY" \
+              --executor python3 scripts/objmutexec_rust.py serve --root . 2>&1 | tee "$T/plan-worker.log"
+          fi
+      - name: Save the coverage build cache (-cache)
+        if: ${{ env.CACHE_ARM == 'true' && steps.plan.outputs.measure == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+          key: cir01-rustcov-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: rustqueue-plan
+          path: ${{ runner.temp }}/plan/
+          if-no-files-found: error
+
+  worker:
+    name: rustqueue (worker ${{ matrix.worker }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    continue-on-error: true  # the verdict is finalize's (a dead worker's tasks go back to the queue)
+    needs: plan
+    if: ${{ github.event_name != 'pull_request' && needs.plan.outputs.measure == 'true' && needs.plan.outputs.workers != '[]' }}
+    permissions:
+      contents: write  # the task set, claims and results are refs of the queue (only the queue's git gets the token)
+    strategy:
+      fail-fast: false
+      matrix:
+        worker: ${{ fromJSON(needs.plan.outputs.workers) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: rustqueue-plan
+          path: ${{ runner.temp }}/plan
+      - name: The plan's task set, published once (the first worker creates it, the others find the same one)
+        env:
+          OBJQ_GIT_TOKEN: ${{ github.token }}
+        run: python3 scripts/object_queue.py publish --namespace "$NAMESPACE" --taskset "$RUNNER_TEMP/plan/taskset.json" --if-absent
+      - name: Is there work for this worker?
+        id: wanted
+        env:
+          OBJQ_GIT_TOKEN: ${{ github.token }}
+        run: python3 scripts/object_queue.py wanted --namespace "$NAMESPACE" --policy "$POLICY"
+      - name: Install pinned Rust toolchain (rust-toolchain.toml)
+        if: ${{ steps.wanted.outputs.wanted == 'true' }}
+        run: rustup show active-toolchain || rustup toolchain install
+      - name: Install cargo-mutants
+        if: ${{ steps.wanted.outputs.wanted == 'true' }}
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Build cache of an earlier run (-cache)
+        id: rcache
+        if: ${{ steps.wanted.outputs.wanted == 'true' && env.CACHE_ARM == 'true' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+          key: cir01-rustcache-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: cir01-rustcache-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-
+      - name: Prepare once, then measure objects from the queue
+        if: ${{ steps.wanted.outputs.wanted == 'true' }}
+        env:
+          OBJQ_GIT_TOKEN: ${{ github.token }}  # the queue's own git only: object_queue.py takes it out of the environment
+          PROBE_TOKEN: ${{ github.token }}  # hashed by sandbox_args, then unset
+        run: |
+          set -o pipefail
+          # the task sandbox's arguments (#337): the toolchain and cargo-mutants read-only, the crates of Cargo.lock
+          # fetched here (the session has no network) and copied writable into its home: the registry and the git
+          # sources (vault-client-rs is a git dependency; without them the test build failed, run 51859912957), no build cache of an earlier run
+          sandbox_args() {
+            cargo fetch --locked >/dev/null
+            tc="$(dirname "$(rustup which cargo)")"
+            mkdir -p "$RUNNER_TEMP/objq-lower"
+            sbx=(--isolation "$ISOLATION" --sandbox-lower "$RUNNER_TEMP/objq-lower" --sandbox-modcache "$HOME/.cargo/registry"
+                 --sandbox-ro "$(dirname "$tc")" --sandbox-ro "$HOME/.cargo/bin"
+                 --sandbox-home-copy ".cargo/registry=$HOME/.cargo/registry" --sandbox-home-copy ".cargo/git=$HOME/.cargo/git"
+                 --sandbox-env "PATH=$tc:$HOME/.cargo/bin:/usr/bin:/bin" --sandbox-env CARGO_NET_OFFLINE=true
+                 --sandbox-env "OBJMUTEXEC_TREE=$(git rev-parse 'HEAD^{tree}')"
+                 --sandbox-env PYTHONDONTWRITEBYTECODE=1 --sandbox-cache-env CARGO_TARGET_DIR)
+            POOL_TOKEN_SHA256=$(printf '%s' "$PROBE_TOKEN" | sha256sum | cut -d' ' -f1); export POOL_TOKEN_SHA256
+            unset PROBE_TOKEN
+          }
+          sandbox_args
+          python3 scripts/object_queue.py worker --namespace "$NAMESPACE" --policy "$POLICY" "${sbx[@]}" \
+            --name "w${{ matrix.worker }}" --executor python3 scripts/objmutexec_rust.py serve --root . \
+            | tee "$RUNNER_TEMP/worker.log"
+      - name: Does this worker save the build cache? (-cache)
+        id: rsave
+        if: ${{ steps.wanted.outputs.wanted == 'true' && env.CACHE_ARM == 'true' }}
+        run: |
+          echo "restored: ${{ steps.rcache.outputs.cache-matched-key }}"
+          if grep -q "computed and shared the covering map" "$RUNNER_TEMP/worker.log"; then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Save the build cache (-cache)
+        if: ${{ steps.rsave.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            target
+            ~/.cargo/registry
+          key: cir01-rustcache-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: ${{ always() && steps.wanted.outputs.wanted == 'true' }}
+        with:
+          name: rustqueue-worker-w${{ matrix.worker }}
+          path: ${{ runner.temp }}/worker.log
+          if-no-files-found: warn
+
+  finalize:
+    name: rustqueue (finalize)
+    needs: [plan, worker]
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read  # it only reads the queue; the refs of a full run are deleted by cleanup
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || '' }}
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: rustqueue-plan
+          path: ${{ runner.temp }}/plan
+      - name: Every task done, every mutant once
+        env:
+          T: ${{ runner.temp }}/plan
+          F: ${{ runner.temp }}/final
+          OBJQ_GIT_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$F"
+          remote=(); if [ "$GITHUB_EVENT_NAME" = pull_request ]; then remote=(--remote "$T/queue.git"); fi  # diff mode: the plan's local queue
+          python3 scripts/object_queue.py finalize "${remote[@]}" --namespace "$NAMESPACE" --policy "$POLICY" \
+            --catalogue "$T/catalogue.json" --out "$F/final.json" --log-out "$F/log.json"
+          python3 - "$F/final.json" "$T/catalogue.json" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          from collections import Counter, defaultdict
+          doc = json.load(open(sys.argv[1]))
+          pkg = {m["id"]: m["package"] for m in json.load(open(sys.argv[2]))["mutants"]}
+          by = defaultdict(Counter)
+          for m in doc["mutants"]:
+              by[pkg[m["id"]]][m["status"]] += 1
+          print("| package | mutants | killed | timed out | lived | not viable |")
+          print("|---|---|---|---|---|---|")
+          for p, c in sorted(by.items()):
+              print(f"| {p} | {sum(c.values())} | {c['KILLED']} | {c['TIMED OUT']} | {c['LIVED']} | {c['NOT VIABLE']} |")
+          print()
+          print("tasks:", doc["tasks"], "epochs:", json.dumps(doc["epochs"]), "statuses:", json.dumps(doc["statuses"]))
+          print()
+          print("| worker | prepare s | baseline s | timeout s | timeout |")
+          print("|---|---|---|---|---|")
+          for w, r in sorted(doc["workers"].items()):
+              src = "shared" if r.get("shared_from_another_session") else "computed"
+              print(f"| {w} | {r['prepare_ms']/1000:.0f} | {r.get('control_ms', 0)/1000:.0f} | {r['timeout_ms']/1000:.0f} | {src} |")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        if: ${{ always() }}
+        with:
+          name: rustqueue-final
+          path: ${{ runner.temp }}/final/
+          if-no-files-found: error  # no evidence saved: finalize fails, and cleanup keeps the refs
+      - name: The refs of this run are kept (finalize or its evidence did not succeed)
+        if: ${{ failure() && github.event_name != 'pull_request' }}
+        run: |
+          echo "kept: refs/$NAMESPACE/ and refs/$NAMESPACE-shared/ (cleanup runs only after a successful finalize)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "delete them once they are no longer needed: python3 scripts/object_queue.py cleanup --namespace $NAMESPACE" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  cleanup:
+    name: rustqueue (cleanup)
+    needs: [plan, worker, finalize]
+    # only after a successful finalize, whose evidence (the log, the result) is saved in its artifact; a failed
+    # finalize keeps the refs of the run as they are
+    if: ${{ always() && github.event_name != 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.measure == 'true' && needs.finalize.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write  # the refs of the run are deleted (finalize saved the log and the result in its artifact)
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Delete the refs of this run
+        env:
+          OBJQ_GIT_TOKEN: ${{ github.token }}
+        run: python3 scripts/object_queue.py cleanup --namespace "$NAMESPACE"

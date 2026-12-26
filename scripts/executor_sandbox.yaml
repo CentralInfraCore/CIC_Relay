@@ -1,0 +1,139 @@
+---
+module: executor_sandbox
+description: 'The prepared executor session of an object-queue worker, inside the task sandbox
+  of #337.'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: SESSION_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: OPEN_SECONDS
+  kind: const
+  description: ''
+  references: []
+- name: SETTLE_SECONDS
+  kind: const
+  description: ''
+  references: []
+- name: _open_in_thread
+  kind: function
+  decorators: []
+  description: Open a FIFO in a daemon thread (the open blocks until the other end opens);
+    the holder of the result.
+  references: []
+  calls:
+  - threading.Thread
+  - t.start
+  - os.open
+- name: _Proc
+  kind: class
+  decorators: []
+  description: 'What object_queue.Executor uses of a Popen: stdin, stdout and wait(), over
+    the session''s FIFOs.'
+  references: []
+  calls:
+  - self.session.thread.join
+  - rep.get
+  methods:
+  - name: __init__
+    description: Hold the two text streams and the session whose sandbox report is the exit
+      status.
+  - name: wait
+    description: The executor's exit as PID 1 of the sandbox reported it (None while the sandbox
+      has not ended).
+- name: SandboxSession
+  kind: class
+  decorators: []
+  description: One executor session of a worker inside the task sandbox; `proc` stands for
+    object_queue.Executor's Popen.
+  references: []
+  calls:
+  - ui.make_workspace
+  - io.mkdir
+  - io.chmod
+  - os.mkfifo
+  - self.log.touch
+  - sb.own_paths
+  - sb.spec
+  - threading.Thread
+  - self.thread.start
+  - self._wait_open
+  - subprocess.run
+  - self._git
+  - self.thread.join
+  - sb.problems
+  - self._log_tail
+  - ui.teardown
+  - shutil.rmtree
+  - mp.PoolError
+  - f.chmod
+  - dst.parent.mkdir
+  - shutil.copytree
+  - sb.run
+  - os.fdopen
+  - time.monotonic
+  - self.pids
+  - entry.split
+  - self.zombies.add
+  - time.sleep
+  - problems.append
+  - st.stdout.strip
+  - sb.release
+  - self.facts.get
+  - sb.task_user
+  - self._unblock
+  - os.close
+  - self.log.read_text
+  - p.split
+  - sb.processes_of
+  - s.close
+  - os.getuid
+  - os.getgid
+  - rep.get
+  - self.thread.is_alive
+  - os.open
+  - stat.rindex
+  - self.live
+  - st.stderr.strip
+  methods:
+  - name: __init__
+    description: Probe, make the workspace, start the sandbox and connect its FIFOs; a PoolError
+      if any of it fails.
+  - name: _wait_open
+    description: The fd once the executor opened the other end; a refusal if the sandbox ended
+      first.
+  - name: _unblock
+    description: Release a helper thread still blocked in open() (it then holds an fd nobody
+      reads).
+  - name: _log_tail
+    description: The end of the executor's stderr (a file of the worker the task user may
+      append to).
+  - name: _git
+    description: git on the session's worktree from outside (the link the task cannot see;
+      the task user owns the files).
+  - name: pids
+    description: The pids of the task user's processes.
+  - name: ready
+    description: 'At its prepared line, before any test of it ran: the executor''s own processes
+      are the only ones a task may leave running. Recorded once: a process the covering map''s
+      controls left is not added later.'
+  - name: live
+    description: 'A process of the task user that still runs: not a zombie. The rule of #337
+      (task_sandbox._alive_others skips zombies): a zombie has exited and holds nothing but
+      its pid. In a session the sandbox''s PID 1 waits only for the executor, so a test''s
+      orphans that exited stay zombies until the session ends (fork run 51861254381: 24 of
+      them, no command line, counted as leftovers and quarantining the session).'
+  - name: check
+    description: 'What the last task left: processes of the task user beyond the executor''s,
+      or a changed worktree.'
+  - name: close
+    description: 'End the session: the sandbox report and the teardown; every problem they
+      show (none = clean).'
+  - name: record
+    description: 'The session record of the log: who, where, and what is not proven.'
