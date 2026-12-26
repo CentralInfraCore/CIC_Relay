@@ -15,13 +15,18 @@
 #   rust        cir01-rustqueue.yml, called in its full mode with its defaults: the full listing, sandboxed, a cold build
 #   queue-full  the joining job: green only when both FULL runs finalized (every task DONE, every mutant once)
 #
-# By hand only until the acceptance runs passed; then every night on the default branch (a schedule runs there only),
-# after the production nightly (01:30 UTC), so the two do not compete for runners (force: even a measured commit).
+# Every night on the default branch, when the production nightly (nightly.yml) has completed, so the two never compete
+# for runners: GitHub starts that nightly's 01:30 UTC schedule 5-6 hours late (06:39-07:50 UTC on 2026-12-17..26), so a
+# fixed later cron would not keep them apart. A workflow_run trigger runs the default branch's workflow at its latest
+# commit, whatever the nightly's outcome; the changed job then skips a commit already measured. By hand too (force:
+# even a measured commit).
 name: cir01-nightly-queue
 
 on:
-  # the schedule ("30 3 * * *", 03:30 UTC) is added once the acceptance runs of the integration have passed (an
-  # unproven workflow has no automatic trigger of its own); until then by hand only
+  workflow_run:
+    workflows: [nightly]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       force:
