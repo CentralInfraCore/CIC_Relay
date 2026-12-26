@@ -138,6 +138,9 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # v5.6.0
         with:
           go-version: "1.26.12"
+          # no cache of earlier runs (its integrity and provenance are not proven): the modules come from the proxy,
+          # checked against go.sum, and the build cache starts empty
+          cache: false
       - name: Tools, go-mutants (pinned), objinventory and objmutexec
         env:
           GOFLAGS: "-mod=readonly"
@@ -146,6 +149,7 @@ jobs:
           (cd tools/objinventory && go build -o "$RUNNER_TEMP/objinventory" .)
           (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objq-tools/objmutexec" .)
           go mod download
+          go mod verify  # the module cache against go.sum (what the sandbox reads, read-only)
       - name: Go build cache of an earlier run (diff mode)
         id: plancache
         if: ${{ github.event_name == 'pull_request' && env.GOCACHE_ARM == 'true' }}
@@ -308,6 +312,9 @@ jobs:
         if: ${{ steps.wanted.outputs.wanted == 'true' }}
         with:
           go-version: "1.26.12"
+          # no cache of earlier runs (its integrity and provenance are not proven): the modules come from the proxy,
+          # checked against go.sum, and the build cache starts empty
+          cache: false
       - name: Go build cache of an earlier run (CIR-01 P3, -gocache)
         id: gocache
         if: ${{ steps.wanted.outputs.wanted == 'true' && env.GOCACHE_ARM == 'true' }}
@@ -323,6 +330,7 @@ jobs:
         run: |
           (cd tools/objmutexec && go build -o "$RUNNER_TEMP/objq-tools/objmutexec" .)
           go mod download
+          go mod verify  # the module cache against go.sum (what the sandbox reads, read-only)
       - name: Prepare once, then measure objects from the queue
         if: ${{ steps.wanted.outputs.wanted == 'true' }}
         env:
