@@ -1,0 +1,162 @@
+---
+module: object_diff
+description: 'CIR-01 (research fork): the diff mode of the object queue: which objects a change
+  reaches.'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: HUNK
+  kind: const
+  description: ''
+  references: []
+- name: DIRECTIVE
+  kind: const
+  description: ''
+  references: []
+- name: git
+  kind: function
+  decorators: []
+  description: The output of a git command in root.
+  references: []
+  calls:
+  - subprocess.run
+- name: show
+  kind: function
+  decorators: []
+  description: The file at rev, None when it does not exist there.
+  references: []
+  calls:
+  - subprocess.run
+- name: hunks
+  kind: function
+  decorators: []
+  description: (old start, old length, new start, new length) of every hunk of one file, without
+    context.
+  references: []
+  calls:
+  - out.splitlines
+  - HUNK.match
+  - m.groups
+  - res.append
+- name: added_only
+  kind: function
+  decorators: []
+  description: 'The head lines of the hunks that only add (nothing removed there): a new file,
+    a new declaration, a new field.'
+  references: []
+  calls: []
+- name: changed_lines
+  kind: function
+  decorators: []
+  description: The removed lines (base numbering) and the added lines (head numbering) of
+    the hunks.
+  references: []
+  calls:
+  - old.update
+  - new.update
+- name: inventory
+  kind: function
+  decorators: []
+  description: 'objinventory -decls over {relative path: source}, written under a temporary
+    root; {path: file dump}.'
+  references: []
+  calls:
+  - tempfile.TemporaryDirectory
+  - files.items
+  - subprocess.run
+  - om.Refused
+  - p.parent.mkdir
+  - p.write_text
+  - r.stderr.strip
+  - json.loads
+- name: inside
+  kind: function
+  decorators: []
+  description: Whether a line lies in one of the (first, last) line spans.
+  references: []
+  calls: []
+- name: reach
+  kind: function
+  decorators: []
+  description: The objects of one side of one file that the lines reach, and why the whole
+    package is reached (or None).
+  references: []
+  calls:
+  - fdump.get
+  - text.splitlines
+  - om.file_objects
+  - s.startswith
+  - DIRECTIVE.match
+- name: TEST_FUNC
+  kind: const
+  description: ''
+  references: []
+- name: package_reach
+  kind: function
+  decorators: []
+  description: 'For the changed files of one package: why the whole package is reached (or
+    None), else the objects its source changes reach and the names of the test functions its
+    test changes reach.'
+  references: []
+  calls:
+  - texts.items
+  - f.endswith
+  - os.path.dirname
+  - om.file_objects
+  - TEST_FUNC.match
+  - tests.add
+  - helpers.add
+- name: tests_reaching
+  kind: function
+  decorators: []
+  description: The test functions of package d that reach the changed test helpers, by name
+    and transitively.
+  references: []
+  calls:
+  - f.endswith
+  - reached.add
+  - TEST_FUNC.match
+  - os.path.dirname
+  - decl.get
+  - fn.get
+- name: select
+  kind: function
+  decorators: []
+  description: The object-diff-selection/1 of base...head.
+  references: []
+  calls:
+  - os.getcwd
+  - os.chdir
+  - mplan.go_source_dirs
+  - mplan.full_reasons
+  - mplan.changed_files
+  - mplan.go_packages
+  - p.removeprefix
+  - f.split
+  - objects.update
+  - p.rsplit
+  - p.endswith
+  - by_pkg.get
+  - obj_dirs.add
+  - objects.items
+  - f.rsplit
+  - by_pkg.setdefault
+  - parts.index
+- name: main
+  kind: function
+  decorators: []
+  description: 'Command line: write the selection of --base...--head.'
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_argument
+  - ap.parse_args
+  - om.write

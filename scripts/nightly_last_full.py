@@ -18,12 +18,15 @@ import argparse
 import json
 import subprocess
 import sys
+import urllib.parse
 
 FULL_JOB = "mutation-full"  # the job of the nightly workflow that joins plan, go, rust and completeness
 PAGE = 100
 
 
-def last_full(runs: list[dict], jobs_of, current: int) -> str | None:
+def last_full(
+    runs: list[dict], jobs_of, current: int, job: str = FULL_JOB
+) -> str | None:
     """The head commit of the newest completed run (other than `current`) whose joining job succeeded, or None.
 
     `runs` is newest first; `jobs_of(run id)` gives the jobs of that run. Only a conclusion of `success` counts.
@@ -32,7 +35,7 @@ def last_full(runs: list[dict], jobs_of, current: int) -> str | None:
         if r["id"] == current or r.get("status") != "completed":
             continue
         if any(
-            j.get("name") == FULL_JOB and j.get("conclusion") == "success"
+            j.get("name") == job and j.get("conclusion") == "success"
             for j in jobs_of(r["id"])
         ):
             return r["head_sha"]
@@ -77,12 +80,17 @@ def main() -> int:
     ap.add_argument("--repo", required=True)
     ap.add_argument("--head", required=True)
     ap.add_argument("--current", required=True, type=int)
+    # (CIR-01 research arm: another workflow, branch and joining job; the defaults are the nightly's own)
+    ap.add_argument("--workflow", default="nightly.yml")
+    ap.add_argument("--branch", default="main")
+    ap.add_argument("--job", default=FULL_JOB)
     a = ap.parse_args()
     try:
         runs = gh(
-            f"repos/{a.repo}/actions/workflows/nightly.yml/runs?branch=main&per_page=30"
+            f"repos/{a.repo}/actions/workflows/{a.workflow}/runs"
+            f"?branch={urllib.parse.quote(a.branch, safe='/')}&per_page=30"
         )["workflow_runs"]
-        last = last_full(runs, lambda i: jobs_of_run(a.repo, i), a.current)
+        last = last_full(runs, lambda i: jobs_of_run(a.repo, i), a.current, a.job)
     except (
         subprocess.CalledProcessError,
         OSError,

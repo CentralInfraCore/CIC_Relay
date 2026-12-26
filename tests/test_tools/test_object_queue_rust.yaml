@@ -1,0 +1,249 @@
+---
+module: test_tools.test_object_queue_rust
+description: 'CIR-01 P3: the object queue for Rust (object_queue_rust.py, objmutexec_rust.py)
+  against a fake cargo-mutants.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ROOT
+  kind: const
+  description: ''
+  references: []
+- name: entry
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: LISTING
+  kind: const
+  description: ''
+  references: []
+- name: SUMMARY
+  kind: const
+  description: ''
+  references: []
+- name: OBJECTS
+  kind: const
+  description: ''
+  references: []
+- name: FAKE
+  kind: const
+  description: ''
+  references: []
+- name: fake
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: A fake cargo and its config file; returns (cargo path, write(cfg)).
+  references: []
+  calls:
+  - cargo.write_text
+  - cargo.chmod
+  - monkeypatch.setenv
+  - cfg.update
+  - cfg_path.write_text
+  - json.dumps
+  - cargo.stat
+- name: test_the_timeout_rule_is_cargo_mutants
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - mx.test_timeout_s
+- name: test_the_exact_regex_matches_the_names_and_nothing_else
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - re.compile
+  - mx.exact_regex
+  - r.search
+- name: test_mutant_ids_are_stable_unique_and_64_hex
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.catalogue
+  - oqr.mutant_id
+  - pytest.raises
+  - json.loads
+  - json.dumps
+- name: test_the_task_set_groups_by_object_models_rust_objects
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.make_rust_tasks
+  - oq.check_taskset
+  - oqr.catalogue_digest
+- name: serve
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - io.StringIO
+  - mx.serve
+  - json.loads
+  - json.dumps
+  - out.getvalue
+- name: test_serve_computes_the_timeout_from_the_tools_baseline_and_maps_the_verdicts
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.catalogue
+- name: test_a_mutant_without_a_verdict_or_a_tampered_report_is_an_error_not_a_result
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.catalogue
+- name: test_a_shared_setup_of_another_session_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pytest.raises
+- name: test_the_tree_named_by_the_worker_binds_the_prepared_digest
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - monkeypatch.setenv
+  - pytest.raises
+- name: test_the_rust_queue_runs_end_to_end_through_object_queue
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.make_rust_tasks
+  - oq.GitRefLog
+  - log.write_once
+  - oq.Executor
+  - oq.batch_worker
+  - ex.close
+  - oq.finalize
+  - oq.tree_of
+  - oqr.catalogue_doc
+- name: test_a_struct_field_mutant_past_the_name_filter_is_run_but_not_answered
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.catalogue
+- name: test_an_unrequested_verdict_of_another_genre_is_an_error
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.catalogue
+- name: test_the_rust_policy_is_the_go_batch_policy_with_one_job
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - json.loads
+  - go.pop
+  - rust.pop
+- name: remote
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: ''
+  references: []
+  calls:
+  - q.remote.__wrapped__
+- name: test_on_real_data_the_task_set_attributes_as_the_evidence_record_does
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - shutil.copy
+  - qg.rust_verdicts
+  - om.rust_objects
+  - oqr.owners
+  - oqr.make_rust_tasks
+  - json.loads
+  - owned.values
+- name: COST
+  kind: const
+  description: ''
+  references: []
+- name: sel
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.diff_selection
+- name: test_a_narrowed_diff_measures_the_in_diff_mutants_of_the_full_catalogue
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.make_rust_tasks
+  - oq.check_taskset
+  - oq.planned_ids
+  - oqr.mutant_id
+  - oqr.catalogue
+- name: test_an_escalated_diff_measures_every_mutant_and_no_rust_change_none
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.make_rust_tasks
+  - oq.check_taskset
+  - oqr.catalogue
+  - oqr.selected
+- name: test_a_selection_the_listings_disagree_on_or_without_its_listing_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pytest.raises
+  - oqr.make_rust_tasks
+- name: test_the_cli_reads_mutation_plans_output_and_plans_the_workers
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - monkeypatch.setattr
+  - json.loads
+  - json.dumps
+  - oqr.main
+  - out.read_text
+  - oqr.mutant_id
+  - dec.read_text
+  - gh.read_text
+- name: test_an_empty_in_diff_listing_is_no_mutant_and_a_malformed_one_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - oqr.read_in_diff
+  - json.dumps
+  - pytest.raises

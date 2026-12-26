@@ -1,6 +1,6 @@
 ---
 # The live controls of the task sandbox (scripts/task_sandbox.py, scripts/unit_isolation.py) on a GitHub-hosted runner:
-# positive and negative controls L1-L14 (tests/test_tools/test_task_sandbox_live.py), which need root through sudo and
+# positive and negative controls L1-L18 (L15-L18: PID 1 reaps exited orphans inside a TasksMax) (tests/test_tools/test_task_sandbox_live.py), which need root through sudo and
 # systemd and are skipped everywhere else. It runs on every change of the sandbox or of the isolated shard runner, and
 # on demand. Every isolated shard also probes its own sandbox before it measures anything (fail closed); this workflow
 # is the full control set. No gate of its own: no required check, nothing judged but the sandbox.

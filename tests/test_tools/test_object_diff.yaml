@@ -1,0 +1,138 @@
+---
+module: test_tools.test_object_diff
+description: 'Tests of scripts/object_diff.py: which objects a diff reaches, on a real git
+  repository and the real objinventory.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ROOT
+  kind: const
+  description: ''
+  references: []
+- name: SRC
+  kind: const
+  description: ''
+  references: []
+- name: TEST
+  kind: const
+  description: ''
+  references: []
+- name: objinventory
+  kind: function
+  decorators:
+  - pytest.fixture(scope='module')
+  description: The real tools/objinventory, built once.
+  references: []
+  calls:
+  - pytest.fixture
+  - subprocess.run
+  - tmp_path_factory.mktemp
+- name: git
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - subprocess.run
+- name: repo
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: A module with one package p (source and tests), committed as the base.
+  references: []
+  calls: []
+- name: change
+  kind: function
+  decorators: []
+  description: Commit one replacement and return nothing; the caller selects base...HEAD.
+  references: []
+  calls:
+  - p.read_text
+  - p.write_text
+  - text.replace
+- name: sel
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - od.select
+- name: test_a_changed_body_reaches_its_object_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_new_declaration_reaches_only_what_uses_it
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_modified_declaration_reaches_the_whole_package
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_comments_and_imports_reach_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_build_directive_reaches_the_whole_package
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_removed_function_reaches_the_whole_package
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_changed_test_function_is_named_for_the_covering_map
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_changed_test_helper_stands_for_the_tests_that_reach_it
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_helper_held_by_a_package_level_var_reaches_the_whole_package
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_testmain_reaches_the_whole_package
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_dependency_change_escalates_to_every_package
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_main_writes_the_selection
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - od.main
+  - out.read_text
+  - capsys.readouterr

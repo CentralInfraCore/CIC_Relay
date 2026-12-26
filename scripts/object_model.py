@@ -393,6 +393,35 @@ def rust_object_key(demangled: str) -> str:
     return "rust:" + n
 
 
+def rust_mutant_object(
+    objects_by_file: dict[str, list[dict]], m: dict
+) -> tuple[str, list[dict]]:
+    """The object of one cargo-mutants listing entry: ("mapped", [object]), or "without_function", "ambiguous",
+    "unmapped" with the candidates. The rule of rust_objects, shared with the object queue's Rust task set.
+    """
+    if not m.get(
+        "function"
+    ):  # real data: a mutant outside any function (e.g. a struct field)
+        return "without_function", []
+    fs, fe = (
+        m["function"]["span"]["start"]["line"],
+        m["function"]["span"]["end"]["line"],
+    )
+    # measured: cargo-mutants qualifies the name ("logic::echo", "Type::method"); the object
+    # name is the last segment, so the last segment is what is compared
+    fname = m["function"]["function_name"].split("::")[-1]
+    cand = [
+        o
+        for o in objects_by_file.get(m["file"], [])
+        if o["name"] == fname and fs <= o["span"]["start"] <= fe
+    ]
+    if len(cand) > 1:
+        return "ambiguous", cand
+    if not cand:
+        return "unmapped", cand
+    return "mapped", cand
+
+
 def rust_name(key: str) -> str:
     """The last path segment of a key: the function name the mutation tool also reports."""
     body = key[len("rust:") :]
@@ -604,28 +633,9 @@ def rust_objects(
         }
         for m in mutants:
             stats["mutants"] += 1
-            if not m.get(
-                "function"
-            ):  # real data: a mutant outside any function (e.g. a struct field)
-                stats["mutants_without_function"] += 1
-                continue
-            fs, fe = (
-                m["function"]["span"]["start"]["line"],
-                m["function"]["span"]["end"]["line"],
-            )
-            # measured: cargo-mutants qualifies the name ("logic::echo", "Type::method"); the object
-            # name is the last segment, so the last segment is what is compared
-            fname = m["function"]["function_name"].split("::")[-1]
-            cand = [
-                o
-                for o in by_file.get(m["file"], [])
-                if o["name"] == fname and fs <= o["span"]["start"] <= fe
-            ]
-            if len(cand) > 1:
-                stats["mutants_ambiguous"] += 1
-                continue
-            if not cand:
-                stats["mutants_unmapped"] += 1
+            how, cand = rust_mutant_object(by_file, m)
+            if how != "mapped":
+                stats[f"mutants_{how}"] += 1
                 continue
             verdict = verdicts.get(m["name"])
             if verdict is None:

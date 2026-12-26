@@ -1,0 +1,147 @@
+---
+module: test_tools.test_pool_gitref
+description: The pool's log on git refs (scripts/pool_gitref.py), against a real bare remote
+  and real clones.
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: git
+  kind: function
+  decorators: []
+  description: git, checked.
+  references: []
+  calls:
+  - subprocess.run
+- name: remote
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: A bare remote and a first clone (runner a) that holds one commit.
+  references: []
+  calls: []
+- name: other_clone
+  kind: function
+  decorators: []
+  description: A second repository on the same remote, as another runner.
+  references: []
+  calls: []
+- name: test_a_record_is_created_once_and_read_back_from_another_clone
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pg.GitRefLog
+  - a.write_once
+  - b.refresh
+  - b.write_once
+  - a.refresh
+  - b.records
+  - b.one
+  - a.records
+- name: test_a_record_with_a_wrong_digest_is_ignored
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pg.GitRefLog
+  - log.refresh
+  - log.one
+  - subprocess.run
+- name: test_delete_all_removes_the_namespace_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pg.GitRefLog
+  - log.write_once
+  - keep.write_once
+  - log.delete_all
+- name: test_the_pool_claim_has_one_winner_across_clones_and_fences_the_older_epoch
+  kind: function
+  decorators: []
+  description: 'mutation_pool.claim on two machines: one winner per epoch, reclaim after the
+    lease, the late result dead.'
+  references: []
+  calls:
+  - pg.GitRefLog
+  - b.refresh
+  - a.refresh
+  - mp.claim
+- name: test_a_command_takes_the_git_ref_log_only_when_asked
+  kind: function
+  decorators: []
+  description: --log alone is the local directory log; --log-remote makes it the git refs
+    of that remote.
+  references: []
+  calls:
+  - mp.argparse.Namespace
+  - mp.open_log
+  - log.ref
+  - json.loads
+  - json.dumps
+- name: test_a_run_on_the_git_ref_log_seals_the_verdicts_of_the_reference
+  kind: function
+  decorators: []
+  description: '`run --log-remote`: its workers share the git-ref log, the seal is a ref,
+    the verdicts are the reference''s.'
+  references: []
+  calls:
+  - subprocess.run
+  - pg.GitRefLog
+  - log.refresh
+  - log.sealed
+  - mp.verdict_map
+  - log.snapshot.values
+  - c.get
+- name: test_save_and_delete_keeps_every_record_then_removes_the_run
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pg.GitRefLog
+  - log.write_once
+  - json.loads
+  - pg.main
+  - out.read_text
+- name: test_a_write_whose_answer_was_lost_is_ours_on_the_retry
+  kind: function
+  decorators: []
+  description: 'The ref already names this very blob (an earlier attempt reached the server):
+    the write succeeded.'
+  references: []
+  calls:
+  - pg.GitRefLog
+  - a.write_once
+  - again.write_once
+  - other.write_once
+- name: test_a_heartbeat_survives_a_beat_that_could_not_be_written
+  kind: function
+  decorators: []
+  description: A lost beat costs at most the lease; the thread keeps beating.
+  references: []
+  calls:
+  - mp.Heartbeat
+  - hb.start
+  - hb.stop
+  - time.monotonic
+  - time.sleep
+  - hb.is_alive
+  - mp.PoolError
+- name: test_a_task_cannot_reach_the_measured_repository_through_git
+  kind: function
+  decorators: []
+  description: 'git-ceiling-at-the-worktree: git run in a package directory of the worktree
+    finds no repository.'
+  references: []
+  calls:
+  - mp.task_env
+  - pkg.mkdir
+  - subprocess.run

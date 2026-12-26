@@ -241,6 +241,41 @@ def _reap_killed(seconds: float) -> None:
             time.sleep(0.02)
 
 
+def _wait_task(child: int, limit: float | None, started: float, rep: dict) -> int:
+    """PID 1's wait for the task: the task's wait status. Every other child that ends meanwhile is reaped at once:
+    a process orphaned inside the namespace is reparented to PID 1, and once it exited it would stay a zombie until
+    the end (a long session of an object queue: 100,233 zombies over 20 Go sessions, fork run 51862762285), holding
+    a pid of the unit's TasksMax. A zombie has exited, so reaping it changes no leftover: whatever still lives is
+    listed after the task, as before. The time limit is PID 1's, as before."""
+    reaped = 0
+    # woken by SIGCHLD rather than polling, so a zombie lives for microseconds, not up to a polling interval: a
+    # task that orphans quickly still fits a small TasksMax. Blocked here, in PID 1 only, after the fork: the task
+    # never inherits the mask.
+    signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGCHLD})
+    while True:
+        try:
+            pid, status = os.waitpid(-1, os.WNOHANG)
+        except (
+            ChildProcessError
+        ):  # cannot happen before the task is reaped; kept fail-closed
+            raise RuntimeError("PID 1 lost its task") from None
+        if pid == child:
+            break
+        if pid:
+            reaped += 1
+            continue  # drain every ended child before sleeping
+        if limit is not None and time.time() - started > limit:
+            rep["task_timeout"] = True
+            rep["alive_at_timeout"] = _alive_others()
+            os.kill(-1, signal.SIGKILL)
+            _, status = os.waitpid(child, 0)
+            _reap_killed(10.0)
+            break
+        signal.sigtimedwait({signal.SIGCHLD}, 0.05)
+    rep["reaped_orphans"] = reaped
+    return status
+
+
 def inner(spec_path: str) -> int:
     """PID 1: mount, bring loopback up, start the task as its user, wait, list the leftovers, write the report."""
     s = json.loads(Path(spec_path).read_text(encoding="utf-8"))
@@ -286,19 +321,7 @@ def inner(spec_path: str) -> int:
             os._exit(127)
     # PID 1 holds the time limit, so that a task over its time still gets a report: at the deadline every other
     # process of the namespace is listed and killed (kill(-1) from PID 1 reaches its namespace only)
-    limit = s.get("timeout")
-    while True:
-        pid, status = os.waitpid(child, os.WNOHANG)
-        if pid == child:
-            break
-        if limit is not None and time.time() - started > limit:
-            rep["task_timeout"] = True
-            rep["alive_at_timeout"] = _alive_others()
-            os.kill(-1, signal.SIGKILL)
-            _, status = os.waitpid(child, 0)
-            _reap_killed(10.0)
-            break
-        time.sleep(0.05)
+    status = _wait_task(child, s.get("timeout"), started, rep)
     rep["exit"] = os.waitstatus_to_exitcode(status)
     rep["seconds"] = round(time.time() - started, 3)
     rep["leftovers"] = (
@@ -464,6 +487,7 @@ def run(s: dict, unit: str, spec_path: Path, timeout: float) -> dict:
         "--quiet",
         "--scope",
         "--collect",
+        *([f"--property=TasksMax={int(s['tasks_max'])}"] if s.get("tasks_max") else []),
         f"--unit={unit}",
         "unshare",
         "--pid",

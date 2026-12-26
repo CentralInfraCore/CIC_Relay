@@ -203,6 +203,7 @@ objects:
   - _attribute
   - _pos
   - by_file.get
+  - rust_mutant_object
   - by_file.setdefault
   - fdump.get
   - funcs.append
@@ -281,6 +282,16 @@ objects:
   references: []
   calls:
   - fn.get
+- name: rust_mutant_object
+  kind: function
+  decorators: []
+  description: 'The object of one cargo-mutants listing entry: ("mapped", [object]),
+    or "without_function", "ambiguous", "unmapped" with the candidates. The rule of
+    rust_objects, shared with the object queue''s Rust task set.'
+  references: []
+  calls:
+  - m.get
+  - objects_by_file.get
 - name: rust_objects
   kind: function
   decorators: []
