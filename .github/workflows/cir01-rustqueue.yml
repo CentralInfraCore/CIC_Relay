@@ -45,9 +45,9 @@ on:
   push:
     branches: ["research/cir-01-rustqueue*"]
   pull_request:
-    # main is added once the acceptance runs of the integration have passed (an unproven workflow has no automatic
-    # trigger of its own); until then: the demo base of the research fork only
-    branches: ["research/cir-01-diffdemo-base*"]
+    # every pull request into main (enabled after the integration's acceptance runs and the post-merge reference FULL);
+    # the demo base of the research fork stays for its controls. A measurement next to mutation-pr: not a required check
+    branches: ["main", "research/cir-01-diffdemo-base*"]
   # (CIR-01 research nightly arm, cir01-nightly-queue.yml: the full mode, its arms chosen by `profile` instead of the
   # branch name; empty: the branch name, as on a push)
   workflow_call:

@@ -1,0 +1,52 @@
+---
+module: test_tools.test_cir01_queue_triggers
+description: 'The automatic triggers of the CIR-01 object queue: a DIFF per pull request into main, a
+  FULL after each nightly.'
+tags:
+- loader
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ROOT
+  kind: const
+  description: ''
+  references: []
+- name: load
+  kind: function
+  decorators: []
+  description: ''
+  references:
+  - yaml.safe_load
+  calls:
+  - yaml.safe_load
+- name: test_every_pull_request_into_main_gets_the_go_and_rust_diff
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - load
+- name: test_the_queue_full_runs_after_the_production_nightly_completes_on_main_only
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - load
+- name: test_no_cache_is_carried_into_a_pull_request_or_the_nightly
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - load
+- name: test_the_queue_arms_are_not_required_by_anything
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - load
