@@ -1,0 +1,83 @@
+---
+module: shard_isolated
+description: 'CIR-01: one static shard of a go_shards plan, every unit isolated (the isolated
+  static execution model).'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: UNIT_KEYS
+  kind: const
+  description: ''
+  references: []
+- name: load_unit_policy
+  kind: function
+  decorators: []
+  description: The keys of a policy that the isolation of a unit reads; anything missing refuses
+    the run.
+  references: []
+  calls:
+  - json.loads
+  - ui.IsolationError
+- name: checkout_state
+  kind: function
+  decorators: []
+  description: (HEAD, full status) of the job's checkout.
+  references: []
+  calls:
+  - ui.workspace_status
+  - ui.git
+- name: run_shard_isolated
+  kind: function
+  decorators: []
+  description: Measure shard `index`, each unit isolated; the report of go_shards.run_shard
+    plus what proves each unit.
+  references: []
+  calls:
+  - time.monotonic
+  - logs.mkdir
+  - g.log
+  - g.ShardError
+  - os.environ.get
+  - ui.teardown
+  - facts.get
+  - facts.items
+  - problems.append
+  - rep.get
+  - ui.sandbox_summary
+  - ui.make_workspace
+  - ui.task_env
+  - sb.problems
+  - doc.get
+  - hashlib.sha256
+  - Path.home
+  - subprocess.run
+  - text.encode
+  - os.getpid
+- name: cmd_run
+  kind: function
+  decorators: []
+  description: '`run`: one shard, every unit isolated; exit non-zero if the shard is not complete
+    and proven.'
+  references: []
+  calls:
+  - g.load_bound_plan
+  - g.write_json
+- name: main
+  kind: function
+  decorators: []
+  description: CLI.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - p.add_argument
+  - p.set_defaults
+  - ap.parse_args
+  - a.fn
+  - __doc__.split
+  - os.cpu_count
