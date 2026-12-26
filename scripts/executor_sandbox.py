@@ -322,7 +322,15 @@ class SandboxSession:
             "problems": problems,
             "sandbox": {
                 k: rep.get(k)
-                for k in ("pidns", "netns", "mntns", "cgroup", "exit", "seconds")
+                for k in (
+                    "pidns",
+                    "netns",
+                    "mntns",
+                    "cgroup",
+                    "exit",
+                    "seconds",
+                    "reaped_orphans",
+                )
             },
             "zombies_seen": len(self.zombies),
             "probe": self.facts.get("probe"),

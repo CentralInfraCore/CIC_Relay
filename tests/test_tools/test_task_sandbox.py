@@ -402,3 +402,100 @@ def test_a_stuck_probe_says_where_it_is_stuck(tmp_path, monkeypatch):
         th.join()
     assert prog["phase"] == "scan"
     assert prog["reads_in_flight"][0][0].endswith("/stuck")
+
+
+# PID 1's reaping (sandbox `inner`), without root: a subreaper stands in for PID 1 of the namespace, so the orphans
+# of its task are reparented to it, and RLIMIT_NPROC stands in for the unit's TasksMax (a zombie holds its pid).
+PID1 = r"""
+import ctypes, json, os, resource, sys, time
+sys.path.insert(0, sys.argv[1])
+import task_sandbox as sb
+n, live, headroom = int(sys.argv[2]), sys.argv[3] == "live", int(sys.argv[4])
+libc = ctypes.CDLL(None, use_errno=True)
+assert libc.prctl(36, 1, 0, 0, 0) == 0  # PR_SET_CHILD_SUBREAPER
+def threads():
+    t = 0
+    for d in os.listdir("/proc"):
+        try:
+            if d.isdigit() and os.stat("/proc/" + d).st_uid == os.getuid():
+                t += len(os.listdir("/proc/%s/task" % d))
+        except OSError:
+            pass
+    return t
+mine = threads()  # RLIMIT_NPROC counts the user's threads
+if headroom:
+    resource.setrlimit(resource.RLIMIT_NPROC, (mine + headroom, resource.getrlimit(resource.RLIMIT_NPROC)[1]))
+r, w = os.pipe()
+child = os.fork()
+if child == 0:  # the task: n short-lived orphans (double fork), optionally one that lives on
+    os.close(r)
+    try:
+        for _ in range(n):
+            mid = os.fork()
+            if mid == 0:
+                if os.fork() == 0:
+                    os._exit(0)  # the orphan: exits at once, reparented to the subreaper
+                os._exit(0)
+            os.waitpid(mid, 0)
+        if live:
+            pid = os.fork()
+            if pid == 0:
+                os.setsid(); time.sleep(30); os._exit(0)
+            os.write(w, str(pid).encode())
+        time.sleep(0.5)  # the task still runs while its last orphans exit
+    except OSError as exc:
+        os.write(w, ("fork failed: " + str(exc)).encode()); os._exit(3)
+    os._exit(0)
+os.close(w)
+rep = {}
+status = sb._wait_task(child, None, time.time(), rep)
+msg = os.read(r, 200).decode()
+zombies = [d for d in os.listdir("/proc") if d.isdigit() and
+           open("/proc/%s/stat" % d).read().split(") ")[1].split()[:2] == ["Z", str(os.getpid())]]
+out = {"exit": os.waitstatus_to_exitcode(status), "reaped": rep["reaped_orphans"], "msg": msg, "zombies": len(zombies)}
+if live and msg.isdigit():
+    out["live_alive"] = os.path.exists("/proc/" + msg) and open("/proc/%s/stat" % msg).read().split(") ")[1][0] != "Z"
+    os.kill(int(msg), 9); os.waitpid(int(msg), 0)
+print(json.dumps(out))
+"""
+
+
+def pid1(n, live=False, headroom=0):
+    """Run the stand-in PID 1 over a task with n exited orphans; its summary."""
+    import subprocess
+
+    r = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            PID1,
+            os.path.join(REPO, "scripts"),
+            str(n),
+            "live" if live else "-",
+            str(headroom),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_pid1_reaps_every_exited_orphan_while_the_task_runs():
+    """Positive: 500 orphans exit while the task runs; none is left a zombie, every one is counted."""
+    out = pid1(500)
+    assert out == {"exit": 0, "reaped": 500, "msg": "", "zombies": 0}
+
+
+def test_pid1_does_not_touch_an_orphan_that_still_lives():
+    """Negative: an orphan alive at the end of the task is not reaped or stopped: it is a leftover, as before."""
+    out = pid1(20, live=True)
+    assert out["exit"] == 0 and out["reaped"] == 20 and out["live_alive"] is True
+
+
+def test_pid1_keeps_a_long_task_inside_a_small_pid_budget():
+    """Load under a limit: 5000 orphans with only 40 pids of headroom. Without the reaping the zombies would take
+    the budget and the task's fork would fail (the counter-control of this test)."""
+    out = pid1(5000, headroom=40)
+    assert out == {"exit": 0, "reaped": 5000, "msg": "", "zombies": 0}

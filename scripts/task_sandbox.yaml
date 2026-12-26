@@ -113,6 +113,22 @@ objects:
   - time.monotonic
   - os.waitpid
   - time.sleep
+- name: _wait_task
+  kind: function
+  decorators: []
+  description: 'PID 1''s wait for the task: the task''s wait status. Every other child that
+    ends meanwhile is reaped at once: a process orphaned inside the namespace is reparented
+    to PID 1, and once it exited it would stay a zombie until the end (a long session of an
+    object queue: 100,233 zombies over 20 Go sessions, fork run 51862762285), holding a pid
+    of the unit''s TasksMax. A zombie has exited, so reaping it changes no leftover: whatever
+    still lives is listed after the task, as before. The time limit is PID 1''s, as before.'
+  references: []
+  calls:
+  - signal.pthread_sigmask
+  - signal.sigtimedwait
+  - os.waitpid
+  - os.kill
+  - time.time
 - name: inner
   kind: function
   decorators: []

@@ -474,3 +474,58 @@ def test_l14_handing_a_task_directory_back_changes_nothing_outside_it(ids, tmp_p
             sb.confine(str(base), str(base))  # the root itself
     finally:
         subprocess.run(["sudo", "-n", "rm", "-rf", str(state)], check=False)
+
+
+def test_l15_exited_orphans_are_reaped_while_the_task_runs_inside_a_small_tasksmax(
+    box, ids
+):
+    """Expected: 2000 orphans that exit at once, under TasksMax=64: the task completes (exit 0, no problem) and PID 1
+    reaped every one of them while the task ran. Without the reaping the zombies would take the 64 pids.
+    """
+    rep = run(
+        box,
+        ids,
+        "i=0; while [ $i -lt 2000 ]; do (true &); i=$((i+1)); done; sleep 0.5; echo done > $IO/out",
+        timeout=300,
+        tasks_max=64,
+    )
+    assert sb.problems(rep) == [], rep
+    assert rep["exit"] == 0 and read(box, "out") == "done\n"
+    assert rep["reaped_orphans"] == 2000, rep
+
+
+def test_l16_an_orphan_that_still_lives_is_not_reaped_but_listed(box, ids):
+    """Expected: reaping changes no leftover: a live orphan is listed (PROCESS_LEFTOVER) and not counted as reaped."""
+    rep = run(box, ids, "(sleep 302 &); sleep 0.3", tasks_max=64)
+    assert any(
+        p.startswith("PROCESS_LEFTOVER") and "sleep 302" in p for p in sb.problems(rep)
+    ), rep
+    assert rep["reaped_orphans"] == 0 and rep["uid_processes"] == [], rep
+
+
+def test_l17_a_long_task_keeps_inside_its_tasksmax(box, ids):
+    """Expected: 20000 exited orphans over a long task under TasksMax=64: exit 0, no problem, all reaped."""
+    rep = run(
+        box,
+        ids,
+        "i=0; while [ $i -lt 20000 ]; do (true &); i=$((i+1)); done; sleep 0.5; echo done > $IO/out",
+        timeout=900,
+        tasks_max=64,
+    )
+    assert sb.problems(rep) == [], rep
+    assert rep["exit"] == 0 and read(box, "out") == "done\n"
+    assert rep["reaped_orphans"] == 20000, rep
+
+
+def test_l18_the_tasksmax_of_the_controls_is_real(box, ids):
+    """Expected (the limit L15/L17 rely on): 100 processes that LIVE do not fit TasksMax=64: a fork fails."""
+    rep = run(
+        box,
+        ids,
+        "i=0; while [ $i -lt 100 ]; do sleep 20 & i=$((i+1)); done 2>$IO/err; echo $i > $IO/n",
+        timeout=60,
+        tasks_max=64,
+    )
+    err = read(box, "err") or ""
+    assert "fork" in err.lower() or rep["exit"] != 0, (rep, err)
+    assert rep["uid_processes"] == [] and not rep["cgroup_left"], rep

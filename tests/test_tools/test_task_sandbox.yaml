@@ -282,3 +282,38 @@ objects:
   - prog.get
   - time.sleep
   - json.loads
+- name: test_pid1_keeps_a_long_task_inside_a_small_pid_budget
+  kind: function
+  decorators: []
+  description: 'Load under a limit: 5000 orphans with only 40 pids of headroom. Without the
+    reaping the zombies would take the budget and the task''s fork would fail (the counter-control
+    of this test).'
+  references: []
+  calls: []
+- name: test_pid1_does_not_touch_an_orphan_that_still_lives
+  kind: function
+  decorators: []
+  description: 'Negative: an orphan alive at the end of the task is not reaped or stopped:
+    it is a leftover, as before.'
+  references: []
+  calls: []
+- name: test_pid1_reaps_every_exited_orphan_while_the_task_runs
+  kind: function
+  decorators: []
+  description: 'Positive: 500 orphans exit while the task runs; none is left a zombie, every
+    one is counted.'
+  references: []
+  calls: []
+- name: pid1
+  kind: function
+  decorators: []
+  description: Run the stand-in PID 1 over a task with n exited orphans; its summary.
+  references: []
+  calls:
+  - subprocess.run
+  - json.loads
+  - os.path.join
+- name: PID1
+  kind: const
+  description: ''
+  references: []
