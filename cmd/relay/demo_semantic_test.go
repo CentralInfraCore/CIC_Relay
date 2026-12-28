@@ -94,7 +94,7 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	}
 	var pol hostsign.Policy
 	require.NoError(t, json.Unmarshal([]byte(body), &pol))
-	pol.Bindings[d.resource], pol.Bindings["prod-vcn"] = d.binding, d.binding
+	pol.Bindings[d.resource], pol.Bindings[vcnNameOf()] = d.binding, d.binding
 	delete(pol.Bindings, vcnID)
 	// the host's read of an object by its identifier, for the three kinds; and, for the objects the controlled write's ledger holds, the
 	// binding of their kind (the identifiers a create made cannot be written into the policy beforehand)
