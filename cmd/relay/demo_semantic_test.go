@@ -115,7 +115,7 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 		QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
 	pol.Operations["observe-boot-attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumeAttachments", Collection: true, RetainResponse: true,
 		QueryKeys: []string{"compartmentId", "availabilityDomain", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"},
-		QueryPin: map[string][]string{"availabilityDomain": {"AD-1"}}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
+		QueryPin: map[string][]string{"availabilityDomain": {instanceADOf()}}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
 	pol.Operations["observe-boot-volume"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumes/{related_id}", RetainResponse: true, ReadsFor: "observe",
 		RelatedFrom: "observe-boot-attachments", RelatedPick: "bootVolumeId", RelatedWhere: map[string]string{"instanceId": "$resource_id", "lifecycleState": "ATTACHED"},
 		RelatedPattern: `^ocid1\.bootvolume\.[A-Za-z0-9._-]+$`}

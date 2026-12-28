@@ -67,12 +67,20 @@ var demoKinds = map[string]demoKind{
 	"instance": {route: "instance", module: "cic:compute:instance", config: "cic:compute:instance-config", state: "cic:compute:instance-state", create: "create_instance",
 		deletion: "delete_instance", absence: "list_instances", name: instanceName, parentMember: "subnet",
 		scs: func(scope, name, parent string) map[string]any {
-			return map[string]any{"compartment": map[string]any{"to": scope}, "availability_domain": map[string]any{"to": instanceAD}, "name": map[string]any{"to": name},
-				"shape": map[string]any{"to": instanceShape}, "subnet": map[string]any{"to": parent}}
+			ch := map[string]any{"compartment": map[string]any{"to": scope}, "availability_domain": map[string]any{"to": instanceADOf()}, "name": map[string]any{"to": name},
+				"shape": map[string]any{"to": instanceShapeOf()}, "subnet": map[string]any{"to": parent}}
+			if p := realParams(); p != nil {
+				ch["source_details"], ch["shape_config"], ch["vnic"] = map[string]any{"to": p.SourceDetails}, map[string]any{"to": p.ShapeConfig}, map[string]any{"to": p.Vnic}
+			}
+			return ch
 		},
 		data: func(scope, name, parent, marker string) map[string]any {
-			return map[string]any{"compartmentId": scope, "availabilityDomain": instanceAD, "displayName": name, "shape": instanceShape, "subnetId": parent,
+			d := map[string]any{"compartmentId": scope, "availabilityDomain": instanceADOf(), "displayName": name, "shape": instanceShapeOf(), "subnetId": parent,
 				"freeformTags": map[string]any{"cic_approval": marker}}
+			if p := realParams(); p != nil {
+				d["sourceDetails"], d["shapeConfig"], d["createVnicDetails"] = p.SourceDetails, p.ShapeConfig, p.Vnic
+			}
+			return d
 		}},
 }
 

@@ -92,14 +92,26 @@ func oracleInstanceContractDoc() map[string]any {
 	}
 	tags := member("freeformTags", []string{"tags.*"}, []string{}, []string{"freeformTags.*"})
 	tags["semantics"] = realizationrel.SemMergeKeys
-	return map[string]any{"kind": realizationrel.KindContractV3, "contract_id": "oracle-instance-synthetic", "version": "0.1.0", "serializer_id": realizationrel.SerializerCanonicalV1,
-		"measured": realizationrel.MeasuredSynthetic, "members": []any{
-			member("compartmentId", []string{"compartment"}, []string{}, []string{"compartmentId"}),
-			member("availabilityDomain", []string{"availability_domain"}, []string{}, []string{"availabilityDomain"}),
-			member("displayName", []string{"name"}, []string{"displayName"}, []string{}),
-			member("shape", []string{"shape"}, []string{}, []string{"shape"}),
-			member("subnetId", []string{"subnet"}, []string{}, []string{"subnetId"}),
-			tags}}
+	members := []any{
+		member("compartmentId", []string{"compartment"}, []string{}, []string{"compartmentId"}),
+		member("availabilityDomain", []string{"availability_domain"}, []string{}, []string{"availabilityDomain"}),
+		member("displayName", []string{"name"}, []string{"displayName"}, []string{}),
+		member("shape", []string{"shape"}, []string{}, []string{"shape"}),
+		member("subnetId", []string{"subnet"}, []string{}, []string{"subnetId"}),
+		tags}
+	id := "oracle-instance-synthetic"
+	if realParams() != nil {
+		// the real launch also needs the image and boot volume, the shape configuration and the VNIC details: each is a create-only member
+		// of the contract the Decision pins, so a value reaches the provider only through the approved change set. The semantics stay a
+		// model (measured: synthetic): no provider write measured them.
+		id = "oracle-instance-v0-real"
+		members = append(members,
+			member("sourceDetails", []string{"source_details"}, []string{}, []string{"sourceDetails"}),
+			member("shapeConfig", []string{"shape_config"}, []string{}, []string{"shapeConfig"}),
+			member("createVnicDetails", []string{"vnic"}, []string{}, []string{"createVnicDetails"}))
+	}
+	return map[string]any{"kind": realizationrel.KindContractV3, "contract_id": id, "version": "0.1.0", "serializer_id": realizationrel.SerializerCanonicalV1,
+		"measured": realizationrel.MeasuredSynthetic, "members": members}
 }
 
 // newWithInstance is the relay with the VCN as its default kind and the subnet and the compute instance as further kinds. It configures the
