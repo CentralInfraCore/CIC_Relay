@@ -18,6 +18,8 @@ type demoRealParams struct {
 	SourceDetails      map[string]any `json:"source_details"`
 	ShapeConfig        map[string]any `json:"shape_config"`
 	Vnic               map[string]any `json:"vnic"`
+	// VCNName is the display name of the existing VCN the run adopts: the logical name the listing is matched against.
+	VCNName string `json:"vcn_name"`
 }
 
 // realParams is the real launch parameters of this run, or nil in a synthetic run.
@@ -31,7 +33,7 @@ func realParams() *demoRealParams {
 		panic("real instance parameters: " + err.Error())
 	}
 	var p demoRealParams
-	if err := json.Unmarshal(raw, &p); err != nil || p.Shape == "" || p.AvailabilityDomain == "" || p.SourceDetails == nil || p.ShapeConfig == nil || p.Vnic == nil {
+	if err := json.Unmarshal(raw, &p); err != nil || p.Shape == "" || p.AvailabilityDomain == "" || p.SourceDetails == nil || p.ShapeConfig == nil || p.Vnic == nil || p.VCNName == "" {
 		panic("real instance parameters: incomplete or not JSON")
 	}
 	return &p
@@ -50,4 +52,12 @@ func instanceADOf() string {
 		return p.AvailabilityDomain
 	}
 	return instanceAD
+}
+
+// vcnNameOf is the logical name of the VCN of this run: the display name of the existing VCN in a real run.
+func vcnNameOf() string {
+	if p := realParams(); p != nil {
+		return p.VCNName
+	}
+	return vcnName
 }

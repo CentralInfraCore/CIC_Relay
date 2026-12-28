@@ -245,7 +245,7 @@ func TestDemoStep(t *testing.T) {
 			"scs": json.RawMessage(scsRaw), "observed": json.RawMessage(obsRaw), "module_input": input})
 		emit(code, out)
 	case "create-vcn", "create-vcn-expired-in-window", "create-vcn-writer-signs", "create-vcn-foreign-marker":
-		name := vcnName
+		name := vcnNameOf()
 		scope := objectOf(rel, "vcn_scope_id", vcnCompartment)
 		binding := objectOf(rel, "vcn_binding_digest", cwBind)
 		scsRaw, err := json.Marshal(map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": map[string]any{
@@ -315,7 +315,7 @@ func TestDemoStep(t *testing.T) {
 		emit(code, out)
 	case "adopt-vcn", "adopt-vcn-expired-approval", "adopt-vcn-expired-in-window", "adopt-vcn-writer-signs", "adopt-vcn-forged-approver":
 		code, obs := c.post("/v1/controlled-write/adopt-observe", map[string]any{"kind": "vcn", "module_id": "oracle-cloud@0.1.0", "scope_id": objectOf(rel, "vcn_scope_id", vcnCompartment),
-			"logical_target": vcnName, "resource_id": objectOf(rel, "vcn_resource_id", vcnID)})
+			"logical_target": vcnNameOf(), "resource_id": objectOf(rel, "vcn_resource_id", vcnID)})
 		if code != 200 {
 			emit(code, obs)
 			return
@@ -330,7 +330,7 @@ func TestDemoStep(t *testing.T) {
 			nb, na = now.Add(-90*time.Minute).Format(time.RFC3339), now.Add(-5*time.Minute).Format(time.RFC3339)
 		}
 		decRaw, err := json.Marshal(map[string]any{"kind": approval.KindAdoptDecision, "operation": "create_vcn", "binding_digest": objectOf(rel, "vcn_binding_digest", cwBind), "scope_id": objectOf(rel, "vcn_scope_id", vcnCompartment),
-			"logical_target": vcnName, "resource_id": objectOf(rel, "vcn_resource_id", vcnID), "evidence_digest": "sha256:" + hex.EncodeToString(sum[:]), "not_before": nb, "not_after": na, "bundle_version": 1})
+			"logical_target": vcnNameOf(), "resource_id": objectOf(rel, "vcn_resource_id", vcnID), "evidence_digest": "sha256:" + hex.EncodeToString(sum[:]), "not_before": nb, "not_after": na, "bundle_version": 1})
 		require.NoError(t, err)
 		dec, err := approval.ParseAdopt(decRaw)
 		require.NoError(t, err)

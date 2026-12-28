@@ -49,7 +49,7 @@ type demoKind struct {
 // demoKinds are the three kinds of the demonstration.
 var demoKinds = map[string]demoKind{
 	"vcn": {route: "vcn", module: "cic:network:vcn", config: "cic:network:vcn-config", state: "cic:network:vcn-state", create: "create_vcn", deletion: "delete_vcn",
-		absence: "list_vcns", name: vcnName,
+		absence: "list_vcns", name: vcnNameOf(),
 		scs: func(scope, name, _ string) map[string]any {
 			return map[string]any{"compartment": map[string]any{"to": scope}, "name": map[string]any{"to": name}, "cidr": map[string]any{"to": []any{"10.0.0.0/16"}}}
 		},

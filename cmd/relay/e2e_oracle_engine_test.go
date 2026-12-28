@@ -36,7 +36,7 @@ func vcnEnginePolicy() hostsign.Policy {
 			// the host's own read of the object: the state before an update, and the state after it
 			"observe": {Methods: []string{"GET"}, PathTemplate: "/20160918/vcns/{resource_id}", RetainResponse: true},
 		},
-		Bindings:                map[string]string{vcnName: cwBind, vcnID: cwBind},
+		Bindings:                map[string]string{vcnNameOf(): cwBind, vcnID: cwBind},
 		ResponseHeaderAllowlist: []string{"date", "etag", "opc-request-id"},
 		Limits:                  hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 4096},
 		RecordVersion:           hostsign.RecordFormHeaders, RecordWriteLink: true, RecordResponseHeaders: []string{"opc-next-page", "etag"},
