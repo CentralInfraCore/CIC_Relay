@@ -16,8 +16,9 @@ type demoRealParams struct {
 	Shape              string         `json:"shape"`
 	AvailabilityDomain string         `json:"availability_domain"`
 	SourceDetails      map[string]any `json:"source_details"`
-	ShapeConfig        map[string]any `json:"shape_config"`
-	Vnic               map[string]any `json:"vnic"`
+	// ShapeConfig is absent for a fixed shape (the Always Free micro shape has no shapeConfig): then no such member is declared or sent.
+	ShapeConfig map[string]any `json:"shape_config,omitempty"`
+	Vnic        map[string]any `json:"vnic"`
 	// VCNName is the display name of the existing VCN the run adopts: the logical name the listing is matched against.
 	VCNName string `json:"vcn_name"`
 }
@@ -33,7 +34,7 @@ func realParams() *demoRealParams {
 		panic("real instance parameters: " + err.Error())
 	}
 	var p demoRealParams
-	if err := json.Unmarshal(raw, &p); err != nil || p.Shape == "" || p.AvailabilityDomain == "" || p.SourceDetails == nil || p.ShapeConfig == nil || p.Vnic == nil || p.VCNName == "" {
+	if err := json.Unmarshal(raw, &p); err != nil || p.Shape == "" || p.AvailabilityDomain == "" || p.SourceDetails == nil || p.Vnic == nil || p.VCNName == "" {
 		panic("real instance parameters: incomplete or not JSON")
 	}
 	return &p

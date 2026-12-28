@@ -105,10 +105,11 @@ func oracleInstanceContractDoc() map[string]any {
 		// of the contract the Decision pins, so a value reaches the provider only through the approved change set. The semantics stay a
 		// model (measured: synthetic): no provider write measured them.
 		id = "oracle-instance-v0-real"
-		members = append(members,
-			member("sourceDetails", []string{"source_details"}, []string{}, []string{"sourceDetails"}),
-			member("shapeConfig", []string{"shape_config"}, []string{}, []string{"shapeConfig"}),
-			member("createVnicDetails", []string{"vnic"}, []string{}, []string{"createVnicDetails"}))
+		members = append(members, member("sourceDetails", []string{"source_details"}, []string{}, []string{"sourceDetails"}))
+		if realParams().ShapeConfig != nil {
+			members = append(members, member("shapeConfig", []string{"shape_config"}, []string{}, []string{"shapeConfig"}))
+		}
+		members = append(members, member("createVnicDetails", []string{"vnic"}, []string{}, []string{"createVnicDetails"}))
 	}
 	return map[string]any{"kind": realizationrel.KindContractV3, "contract_id": id, "version": "0.1.0", "serializer_id": realizationrel.SerializerCanonicalV1,
 		"measured": realizationrel.MeasuredSynthetic, "members": members}

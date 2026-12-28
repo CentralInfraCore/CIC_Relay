@@ -70,7 +70,10 @@ var demoKinds = map[string]demoKind{
 			ch := map[string]any{"compartment": map[string]any{"to": scope}, "availability_domain": map[string]any{"to": instanceADOf()}, "name": map[string]any{"to": name},
 				"shape": map[string]any{"to": instanceShapeOf()}, "subnet": map[string]any{"to": parent}}
 			if p := realParams(); p != nil {
-				ch["source_details"], ch["shape_config"], ch["vnic"] = map[string]any{"to": p.SourceDetails}, map[string]any{"to": p.ShapeConfig}, map[string]any{"to": p.Vnic}
+				ch["source_details"], ch["vnic"] = map[string]any{"to": p.SourceDetails}, map[string]any{"to": p.Vnic}
+				if p.ShapeConfig != nil {
+					ch["shape_config"] = map[string]any{"to": p.ShapeConfig}
+				}
 			}
 			return ch
 		},
@@ -78,7 +81,10 @@ var demoKinds = map[string]demoKind{
 			d := map[string]any{"compartmentId": scope, "availabilityDomain": instanceADOf(), "displayName": name, "shape": instanceShapeOf(), "subnetId": parent,
 				"freeformTags": map[string]any{"cic_approval": marker}}
 			if p := realParams(); p != nil {
-				d["sourceDetails"], d["shapeConfig"], d["createVnicDetails"] = p.SourceDetails, p.ShapeConfig, p.Vnic
+				d["sourceDetails"], d["createVnicDetails"] = p.SourceDetails, p.Vnic
+				if p.ShapeConfig != nil {
+					d["shapeConfig"] = p.ShapeConfig
+				}
 			}
 			return d
 		}},
