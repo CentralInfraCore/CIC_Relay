@@ -94,7 +94,7 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 	}
 	var pol hostsign.Policy
 	require.NoError(t, json.Unmarshal([]byte(body), &pol))
-	pol.Bindings[d.resource], pol.Bindings["prod-vcn"] = d.binding, d.binding
+	pol.Bindings[d.resource], pol.Bindings[vcnNameOf()] = d.binding, d.binding
 	delete(pol.Bindings, vcnID)
 	// the host's read of an object by its identifier, for the three kinds; and, for the objects the controlled write's ledger holds, the
 	// binding of their kind (the identifiers a create made cannot be written into the policy beforehand)
@@ -115,7 +115,7 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 		QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
 	pol.Operations["observe-boot-attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumeAttachments", Collection: true, RetainResponse: true,
 		QueryKeys: []string{"compartmentId", "availabilityDomain", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"},
-		QueryPin: map[string][]string{"availabilityDomain": {"AD-1"}}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
+		QueryPin: map[string][]string{"availabilityDomain": {instanceADOf()}}, ReadsFor: "observe", PagingHeader: "opc-next-page"}
 	pol.Operations["observe-boot-volume"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumes/{related_id}", RetainResponse: true, ReadsFor: "observe",
 		RelatedFrom: "observe-boot-attachments", RelatedPick: "bootVolumeId", RelatedWhere: map[string]string{"instanceId": "$resource_id", "lifecycleState": "ATTACHED"},
 		RelatedPattern: `^ocid1\.bootvolume\.[A-Za-z0-9._-]+$`}

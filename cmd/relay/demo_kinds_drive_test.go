@@ -49,7 +49,7 @@ type demoKind struct {
 // demoKinds are the three kinds of the demonstration.
 var demoKinds = map[string]demoKind{
 	"vcn": {route: "vcn", module: "cic:network:vcn", config: "cic:network:vcn-config", state: "cic:network:vcn-state", create: "create_vcn", deletion: "delete_vcn",
-		absence: "list_vcns", name: vcnName,
+		absence: "list_vcns", name: vcnNameOf(),
 		scs: func(scope, name, _ string) map[string]any {
 			return map[string]any{"compartment": map[string]any{"to": scope}, "name": map[string]any{"to": name}, "cidr": map[string]any{"to": []any{"10.0.0.0/16"}}}
 		},
@@ -67,12 +67,26 @@ var demoKinds = map[string]demoKind{
 	"instance": {route: "instance", module: "cic:compute:instance", config: "cic:compute:instance-config", state: "cic:compute:instance-state", create: "create_instance",
 		deletion: "delete_instance", absence: "list_instances", name: instanceName, parentMember: "subnet",
 		scs: func(scope, name, parent string) map[string]any {
-			return map[string]any{"compartment": map[string]any{"to": scope}, "availability_domain": map[string]any{"to": instanceAD}, "name": map[string]any{"to": name},
-				"shape": map[string]any{"to": instanceShape}, "subnet": map[string]any{"to": parent}}
+			ch := map[string]any{"compartment": map[string]any{"to": scope}, "availability_domain": map[string]any{"to": instanceADOf()}, "name": map[string]any{"to": name},
+				"shape": map[string]any{"to": instanceShapeOf()}, "subnet": map[string]any{"to": parent}}
+			if p := realParams(); p != nil {
+				ch["source_details"], ch["vnic"] = map[string]any{"to": p.SourceDetails}, map[string]any{"to": p.Vnic}
+				if p.ShapeConfig != nil {
+					ch["shape_config"] = map[string]any{"to": p.ShapeConfig}
+				}
+			}
+			return ch
 		},
 		data: func(scope, name, parent, marker string) map[string]any {
-			return map[string]any{"compartmentId": scope, "availabilityDomain": instanceAD, "displayName": name, "shape": instanceShape, "subnetId": parent,
+			d := map[string]any{"compartmentId": scope, "availabilityDomain": instanceADOf(), "displayName": name, "shape": instanceShapeOf(), "subnetId": parent,
 				"freeformTags": map[string]any{"cic_approval": marker}}
+			if p := realParams(); p != nil {
+				d["sourceDetails"], d["createVnicDetails"] = p.SourceDetails, p.Vnic
+				if p.ShapeConfig != nil {
+					d["shapeConfig"] = p.ShapeConfig
+				}
+			}
+			return d
 		}},
 }
 
