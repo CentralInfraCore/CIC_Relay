@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"os"
+
+	"centralrelay/pkg/hostsign"
 )
 
 // demoRealParamsEnv names the file of the real provider launch parameters of the instance of a real-OCI run. It is unset in
@@ -61,4 +63,14 @@ func vcnNameOf() string {
 		return p.VCNName
 	}
 	return vcnName
+}
+
+// hostLimitsOf are the byte limits of the operator's host policy. A real provider keeps terminated instances in its listings for hours, so
+// the listing the host retains can exceed the synthetic 4096 bytes; a real run uses 65536 (the limit the other measured flows already use).
+// The request limit and the timeout are unchanged, and nothing else of the policy is loosened.
+func hostLimitsOf() hostsign.Limits {
+	if realParams() != nil {
+		return hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 65536}
+	}
+	return hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 4096}
 }

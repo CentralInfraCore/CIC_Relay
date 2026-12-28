@@ -38,7 +38,7 @@ func vcnEnginePolicy() hostsign.Policy {
 		},
 		Bindings:                map[string]string{vcnNameOf(): cwBind, vcnID: cwBind},
 		ResponseHeaderAllowlist: []string{"date", "etag", "opc-request-id"},
-		Limits:                  hostsign.Limits{TimeoutMS: 2000, MaxRequestBytes: 4096, MaxResponseBytes: 4096},
+		Limits:                  hostLimitsOf(),
 		RecordVersion:           hostsign.RecordFormHeaders, RecordWriteLink: true, RecordResponseHeaders: []string{"opc-next-page", "etag"},
 	}
 }
