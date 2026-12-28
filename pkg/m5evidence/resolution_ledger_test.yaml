@@ -1,0 +1,62 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: pl
+  kind: func
+  description: pl is a ledger entry of an earlier approval ("e") on the target of
+    the baseline execution.
+  references: []
+  calls: []
+- name: with
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestLedgerResolution
+  kind: func
+  description: 'TestLedgerResolution covers the v6 ledger entries: a target that an
+    UNCERTAIN write left is closed until a resolution.'
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestAContractOfTheCreateOnlyKindIsVerifiedLikeAnyOther
+  kind: func
+  description: 'TestAContractOfTheCreateOnlyKindIsVerifiedLikeAnyOther: the offline
+    verifier admits a KindContractV3 contract through the same pinned admission and
+    runs the whole derivation on it; the V2 baseline is unchanged.'
+  references:
+  - realizationrel.KindContractV3
+  - require.Contains
+  calls:
+  - require.Contains
+- name: reservedPrior
+  kind: var
+  description: ''
+  references: []
+- name: createdPrior
+  kind: var
+  description: ''
+  references: []
+- name: uncertainPrior
+  kind: var
+  description: ''
+  references: []
+- name: refusedPrior
+  kind: var
+  description: ''
+  references: []
+- name: resolvedPrior
+  kind: var
+  description: ''
+  references: []
+- name: baseTarget
+  kind: const
+  description: the target of the baseline execution
+  references: []

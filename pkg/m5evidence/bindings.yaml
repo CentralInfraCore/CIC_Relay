@@ -1,0 +1,40 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: LedgerBinding
+  kind: struct
+  description: LedgerBinding is one object bound on the ledger.
+  implements: []
+  references: []
+- name: LedgerBindings
+  kind: func
+  description: 'LedgerBindings reads a ledger and returns every object it binds in
+    the order of the bindings, with the state each binding had after entry through
+    (0: after the last entry), and the chain digest of that entry. The ledger is validated
+    whole first: a ledger that is corrupt, gapped or forked is refused, never read;
+    a state later than through is never shown.'
+  references: []
+  calls: []
+- name: BindingCreated
+  kind: const
+  description: 'BindingCreated: the object was made by a create of the relay and bound
+    from the host''s own read.'
+  references: []
+- name: BindingAdopted
+  kind: const
+  description: 'BindingAdopted: the object existed and the relay adopted it.'
+  references: []
+- name: BindingHeld
+  kind: const
+  description: 'BindingHeld: the binding stands.'
+  references: []
+- name: BindingEnded
+  kind: const
+  description: 'BindingEnded: a delete of the object was accepted and released.'
+  references: []

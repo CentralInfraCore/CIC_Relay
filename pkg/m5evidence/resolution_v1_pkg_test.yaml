@@ -1,0 +1,39 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAResolutionOfFormatOneVerifiesAndNoSingleChangeToItDoes
+  kind: func
+  description: A resolution that carries its attempt (format 1) is verified from the
+    retained bytes of the original write; the package of the same create without the
+    attempt is the format of the digests alone.
+  references:
+  - pkgwriter.Attempt
+  - require.NoError
+  - pkgwriter.WriteResolution
+  - pkgwriter.Resolution
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyResolution
+  - require.True
+  - require.Contains
+  - m5evidence.VerifyResolutionDir
+  - require.NotContains
+  - require.False
+  - require.NotEmpty
+  calls:
+  - m5evidence.VerifyResolution
+  - m5evidence.VerifyResolutionDir
+  - pkgwriter.WriteResolution
+  - require.Contains
+  - require.False
+  - require.NoError
+  - require.NotContains
+  - require.NotEmpty
+  - require.True

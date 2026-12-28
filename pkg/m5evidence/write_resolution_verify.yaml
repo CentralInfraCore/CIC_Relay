@@ -1,0 +1,206 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: WriteRequestPins
+  kind: struct
+  description: WriteRequestPins are the answers the operator pinned for the provider's
+    create and update operations, and the update's request.
+  implements: []
+  references: []
+- name: UpdateStatePins
+  kind: struct
+  description: 'UpdateStatePins are the members of a listed element that show the
+    state of an updated object: the id and, per logical path, the field.'
+  implements: []
+  references: []
+- name: writeResFacts
+  kind: struct
+  description: writeResFacts is what a verified write-resolution package established.
+  implements: []
+  references: []
+- name: parseWriteRequestPins
+  kind: func
+  description: parseWriteRequestPins reads the write_request member of a policy file.
+  references: []
+  calls: []
+- name: parseUpdateStatePins
+  kind: func
+  description: parseUpdateStatePins reads the update_state member of a policy file.
+  references: []
+  calls: []
+- name: writeResFiles
+  kind: func
+  description: writeResFiles is the files of a write-resolution package of the kind,
+    and its proof chain.
+  references: []
+  calls: []
+- name: WriteResolutionProof
+  kind: func
+  description: 'WriteResolutionProof is the proof steps of a package of the kind,
+    as the writer must build them: name and file, in order.'
+  references: []
+  calls: []
+- name: VerifyWriteResolutionDir
+  kind: func
+  description: VerifyWriteResolutionDir verifies the write-resolution package in the
+    directory dir under pol.
+  references: []
+  calls:
+  - VerifyWriteResolution
+- name: VerifyWriteResolution
+  kind: func
+  description: VerifyWriteResolution verifies a write-resolution package in fsys under
+    pol. It never panics on package content and never reads outside fsys.
+  references: []
+  calls: []
+- name: writeResolutionRun
+  kind: func
+  description: writeResolutionRun verifies a write-resolution package and keeps the
+    run, whose verified facts Facts reads.
+  references: []
+  calls: []
+- name: stepWriteResRecord
+  kind: method
+  receiver: run
+  description: 'stepWriteResRecord parses the record strictly: the members of its
+    group and no other.'
+  references: []
+  calls:
+  - MatchString
+- name: stepWriteRequest
+  kind: method
+  receiver: run
+  description: 'stepWriteRequest shows that the retained host record is the request
+    the host derives from the Decision: the pinned method and path, the pinned operation
+    and binding, the write link of this Approval and Decision, the body the retained
+    sent bytes are, and a status.'
+  references:
+  - hostsign.Record
+  - hostsign.RecordDigest
+  calls:
+  - hostsign.RecordDigest
+- name: pinnedRequest
+  kind: method
+  receiver: run
+  description: 'pinnedRequest returns the operator''s pins of the request this write
+    made: operation, method, path and binding digest.'
+  references:
+  - controlledwrite.ResourcePlaceholder
+  calls: []
+- name: requestJudge
+  kind: method
+  receiver: run
+  description: requestJudge is the judge of the request record under the operator's
+    pins.
+  references:
+  - resolutionjudge.WriteRequestJudge
+  - controlledwrite.ResourcePlaceholder
+  calls: []
+- name: originalTarget
+  kind: method
+  receiver: run
+  description: originalTarget is the ledger target of the write the package is of.
+  references: []
+  calls:
+  - TargetString
+- name: stepWriteResolution
+  kind: method
+  receiver: run
+  description: 'stepWriteResolution verifies the resolution: an Approval of its own,
+    for a Decision that names this write and its target and the retained evidence,
+    which is the host''s own record of THIS request; and the judge''s finding on that
+    record, under the operator''s pins.'
+  references:
+  - approval.VerifyResolution
+  - approval.CodeOf
+  - approval.ParseResolutionDecision
+  - approvalid.CodeDecisionMalformed
+  - resolutionjudge.WriteRequestDigest
+  calls:
+  - Judge
+  - approval.CodeOf
+  - approval.ParseResolutionDecision
+  - approval.VerifyResolution
+  - resolutionjudge.WriteRequestDigest
+- name: stepWriteClosing
+  kind: method
+  receiver: run
+  description: stepWriteClosing verifies, when the package has one, the closing of
+    an accepted update on the host's own read of the state after it. A closing of
+    an update that was not accepted, or of a create, is no closing.
+  references:
+  - approval.VerifyUpdateClose
+  - approval.CodeOf
+  - approval.ParseUpdateClose
+  - approvalid.CodeDecisionMalformed
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.ReadRecord
+  - resolutionjudge.Judge
+  - resolutionjudge.UpdateStateJudge
+  - resolutionjudge.UpdateStateJudge.JudgeUpdateState
+  calls:
+  - Before
+  - TargetString
+  - approval.CodeOf
+  - approval.ParseUpdateClose
+  - approval.VerifyUpdateClose
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.ReadRecord
+  - resolutionjudge.UpdateStateJudge.JudgeUpdateState
+- name: stepWriteLedger
+  kind: method
+  receiver: run
+  description: stepWriteLedger requires the ledger to hold, for this Approval, the
+    reservation of this write under its target, the UNCERTAIN entry, the resolution
+    with exactly the verified outcome, evidence and resolver, and, only when the package
+    has a closing, the release on that closing; in that order, and nothing else.
+  references:
+  - controlledwrite.ObjectKey
+  calls:
+  - controlledwrite.ObjectKey
+- name: WriteResolutionHeld
+  kind: method
+  receiver: Facts
+  description: 'WriteResolutionHeld says whether a verified write-resolution package
+    is of an accepted update that is still held: the provider accepted the request,
+    and nothing yet shows the update completed or the state after it. Facts carries
+    the same.'
+  references: []
+  calls: []
+- name: writeResCommonKeys
+  kind: var
+  description: writeResCommonKeys are the members every write-resolution record carries.
+  references: []
+- name: writeResCreateKeys
+  kind: var
+  description: writeResCreateKeys are the members of the record of a create.
+  references: []
+- name: writeResUpdateKeys
+  kind: var
+  description: writeResUpdateKeys are the members of the record of an update.
+  references: []
+- name: writeResCloseKeys
+  kind: var
+  description: writeResCloseKeys are the members the record of a closed update adds.
+  references: []
+- name: WriteResolutionFormatID
+  kind: const
+  description: WriteResolutionFormatID is the format identifier of a write-resolution
+    package.
+  references: []
+- name: ReasonWriteHeldNotClosed
+  kind: const
+  description: ReasonWriteHeldNotClosed is a closing that is present for an update
+    that was not accepted, or a ledger release without one.
+  references: []
+- name: ReasonStateNotShown
+  kind: const
+  description: ReasonStateNotShown is state evidence that does not show the state
+    the update asked for.
+  references: []

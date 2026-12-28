@@ -1,0 +1,135 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: collectionPolicy
+  kind: func
+  description: collectionPolicy adds a list read (the attachments of a bound instance
+    in a pinned compartment) and a create (a collection POST for a bound logical target)
+    to the reference policy.
+  references: []
+  calls: []
+- name: TestCollectionPolicyValidates
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Error
+  - assert.NoError
+  - assert.Equal
+  - assert.NotContains
+  calls:
+  - Bytes
+  - Digest
+  - Validate
+  - assert.Equal
+  - assert.Error
+  - assert.NoError
+  - assert.NotContains
+  - require.NoError
+- name: TestCollectionValidateTarget
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - ValidateTarget
+  - assert.Equal
+- name: TestCollectionThroughTheEngine
+  kind: func
+  description: 'TestCollectionThroughTheEngine: a list read and a create go through
+    the production Handle path; a request outside the pin is refused before the signer
+    is called and before anything is sent.'
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: TestHandleWithPhaseSaysWhetherTheTransportWasReached
+  kind: func
+  description: 'TestHandleWithPhaseSaysWhetherTheTransportWasReached: the second result
+    is the engine''s own statement about its control flow. EGRESS_BLOCKED is raised
+    both before the transport (the manifest check) and after it (a blocked destination
+    address), so the code alone is not the proof; the flag is.'
+  references:
+  - require.NoError
+  - assert.Equal
+  - assert.True
+  - assert.False
+  - require.NotNil
+  calls:
+  - Handle
+  - HandleWithPhase
+  - assert.Equal
+  - assert.False
+  - assert.True
+  - require.NoError
+  - require.NotNil
+- name: companionPolicy
+  kind: func
+  description: companionPolicy is the collection policy with the attachment list a
+    companion read of the observation.
+  references: []
+  calls: []
+- name: TestACompanionReadIsAGetCollectionReadOfAnotherOperation
+  kind: func
+  description: A companion read is declared by the operator, of one other operation,
+    as a GET collection read; nothing else is one, and a policy without one keeps
+    its digest.
+  references:
+  - require.NoError
+  - assert.NotEqual
+  - assert.NotContains
+  - assert.Error
+  calls:
+  - Bytes
+  - Digest
+  - Validate
+  - assert.Error
+  - assert.NotContains
+  - assert.NotEqual
+  - require.NoError
+- name: TestACompanionReadThroughTheEngine
+  kind: func
+  description: Through the engine, the companion read is made inside the step of the
+    operation it names, is recorded under its own operation, and is refused in a step
+    of any other operation, in a step that writes, and with no step at all.
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Handle
+  - WithStepAuthority
+  - assert.Equal
+  - require.NoError
+- name: TestACompanionReadMustPassAndRecordItsPagingHeader
+  kind: func
+  description: 'A companion read whose paging header the policy hides from the guest,
+    or does not record, or that is named in a case the wire does not use, is refused
+    when the policy is loaded: the guest''s "no paging header" must be a real absence,
+    and a policy without a paging header on a read that is not a companion has no
+    use for one.'
+  references:
+  - require.NoError
+  - assert.Error
+  calls:
+  - Validate
+  - assert.Error
+  - require.NoError
+- name: instA
+  kind: const
+  description: ''
+  references: []
+- name: compA
+  kind: const
+  description: ''
+  references: []
+- name: compB
+  kind: const
+  description: ''
+  references: []

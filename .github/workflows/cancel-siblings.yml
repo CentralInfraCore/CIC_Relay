@@ -1,0 +1,47 @@
+name: cancel-siblings
+
+# When a gate fails, stop the other gate runs of the same change (scripts/cancel_siblings.py says which, and why).
+#
+# It runs on workflow_run, that is from the default branch's copy of this file and of the script, in the context of
+# this repository: it checks out no code of the change and runs none. It is the only job with actions: write, so the
+# gates themselves - which run the code of a pull request, and each declare read-only permissions - keep their
+# read-only tokens.
+#
+# A run is a sibling only if it is of the same event (push or pull_request), head commit, head branch, head repository
+# and, for a pull request, the same single pull request named by both runs: the runs of another pull request or branch
+# on the same commit are never touched. When the pull request is uncertain (a fork's run names none) nothing is
+# cancelled. A cancelled required check is not a success, so nothing turns green by a cancellation. This is no check of its own and no
+# required check; the names of the required checks do not change.
+on:
+  workflow_run:
+    workflows:
+      - docgate
+      - engine-cross-repo
+      - engine-cross-repo-v2
+      - manifest-check
+      - mutation-pr
+      - o1-cross-repo
+      - verify
+      - wp4-acceptance
+    types: [completed]
+
+permissions:
+  contents: read
+  actions: write  # cancel a run
+
+jobs:
+  cancel:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout (the default branch, its script; never the change)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Cancel the unfinished gate runs of the same change
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/cancel_siblings.py --repo "$GITHUB_REPOSITORY" --run-id "$RUN_ID"

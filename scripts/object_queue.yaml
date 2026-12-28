@@ -1,0 +1,572 @@
+---
+module: object_queue
+description: 'CIR-01 (research fork, D4 + D5): a dynamic queue of objects, shared by GitHub
+  runners through git refs.'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TASKSET_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: FINAL_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: EXECUTOR_RULES
+  kind: const
+  description: ''
+  references: []
+- name: STATUS_OUTCOME
+  kind: const
+  description: ''
+  references: []
+- name: AUTH_ENV
+  kind: const
+  description: ''
+  references: []
+- name: take_git_auth
+  kind: function
+  decorators: []
+  description: 'The queue''s own credentials, taken OUT of the environment: OBJQ_GIT_TOKEN
+    is removed before any executor starts (none inherits it) and handed only to the
+    queue''s own git calls, as the http.extraheader actions/checkout would have persisted
+    (the checkouts persist no credentials). Empty: no token (a local remote, as in diff
+    mode). It does not separate users; that is the task sandbox''s (#337).'
+  references: []
+  calls:
+  - env.pop
+  - base64.b64encode
+- name: GitRefLog
+  kind: class
+  decorators: []
+  description: 'The one git-ref log (scripts/pool_gitref.py, shared with the Gremlins pool),
+    under the queue''s own mirror prefix, plus write_many: the atomic push of a batch''s claims.'
+  references: []
+  calls:
+  - mp.digest
+  - self._git
+  - self.ref
+  - recs.append
+  - time.sleep
+  - self.clock
+  - self.wall
+  - mp.PoolError
+  - x.startswith
+  - r.stdout.decode
+  - r.stderr.decode
+  - mp.canon
+  - blob.stdout.decode
+  - text.strip
+  - blob.stderr.decode
+  - text.splitlines
+  methods:
+  - name: __init__
+    description: 'repo: a local clone that holds the objects; remote: where the refs live;
+      namespace: refs/<namespace>/; auth: take_git_auth''s config, given to this log''s git
+      calls only.'
+  - name: write_many
+    description: 'Create several records in ONE atomic push (git push --atomic, a create-only
+      lease per ref): all are created, or none (False when one of them exists already; last_conflicts
+      then names those that exist, as far as the push said). Retried on an I/O error, then
+      refused.'
+- name: tree_of
+  kind: function
+  decorators: []
+  description: 'The tree id of HEAD: what is measured.'
+  references: []
+  calls:
+  - subprocess.run
+- name: worker_plan
+  kind: function
+  decorators: []
+  description: 'How many workers a task set gets: one per worker_seconds of predicted
+    task cost, at most max_workers (all of them when worker_seconds is 0). With a decision
+    file, one worker is the plan itself ("work"), else "leave". Writes measure, solo
+    and workers to github_output; returns the workers. Shared by the Go and the Rust
+    task sets. max_seconds (0: none): a task set predicted to cost more is not measured
+    here at all (measure=false, "leave"), said aloud; a pull request has one runner and
+    no write token, so it is left to mutation-pr and the nightly FULL.'
+  references: []
+  calls:
+  - math.ceil
+  - Path.write_text
+  - fh.write
+  - json.dumps
+- name: taskset_body
+  kind: function
+  decorators: []
+  description: 'The task set without its selection and plan digest: whole objects
+    as tasks, the dearest first, a dear object cut into parts, the small objects of
+    a file bundled up to min_task_seconds. Shared by the Go (make_tasks) and the Rust
+    (object_queue_rust.make_rust_tasks) task sets.'
+  references: []
+  calls:
+  - mp.digest
+  - tasks.sort
+  - groups.items
+  - open_by_file.get
+  - bundles.append
+  - tasks.append
+  - math.ceil
+- name: make_tasks
+  kind: function
+  decorators: []
+  description: Whole objects as tasks, the dearest first; the small objects of a file bundled
+    up to min_task_seconds.
+  references: []
+  calls:
+  - om.catalogue_mutants
+  - om.attribute
+  - mp.digest
+  - tasks.sort
+  - groups.items
+  - open_by_file.get
+  - bundles.append
+  - tasks.append
+  - om.digest
+  - math.ceil
+  - units.remove
+  - groups.setdefault
+- name: planned_ids
+  kind: function
+  decorators: []
+  description: 'The mutants the task set measures: its selection in diff mode, else its whole
+    catalogue.'
+  references: []
+  calls:
+  - ts.get
+- name: selected_mutants
+  kind: function
+  decorators: []
+  description: The mutants an object-diff-selection/1 reaches (scripts/object_diff.py).
+  references: []
+  calls:
+  - selection.get
+  - mp.PoolError
+  - tests.items
+  - os.path.dirname
+  - objs.add
+- name: tests_covering_nothing
+  kind: function
+  decorators: []
+  description: 'The changed test functions that cover no mutant of their package in this session:
+    said, not swallowed.'
+  references: []
+  calls:
+  - hit.update
+  - selection.get
+  - out.append
+- name: check_taskset
+  kind: function
+  decorators: []
+  description: The task set is intact and partitions its catalogue.
+  references: []
+  calls:
+  - mp.PoolError
+  - ts.items
+  - ts.get
+  - mp.digest
+- name: Executor
+  kind: class
+  decorators: []
+  description: 'tools/objmutexec serve as a child: one prepared session, then one request
+    per task.'
+  references: []
+  calls:
+  - subprocess.Popen
+  - self._line
+  - json.loads
+  - self.proc.stdin.write
+  - self.proc.stdin.flush
+  - self.proc.stdout.readline
+  - self.proc.wait
+  - mp.PoolError
+  - self.proc.stdin.close
+  - json.dumps
+  methods:
+  - name: __init__
+    description: Start it and read its prepared line (the catalogue and the PreparedDigest).
+  - name: _line
+    description: One JSON line of the executor, or a refusal if it ended.
+  - name: setup
+    description: Hand it a shared covering map, or let it compute one; returns the ready line.
+  - name: covering_only
+    description: 'The covering map alone (its controls split over the workers): the covering
+      line.'
+  - name: control
+    description: 'The two control runs of one package: the control line (second_ns).'
+  - name: measure
+    description: One request, one answer.
+  - name: close
+    description: End the session.
+- name: with_isolation
+  kind: function
+  decorators: []
+  description: 'The task set bound to an isolation (its plan digest covers it): sandbox makes
+    finalize require clean session records of every worker whose results it accepts.'
+  references: []
+  calls:
+  - mp.digest
+  - ts.items
+- name: end_session
+  kind: function
+  decorators: []
+  description: Close the executor; a sandboxed one writes its session record (finalize reads
+    it). Its problems.
+  references: []
+  calls:
+  - ex.close
+  - log.write_once
+  - ex.session.record
+- name: make_executor
+  kind: function
+  decorators: []
+  description: 'The executor of a worker: a plain child, or (--isolation sandbox) the sandboxed
+    session.'
+  references: []
+  calls:
+  - env.update
+  - kv.split
+  - subprocess.run
+- name: SandboxedExecutor
+  kind: class
+  decorators: []
+  description: 'The same session inside the task sandbox of #337 (scripts/executor_sandbox.py):
+    every answer is checked before the worker records it, and a refused answer quarantines
+    the session (its later requests are refused).'
+  references: []
+  calls:
+  - xs.SandboxSession
+  - self._line
+  - self.session.ready
+  - self.session.check
+  - mp.PoolError
+  - self.session.close
+  - self.closed.insert
+  - self.session._log_tail
+  methods:
+  - name: __init__
+    description: Probe, start the sandboxed session and read its prepared line.
+  - name: _line
+    description: As Executor._line; a refusal carries the end of the executor's stderr (it
+      goes to a file of the session, not to the worker's log).
+  - name: setup
+    description: As Executor.setup; then the executor's own processes are known.
+  - name: measure
+    description: 'One request, one answer, proven: no process left, the worktree unchanged;
+      else an error answer.'
+  - name: close
+    description: End the session; its problems are kept for the session record.
+- name: control_timeout_ms
+  kind: function
+  decorators: []
+  description: 'objmutexec''s timeoutRule: max(10 s, 5 x the slowest second control run),
+    in whole milliseconds.'
+  references: []
+  calls: []
+- name: CONTROL_CHUNK
+  kind: const
+  description: ''
+  references: []
+- name: test_packages
+  kind: function
+  decorators: []
+  description: 'The packages of the module with tests (go list), sorted: every package a covering
+    test can come from.'
+  references: []
+  calls:
+  - subprocess.run
+  - mp.PoolError
+  - r.stdout.split
+  - r.stderr.strip
+- name: shared_setup_split
+  kind: function
+  decorators: []
+  description: 'shared_setup with the control runs split over the workers, run WHILE the covering
+    map is computed (CIR-01 P3): the shared map, or None after a fallback to computing everything
+    here.'
+  references: []
+  calls:
+  - shared.write_once
+  - shared.refresh
+  - shared.one
+  - time.time
+  - executor.covering_only
+  - time.sleep
+  - cov.get
+  - executor.control
+  - got.update
+  - mp.PoolError
+  - c.get
+  - shared.records
+  - hashlib.sha256
+  - name.encode
+- name: shared_setup
+  kind: function
+  decorators: []
+  description: The covering map of this prepared session from another worker, or None after
+    computing it here.
+  references: []
+  calls:
+  - shared.refresh
+  - shared.one
+  - shared.write_once
+  - executor.setup
+  - time.time
+  - time.sleep
+  - ready.get
+- name: task_weight
+  kind: function
+  decorators: []
+  description: 'The expected wall seconds of a task: from measured seconds per mutant when
+    every mutant of the task has one (a task runs `jobs` mutants at once, so it lasts at least
+    its longest mutant and at least its sum over `jobs`), else the task set''s predicted cost.
+    Only the order of claims depends on it, never what is measured.'
+  references: []
+  calls: []
+- name: claim_batch
+  kind: function
+  decorators: []
+  description: 'Claim a batch of READY tasks in ONE atomic push: the heaviest READY task first,
+    then the next heaviest while the batch holds fewer than policy["batch_size"] tasks and
+    its weight stays within max(the first task''s weight, policy["batch_weight_seconds"]);
+    so a heavy task is claimed alone and small ones together.'
+  references: []
+  calls:
+  - log.sealed
+  - policy.get
+  - mp.fold
+  - log.write_many
+  - log.clock
+  - batch.append
+  - mp.plain
+  - mp.epoch_name
+- name: BatchHeartbeat
+  kind: class
+  decorators: []
+  description: Beats for every claimed task of a batch that is not finished yet, all in one
+    atomic push per interval, so a task waiting behind others of its batch keeps its lease
+    (the records are mutation_pool.Heartbeat's).
+  references: []
+  calls:
+  - threading.Lock
+  - threading.Event
+  - self.halt.set
+  - self.join
+  - self.pending.pop
+  - self.halt.wait
+  - self.log.write_many
+  - self.pending.items
+  - mp.plain
+  methods:
+  - name: __init__
+    description: Beats of `worker` every `interval` seconds into `log`.
+  - name: add
+    description: 'Beat for (task, epoch) from now on: it is claimed and waits or runs.'
+  - name: done
+    description: 'No more beats for (task, epoch): its records are written.'
+  - name: run
+    description: Every interval, one atomic push of a beat for every pending task, until stopped.
+  - name: stop
+    description: Stop beating and wait for the thread.
+- name: work_for
+  kind: function
+  decorators: []
+  description: 'Why a worker that has not prepared yet is still wanted; None: it would only
+    prepare to leave.'
+  references: []
+  calls:
+  - log.refresh
+  - mp.fold
+  - mp.all_final
+  - log.clock
+  - policy.get
+  - log.records
+  - states.values
+- name: wait_file
+  kind: function
+  decorators: []
+  description: The stripped content of path once it exists, None after `seconds`.
+  references: []
+  calls:
+  - time.time
+  - os.path.exists
+  - time.sleep
+- name: wait_taskset
+  kind: function
+  decorators: []
+  description: The published task set, waited for up to `seconds` (the plan job publishes
+    it while workers start).
+  references: []
+  calls:
+  - time.time
+  - log.refresh
+  - log.one
+  - time.sleep
+  - mp.PoolError
+- name: worker
+  kind: function
+  decorators: []
+  description: Claim, measure and record tasks until every task is final; returns this worker's
+    account.
+  references: []
+  calls:
+  - log.refresh
+  - log.write_once
+  - mp.PoolError
+  - executor.setup
+  - mp.fold
+  - mp.all_final
+  - mp.claim
+  - mp.plain
+  - mp.Heartbeat
+  - beat.start
+  - time.time
+  - resp.get
+  - log.clock
+  - time.sleep
+  - executor.measure
+  - beat.stop
+  - json.dumps
+  - executor.ready.items
+  - policy.get
+  - mp.epoch_name
+  - v.get
+  - states.values
+- name: batch_worker
+  kind: function
+  decorators: []
+  description: 'worker() with weighted, batched claims (claim_batch): the heaviest tasks first,
+    small ones claimed together.'
+  references: []
+  calls:
+  - time.time
+  - log.refresh
+  - log.write_once
+  - beat.start
+  - mp.PoolError
+  - policy.get
+  - executor.setup
+  - beat.stop
+  - mp.fold
+  - mp.all_final
+  - log.clock
+  - time.sleep
+  - beat.add
+  - mp.plain
+  - executor.measure
+  - resp.get
+  - log.write_many
+  - beat.done
+  - executor.ready.items
+  - states.values
+  - mp.epoch_name
+  - v.get
+- name: static_assignment
+  kind: function
+  decorators: []
+  description: 'The tasks of the task set in `count` fixed shares, decided before any worker
+    starts: longest processing time first (dearest task to the least loaded share; ties by
+    task id, then by share number), so every worker computes the same shares from the task
+    set alone. The tasks, their ids and their content are the task set''s, unchanged.'
+  references: []
+  calls:
+  - mp.PoolError
+- name: static_worker
+  kind: function
+  decorators: []
+  description: 'Measure share `index` (1-based) of static_assignment(ts, count), with the
+    queue''s records but without its coordination: no refresh of the log between tasks and
+    no race for a claim.'
+  references: []
+  calls:
+  - time.time
+  - log.write_once
+  - mp.PoolError
+  - executor.setup
+  - mp.plain
+  - mp.Heartbeat
+  - beat.start
+  - resp.get
+  - log.write_many
+  - executor.measure
+  - beat.stop
+  - executor.ready.items
+  - mp.epoch_name
+  - v.get
+- name: finalize
+  kind: function
+  decorators: []
+  description: Every task DONE, its accepted result the planned mutants exactly once; the
+    merged mutants for the report.
+  references: []
+  calls:
+  - log.refresh
+  - mp.fold
+  - log.records
+  - om.digest
+  - mp.PoolError
+  - log.clock
+  - mp.result_problem
+  - v.get
+  - states.values
+  - s.get
+  - m.get
+  - workers.items
+  - epochs.items
+  - seen.values
+- name: save_log
+  kind: function
+  decorators: []
+  description: Every record of the namespace, as evidence, before the refs are deleted.
+  references: []
+  calls:
+  - log.refresh
+  - om.write
+- name: add_isolation_args
+  kind: function
+  decorators: []
+  description: '--isolation and the sandbox''s paths (covering and worker: the commands that
+    run an executor).'
+  references: []
+  calls:
+  - p.add_argument
+  - os.path.join
+  - os.environ.get
+- name: main
+  kind: function
+  decorators: []
+  description: Command line entry; a refusal exits 2.
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - p.add_argument
+  - c.add_argument
+  - w.add_argument
+  - wq.add_argument
+  - f.add_argument
+  - ap.parse_args
+  - q.add_argument
+  - json.loads
+  - log.refresh
+  - log.one
+  - om.write
+  - os.environ.get
+  - om.read
+  - mp.PoolError
+  - ex.setup
+  - log.write_once
+  - a.namespace.rstrip
+  - json.dumps
+  - fh.write
+  - log.delete_all
+  - shared.delete_all
+  - a.static.split
+  - ex.prepared.items

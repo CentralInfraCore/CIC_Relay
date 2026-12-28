@@ -1,0 +1,175 @@
+---
+package: m5evidence
+description: 'Reachable behaviour that no other test pinned: found by killing mutants
+  that survived the CIR-01 full rounds (docs/research/cir-01/p1a-evidence/objqueue/eqrev2).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: onceFS
+  kind: struct
+  description: onceFS serves each file once; a second read of the same name fails.
+  implements: []
+  references: []
+- name: jsonFloat
+  kind: type
+  description: jsonFloat is a raw number token placed in a document.
+  references: []
+- name: eqD_refusedAt
+  kind: func
+  description: eqD_refusedAt requires a refusal with code by the named check (the
+    checks before it passed, it did not).
+  references:
+  - require.False
+  - require.Equal
+  - require.Less
+  calls:
+  - require.Equal
+  - require.False
+  - require.Less
+- name: eqD_verify
+  kind: func
+  description: eqD_verify runs the verifier and turns a panic into a test failure.
+  references: []
+  calls: []
+- name: TestRecordRefusedBeforeThePolicyPin
+  kind: func
+  description: A malformed record is refused by the record check itself, before the
+    policy pin is looked at.
+  references: []
+  calls: []
+- name: TestSignedAtMustBeACalendarTime
+  kind: func
+  description: A signed_at in the closed form that is no calendar time is not a signed_at.
+  references: []
+  calls: []
+- name: TestSignedAtOnlyWhenThePolicyRequiresIt
+  kind: func
+  description: Without the policy's requirement a record without signed_at verifies.
+  references: []
+  calls: []
+- name: TestHistoryIsReadStrictly
+  kind: func
+  description: 'history.json: the numeric profile, the shape of an entry and the strict
+    order.'
+  references: []
+  calls: []
+- name: MarshalJSON
+  kind: method
+  receiver: jsonFloat
+  description: MarshalJSON writes the token as it is.
+  references: []
+  calls: []
+- name: modJSONRaw
+  kind: func
+  description: modJSONRaw rewrites a retained JSON document through fn (the document
+    is decoded without the numeric profile's refusals).
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestKeysWithAFloat
+  kind: func
+  description: keys.json with a float is refused under the numeric profile.
+  references: []
+  calls: []
+- name: TestMonotoneSkipsAnUnmatchedLaterBundle
+  kind: func
+  description: A retained bundle of a later history entry that does not match its
+    digest is skipped by the monotonicity check.
+  references: []
+  calls: []
+- name: TestBoundSCSOfAnotherKind
+  kind: func
+  description: An SCS whose digest is bound but which is no CICSCSV1 is malformed.
+  references: []
+  calls: []
+- name: TestObserve2WithAnEmptyETag
+  kind: func
+  description: observe#2 with an empty etag is malformed.
+  references:
+  - require.Contains
+  calls:
+  - require.Contains
+- name: TestObserve1WithAFloat
+  kind: func
+  description: observe#1 with a float is refused under the numeric profile.
+  references: []
+  calls: []
+- name: TestContractWithAFloat
+  kind: func
+  description: contract.json with a float is refused under the numeric profile.
+  references: []
+  calls: []
+- name: TestContractNotTheDecisionsEvenWithAnAgreeingRecord
+  kind: func
+  description: A Decision naming another contract is refused by the gates even when
+    the record agrees with the Decision.
+  references: []
+  calls: []
+- name: measured
+  kind: func
+  description: measured is a provider-measured baseline with its evidence retained.
+  references:
+  - realizationrel.MeasuredProviderMeasured
+  calls: []
+- name: TestMeasurementWithAnExtraMember
+  kind: func
+  description: 'The measurement evidence must cover exactly the contract''s members:
+    one more is refused.'
+  references:
+  - approvalid.CodeMeasurementEvidenceInvalid
+  calls: []
+- name: TestMeasurementRefusalsSayWhy
+  kind: func
+  description: The refusals of the measurement evidence say what was wrong with it.
+  references:
+  - realizationrel.MeasuredProviderMeasured
+  - approvalid.CodeMeasurementEvidenceInvalid
+  - require.Contains
+  calls:
+  - require.Contains
+- name: TestExecuteResultWithAFloat
+  kind: func
+  description: execute_result.json with a float is refused under the numeric profile.
+  references: []
+  calls: []
+- name: TestStatus299IsASuccess
+  kind: func
+  description: 299 is a success status.
+  references: []
+  calls: []
+- name: TestProofWithAFloat
+  kind: func
+  description: proof.json with a float is refused under the numeric profile.
+  references: []
+  calls: []
+- name: Open
+  kind: method
+  receiver: onceFS
+  description: Open opens a file of the map, once per name.
+  references: []
+  calls:
+  - Lock
+  - Open
+  - Unlock
+- name: ReadDir
+  kind: method
+  receiver: onceFS
+  description: ReadDir lists a directory of the map (not counted).
+  references: []
+  calls:
+  - ReadDir
+- name: TestEachFileIsReadOnce
+  kind: func
+  description: The verifier reads each retained file once and verifies what it read.
+  references: []
+  calls:
+  - Verify
+- name: eqD_stepNames
+  kind: var
+  description: eqD_stepNames is the update check order, by name.
+  references: []

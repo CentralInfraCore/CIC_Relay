@@ -8,6 +8,18 @@ used_in: []
 entrypoint: false
 related_nodes: []
 objects:
+- name: Marker
+  kind: struct
+  description: 'Marker is a record the host writes before each of its reads: the record''s
+    form and its bytes at a position of the list.'
+  implements: []
+  references: []
+- name: takenKey
+  kind: struct
+  description: takenKey carries what Marker.Take read before a request was sent to
+    the record that is appended after the answer.
+  implements: []
+  references: []
 - name: Config
   kind: struct
   description: Config is everything one Engine needs. The guest supplies none of it.
@@ -64,6 +76,12 @@ objects:
   references: []
   methods:
   - Add
+- name: scope
+  kind: method
+  receiver: Engine
+  description: scope is the realization context's scope, or "" with no context.
+  references: []
+  calls: []
 - name: Permits
   kind: method
   receiver: Realization
@@ -136,8 +154,28 @@ objects:
     or sent before the policy steps have passed. Every well-formed request, refused
     or not, gets exactly one interaction record.'
   references: []
+  calls: []
+- name: HandleWithPhase
+  kind: method
+  receiver: Engine
+  description: 'HandleWithPhase is Handle that also says whether the request was handed
+    to the transport. The second result is false exactly when every step that decided
+    the answer ran before the transport''s Do was called: a refusal at any earlier
+    step, whatever its code. It is the engine''s own statement about its own control
+    flow, so it holds for a code that is used both before and after the transport
+    (EGRESS_BLOCKED is); the code of an answer alone does not say it. A caller that
+    treats a refusal as proof that nothing was sent must use this and not the code.'
+  references: []
+  calls: []
+- name: handle
+  kind: method
+  receiver: Engine
+  description: handle is the body of Handle; *reached is set to true at the moment
+    the request is handed to the transport.
+  references: []
   calls:
   - Authorize
+  - CanonicalQuery
   - Close
   - Collector.Add
   - Digest
@@ -149,14 +187,17 @@ objects:
   - Get
   - Keys
   - Limits
+  - LogFrom
   - Now
   - PrepRequest.Target
   - Prepare
+  - ResponseHeadersDocument
   - Set
   - Sign
   - StepAuthorityFrom
+  - Take
   - UTC
-  - ValidateTarget
+  - ValidateTargetIn
 - name: retention
   kind: method
   receiver: Engine
@@ -177,6 +218,8 @@ objects:
   references: []
   calls:
   - Append
+  - AppendSealed
+  - Seal
 - name: profileRe
   kind: var
   description: profileRe is a package-level table or pattern of the cic-flow.send

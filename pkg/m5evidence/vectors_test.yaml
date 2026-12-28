@@ -1,0 +1,71 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: vector
+  kind: struct
+  description: 'vector is one row of the WP6 spec-derived vector table: the mutation
+    applied to the V00 baseline and the verdict the specification demands. mut changes
+    exactly one thing of the baseline spec.'
+  implements: []
+  references: []
+- name: replaceOnce
+  kind: func
+  description: replaceOnce replaces the first occurrence of old in raw and fails when
+    old is absent.
+  references:
+  - require.Contains
+  calls:
+  - require.Contains
+- name: measurementDoc
+  kind: func
+  description: 'measurementDoc is the honest measurement evidence of a contract: the
+    declared semantics of each member.'
+  references: []
+  calls: []
+- name: measurementFor
+  kind: func
+  description: measurementFor returns the digest the contract must name for the evidence
+    that V34 retains (the mutated document, so that the digest binding holds and only
+    the content check can refuse).
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestVectorsV00ToV35
+  kind: func
+  description: TestVectorsV00ToV35 runs every spec-derived vector through the verifier,
+    with the control of each refusal.
+  references:
+  - require.Len
+  calls:
+  - require.Len
+- name: TestVectorTableMatchesSpecFile
+  kind: func
+  description: TestVectorTableMatchesSpecFile compares the table with the vectors.yaml
+    of the specification when that file is available.
+  references:
+  - require.NoError
+  - require.Len
+  - require.Equal
+  calls:
+  - FindAllString
+  - require.Equal
+  - require.Len
+  - require.NoError
+- name: vectors
+  kind: var
+  description: vectors is the table V00..V35 of vectors.yaml. The ids, verdicts and
+    reasons are checked against that file by TestVectorTableMatchesSpecFile; the mutations
+    are this verifier's reading of each vector's text.
+  references: []
+- name: vecIDRE
+  kind: var
+  description: ''
+  references: []

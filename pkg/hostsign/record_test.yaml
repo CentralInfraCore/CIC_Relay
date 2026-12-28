@@ -111,3 +111,15 @@ objects:
   - assert.Equal
   - require.Len
   - require.NotNil
+- name: TestALogContinuesTheNumberingOfAnEarlierLife
+  kind: func
+  description: A log that continues the numbering of an earlier life numbers its records
+    above it, and says so in the interaction id.
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Append
+  - NewLogFrom
+  - assert.Equal
+  - require.NoError

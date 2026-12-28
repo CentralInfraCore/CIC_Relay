@@ -1,0 +1,206 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: CreatePins
+  kind: struct
+  description: 'CreatePins is the create the operator pinned: the same facts the controller
+    is configured with, none of them from a package.'
+  implements: []
+  references:
+  - resolutionjudge.RelationPin
+- name: EvidenceJudge
+  kind: interface
+  description: 'EvidenceJudge decides whether the evidence of a resolution shows the
+    outcome and the target its Decision states. It is the same contract as the controller''s
+    judge: nil only when the evidence shows exactly that.'
+  references:
+  - approval.ResolutionDecision
+  methods:
+  - Judge
+- name: parseCreatePins
+  kind: func
+  description: parseCreatePins reads the create_target member of a policy file.
+  references: []
+  calls:
+  - Decode
+  - DisallowUnknownFields
+  - Parse
+- name: complete
+  kind: method
+  receiver: CreatePins
+  description: complete reports whether every pin is set.
+  references:
+  - approvalid.ValidDigest
+  calls:
+  - approvalid.ValidDigest
+- name: VerifyCreateDir
+  kind: func
+  description: VerifyCreateDir verifies the create package in the directory dir under
+    pol.
+  references: []
+  calls:
+  - VerifyCreate
+- name: VerifyCreate
+  kind: func
+  description: VerifyCreate verifies a create package in fsys under pol. It never
+    panics on package content and never reads outside fsys.
+  references: []
+  calls: []
+- name: createRun
+  kind: func
+  description: createRun verifies a create package and keeps the run, whose verified
+    facts Facts reads.
+  references: []
+  calls: []
+- name: stepCreateRecord
+  kind: method
+  receiver: run
+  description: stepCreateRecord parses the create record strictly.
+  references: []
+  calls: []
+- name: stepCreateGates
+  kind: method
+  receiver: run
+  description: stepCreateGates checks the CreateDecision against what the operator
+    pinned and the retained evidence.
+  references:
+  - realizationrel.DeriveCreateID
+  - approvalid.CodeDerivationUnsupported
+  - approvalid.CodeSCSDigestMismatch
+  - realizationrel.ParseSCS
+  calls:
+  - Digest
+  - realizationrel.ParseSCS
+- name: checkAbsence
+  kind: method
+  receiver: run
+  description: checkAbsence requires the retained absence evidence to be the evidence
+    the Decision names and to be about its target.
+  references: []
+  calls: []
+- name: stepCreateClaims
+  kind: method
+  receiver: run
+  description: stepCreateClaims compares the record's claims with the Decision, the
+    pins and the retained current bundle.
+  references: []
+  calls: []
+- name: stepCreateDerive
+  kind: method
+  receiver: run
+  description: stepCreateDerive re-runs the create derivation from the retained desired
+    state and contract and compares the sent bytes with it.
+  references:
+  - realizationrel.DeriveCreate
+  calls:
+  - WithCorrelation
+  - realizationrel.DeriveCreate
+- name: VerifyResolutionDir
+  kind: func
+  description: VerifyResolutionDir verifies the resolution package in the directory
+    dir under pol.
+  references: []
+  calls:
+  - VerifyResolution
+- name: VerifyResolution
+  kind: func
+  description: VerifyResolution verifies a resolution package in fsys under pol. It
+    never panics on package content and never reads outside fsys.
+  references: []
+  calls: []
+- name: resolutionRun
+  kind: func
+  description: resolutionRun verifies a resolution package and keeps the run, whose
+    verified facts Facts reads.
+  references:
+  - approval.ResolutionDecision
+  calls: []
+- name: stepResolutionRecord
+  kind: method
+  receiver: run
+  description: stepResolutionRecord parses the resolution record strictly.
+  references: []
+  calls: []
+- name: pinnedResolutionTarget
+  kind: method
+  receiver: run
+  description: 'pinnedResolutionTarget reports whether target belongs to an operation
+    the operator pinned: the update operation with any resource, or the create operation
+    in one of its pinned scopes.'
+  references: []
+  calls: []
+- name: stepResolutionGates
+  kind: method
+  receiver: run
+  description: stepResolutionGates checks the target, the evidence and the judgement.
+  references: []
+  calls:
+  - Judge
+- name: stepResolutionLedger
+  kind: method
+  receiver: run
+  description: stepResolutionLedger requires the ledger to hold the write that was
+    UNCERTAIN and its one RESOLVED entry, with exactly the outcome, evidence and resolver
+    the Decision and the resolver's Approval state.
+  references: []
+  calls: []
+- name: resolveCreateReferences
+  kind: method
+  receiver: run
+  description: 'resolveCreateReferences gives the desired state the provider identifiers
+    of its parents, from the ledger alone: each pinned member must carry a reference
+    (never an identifier), the reference''s target must be held by a binding or adoption
+    recorded before this create was reserved, and the create''s own RESERVED entry
+    must name exactly the parent objects so found. The ledger replay has already checked
+    that each of them was bound, settled and of the create''s realization when the
+    entry was written. Nothing in the desired state, the record or the package says
+    what a parent''s identifier is.'
+  references:
+  - realizationrel.SCS
+  calls:
+  - WithResolved
+- name: createRequired
+  kind: var
+  description: createRequired is the files every create package must retain.
+  references: []
+- name: createProof
+  kind: var
+  description: createProof is the steps of the proof chain of a create package, in
+    order.
+  references: []
+- name: createRecordKeys
+  kind: var
+  description: createRecordKeys is the members a create record may carry.
+  references: []
+- name: resolutionRequired
+  kind: var
+  description: resolutionRequired is the files every resolution package must retain.
+  references: []
+- name: resolutionProof
+  kind: var
+  description: resolutionProof is the steps of the proof chain of a resolution package,
+    in order.
+  references: []
+- name: resolutionRecordKeys
+  kind: var
+  description: resolutionRecordKeys is the members a resolution record may carry.
+  references: []
+- name: CreateFormatID
+  kind: const
+  description: CreateFormatID is the format identifier of a create package.
+  references: []
+- name: CreateFormatIDv1
+  kind: const
+  description: CreateFormatIDv1 is the create package format whose record also names
+    the host's interaction record of the send.
+  references: []
+- name: ResolutionFormatID
+  kind: const
+  description: ResolutionFormatID is the format identifier of a resolution package.
+  references: []

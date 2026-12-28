@@ -1,0 +1,25 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestACreatePackageVerifiesOnItsCompletionAfterTheLedgerBoundItsObject
+  kind: func
+  description: 'The binding of a created object is a later entry of the create, not
+    its outcome: a create package whose ledger has since bound the object still verifies
+    on the create''s COMPLETED entry.'
+  references:
+  - require.NoError
+  - require.NotNil
+  - m5evidence.VerifyCreate
+  - require.True
+  calls:
+  - m5evidence.VerifyCreate
+  - require.NoError
+  - require.NotNil
+  - require.True

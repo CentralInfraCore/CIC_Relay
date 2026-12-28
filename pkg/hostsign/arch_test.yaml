@@ -1,0 +1,79 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: depsOf
+  kind: func
+  description: depsOf returns the transitive (non-test) dependencies of the packages
+    matching pattern, including the packages themselves, as import paths.
+  references:
+  - require.NoError
+  calls:
+  - CombinedOutput
+  - require.NoError
+- name: isMutationRuntime
+  kind: func
+  description: 'isMutationRuntime reports whether d is the go-mutants runtime arriving
+    the way the instrumentation brings it: under its reserved name, through the seam
+    (seamDeps), and depending on the standard library only. A real package of that
+    name that ociprofile imported by itself, or one with module-internal or third-party
+    dependencies, is not excused.'
+  references: []
+  calls:
+  - MatchString
+- name: has
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestAC_SS07_CoreAndSeamDoNotImportProviderProfile
+  kind: func
+  description: 'AC-SS-07 (D-11): the Relay core (core/...) and the generic seam (pkg/hostsign)
+    do not import the provider-specific profile, directly or transitively.'
+  references:
+  - assert.False
+  calls:
+  - assert.False
+- name: TestAC_SS07_ProviderProfileDoesNotImportCore
+  kind: func
+  description: 'The OCI profile depends only on the seam and the standard library:
+    no core/..., no cmd/....'
+  references:
+  - assert.False
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.False
+- name: TestArchTestCanSeeEdges
+  kind: func
+  description: 'The checks above can fail: the dependency tool does see the real edges.'
+  references:
+  - assert.True
+  calls:
+  - assert.True
+- name: mutationRuntime
+  kind: var
+  description: 'mutationRuntime is the package the go-mutants mutation tester writes
+    into its instrumented snapshot of the module (internal/instrument/runtime.go:
+    "gomutants_rt" at the module root, with a number appended if the name is taken).
+    Every mutated package imports it, so in that snapshot the seam''s dependencies
+    include it. It never exists in the real tree.'
+  references: []
+- name: modPrefix
+  kind: const
+  description: ''
+  references: []
+- name: ociPackage
+  kind: const
+  description: ''
+  references: []
+- name: seamPkg
+  kind: const
+  description: ''
+  references: []

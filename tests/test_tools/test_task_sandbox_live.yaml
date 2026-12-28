@@ -1,0 +1,281 @@
+---
+module: test_task_sandbox_live
+description: 'The sandbox of scripts/task_sandbox.py on a real machine: positive and negative
+  controls.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: REPO
+  kind: const
+  description: ''
+  references: []
+- name: USER
+  kind: const
+  description: ''
+  references: []
+- name: FAKE_TOKEN
+  kind: const
+  description: ''
+  references: []
+- name: ids
+  kind: function
+  decorators:
+  - pytest.fixture(scope='module')
+  description: ''
+  references: []
+  calls:
+  - pytest.fixture
+  - sb.prepare
+- name: box
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: A task directory under the runner's home (hidden in the sandbox, its io put
+    back) and a build-cache lower.
+  references: []
+  calls:
+  - secret.write_text
+  - secret.chmod
+  - sb.own_paths
+  - subprocess.run
+  - os.environ.get
+  - uuid.uuid4
+- name: run
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - sb.spec
+  - s.update
+  - sb.run
+  - uuid.uuid4
+- name: read
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - subprocess.run
+  - p.exists
+  - p.read_text
+- name: test_l1_a_clean_task_is_proven_clean
+  kind: function
+  decorators: []
+  description: 'Expected: exit 0, no problem, namespaces recorded, the cgroup gone, no process
+    of the task user.'
+  references: []
+  calls:
+  - sb.problems
+- name: test_l2_an_orphan_is_listed_as_a_leftover_and_still_gone_afterwards
+  kind: function
+  decorators: []
+  description: 'Expected: PROCESS_LEFTOVER naming the sleep; afterwards no process of the
+    task user (the namespace took it).'
+  references: []
+  calls:
+  - sb.problems
+  - p.startswith
+- name: test_l3_a_double_forked_daemon_is_listed_too
+  kind: function
+  decorators: []
+  description: 'Expected: a setsid daemon whose parent exited is reparented to PID 1 of the
+    namespace and listed.'
+  references: []
+  calls:
+  - sb.problems
+- name: test_l4_writes_outside_the_task_paths_never_reach_the_host
+  kind: function
+  decorators: []
+  description: 'Expected: /etc not writable; the runner''s paths and /tmp are tmpfs in the
+    sandbox; nothing appears on the host.'
+  references: []
+  calls:
+  - sb.problems
+  - os.path.exists
+  - uuid.uuid4
+- name: test_l5_the_runner_users_secrets_are_not_readable
+  kind: function
+  decorators: []
+  description: 'Expected: the file with the token-shaped secret is hidden (its directory is
+    under a tmpfs), and the probe of the whole visible file system finds no candidate equal
+    to it.'
+  references: []
+  calls:
+  - json.loads
+  - sb.problems
+  - sb.probe_verdict
+  - hashlib.sha256
+  - FAKE_TOKEN.encode
+- name: test_l6_there_is_no_network_but_loopback
+  kind: function
+  decorators: []
+  description: 'Expected: a connection to github.com:443 fails; loopback is up.'
+  references: []
+  calls:
+  - sb.problems
+- name: test_l7_the_task_sees_only_its_own_processes_and_is_not_root
+  kind: function
+  decorators: []
+  description: 'Expected: at most PID 1 and the task''s own processes are visible; uid is
+    the task user, never 0.'
+  references: []
+  calls:
+  - sb.problems
+- name: test_l8_the_build_cache_layer_below_is_never_changed
+  kind: function
+  decorators: []
+  description: 'Expected: the task reads the lower layer, writes go to its own upper layer;
+    the lower is unchanged on the host.'
+  references: []
+  calls:
+  - sb.problems
+- name: test_l9_a_task_over_its_time_is_killed_and_reported
+  kind: function
+  decorators: []
+  description: 'Expected: TASK_TIMEOUT; afterwards the cgroup is gone and no process of the
+    task user is left.'
+  references: []
+  calls:
+  - sb.problems
+  - p.startswith
+- name: test_l10_a_sandbox_that_cannot_be_set_up_proves_nothing
+  kind: function
+  decorators: []
+  description: 'Expected (fail closed): a missing overlay layer is a setup error, never a
+    clean run.'
+  references: []
+  calls:
+  - shutil.rmtree
+  - subprocess.run
+  - p.startswith
+  - sb.problems
+- name: test_l11_git_cannot_reach_a_repository_above_the_task
+  kind: function
+  decorators: []
+  description: 'Expected: on the host, git finds the repository that holds the task''s directory;
+    inside the sandbox it finds none (the repository''s .git is hidden, only the task''s own
+    path is put back).'
+  references: []
+  calls:
+  - subprocess.run
+  - host.stdout.strip
+  - sb.problems
+  - out.strip
+- name: FINGERPRINT
+  kind: const
+  description: ''
+  references: []
+- name: POLLUTE
+  kind: const
+  description: ''
+  references: []
+- name: test_l12_tasks_on_one_worker_start_from_the_same_state_after_success_failure_and_timeout
+  kind: function
+  decorators: []
+  description: 'Expected: five tasks in a row on one worker (one task user, one read-only
+    lower build cache, one repository; the worker''s own make_workspace and teardown): T0
+    clean, T1 pollutes every writable place and exits 0, T2 pollutes and exits 3, T3 pollutes,
+    leaves a process and runs out of its time, T4 clean. Each task fingerprints what it sees
+    FIRST (files of HOME, TMPDIR, /tmp, /dev/shm, GOCACHE and the worktree; env keys; uid;
+    visible processes; mounts): every fingerprint equals T0''s. On the host after each task:
+    the lower layer unchanged, no process of the task user, the task''s directory removed;
+    teardown problems only where the task earned them (T3: TASK_TIMEOUT, which in the pool
+    quarantines the worker).'
+  references: []
+  calls:
+  - script.write_text
+  - script.chmod
+  - sb.unreadable_by_others
+  - mp.tree_size
+  - subprocess.run
+  - mp.git
+  - os.environ.get
+  - mp.make_workspace
+  - io.mkdir
+  - sb.own_paths
+  - sb.spec
+  - sb.run
+  - sb.release
+  - json.loads
+  - os.getuid
+  - os.getgid
+  - sb.problems
+  - mp.teardown
+  - lower.rglob
+  - uuid.uuid4
+  - p.startswith
+- name: test_l13_a_read_only_parent_never_covers_a_writable_child
+  kind: function
+  decorators: []
+  description: 'Expected: with the box read-only and its io directory writable (a parent and
+    its child), the task writes io and cannot write the box itself; the order of the lists
+    does not matter.'
+  references: []
+  calls:
+  - sb.problems
+- name: test_l14_handing_a_task_directory_back_changes_nothing_outside_it
+  kind: function
+  decorators: []
+  description: 'Expected: a task leaves a symbolic link to a root-owned 0600 file outside
+    its directory, a link to a directory outside, and tries a hard link to it (refused: protected_hardlinks
+    / another mount). After release(): every entry of the task directory belongs to the worker;
+    the outside file and directory are still root-owned with their modes. confine() refuses
+    a path through a symbolic link and a path not strictly below its root.'
+  references: []
+  calls:
+  - outside.mkdir
+  - subprocess.run
+  - sb.own_paths
+  - sb.spec
+  - sb.run
+  - sb.release
+  - os.walk
+  - os.environ.get
+  - sb.problems
+  - os.getuid
+  - os.getgid
+  - os.stat
+  - pytest.raises
+  - sb.confine
+  - uuid.uuid4
+  - os.lstat
+  - os.path.join
+- name: test_l18_the_tasksmax_of_the_controls_is_real
+  kind: function
+  decorators: []
+  description: 'Expected (the limit L15/L17 rely on): 100 processes that LIVE do not fit TasksMax=64:
+    a fork fails.'
+  references: []
+  calls:
+  - err.lower
+- name: test_l17_a_long_task_keeps_inside_its_tasksmax
+  kind: function
+  decorators: []
+  description: 'Expected: 20000 exited orphans over a long task under TasksMax=64: exit 0,
+    no problem, all reaped.'
+  references: []
+  calls:
+  - sb.problems
+- name: test_l16_an_orphan_that_still_lives_is_not_reaped_but_listed
+  kind: function
+  decorators: []
+  description: 'Expected: reaping changes no leftover: a live orphan is listed (PROCESS_LEFTOVER)
+    and not counted as reaped.'
+  references: []
+  calls:
+  - p.startswith
+  - sb.problems
+- name: test_l15_exited_orphans_are_reaped_while_the_task_runs_inside_a_small_tasksmax
+  kind: function
+  decorators: []
+  description: 'Expected: 2000 orphans that exit at once, under TasksMax=64: the task completes
+    (exit 0, no problem) and PID 1 reaped every one of them while the task ran. Without the
+    reaping the zombies would take the 64 pids.'
+  references: []
+  calls:
+  - sb.problems

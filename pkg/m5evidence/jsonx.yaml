@@ -1,0 +1,99 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: numberError
+  kind: struct
+  description: numberError is the error of a number token outside the integer-only
+    numeric profile.
+  implements: []
+  references: []
+- name: Error
+  kind: method
+  receiver: numberError
+  description: Error renders the profile violation.
+  references: []
+  calls: []
+- name: checkNumberToken
+  kind: func
+  description: checkNumberToken reports a *numberError unless tok is a plain canonical
+    decimal integer within +-(2^53-1), and not "-0".
+  references: []
+  calls:
+  - MatchString
+- name: scanRawNumbers
+  kind: func
+  description: scanRawNumbers walks the raw JSON text outside strings and checks every
+    number token before any decoder sees the bytes, so that spellings a decoder would
+    silently accept (1.0, 1e3, -0, 9007199254740992) are refused as they are written.
+  references: []
+  calls: []
+- name: decodeStrict
+  kind: func
+  description: decodeStrict decodes exactly one JSON value from raw into nil, bool,
+    string, json.Number (an integer token that passed the numeric profile), []any
+    or map[string]any. It refuses invalid UTF-8, a duplicate object key, trailing
+    data, nesting deeper than maxDepth and (before decoding) any number token outside
+    the integer-only profile; the last is a *numberError.
+  references: []
+  calls:
+  - Token
+  - UseNumber
+- name: decodeValue
+  kind: func
+  description: decodeValue reads the next value from dec.
+  references: []
+  calls: []
+- name: decodeObject
+  kind: func
+  description: decodeObject is decodeStrict for a document that must be a JSON object.
+  references: []
+  calls: []
+- name: canonicalBytes
+  kind: func
+  description: 'canonicalBytes encodes a decoded value as cic-canonical-json-v1: object
+    keys sorted, no whitespace, Go''s JSON string escaping, integers exactly as spelled
+    (the numeric profile admits only one spelling of each).'
+  references: []
+  calls: []
+- name: sha256Hex
+  kind: func
+  description: sha256Hex returns "sha256:" and the lowercase hex sha256 of b.
+  references: []
+  calls: []
+- name: canonicalDigest
+  kind: func
+  description: canonicalDigest returns the digest of the canonical form of the JSON
+    document raw, decoded strictly.
+  references: []
+  calls: []
+- name: canonicalPRRDigest
+  kind: func
+  description: canonicalPRRDigest is sha256(prrDomain + canonical body bytes).
+  references: []
+  calls: []
+- name: intTokenRE
+  kind: var
+  description: 'intTokenRE is the one canonical decimal spelling of an integer: an
+    optional minus and no leading zero.'
+  references: []
+- name: maxSafeInt
+  kind: const
+  description: maxSafeInt is the largest integer magnitude the numeric profile allows
+    (2^53-1).
+  references: []
+- name: maxDepth
+  kind: const
+  description: maxDepth is the deepest JSON nesting the verifier decodes.
+  references: []
+- name: prrDomain
+  kind: const
+  description: prrDomain prefixes the canonical body bytes in canonical_prr_digest,
+    so that it differs from request_body_sha256 even when the serializer is the canonical
+    one.
+  references: []

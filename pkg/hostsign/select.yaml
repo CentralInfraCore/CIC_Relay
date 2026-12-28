@@ -1,0 +1,42 @@
+---
+package: hostsign
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: SameJSON
+  kind: func
+  description: SameJSON reports whether two JSON values are the same document, numbers
+    compared by their written form.
+  references: []
+  calls:
+  - Decode
+  - UseNumber
+- name: SelectUnique
+  kind: func
+  description: 'SelectUnique is the select-unique rule of an effective-configuration
+    profile, applied to a list that is already shown to be whole: the member pick
+    of the one element that satisfies every where-condition, when that element also
+    satisfies every require-condition and the member has the form of pattern (when
+    one is given). With no matching element, several, a failing requirement or a member
+    of another form nothing is derived (ok is false): the absence of a proof is never
+    a value. The conditions are already bound to the requested object. The o1verify
+    check of an observation and the adoption of an object that already exists both
+    derive a relation by this one function.'
+  references: []
+  calls:
+  - MatchString
+  - SameJSON
+- name: UniqueKeys
+  kind: func
+  description: UniqueKeys reports whether raw is one JSON document in which no object,
+    at any depth, repeats a key. The host applies it to a list answer before deriving
+    anything from it, so that two readers of the same bytes cannot take different
+    members.
+  references: []
+  calls:
+  - More
+  - Token

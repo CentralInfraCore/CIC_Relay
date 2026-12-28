@@ -1,0 +1,131 @@
+---
+module: objmutexec_rust
+description: 'CIR-01 P3: objmutexec for Rust — cargo-mutants behind the objmutexec protocol
+  (JSON lines on stdin/stdout).'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: TO_STATUS
+  kind: const
+  description: ''
+  references: []
+- name: MINIMUM_TEST_TIMEOUT_S
+  kind: const
+  description: ''
+  references: []
+- name: TEST_TIMEOUT_MULTIPLIER
+  kind: const
+  description: ''
+  references: []
+- name: FILTER_BYPASS
+  kind: const
+  description: ''
+  references: []
+- name: REGEX_META
+  kind: const
+  description: ''
+  references: []
+- name: ExecError
+  kind: class
+  decorators: []
+  description: A refusal of the executor (the session ends, or the task's answer is an error).
+  references: []
+  calls: []
+  methods: []
+- name: test_timeout_s
+  kind: function
+  decorators: []
+  description: 'cargo-mutants'' rule: max(minimum_test_timeout, ceil(baseline test duration
+    x multiplier)), in seconds.'
+  references: []
+  calls:
+  - math.ceil
+- name: exact_regex
+  kind: function
+  decorators: []
+  description: A regex (Rust regex syntax) matching exactly these mutant names.
+  references: []
+  calls: []
+- name: Session
+  kind: class
+  decorators: []
+  description: One prepared cargo-mutants session of a workspace.
+  references: []
+  calls:
+  - subprocess.run
+  - r.stdout.strip
+  - time.time
+  - self._run
+  - json.loads
+  - oqr.catalogue
+  - self._version
+  - oqr.catalogue_digest
+  - tempfile.mkdtemp
+  - self._mutants
+  - shutil.rmtree
+  - qg.rust_verdicts
+  - hashlib.sha256
+  - json.load
+  - outcomes.get
+  - row.get
+  - os.path.join
+  - r.get
+  - p.get
+  - verdicts.items
+  - r.stderr.strip
+  - b.stderr.strip
+  - json.dumps
+  - self.by_name.get
+  - dur.get
+  methods:
+  - name: __init__
+    description: Hold the root and the cargo command; nothing runs yet.
+  - name: _run
+    description: Run cargo; refuse an exit code other than cargo-mutants' 0, 2 (missed) and
+      3 (timeout).
+  - name: _version
+    description: The stdout of a version command; empty if the program is missing.
+  - name: prepare
+    description: The listing, a test build, the prepared line.
+  - name: _mutants
+    description: One cargo-mutants run of these mutants (with -f for their files), its outcomes.json.
+  - name: compute
+    description: cargo-mutants' own baseline, with the first mutant of the listing; the test
+      timeout by its rule.
+  - name: measure
+    description: 'One task: every requested mutant one verdict, or an error.'
+- name: serve
+  kind: function
+  decorators: []
+  description: The protocol (module docstring).
+  references: []
+  calls:
+  - s.prepare
+  - inp.readline
+  - json.loads
+  - setup.get
+  - out.write
+  - out.flush
+  - sh.get
+  - time.time
+  - s.compute
+  - line.strip
+  - s.measure
+  - json.dumps
+- name: main
+  kind: function
+  decorators: []
+  description: 'CLI: serve.'
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - sv.add_argument
+  - ap.parse_args
+  - os.environ.get
+  - __doc__.split

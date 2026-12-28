@@ -1,0 +1,83 @@
+---
+package: m5evidence_test
+description: 'Known discrepancies between the signing side and the verifier, or inside
+  the verifier, found by the CIR-01 survivor review (CentralInfraResearch/CIC_Relay
+  PR #2, docs/research/cir-01/p1a-evidence/objqueue/eqrev2 at 375a248). Each test
+  pins the CURRENT behaviour so that a change to it is seen. A passing test does NOT
+  accept the behaviour as correct: that is the owner''s decision in the linked issue
+  (#329, #330, #331), not these tests''.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestKnownDiscrepancyAnEmptyExpectedRelationsFailsTheSelfCheck
+  kind: func
+  description: 'An adoption Decision whose wire bytes carry an empty expected_relations
+    is signed over canonical bytes that omit it: the verifier''s own digest of the
+    retained bytes differs from the shared one, and the self-check refuses. Open question:
+    CentralInfraCore/CIC_Relay #329.'
+  references:
+  - m5evidence.VerifyAdoption
+  - require.False
+  - require.Equal
+  - m5evidence.ReasonSelfCheckFailed
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.Equal
+  - require.False
+- name: adoptionWithRawDecision
+  kind: method
+  receiver: deleteWorld
+  description: adoptionWithRawDecision is adoptionFiles with the Decision's wire bytes
+    rewritten by raw before it is signed and adopted.
+  references:
+  - approval.KindAdoptDecision
+  - synthetic.Bytes
+  - approval.ParseAdopt
+  - require.NoError
+  - controlledwrite.AdoptInput
+  - resolutionjudge.ReadInteractionDigest
+  - pkgwriter.WriteAdoption
+  - pkgwriter.AdoptionPackage
+  calls:
+  - Adopt
+  - ApprovalFor
+  - Digest
+  - TempDir
+  - approval.ParseAdopt
+  - pkgwriter.WriteAdoption
+  - require.NoError
+  - resolutionjudge.ReadInteractionDigest
+  - synthetic.Bytes
+- name: TestKnownDiscrepancyADecisionTheSignerAcceptsWithANonUTF8KeyIsMalformed
+  kind: func
+  description: 'An adoption Decision whose wire bytes are not valid UTF-8 (a relation
+    member name) is accepted by the shared parser, which replaces the bytes, and signed:
+    the verifier''s own strict decoding of the retained Decision refuses it as malformed.
+    Open question: CentralInfraCore/CIC_Relay #330.'
+  references:
+  - m5evidence.VerifyAdoption
+  - require.False
+  - require.Equal
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.Equal
+  - require.False
+- name: TestKnownDiscrepancyAResolvedDeleteOfAnObjectWithASlash
+  kind: func
+  description: 'TestKnownDiscrepancyAResolvedDeleteOfAnObjectWithASlash: the resolution
+    judge reads the object of the delete from the resolution''s target, whose last
+    segment is not the object when the object''s id holds a slash; the request record
+    of the DELETE of the whole id is then not the request it judges, and the resolution
+    is refused. The same delete of an id without a slash verifies. Open question:
+    CentralInfraCore/CIC_Relay #331.'
+  references:
+  - m5evidence.VerifyDelete
+  - require.True
+  - m5evidence.ReasonRequestMismatch
+  calls:
+  - m5evidence.VerifyDelete
+  - require.True

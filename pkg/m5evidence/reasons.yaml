@@ -1,0 +1,187 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: ReasonPRRDerivationMismatch
+  kind: const
+  description: ReasonPRRDerivationMismatch is a sent body, or a recorded expected/actual
+    canonical_prr_digest, that is not the body the host derives from the retained
+    observe#1, SCS and member contract.
+  references: []
+- name: ReasonReservedPathPresent
+  kind: const
+  description: ReasonReservedPathPresent is a sent body that sets a provider-owned
+    (reserved) path.
+  references: []
+- name: ReasonBodyBytesMismatch
+  kind: const
+  description: ReasonBodyBytesMismatch is a sent body that is not exactly the pinned
+    serialization of its own canonical value, or a recorded request_body_sha256 that
+    is not the digest of the retained sent bytes.
+  references: []
+- name: ReasonSerializerMismatch
+  kind: const
+  description: ReasonSerializerMismatch is a recorded serializer_id that is not the
+    one the member contract pins.
+  references: []
+- name: ReasonContractDigestMismatch
+  kind: const
+  description: ReasonContractDigestMismatch is a Decision or record member_contract_digest
+    that is not the digest of the retained, pinned contract.
+  references: []
+- name: ReasonContractNotPinned
+  kind: const
+  description: ReasonContractNotPinned is a retained member contract whose digest
+    the operator policy does not pin.
+  references: []
+- name: ReasonIfMatchMismatch
+  kind: const
+  description: ReasonIfMatchMismatch is a recorded If-Match that is not the etag of
+    the retained observe#1 evidence.
+  references: []
+- name: ReasonSignedAtMissing
+  kind: const
+  description: ReasonSignedAtMissing is a record without a well-formed signed_at under
+    a policy that requires it.
+  references: []
+- name: ReasonPostStateMismatch
+  kind: const
+  description: ReasonPostStateMismatch is an observe#2 that is not observe#1 plus
+    the approved changes, volatile members excluded.
+  references: []
+- name: ReasonApprovalReused
+  kind: const
+  description: ReasonApprovalReused is an approval_digest that appears in more than
+    one execution of the evidence set (or twice in the ledger).
+  references: []
+- name: ReasonLedgerHeadRegressed
+  kind: const
+  description: ReasonLedgerHeadRegressed is a ledger head that steps back or forks
+    between evidence, or against the recorded high-water mark.
+  references: []
+- name: ReasonEvidenceNotRetained
+  kind: const
+  description: ReasonEvidenceNotRetained is required evidence that is only referenced,
+    or absent, instead of retained.
+  references: []
+- name: ReasonChainGap
+  kind: const
+  description: ReasonChainGap is a missing, reordered or unlinked step between the
+    retained observations, decision, approval, record, execution result and ledger.
+  references: []
+- name: ReasonSecretInEvidence
+  kind: const
+  description: ReasonSecretInEvidence is a token, key or provider identifier pattern
+    in a retained log.
+  references: []
+- name: ReasonProducerClaimOnly
+  kind: const
+  description: ReasonProducerClaimOnly is a recorded claim whose evidence is not in
+    the package at all.
+  references: []
+- name: ReasonNumberNotSupported
+  kind: const
+  description: ReasonNumberNotSupported is any number outside the integer-only numeric
+    profile in a retained document.
+  references: []
+- name: ReasonFormatUnsupported
+  kind: const
+  description: ReasonFormatUnsupported is a package whose manifest names a format
+    this verifier does not read.
+  references: []
+- name: ReasonEvidenceMalformed
+  kind: const
+  description: ReasonEvidenceMalformed is a retained document that is not well formed
+    in the scaffold format.
+  references: []
+- name: ReasonPolicyIncomplete
+  kind: const
+  description: ReasonPolicyIncomplete is a verifier policy that lacks what the verification
+    needs to anchor trust.
+  references: []
+- name: ReasonExecutionNotSuccessful
+  kind: const
+  description: ReasonExecutionNotSuccessful is an execution result that is not a 2xx
+    provider response.
+  references: []
+- name: ReasonSelfCheckFailed
+  kind: const
+  description: ReasonSelfCheckFailed is a disagreement between two independent computations
+    of one digest inside the verifier.
+  references: []
+- name: ReasonScopeNotAllowed
+  kind: const
+  description: ReasonScopeNotAllowed is a CreateDecision whose scope is not one of
+    the scopes the operator pinned.
+  references: []
+- name: ReasonScopeMismatch
+  kind: const
+  description: ReasonScopeMismatch is a desired state that does not add the scope
+    member with the Decision's scope.
+  references: []
+- name: ReasonLogicalTargetMismatch
+  kind: const
+  description: ReasonLogicalTargetMismatch is a desired state that does not add the
+    name member with the Decision's logical target.
+  references: []
+- name: ReasonReferenceLiteral
+  kind: const
+  description: ReasonReferenceLiteral is a pinned reference member that holds a provider
+    identifier or anything but a reference.
+  references: []
+- name: ReasonReferenceNotPinned
+  kind: const
+  description: ReasonReferenceNotPinned is a reference at a member the policy does
+    not pin, or a malformed reference.
+  references: []
+- name: ReasonReferenceUnbound
+  kind: const
+  description: 'ReasonReferenceUnbound is a reference the ledger does not back: no
+    binding of its parent before the create, or a set of parent objects recorded for
+    the create that is not the one its references name.'
+  references: []
+- name: ReasonCreateTargetMismatch
+  kind: const
+  description: ReasonCreateTargetMismatch is a CreateDecision or a record that is
+    not the operation, binding, method or path the operator pinned.
+  references: []
+- name: ReasonAbsenceMismatch
+  kind: const
+  description: ReasonAbsenceMismatch is retained absence evidence that is not the
+    evidence the CreateDecision names, or is not about its target.
+  references: []
+- name: ReasonResolutionTargetMismatch
+  kind: const
+  description: ReasonResolutionTargetMismatch is a resolution of a target the operator
+    did not pin.
+  references: []
+- name: ReasonEvidenceMismatch
+  kind: const
+  description: ReasonEvidenceMismatch is retained resolution evidence that is not
+    the evidence the ResolutionDecision names.
+  references: []
+- name: ReasonBindingNotShown
+  kind: const
+  description: ReasonBindingNotShown is a binding whose evidence does not show exactly
+    one object carrying the create's marker.
+  references: []
+- name: ReasonAdoptionNotShown
+  kind: const
+  description: ReasonAdoptionNotShown is an adoption whose evidence does not show
+    the object under the logical name.
+  references: []
+- name: ReasonEvidenceNotJudged
+  kind: const
+  description: 'ReasonEvidenceNotJudged is a resolution package verified without a
+    judge: what the evidence shows is then not established.'
+  references: []
+- name: ReasonEvidenceRejected
+  kind: const
+  description: ReasonEvidenceRejected is resolution evidence that the judge finds
+    does not show the outcome of the Decision.
+  references: []

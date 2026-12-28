@@ -1,0 +1,138 @@
+---
+module: object_queue_rust
+description: 'CIR-01 P3: the object queue for Rust (cargo-mutants) — the catalogue and the
+  task set.'
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: ID_CONTRACT
+  kind: const
+  description: ''
+  references: []
+- name: mutant_id
+  kind: function
+  decorators: []
+  description: 'rust-mutant-id/1: sha256 over the listing entry''s package, file, span, genre,
+    replacement and name.'
+  references: []
+  calls:
+  - m.get
+  - hashlib.sha256
+  - json.dumps
+- name: catalogue
+  kind: function
+  decorators: []
+  description: 'The listing as catalogue entries: id, path, package, line, name, function;
+    start_byte orders a cut object''s mutants in source order, and with end_byte bounds it
+    for the report (line x 100000 + column, not a byte offset: cargo-mutants gives none).'
+  references: []
+  calls:
+  - mp.PoolError
+  - out.append
+  - m.get
+- name: catalogue_doc
+  kind: function
+  decorators: []
+  description: 'The catalogue document finalize reads (object_queue.finalize: its digest is
+    the task set''s).'
+  references: []
+  calls: []
+- name: catalogue_digest
+  kind: function
+  decorators: []
+  description: The digest of the catalogue entries (what the tasks, the prepared sessions
+    and finalize are bound to).
+  references: []
+  calls:
+  - om.digest
+- name: owners
+  kind: function
+  decorators: []
+  description: '{mutant id: object-id/1 or None} by object_model.rust_mutant_object.'
+  references: []
+  calls:
+  - object_model.rust_mutant_object
+  - by_file.setdefault
+- name: objects_from_llvm
+  kind: function
+  decorators: []
+  description: object_model's Rust objects of a `cargo llvm-cov --json` export (demangled
+    with c++filt, as `build` does).
+  references: []
+  calls:
+  - object_model.demangle
+  - object_model.rust_objects
+- name: read_in_diff
+  kind: function
+  decorators: []
+  description: The `cargo mutants --list --json --in-diff` listing. cargo-mutants 27.1.0 prints
+    nothing at all (exit 0, "No mutants to filter") when the diff reaches no mutant, so an
+    empty file is the empty listing; a failed listing is caught by its exit status in the
+    workflow, never read as empty here.
+  references: []
+  calls:
+  - json.loads
+  - text.strip
+  - mp.PoolError
+- name: read_plan_output
+  kind: function
+  decorators: []
+  description: The key=value lines mutation_plan.py writes to GITHUB_OUTPUT (rust, rust_full,
+    full_reasons, ...).
+  references: []
+  calls:
+  - line.rstrip
+- name: diff_selection
+  kind: function
+  decorators: []
+  description: 'rust-diff-selection/1: what mutation-pr measures for this change, unchanged.
+    mutation_plan.py decides whether Rust is measured (rust) and whether it is narrowed (rust_full
+    false: `cargo mutants --in-diff`, the given listing); on its escalations (dependencies,
+    configuration, a changed #[cfg(test)] region) every mutant is selected.'
+  references: []
+  calls:
+  - mp.PoolError
+  - plan.get
+- name: selected
+  kind: function
+  decorators: []
+  description: 'The catalogue entries a selection measures: all without one or on escalation,
+    none when Rust is not measured, else the --in-diff mutants (each must be in the full listing:
+    both are listings of the same head).'
+  references: []
+  calls:
+  - mp.PoolError
+- name: make_rust_tasks
+  kind: function
+  decorators: []
+  description: 'The task set of a Rust workspace (object_queue''s schema: finalize, the worker
+    and the report are the same). With a selection (diff mode) the tasks hold the selected
+    mutants; the catalogue stays the full listing, which every prepared session holds, as
+    in the Go diff mode.'
+  references: []
+  calls:
+  - oq.taskset_body
+  - mp.digest
+  - om.digest
+- name: main
+  kind: function
+  decorators: []
+  description: 'CLI: tasks.'
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - t.add_argument
+  - ap.parse_args
+  - json.dump
+  - json.load
+  - oq.tree_of
+  - oq.worker_plan
+  - os.environ.get
+  - __doc__.split
+  - o.startswith

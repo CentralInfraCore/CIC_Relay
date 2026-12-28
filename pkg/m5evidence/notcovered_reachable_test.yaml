@@ -1,0 +1,22 @@
+---
+package: m5evidence_test
+description: 'CIR-01 NOT COVERED review: a reachable span pinned by a test.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestAPolicyListThatIsNoArrayIsNil
+  kind: func
+  description: A policy list member that is not an array gives no list at all (nil),
+    as stringList documents, not an empty list.
+  references:
+  - m5evidence.ParsePolicy
+  - require.NoError
+  - require.Nil
+  calls:
+  - m5evidence.ParsePolicy
+  - require.Nil
+  - require.NoError

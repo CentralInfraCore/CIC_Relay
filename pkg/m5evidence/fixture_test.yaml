@@ -1,0 +1,169 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: tkey
+  kind: struct
+  description: tkey is a test P-256 key with its SPKI and key id.
+  implements: []
+  references: []
+- name: spec
+  kind: struct
+  description: spec describes one package; every field has the baseline value of V00
+    in newSpec, and a vector changes exactly one thing.
+  implements: []
+  references: []
+- name: ledgerLine
+  kind: struct
+  description: ledgerLine is one ledger line in the field order of pkg/approvalledger.
+  implements: []
+  references: []
+- name: built
+  kind: struct
+  description: built is a package ready to verify, with the pieces a test may want
+    to read.
+  implements: []
+  references: []
+- name: newKey
+  kind: func
+  description: newKey makes a fresh test key.
+  references:
+  - require.NoError
+  - releaseadmission.KeyID
+  calls:
+  - releaseadmission.KeyID
+  - require.NoError
+- name: sign
+  kind: method
+  receiver: tkey
+  description: sign signs sha256 of msg in ASN.1 DER, the scheme of the production
+    verifier.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: hx
+  kind: func
+  description: hx is a digest of one repeated hex digit.
+  references: []
+  calls: []
+- name: jb
+  kind: func
+  description: jb marshals a map or slice (sorted keys, the canonical shape for the
+    closed ASCII documents of the fixtures).
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: baseContract
+  kind: func
+  description: 'baseContract is the synthetic V00 contract: a replace-whole-map member
+    (the "env" key is the one mutable key, every other key is carried and must be
+    preserved, "managed" is reserved) and a scalar member whose only observed path
+    is volatile.'
+  references:
+  - realizationrel.KindContract
+  - realizationrel.SerializerCanonicalV1
+  - realizationrel.MeasuredSynthetic
+  - realizationrel.SemReplaceWholeMap
+  - realizationrel.UnchangedCarry
+  - realizationrel.SemReplaceScalar
+  - realizationrel.UnchangedOmit
+  calls: []
+- name: newSpec
+  kind: func
+  description: newSpec returns the V00 baseline.
+  references: []
+  calls: []
+- name: bundle
+  kind: func
+  description: bundle builds a trust bundle with the approver and the writer authorities.
+  references: []
+  calls: []
+- name: build
+  kind: func
+  description: build assembles the package of s, signing the Approval and recomputing
+    every dependent digest honestly.
+  references:
+  - realizationrel.DigestOf
+  - require.NoError
+  - approval.KindDecision
+  - realizationrel.DerivationID
+  - approval.Payload
+  - approval.Marshal
+  - realizationrel.SerializerCanonicalV1
+  - approval.Payload.SignedMessage
+  - approval.Payload.Digest
+  calls:
+  - EncodeToString
+  - approval.Marshal
+  - approval.Payload.Digest
+  - approval.Payload.SignedMessage
+  - realizationrel.DigestOf
+  - require.NoError
+- name: orEmpty
+  kind: func
+  description: orEmpty returns a non-nil slice.
+  references: []
+  calls: []
+- name: joinLines
+  kind: func
+  description: joinLines joins ledger lines, each ending in a newline.
+  references: []
+  calls: []
+- name: mustTime
+  kind: func
+  description: mustTime parses a closed-form time.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: proofFor
+  kind: func
+  description: proofFor builds the proof.json of the given files (a step may be dropped
+    to model a gap).
+  references: []
+  calls: []
+- name: check
+  kind: method
+  receiver: built
+  description: check runs the verifier on b.
+  references: []
+  calls:
+  - Verify
+- name: need
+  kind: func
+  description: need fails the test unless the result is a refusal with code.
+  references:
+  - require.False
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.False
+- name: accept
+  kind: func
+  description: accept fails the test unless the result is ACCEPTED.
+  references:
+  - require.True
+  - require.Empty
+  calls:
+  - require.Empty
+  - require.True
+- name: testApprover
+  kind: var
+  description: ''
+  references: []
+- name: testWriter
+  kind: var
+  description: ''
+  references: []
+- name: keysReady
+  kind: var
+  description: ''
+  references: []

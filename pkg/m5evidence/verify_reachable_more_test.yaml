@@ -1,0 +1,350 @@
+---
+package: m5evidence_test
+description: 'Reachable behaviour that no other test pinned: found by killing mutants
+  that survived the CIR-01 full rounds (docs/research/cir-01/p1a-evidence/objqueue/eqrev2).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: eqWr
+  kind: struct
+  description: 'eqWr is the recorded closed update re-anchored on a trust bundle 6
+    that adds an approver key this test holds: bundle 5 and every signature of the
+    run stay as they were, so the package verifies, and the test can sign statements
+    the run did not make.'
+  implements: []
+  references:
+  - m5evidence.Policy
+- name: TestAdoptionRolesSorted
+  kind: func
+  description: 'TestAdoptionRolesSorted: the roles of an adoption''s facts are in
+    member order, every time, whatever the map order of the signed expected_relations.'
+  references:
+  - m5evidence.Role
+  - m5evidence.VerifyFacts
+  - m5evidence.KindAdoption
+  - require.True
+  - require.Equal
+  calls:
+  - m5evidence.VerifyFacts
+  - require.Equal
+  - require.True
+- name: eqDeleteLedger
+  kind: func
+  description: 'eqDeleteLedger is the adopted delete good of d with its ledger rewritten:
+    prefix replaces the adoption entry (the first), and the delete''s own reservation
+    names creator.'
+  references: []
+  calls: []
+- name: eqReleasedDelete
+  kind: func
+  description: eqReleasedDelete is a delete (approval ap) of obj under logical by
+    creator, accepted and released.
+  references: []
+  calls: []
+- name: eqAdopted
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestDeleteUnderAnotherAdoptionOfTheObject
+  kind: func
+  description: 'TestDeleteUnderAnotherAdoptionOfTheObject: the object was adopted
+    (A1, the one the Decision names), deleted, and adopted again (A2); the delete
+    is reserved under A2. The ledger is consistent, but the delete is not of the adoption
+    its Decision names.'
+  references:
+  - require.True
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonBindingNotProven
+  calls:
+  - m5evidence.VerifyDelete
+  - require.True
+- name: TestAdoptedDeleteWhoseBindingIsACreate
+  kind: func
+  description: 'TestAdoptedDeleteWhoseBindingIsACreate: the Decision says the binding
+    is the adoption A1, but the ledger holds A1 as a create of the logical target
+    bound to the object (after an earlier adoption A0 of the same object was deleted):
+    no ADOPTED entry of A1 precedes the delete.'
+  references:
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonBindingNotProven
+  - require.True
+  calls:
+  - m5evidence.VerifyDelete
+  - require.True
+- name: TestClosedUpdateIsNotHeld
+  kind: func
+  description: 'TestClosedUpdateIsNotHeld: an accepted update whose closing the package
+    carries is not held.'
+  references:
+  - m5evidence.VerifyFacts
+  - m5evidence.KindWriteResolution
+  - require.True
+  - require.Equal
+  - require.False
+  calls:
+  - WriteResolutionHeld
+  - m5evidence.VerifyFacts
+  - require.Equal
+  - require.False
+  - require.True
+- name: TestCreateAbsenceNotAnObject
+  kind: func
+  description: 'TestCreateAbsenceNotAnObject: absence evidence that is canonical JSON
+    but not an object is refused as not an object.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  - require.Contains
+  calls:
+  - require.Contains
+- name: TestCreateParentRecreatedLater
+  kind: func
+  description: 'TestCreateParentRecreatedLater: the parent the create refers to is
+    the one bound before the create was reserved, not the object a later create of
+    the same logical name was bound to (after the child and the parent were deleted).'
+  references:
+  - m5evidence.CreatePins
+  - m5evidence.VerifyCreate
+  - require.True
+  - require.NotNil
+  calls:
+  - m5evidence.VerifyCreate
+  - require.NotNil
+  - require.True
+- name: TestAdoptionParentRecreatedLaterOfItsKind
+  kind: func
+  description: 'TestAdoptionParentRecreatedLaterOfItsKind: the parent was held before
+    the adoption only by a create of another kind; that a later create of the parent''s
+    kind (after the adopted object and the parent were deleted) binds the same object
+    does not hold it for the adoption.'
+  references:
+  - m5evidence.VerifyAdoption
+  - m5evidence.ReasonReferenceUnbound
+  - require.NotNil
+  - require.True
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.NotNil
+  - require.True
+- name: eqRelationRead
+  kind: func
+  description: eqRelationRead is the host's read of the vnic attachments of delRes
+    that shows the subnet subnet, under the grant list_attachments.
+  references:
+  - hostsign.ResponseHeadersDocument
+  - hostsign.CanonicalQuery
+  - hostsign.Record
+  - hostsign.RecordFormHeaders
+  - hostsign.RecordIntent
+  - resolutionjudge.Assemble
+  - require.NoError
+  calls:
+  - hostsign.CanonicalQuery
+  - hostsign.ResponseHeadersDocument
+  - require.NoError
+  - resolutionjudge.Assemble
+- name: TestAdoptionRelationReadOfAnUnreferencedMember
+  kind: func
+  description: 'TestAdoptionRelationReadOfAnUnreferencedMember: a relation read the
+    policy pins for a member that is not a reference shows no parent of the adoption:
+    the parents are those of the pinned references only.'
+  references:
+  - resolutionjudge.ReadInteractionDigest
+  - require.NoError
+  - resolutionjudge.AssembleAdoption
+  - m5evidence.CreatePins
+  - resolutionjudge.RelationPin
+  - require.True
+  calls:
+  - require.NoError
+  - require.True
+  - resolutionjudge.AssembleAdoption
+  - resolutionjudge.ReadInteractionDigest
+- name: newEqWr
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - releaseadmission.KeyID
+  - require.True
+  calls:
+  - EncodeToString
+  - releaseadmission.KeyID
+  - require.NoError
+  - require.True
+- name: approve
+  kind: method
+  receiver: eqWr
+  description: approve signs an Approval of the decision digest dd with the test's
+    key under bundle 6.
+  references:
+  - approval.Payload
+  - require.NoError
+  - approval.Marshal
+  - approval.Payload.SignedMessage
+  - approval.Payload.Digest
+  calls:
+  - approval.Marshal
+  - approval.Payload.Digest
+  - approval.Payload.SignedMessage
+  - require.NoError
+- name: reclose
+  kind: method
+  receiver: eqWr
+  description: reclose replaces the closing by one changed by mut (and the state evidence
+    by state, when not nil), signed with the test's key; the record and the ledger's
+    release name it, and the proof chain is rebuilt. recMut changes the record further.
+  references:
+  - require.NoError
+  - approval.ParseUpdateClose
+  calls:
+  - Digest
+  - approval.ParseUpdateClose
+  - require.NoError
+- name: mustUTC
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestWriteClosingReSignedVerifies
+  kind: func
+  description: 'TestWriteClosingReSignedVerifies: the control, a closing honestly
+    signed again over the same content, verifies.'
+  references:
+  - require.True
+  calls:
+  - require.True
+- name: TestWriteClosingOfAnotherDecision
+  kind: func
+  description: 'TestWriteClosingOfAnotherDecision: a closing, honestly signed, that
+    names this update''s Approval and target but another Decision, or this Approval
+    and Decision but another target, is not a closing of this update.'
+  references:
+  - m5evidence.ReasonClosingMismatch
+  calls: []
+- name: TestWriteClosingOnEvidenceThatIsNoRead
+  kind: func
+  description: 'TestWriteClosingOnEvidenceThatIsNoRead: a closing on state evidence
+    that carries no interaction record shows no state.'
+  references:
+  - m5evidence.ReasonStateNotShown
+  calls: []
+- name: TestWriteClosingOnABundle
+  kind: func
+  description: 'TestWriteClosingOnABundle: a closing on state evidence that is an
+    adoption bundle of the state read: its interaction digest is the read''s, but
+    it is no read document.'
+  references:
+  - resolutionjudge.AssembleAdoption
+  - require.NoError
+  - m5evidence.ReasonStateNotShown
+  - require.NotContains
+  calls:
+  - require.NoError
+  - require.NotContains
+  - resolutionjudge.AssembleAdoption
+- name: TestWriteClosingOfARefusedUpdate
+  kind: func
+  description: 'TestWriteClosingOfARefusedUpdate: an update the provider refused (412),
+    resolved NOT_EFFECTED, has no state to close.'
+  references:
+  - m5evidence.ReasonWriteHeldNotClosed
+  calls: []
+- name: TestARefusedUnclosedUpdateIsNotHeld
+  kind: func
+  description: 'A refused update resolved NOT_EFFECTED and not closed verifies, and
+    holds nothing: Held needs an update that took effect and is not closed (facts.go:
+    !creates && EFFECTED && !closed; the and-to-or mutant of its first && holds it).'
+  references:
+  - require.Equal
+  - m5evidence.VerifyFacts
+  - m5evidence.KindWriteResolution
+  - require.True
+  - require.False
+  calls:
+  - WriteResolutionHeld
+  - m5evidence.VerifyFacts
+  - require.Equal
+  - require.False
+  - require.True
+- name: refusedUpdate
+  kind: method
+  receiver: eqWr
+  description: refusedUpdate is the package of w with its update refused by the provider
+    (412) and resolved NOT_EFFECTED, re-signed under bundle 6.
+  references:
+  - hostsign.Record
+  - require.NoError
+  - hostsign.RecordDigest
+  - resolutionjudge.AssembleWriteRequest
+  - approval.ParseResolutionDecision
+  calls:
+  - Digest
+  - approval.ParseResolutionDecision
+  - hostsign.RecordDigest
+  - require.NoError
+  - resolutionjudge.AssembleWriteRequest
+- name: eqReissueDelete
+  kind: method
+  receiver: deleteWorld
+  description: eqReissueDelete re-issues the delete of good with its Decision changed
+    by mut, signed by the world's approver, and everything that names the delete (the
+    host's record of the request, the closing, the record and the ledger) made to
+    name the new one.
+  references:
+  - require.NoError
+  - approval.ParseDeleteDecision
+  - hostsign.Record
+  - hostsign.RecordDigest
+  - approval.ParseAbsenceClose
+  calls:
+  - Digest
+  - approval.ParseAbsenceClose
+  - approval.ParseDeleteDecision
+  - hostsign.RecordDigest
+  - require.NoError
+- name: TestDeleteOfAnotherDerivation
+  kind: func
+  description: 'TestDeleteOfAnotherDerivation: a delete whose Decision, honestly signed,
+    names a derivation this verifier does not reproduce is refused by the delete gates;
+    the same delete re-issued unchanged verifies.'
+  references:
+  - m5evidence.VerifyDelete
+  - require.True
+  calls:
+  - m5evidence.VerifyDelete
+  - require.True
+- name: eqResolvedDeleteOf
+  kind: method
+  receiver: deleteWorld
+  description: 'eqResolvedDeleteOf re-issues the resolved delete of good as a delete
+    of the object res: the Decision, the host''s record of the request, the resolution
+    on it, the absence read and the closing are made again and signed by the world''s
+    approver, and the record, the ledger and the proof chain name them.'
+  references:
+  - require.NoError
+  - approval.ParseDeleteDecision
+  - hostsign.Record
+  - hostsign.RecordDigest
+  - resolutionjudge.AssembleDeleteRequest
+  - approval.ParseResolutionDecision
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.AssembleAbsence
+  - approval.ParseAbsenceClose
+  calls:
+  - Digest
+  - TargetString
+  - approval.ParseAbsenceClose
+  - approval.ParseDeleteDecision
+  - approval.ParseResolutionDecision
+  - hostsign.RecordDigest
+  - require.NoError
+  - resolutionjudge.AssembleAbsence
+  - resolutionjudge.AssembleDeleteRequest
+  - resolutionjudge.ReadInteractionDigest

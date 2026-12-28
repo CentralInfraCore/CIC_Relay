@@ -212,3 +212,47 @@ def test_the_arguments_are_required(monkeypatch):
         except SystemExit:
             continue
         raise AssertionError(argv)
+
+
+def test_another_workflow_branch_and_joining_job_are_read_when_named(
+    monkeypatch, capsys
+):
+    # the CIR-01 research arm: its own workflow, branch and joining job; the defaults stay the nightly's
+    seen = []
+
+    def fake(path):
+        seen.append(path)
+        if "/runs?" in path:
+            return {"workflow_runs": [run(4, "aaa")]}
+        return {"jobs": [{"name": "queue-full", "conclusion": "success"}]}
+
+    monkeypatch.setattr(n, "gh", fake)
+    args = ["x", "--repo", "o/r", "--head", "aaa", "--current", "9"]
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            *args,
+            "--workflow",
+            "cir01-nightly-queue.yml",
+            "--branch",
+            "research/cir-01-x",
+            "--job",
+            "queue-full",
+        ],
+    )
+    assert n.main() == 0
+    assert capsys.readouterr().out.strip() == "run=false"
+    assert (
+        seen[0]
+        == "repos/o/r/actions/workflows/cir01-nightly-queue.yml/runs?branch=research/cir-01-x&per_page=30"
+    )
+    # the defaults: nightly.yml on main, and a queue-full job is not the nightly's mutation-full
+    seen.clear()
+    monkeypatch.setattr(sys, "argv", args)
+    assert n.main() == 0
+    assert capsys.readouterr().out.strip() == "run=true"
+    assert (
+        seen[0]
+        == "repos/o/r/actions/workflows/nightly.yml/runs?branch=main&per_page=30"
+    )

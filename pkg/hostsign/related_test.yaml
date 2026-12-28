@@ -1,0 +1,117 @@
+---
+package: hostsign
+description: ''
+tags:
+- interface
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: relatedRun
+  kind: struct
+  description: relatedRun is one engine whose doer gives the answers in turn.
+  implements: []
+  references: []
+- name: relatedPolicy
+  kind: func
+  description: 'relatedPolicy adds the boot volume companion pair to the companion
+    policy: the list of the boot volume attachments of the instance, and the read
+    of the one boot volume that list names for it.'
+  references: []
+  calls: []
+- name: TestARelatedReadIsDeclaredAsAGetOfOneIdentifierDerivedFromACompanionList
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.NotContains
+  - assert.Error
+  calls:
+  - Bytes
+  - Validate
+  - assert.Error
+  - assert.NotContains
+  - require.NoError
+- name: newRelatedRun
+  kind: func
+  description: ''
+  references: []
+  calls:
+  - NewLog
+  - WithLog
+  - WithStepAuthority
+- name: list
+  kind: method
+  receiver: relatedRun
+  description: ''
+  references: []
+  calls:
+  - Helper
+  - Set
+- name: volume
+  kind: method
+  receiver: relatedRun
+  description: ''
+  references: []
+  calls:
+  - Helper
+- name: send
+  kind: method
+  receiver: relatedRun
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Handle
+  - require.NoError
+- name: attachment
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestABootVolumeIsReadOnlyUnderTheIdentifierTheHostDerivedFromTheAttachmentList
+  kind: func
+  description: A boot volume is read only under the identifier the host derived in
+    this step, for this instance, from a single-page list in which exactly one attached
+    attachment names it. Every other way to an identifier is a denial before anything
+    is signed.
+  references:
+  - assert.Equal
+  calls:
+  - NewLog
+  - WithLog
+  - WithStepAuthority
+  - assert.Equal
+- name: TestARelatedReadIsNotAQueryAndNotAStepOfItsOwn
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - WithLog
+  - WithStepAuthority
+  - assert.Equal
+- name: mustLog
+  kind: func
+  description: ''
+  references: []
+  calls:
+  - LogFrom
+- name: TestARelatedPathCarriesOneIdentifierOfTheDeclaredFormAndNothingElse
+  kind: func
+  description: 'The path of a related read is judged on its own: a policy whose pattern
+    would admit an empty or a path-shaped identifier does not make one.'
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: bvA
+  kind: const
+  description: ''
+  references: []
+- name: bvB
+  kind: const
+  description: ''
+  references: []

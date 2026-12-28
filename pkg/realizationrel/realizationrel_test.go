@@ -33,7 +33,9 @@ func ok(t *testing.T, err error) {
 
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if code == 0 && flag.Lookup("test.run").Value.String() == "" {
+	// The guard needs the whole suite: not with -test.run (a part of it), and not with -test.list, which runs no test at
+	// all (a tool that lists the tests, such as go-mutants' coverage-guided selection, would otherwise see a failure).
+	if code == 0 && flag.Lookup("test.run").Value.String() == "" && flag.Lookup("test.list").Value.String() == "" {
 		var missing []string
 		for _, c := range AllCodes {
 			if !reached[c] {

@@ -1,0 +1,337 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: verifyCreateProven
+  kind: func
+  description: verifyCreateProven verifies files under pol with the proof chain rebuilt
+    over them.
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyCreate
+  calls:
+  - m5evidence.VerifyCreate
+- name: goodCreate
+  kind: func
+  description: goodCreate is a real create of the synthetic world and its package.
+  references:
+  - m5evidence.VerifyCreate
+  - require.True
+  - require.Equal
+  calls:
+  - m5evidence.VerifyCreate
+  - require.Equal
+  - require.True
+- name: policyWithCreate
+  kind: func
+  description: policyWithCreate is the recorded policy file with the members of its
+    create_target changed by f, parsed.
+  references:
+  - m5evidence.Policy
+  - require.NoError
+  - m5evidence.ParsePolicy
+  calls:
+  - m5evidence.ParsePolicy
+  - require.NoError
+- name: relationPinDoc
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestTheCreatePinsOfAPolicyFileAreReadStrictly
+  kind: func
+  description: 'The create pins of a policy file are read strictly: a reference, a
+    parent field and a relation pin each need a member and a value that is one; a
+    relation pin that parses is kept.'
+  references:
+  - require.NoError
+  - require.NotNil
+  - require.Contains
+  - require.Equal
+  - m5evidence.CreatePins
+  - require.Error
+  - require.Nil
+  calls:
+  - require.Contains
+  - require.Equal
+  - require.Error
+  - require.Nil
+  - require.NoError
+  - require.NotNil
+- name: TestACreatePinWithoutScopesIsIncomplete
+  kind: func
+  description: A create pin without scopes is not a complete pin.
+  references:
+  - m5evidence.CreatePins
+  - m5evidence.VerifyCreate
+  - m5evidence.ReasonPolicyIncomplete
+  calls:
+  - m5evidence.VerifyCreate
+- name: TestTheCreateRecordIsReadStrictly
+  kind: func
+  description: The create record is read strictly, by the record check itself.
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  - require.NotEqual
+  - m5evidence.ReasonNumberNotSupported
+  - m5evidence.CreateFormatIDv1
+  calls:
+  - require.NotEqual
+- name: TestTheCreateRecordClaimsAreHeldToTheBundleAndThePolicy
+  kind: func
+  description: The record's revocation digest is the current bundle's, and a signing
+    time is required where the policy requires one.
+  references:
+  - approvalid.CodeBundleMismatch
+  - m5evidence.VerifyCreate
+  - m5evidence.ReasonSignedAtMissing
+  - require.True
+  calls:
+  - m5evidence.VerifyCreate
+  - require.True
+- name: TestTheCreateGatesHoldTheDesiredStateAndTheDerivation
+  kind: func
+  description: The retained desired state is the one the Decision names, and one the
+    verifier reads; a Decision of another derivation is not reproduced.
+  references:
+  - approvalid.CodeDerivationUnsupported
+  - require.NotEqual
+  - m5evidence.VerifyCreate
+  - m5evidence.ReasonNumberNotSupported
+  - approvalid.CodeSCSDigestMismatch
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - m5evidence.VerifyCreate
+  - require.NotEqual
+- name: forgeAbsence
+  kind: method
+  receiver: world
+  description: forgeAbsence re-issues the create with the absence evidence abs, named
+    by the Decision and the record.
+  references: []
+  calls: []
+- name: TestTheAbsenceOfACreateIsHeldToItsDecision
+  kind: func
+  description: The absence evidence the Decision names is about the Decision's scope
+    and name, and is one.
+  references:
+  - require.True
+  - m5evidence.ReasonAbsenceMismatch
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonNumberNotSupported
+  calls:
+  - require.True
+- name: TestTheCreateDerivationRefusesWhatItCannotDerive
+  kind: func
+  description: The body is derived with the marker at the pinned path, which the desired
+    state may not set itself, and from a desired state the derivation takes.
+  references:
+  - m5evidence.CreatePins
+  - m5evidence.VerifyCreate
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonPRRDerivationMismatch
+  - require.Contains
+  calls:
+  - m5evidence.VerifyCreate
+  - require.Contains
+- name: chainLedger
+  kind: func
+  description: chainLedger is files with the ledger made of entries, renumbered and
+    rechained, its high-water mark at the last.
+  references: []
+  calls: []
+- name: ledgerEntries
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestACreateWithoutItsReservationIsNotDerived
+  kind: func
+  description: 'The derivation reads the create''s own reservation from the ledger:
+    a ledger that holds none is a gap.'
+  references:
+  - require.NoError
+  - m5evidence.VerifyCreate
+  - m5evidence.ReasonChainGap
+  calls:
+  - m5evidence.VerifyCreate
+  - require.NoError
+- name: refCreate
+  kind: method
+  receiver: world
+  description: refCreate re-issues the create with the changes of the desired state
+    set to changes (member -> change), each member of resolved given its parent's
+    identifier in the body, and the ledger holding the entries before ahead of the
+    create's own, whose reservation names the parent objects refs.
+  references: []
+  calls: []
+- name: reissue
+  kind: method
+  receiver: world
+  description: 'reissue re-issues the create of good as the controller would have
+    made it: the Decision changed by decMut and its desired state by changes (member
+    -> change), re-signed; the body derived again for the new Approval''s marker,
+    with each member of resolved given its parent''s identifier (when the desired
+    state derives at all; otherwise the body is kept); and the ledger holding the
+    entries before ahead of the create''s own entries, which name the new Approval,
+    its reservation naming the parent objects refs.'
+  references:
+  - require.NoError
+  - approval.ParseApproval
+  - realizationrel.ParseSCS
+  - realizationrel.DeriveCreate
+  calls:
+  - Digest
+  - WithCorrelation
+  - WithResolved
+  - approval.ParseApproval
+  - realizationrel.DeriveCreate
+  - realizationrel.ParseSCS
+  - require.NoError
+- name: refTo
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestACreateIsDerivedWithTheParentsTheLedgerBinds
+  kind: func
+  description: A create that refers to a parent is derived with the parent's identifier,
+    taken from the ledger's binding of the parent's kind and name made before the
+    create was reserved, and its reservation names exactly those parents.
+  references:
+  - m5evidence.CreatePins
+  - m5evidence.VerifyFacts
+  - m5evidence.KindCreate
+  - require.True
+  - require.Equal
+  - m5evidence.Role
+  - m5evidence.ReasonReferenceUnbound
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - m5evidence.VerifyFacts
+  - require.Equal
+  - require.True
+- name: verifyRef
+  kind: method
+  receiver: world
+  description: ''
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyCreate
+  calls:
+  - m5evidence.VerifyCreate
+- name: TestACreateWithTwoParentsIsDerivedWithBoth
+  kind: func
+  description: Two references are resolved each to its parent; the ledger and the
+    members need not be in the same order, and the roles are the members'.
+  references:
+  - m5evidence.CreatePins
+  - m5evidence.Role
+  - m5evidence.VerifyFacts
+  - m5evidence.KindCreate
+  - require.True
+  - require.Equal
+  calls:
+  - m5evidence.VerifyFacts
+  - require.Equal
+  - require.True
+- name: TestACreatesReferenceIsPinnedAndAReference
+  kind: func
+  description: A reference is pinned by the policy and is a well-formed reference,
+    never an identifier the desired state carries.
+  references:
+  - m5evidence.CreatePins
+  - m5evidence.ReasonReferenceNotPinned
+  - m5evidence.ReasonReferenceLiteral
+  calls: []
+- name: verifyResolutionProven
+  kind: func
+  description: verifyResolutionProven verifies files under pol with the proof chain
+    rebuilt over them.
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.VerifyResolution
+  calls:
+  - m5evidence.VerifyResolution
+- name: TestTheResolutionRecordIsReadStrictly
+  kind: func
+  description: The resolution record is read strictly, by the record check itself.
+  references:
+  - require.True
+  - m5evidence.ReasonEvidenceMalformed
+  - require.NotEqual
+  - m5evidence.ReasonNumberNotSupported
+  calls:
+  - require.NotEqual
+  - require.True
+- name: TestAnUpdateOperationPinsItsOwnTargetsOnly
+  kind: func
+  description: An update operation pins only the targets of that operation.
+  references:
+  - m5evidence.VerifyResolution
+  - m5evidence.ReasonResolutionTargetMismatch
+  calls:
+  - m5evidence.VerifyResolution
+- name: TestTheResolutionLedgerIsReadForTheWriteItNames
+  kind: func
+  description: The ledger of a resolution is read for the write the Decision names,
+    among the others the ledger holds; it holds that write's reservation, its UNCERTAIN
+    entry and its resolution, all on the Decision's target.
+  references:
+  - controlledwrite.SendResult
+  - require.NotEqual
+  - m5evidence.VerifyResolution
+  - require.True
+  - require.Equal
+  - m5evidence.ReasonChainGap
+  calls:
+  - m5evidence.VerifyResolution
+  - require.Equal
+  - require.NotEqual
+  - require.True
+- name: TestTheResolutionRecordOfFormatOneNamesItsDigests
+  kind: func
+  description: A resolution of the format that carries its attempt names the attempt,
+    the read and its authority in the record, each a digest.
+  references:
+  - pkgwriter.Attempt
+  - require.NoError
+  - pkgwriter.WriteResolution
+  - pkgwriter.Resolution
+  - require.True
+  - m5evidence.VerifyResolution
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - m5evidence.VerifyResolution
+  - pkgwriter.WriteResolution
+  - require.NoError
+  - require.True
+- name: createChecks
+  kind: var
+  description: ''
+  references: []
+- name: resolutionChecks
+  kind: var
+  description: ''
+  references: []
+- name: createProofSteps
+  kind: var
+  description: ''
+  references: []
+- name: resolutionProofSteps
+  kind: var
+  description: ''
+  references: []

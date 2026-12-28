@@ -1,0 +1,104 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: AdoptionProof
+  kind: func
+  description: 'AdoptionProof is the proof steps of an adoption package as the writer
+    must build them: name and file, in order.'
+  references: []
+  calls: []
+- name: VerifyAdoptionDir
+  kind: func
+  description: VerifyAdoptionDir verifies the adoption package in the directory dir
+    under pol.
+  references: []
+  calls:
+  - VerifyAdoption
+- name: VerifyAdoption
+  kind: func
+  description: VerifyAdoption verifies an adoption package in fsys under pol. It never
+    panics on package content and never reads outside fsys.
+  references: []
+  calls: []
+- name: adoptionRun
+  kind: func
+  description: adoptionRun verifies an adoption package and keeps the run, whose verified
+    facts Facts reads.
+  references:
+  - approval.AdoptDecision
+  calls: []
+- name: stepAdoptionRecord
+  kind: method
+  receiver: run
+  description: 'stepAdoptionRecord parses the record strictly: the members of an adoption
+    record and no other.'
+  references: []
+  calls:
+  - MatchString
+- name: stepAdoption
+  kind: method
+  receiver: run
+  description: stepAdoption holds the Decision to the operator's pins and the evidence
+    to the Decision, and has the judge find the object under the name.
+  references:
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.Judge
+  - resolutionjudge.Relation
+  - resolutionjudge.SplitAdoption
+  - resolutionjudge.ReadInteractionDigests
+  - resolutionjudge.AdoptJudge
+  - controlledwrite.ObjectKey
+  - resolutionjudge.AdoptJudge.JudgeAdopt
+  - resolutionjudge.AdoptJudge.ParentsOf
+  calls:
+  - Parse
+  - controlledwrite.ObjectKey
+  - resolutionjudge.AdoptJudge.JudgeAdopt
+  - resolutionjudge.AdoptJudge.ParentsOf
+  - resolutionjudge.ReadInteractionDigest
+  - resolutionjudge.ReadInteractionDigests
+  - resolutionjudge.SplitAdoption
+- name: stepAdoptionLedger
+  kind: method
+  receiver: run
+  description: 'stepAdoptionLedger requires the ledger to hold, for this Approval,
+    exactly one entry: the ADOPTED one, of this Decision and target, of the object
+    and the logical target the Decision binds, on the evidence it names.'
+  references:
+  - controlledwrite.ObjectKey
+  calls:
+  - LogicalKey
+  - controlledwrite.ObjectKey
+- name: checkAdoptedParents
+  kind: method
+  receiver: run
+  description: checkAdoptedParents holds the parents the ledger recorded for the adoption
+    to the parents the host's own read shows, and each of them to the binding of the
+    parent's kind that the ledger held before the adoption. The ledger replay has
+    already refused a parent that was not bound, not settled or of another realization.
+  references: []
+  calls: []
+- name: adoptionRequired
+  kind: var
+  description: adoptionRequired are the files of an adoption package.
+  references: []
+- name: adoptionProof
+  kind: var
+  description: 'adoptionProof is the proof chain of an adoption package: name and
+    file, in order.'
+  references: []
+- name: adoptionRecordKeys
+  kind: var
+  description: adoptionRecordKeys are the members of the record of an adoption, and
+    no others.
+  references: []
+- name: AdoptionFormatID
+  kind: const
+  description: AdoptionFormatID is the format identifier of an adoption package.
+  references: []

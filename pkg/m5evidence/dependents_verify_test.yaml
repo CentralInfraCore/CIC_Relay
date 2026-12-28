@@ -1,0 +1,139 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: depPackage
+  kind: func
+  description: depPackage reads the fixture package into memory.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: depPolicy
+  kind: func
+  description: depPolicy reads the fixture's policy, after mut changed its document.
+  references:
+  - m5evidence.Policy
+  - require.NoError
+  - m5evidence.ParsePolicy
+  calls:
+  - m5evidence.ParsePolicy
+  - require.NoError
+- name: reproved
+  kind: func
+  description: reproved rebuilds the proof chain over the files, as one who can edit
+    the package and recompute the chain would.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestADeletePackageOfTheHostsDependentsReadIsVerifiedAndFactsNameTheRead
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - require.NotNil
+  - m5evidence.VerifyFacts
+  - m5evidence.KindDelete
+  - require.True
+  - assert.Contains
+  - assert.Regexp
+  - assert.True
+  - m5evidence.VerifyDelete
+  calls:
+  - assert.Contains
+  - assert.Regexp
+  - assert.True
+  - m5evidence.VerifyDelete
+  - m5evidence.VerifyFacts
+  - require.NoError
+  - require.NotNil
+  - require.True
+- name: TestADeletePackageIsNotProvenWhereThePolicyPinsAnotherRead
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonDependentsNotProven
+  - m5evidence.ReasonDependentsPresent
+  calls:
+  - m5evidence.VerifyDelete
+  - require.NoError
+- name: TestAPolicyThatPinsTheDependentsReadHalfwayIsNotLoaded
+  kind: func
+  description: ''
+  references:
+  - assert.Error
+  calls:
+  - assert.Error
+- name: TestADeletePackageWithMissingOrEditedDependentsFilesIsRefused
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - m5evidence.VerifyDelete
+  - assert.False
+  calls:
+  - assert.False
+  - m5evidence.VerifyDelete
+  - require.NoError
+- name: TestADeletePackageWhoseDependentsAuthorityOrEvidenceWasReplacedIsRefusedEvenRechained
+  kind: func
+  description: 'Whoever can edit the package and recompute its chain still cannot
+    make the host''s read something else: the authority and the evidence are compared
+    with what the policy pins and the observed state binds.'
+  references:
+  - require.NoError
+  - m5evidence.ReasonDependentsNotProven
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.VerifyDelete
+  - require.False
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - require.False
+  - require.NoError
+- name: TestAPolicyBuiltWithAnIncompleteDependentsReadRefusesTheDelete
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - m5evidence.DependentsPins
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonPolicyIncomplete
+  calls:
+  - m5evidence.VerifyDelete
+  - require.NoError
+- name: TestAPolicyMayPinADependentsReadWithoutAScopeKey
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Equal
+  - m5evidence.VerifyDelete
+  - m5evidence.ReasonDependentsNotProven
+  - assert.Error
+  calls:
+  - assert.Equal
+  - assert.Error
+  - m5evidence.VerifyDelete
+  - require.NoError
+- name: depStepFiles
+  kind: var
+  description: depStepFiles maps the steps of the proof chain of such a package to
+    the files they digest.
+  references: []
+- name: depFixture
+  kind: const
+  description: The fixture is a package the engine wrote for a delete that rested
+    on the host's own dependents read, with the policy that pins the read (the o1verify
+    tests tie the same package to the artifact's records).
+  references: []

@@ -1,0 +1,173 @@
+---
+module: test_tools.test_cancel_siblings
+description: 'scripts/cancel_siblings.py and .github/workflows/cancel-siblings.yml: which
+  runs a failed gate may stop, and that the stop gives no pull-request code a write token,
+  turns nothing green and leaves the required check names alone.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: REPO
+  kind: const
+  description: ''
+  references: []
+- name: WF
+  kind: const
+  description: ''
+  references: []
+- name: REQUIRED
+  kind: const
+  description: ''
+  references: []
+- name: run
+  kind: function
+  decorators: []
+  description: A workflow run as the API returns it, of pull request 7 from branch b of o/r
+    at commit s.
+  references: []
+  calls:
+  - r.update
+- name: FAILED
+  kind: const
+  description: ''
+  references: []
+- name: ids
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_the_unfinished_gate_runs_of_the_same_change_are_chosen
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - cs.select
+- name: test_a_run_of_another_change_or_a_measurement_is_never_chosen
+  kind: function
+  decorators:
+  - 'pytest.mark.parametrize(''other'', [run(2, head_sha=''t''), run(2, head_branch=''c''),
+    run(2, head_repository={''full_name'': ''fork/r''}), run(2, event=''push''), run(2, pull_requests=[{''number'':
+    8}]), run(2, name=''object-evidence''), run(2, name=''mutation-pool-measure''), run(2,
+    name=''nightly''), run(2, status=''completed'', conclusion=''success'')])'
+  description: ''
+  references: []
+  calls:
+  - pytest.mark.parametrize
+  - cs.select
+- name: test_a_pull_request_from_a_fork_is_matched_by_its_head_repository_and_branch
+  kind: function
+  decorators: []
+  description: 'GitHub names no pull request for a fork''s run: the head repository and branch
+    identify it.'
+  references: []
+  calls:
+  - cs.select
+- name: test_only_a_failure_is_a_verdict
+  kind: function
+  decorators:
+  - pytest.mark.parametrize('conclusion', ['success', 'cancelled', 'skipped', None])
+  description: ''
+  references: []
+  calls:
+  - pytest.mark.parametrize
+  - cs.select
+- name: test_a_failure_that_follows_a_cancellation_spreads_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - cs.select
+- name: test_a_failed_measurement_is_not_a_verdict
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - cs.select
+- name: load
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - yaml.safe_load
+  - os.path.join
+- name: test_the_workflow_listens_to_exactly_the_gates_of_the_script
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - doc.get
+  - os.listdir
+  - f.endswith
+- name: test_the_workflow_holds_actions_write_only_and_checks_out_no_change
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - step.get
+  - w.get
+- name: test_no_gate_holds_a_write_token
+  kind: function
+  decorators: []
+  description: 'The gates run the code of a pull request: none of them may grant itself actions
+    or contents write.'
+  references: []
+  calls:
+  - os.listdir
+  - doc.get
+  - j.get
+  - s.get
+- name: test_the_required_check_names_are_still_job_names_of_pull_request_workflows
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - os.listdir
+  - doc.get
+  - found.add
+  - job.get
+- name: test_a_cancelled_mutation_pr_never_passes_its_gate
+  kind: function
+  decorators:
+  - 'pytest.mark.parametrize(''results, ok'', [({''PLAN'': ''success'', ''GO'': ''success'',
+    ''RUST'': ''skipped'', ''COMPLETENESS'': ''success'', ''GUARD'': ''success''}, True),
+    ({''PLAN'': ''success'', ''GO'': ''cancelled'', ''RUST'': ''skipped'', ''COMPLETENESS'':
+    ''success'', ''GUARD'': ''success''}, False), ({''PLAN'': ''cancelled'', ''GO'': ''skipped'',
+    ''RUST'': ''skipped'', ''COMPLETENESS'': ''failure'', ''GUARD'': ''success''}, False),
+    ({''PLAN'': ''success'', ''GO'': ''success'', ''RUST'': ''skipped'', ''COMPLETENESS'':
+    ''cancelled'', ''GUARD'': ''success''}, False), ({''PLAN'': ''success'', ''GO'': ''success'',
+    ''RUST'': ''skipped'', ''COMPLETENESS'': ''success'', ''GUARD'': ''cancelled''}, False)])'
+  description: 'mutation-pr''s gate job runs with always(): when its run is cancelled it must
+    fail, not pass.'
+  references: []
+  calls:
+  - pytest.mark.parametrize
+  - subprocess.run
+- name: FAKE_GH
+  kind: const
+  description: ''
+  references: []
+- name: test_the_command_reads_the_runs_and_cancels_only_the_siblings
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - gh.write_text
+  - gh.chmod
+  - monkeypatch.setenv
+  - json.dumps
+  - cs.main
+  - json.loads
+  - capsys.readouterr
+  - log.read_text

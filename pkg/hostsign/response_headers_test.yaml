@@ -1,0 +1,90 @@
+---
+package: hostsign
+description: ''
+tags:
+- interface
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: formThree
+  kind: func
+  description: formThree makes the reference rig write record form 3, naming one header
+    and keeping the response.
+  references: []
+  calls: []
+- name: headerDoc
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestTheHeadersDocumentSaysPresentAbsentOrUnobservable
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.NotContains
+  - assert.NotEqual
+  calls:
+  - ResponseHeadersDocument
+  - assert.Equal
+  - assert.NotContains
+  - assert.NotEqual
+- name: TestFormThreeRecordsTheObservedHeadersOfTheRetainedResponse
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - require.Len
+  - assert.Equal
+  - require.NotNil
+  - require.NoError
+  - assert.NotContains
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - assert.NotContains
+  - require.Equal
+  - require.Len
+  - require.NoError
+  - require.NotNil
+- name: TestFormThreeSaysUnobservableWhenNothingWasObserved
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  - require.Equal
+  - assert.AnError
+  calls:
+  - Log
+  - Records
+  - ResponseHeadersDocument
+  - assert.Equal
+  - require.Equal
+  - require.NotNil
+- name: TestFormThreeIsItsPolicyAndItsMembersTogether
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Contains
+  - assert.ErrorIs
+  - assert.Error
+  - assert.NoError
+  - assert.NotContains
+  calls:
+  - Bytes
+  - RecordBytes
+  - Validate
+  - assert.Contains
+  - assert.Error
+  - assert.ErrorIs
+  - assert.NoError
+  - assert.NotContains
+  - require.NoError

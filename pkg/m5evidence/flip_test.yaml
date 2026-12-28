@@ -1,0 +1,40 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: TestEveryByteOfTheBaselineMatters
+  kind: func
+  description: TestEveryByteOfTheBaselineMatters flips every byte of every retained
+    file of the baseline package in turn and reports the flips that are still ACCEPTED.
+    A survivor is a byte no check depends on; the known ones are listed in survivors.
+  references: []
+  calls: []
+- name: TestEveryByteMattersSemantically
+  kind: func
+  description: 'TestEveryByteMattersSemantically is the same flip with the proof chain
+    re-linked after each flip, as a producer who altered a file would do: only the
+    semantic checks can then refuse, so a survivor is a byte nothing but the chain
+    protects.'
+  references: []
+  calls: []
+- name: flipAll
+  kind: func
+  description: flipAll flips every byte of every file in turn; with relink the proof
+    is recomputed over the flipped file.
+  references:
+  - require.NoError
+  calls:
+  - EncodeToString
+  - Verify
+  - require.NoError
+- name: compress
+  kind: func
+  description: compress summarizes survivors as file name and count.
+  references: []
+  calls: []

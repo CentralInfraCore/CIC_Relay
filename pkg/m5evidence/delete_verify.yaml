@@ -1,0 +1,322 @@
+---
+package: m5evidence
+description: ''
+tags: []
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: DeletePins
+  kind: struct
+  description: 'DeletePins is the delete the operator pinned: the same facts the controller
+    is configured with, none of them from a package.'
+  implements: []
+  references: []
+- name: DependentsPins
+  kind: struct
+  description: 'DependentsPins is the host''s dependents read the operator pinned:
+    the same facts the host is configured with, none of them from a package.'
+  implements: []
+  references: []
+- name: AbsencePins
+  kind: struct
+  description: AbsencePins are the provider's life-cycle semantics the operator pinned
+    for reading an absence.
+  implements: []
+  references: []
+- name: complete
+  kind: method
+  receiver: DependentsPins
+  description: complete reports whether every pin of the dependents read is set.
+  references: []
+  calls: []
+- name: parseDependentsPins
+  kind: func
+  description: parseDependentsPins reads the dependents member of the delete_target
+    of a policy file.
+  references: []
+  calls: []
+- name: complete
+  kind: method
+  receiver: DeletePins
+  description: complete reports whether every pin is set.
+  references:
+  - approvalid.ValidDigest
+  - controlledwrite.ResourcePlaceholder
+  calls:
+  - approvalid.ValidDigest
+- name: parseDeletePins
+  kind: func
+  description: parseDeletePins reads the delete_target member of a policy file.
+  references: []
+  calls: []
+- name: intList
+  kind: func
+  description: intList reads a list of integers of a policy file.
+  references: []
+  calls: []
+- name: hasStatus
+  kind: func
+  description: hasStatus reports whether list holds n.
+  references: []
+  calls: []
+- name: parseAbsencePins
+  kind: func
+  description: parseAbsencePins reads the absence_judge member of a policy file.
+  references: []
+  calls: []
+- name: VerifyDeleteDir
+  kind: func
+  description: VerifyDeleteDir verifies the delete package in the directory dir under
+    pol.
+  references: []
+  calls:
+  - VerifyDelete
+- name: VerifyDelete
+  kind: func
+  description: VerifyDelete verifies a delete package in fsys under pol. It never
+    panics on package content and never reads outside fsys.
+  references: []
+  calls: []
+- name: deleteRun
+  kind: func
+  description: deleteRun verifies a delete package and keeps the run, whose verified
+    facts Facts reads.
+  references:
+  - approval.DeleteDecision
+  calls: []
+- name: withDependentsFiles
+  kind: func
+  description: withDependentsFiles adds the dependents files to the required files
+    and, right after the observation, to the proof chain. The input slices are not
+    changed.
+  references: []
+  calls: []
+- name: stepDeleteDependents
+  kind: method
+  receiver: run
+  description: 'stepDeleteDependents shows, from the retained bytes, what the host''s
+    own read of the object''s dependents showed when the delete was authorized: the
+    evidence is the one the observed state binds, it is a read the host made (its
+    record is the one the authority names), it is whole and shows no dependent, it
+    precedes the delete in the host''s order, and the observed state carries no list
+    of the caller''s. A package whose policy pins no dependents read is not asked
+    for it. Nothing here removes the risk that a dependent appeared after the read:
+    that is a statement about the moment of the observation only.'
+  references:
+  - resolutionjudge.DependentsRecord
+  - resolutionjudge.DependentsInteractionDigest
+  - resolutionjudge.DependentsOrigin
+  - resolutionjudge.DependentsJudge
+  - resolutionjudge.DependentsOrigin.Judge
+  calls:
+  - resolutionjudge.DependentsInteractionDigest
+  - resolutionjudge.DependentsOrigin.Judge
+  - resolutionjudge.DependentsRecord
+- name: stepDeleteRecord
+  kind: method
+  receiver: run
+  description: stepDeleteRecord parses the delete record strictly.
+  references: []
+  calls:
+  - MatchString
+- name: stepDeleteGates
+  kind: method
+  receiver: run
+  description: stepDeleteGates checks the DeleteDecision against what the operator
+    pinned and the retained observation.
+  references:
+  - realizationrel.DeriveDeleteID
+  - approvalid.CodeDerivationUnsupported
+  - realizationrel.ObservedDigest
+  - approvalid.CodeObserveDigestUnbound
+  - approval.OriginCreate
+  - approval.OriginAdopted
+  calls:
+  - realizationrel.ObservedDigest
+- name: stepDeleteClaims
+  kind: method
+  receiver: run
+  description: stepDeleteClaims compares the record's claims with the Decision and
+    the pins.
+  references:
+  - controlledwrite.ResourcePlaceholder
+  calls: []
+- name: stepDeleteRequest
+  kind: method
+  receiver: run
+  description: 'stepDeleteRequest shows that the retained host record is the delete
+    the host derives from the Decision: a DELETE of the pinned path with the object''s
+    id, with no body, under the pinned operation, carrying the write link of this
+    Approval and Decision.'
+  references:
+  - hostsign.Record
+  - hostsign.RecordDigest
+  - controlledwrite.ResourcePlaceholder
+  calls:
+  - hostsign.RecordDigest
+- name: stepDeleteExecution
+  kind: method
+  receiver: run
+  description: 'stepDeleteExecution reads the provider''s answer to the delete: accepted
+    (2xx). A delete''s answer need not carry an etag.'
+  references: []
+  calls: []
+- name: stepDeleteResolution
+  kind: method
+  receiver: run
+  description: 'stepDeleteResolution verifies, for a delete that was UNCERTAIN, the
+    resolution that says the provider accepted the request: an Approval of its own,
+    for a Decision that names this delete, its target and the retained evidence; and
+    evidence that is the host''s own record of THIS request, which the judge reads
+    without any listing. Absence is not the evidence of it. Nothing in a package without
+    a resolution is read here.'
+  references:
+  - approval.VerifyResolution
+  - approval.CodeOf
+  - approval.ParseResolutionDecision
+  - approvalid.CodeDecisionMalformed
+  - resolutionjudge.DeleteRequestDigest
+  - resolutionjudge.DeleteRequestJudge
+  - controlledwrite.ResourcePlaceholder
+  - resolutionjudge.DeleteRequestJudge.Judge
+  calls:
+  - Before
+  - TargetString
+  - approval.CodeOf
+  - approval.ParseResolutionDecision
+  - approval.VerifyResolution
+  - resolutionjudge.DeleteRequestDigest
+  - resolutionjudge.DeleteRequestJudge.Judge
+- name: stepDeleteClosing
+  kind: method
+  receiver: run
+  description: stepDeleteClosing verifies the closing Approval as a closing of this
+    delete, on this evidence.
+  references:
+  - approval.VerifyAbsenceClose
+  - approval.CodeOf
+  - approval.ParseAbsenceClose
+  - approvalid.CodeDecisionMalformed
+  calls:
+  - TargetString
+  - approval.CodeOf
+  - approval.ParseAbsenceClose
+  - approval.VerifyAbsenceClose
+- name: stepDeleteAbsence
+  kind: method
+  receiver: run
+  description: 'stepDeleteAbsence re-classifies the retained reads: from the raw responses,
+    every one must show the object absent, each by a record of the pinned read that
+    carries a grant of its own and comes after the request, and nothing else is accepted.'
+  references:
+  - resolutionjudge.Judge
+  - resolutionjudge.ObservationRecords
+  - hostsign.RecordDigest
+  - resolutionjudge.AbsenceJudge
+  - resolutionjudge.AbsenceJudge.JudgeAbsence
+  calls:
+  - hostsign.RecordDigest
+  - resolutionjudge.AbsenceJudge.JudgeAbsence
+  - resolutionjudge.ObservationRecords
+- name: stepDeleteLedger
+  kind: method
+  receiver: run
+  description: stepDeleteLedger requires the ledger to hold, for this Approval, the
+    reservation of this delete of this object and logical target, the provider's acceptance
+    as REQUESTED with the answer that was retained, and the release on this evidence
+    and this closing; and, for a binding of origin create, the create that occupied
+    the logical target.
+  references:
+  - approval.OriginCreate
+  - approval.OriginAdopted
+  calls: []
+- name: deleteRequired
+  kind: var
+  description: deleteRequired is the files every delete package must retain.
+  references: []
+- name: deleteProof
+  kind: var
+  description: deleteProof is the steps of the proof chain of a delete package, in
+    order.
+  references: []
+- name: resolvedRequired
+  kind: var
+  description: 'resolvedRequired is the files of a delete package whose acceptance
+    was an UNCERTAIN delete resolved by evidence of its request: there is no answer
+    the controller kept (execute_result.json), and the resolution takes its place.'
+  references: []
+- name: resolvedProof
+  kind: var
+  description: resolvedProof is the proof chain of such a package.
+  references: []
+- name: resolvedRecordKeys
+  kind: var
+  description: resolvedRecordKeys are the members only the record of such a package
+    carries.
+  references: []
+- name: deleteRecordKeys
+  kind: var
+  description: deleteRecordKeys is the members a delete record may carry.
+  references: []
+- name: DeleteFormatID
+  kind: const
+  description: DeleteFormatID is the format identifier of a delete package.
+  references: []
+- name: ReasonDeleteTargetMismatch
+  kind: const
+  description: ReasonDeleteTargetMismatch is a DeleteDecision or a record that is
+    not the delete the operator pinned.
+  references: []
+- name: ReasonBindingNotProven
+  kind: const
+  description: ReasonBindingNotProven is a delete whose object is not shown to be
+    the realization of the logical target.
+  references: []
+- name: ReasonEffectsMismatch
+  kind: const
+  description: ReasonEffectsMismatch is a Decision whose declared effects are not
+    the ones the operator pinned.
+  references: []
+- name: ReasonDependentsPresent
+  kind: const
+  description: ReasonDependentsPresent is a delete of an object with dependents that
+    are managed on their own.
+  references: []
+- name: ReasonRequestMismatch
+  kind: const
+  description: ReasonRequestMismatch is a request record that is not the delete the
+    host derives from the Decision.
+  references: []
+- name: ReasonAbsenceNotShown
+  kind: const
+  description: ReasonAbsenceNotShown is absence evidence that does not show the object
+    gone.
+  references: []
+- name: ReasonDeleteNotReleased
+  kind: const
+  description: 'ReasonDeleteNotReleased is a package of a delete the ledger has not
+    released: accepted by the provider, absence not closed.'
+  references: []
+- name: ReasonDependentsNotProven
+  kind: const
+  description: 'ReasonDependentsNotProven is a delete package whose dependents evidence
+    is missing, not the host''s own read, not bound by the observed state, not whole,
+    or that shows a dependent: dependency-freedom is not established.'
+  references: []
+- name: ReasonClosingMismatch
+  kind: const
+  description: ReasonClosingMismatch is a closing that does not name this delete,
+    its Decision, or this evidence.
+  references: []
+- name: DependentsEvidenceFile
+  kind: const
+  description: DependentsEvidenceFile is the file of a delete package that retains
+    the host's own dependents read.
+  references: []
+- name: DependentsAuthzFile
+  kind: const
+  description: DependentsAuthzFile is the file that retains the authority that read
+    was made under; both follow the observation in the proof chain.
+  references: []

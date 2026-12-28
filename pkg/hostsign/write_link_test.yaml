@@ -1,0 +1,78 @@
+---
+package: hostsign
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: writeReq
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: linking
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestAWriteNamesItsApprovalAndDecisionInTheRecord
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - require.NotNil
+  - assert.Equal
+  - require.NoError
+  - assert.Contains
+  calls:
+  - Log
+  - RecordBytes
+  - Records
+  - assert.Contains
+  - assert.Equal
+  - require.Equal
+  - require.NoError
+  - require.NotNil
+- name: TestTheWriteLinkIsRequiredOfWritesAndOfWritesOnly
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - assert.Equal
+  - assert.Nil
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - assert.Nil
+  - require.Equal
+- name: TestAHalfOrMalformedLinkIsNotARequest
+  kind: func
+  description: ''
+  references:
+  - assert.Contains
+  - assert.ErrorIs
+  - assert.Error
+  - assert.NoError
+  - assert.NotContains
+  calls:
+  - Bytes
+  - Handle
+  - RecordBytes
+  - Validate
+  - assert.Contains
+  - assert.Error
+  - assert.ErrorIs
+  - assert.NoError
+  - assert.NotContains
+- name: linkApproval
+  kind: var
+  description: ''
+  references: []
+- name: linkDecision
+  kind: var
+  description: ''
+  references: []

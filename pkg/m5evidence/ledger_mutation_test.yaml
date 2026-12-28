@@ -1,0 +1,253 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: lv
+  kind: type
+  description: 'lv is one ledger line under construction: its members without seq
+    and prev_digest, which the chain adds. A nil value drops the member.'
+  references: []
+- name: ent
+  kind: func
+  description: ent is a ledger line of state for the approval ldg(ap), its Decision
+    ldg("d"+ap) and target, with the members kv (key, value pairs).
+  references: []
+  calls: []
+- name: with
+  kind: method
+  receiver: lv
+  description: with is a copy of l with the members kv set (a nil value drops the
+    member).
+  references: []
+  calls: []
+- name: replay
+  kind: func
+  description: replay chains the lines into a ledger whose hash chain is intact and
+    reads it back.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: replays
+  kind: func
+  description: replays fails the test unless the ledger of the lines is read.
+  references:
+  - require.Failf
+  calls:
+  - require.Failf
+- name: refusedFor
+  kind: func
+  description: refusedFor fails the test unless the ledger of the lines is refused
+    with code, for the reason detail names.
+  references:
+  - require.NotNil
+  - assert.Equal
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - require.NotNil
+- name: parentBound
+  kind: func
+  description: parentBound is a create (approval a1) that took effect on create|p
+    and is bound to obj|p under realA.
+  references: []
+  calls: []
+- name: childOf
+  kind: func
+  description: childOf is the reservation of a create (approval b2) on create|c that
+    depends on refs under realization.
+  references: []
+  calls: []
+- name: deleteParent
+  kind: func
+  description: deleteParent is the reservation of the delete (approval c3) of obj|p,
+    naming its create.
+  references: []
+  calls: []
+- name: adoption
+  kind: func
+  description: adoption is an ADOPTED entry (approval a5) of object under the logical
+    target create|a.
+  references: []
+  calls: []
+- name: closing
+  kind: func
+  description: closing are the digests a RESOLVED or RELEASED entry carries, with
+    the closing approval ldg(resolver).
+  references: []
+  calls: []
+- name: cat
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestTheLedgerReadsTheParentsOfACreateAsDistinctObjectKeys
+  kind: func
+  description: The parent list of a create is a list of distinct object lock keys
+    separated by single spaces; anything else is not a parent list.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestTheLedgerRefusesARefusalWithAStatus
+  kind: func
+  description: 'A refusal carries no status, so a refusal with a status is refused.
+    (How a negative status is read is left open: refusing it may be the right behaviour,
+    so no test pins the current one.)'
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestADeleteOfAParentIsRefusedWhileItsDependentCreateHoldsItsTarget
+  kind: func
+  description: A delete of an object a create depends on is refused while that create
+    is reserved, unresolved or realised, and allowed once the create was refused.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestTheLedgerRefusesALineItCannotRead
+  kind: func
+  description: A line that is not a JSON object, or that carries a member the ledger
+    never writes, is a corrupt ledger.
+  references:
+  - require.NotNil
+  - assert.Equal
+  - approvalid.CodeLedgerCorrupt
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - assert.Equal
+  - require.NotNil
+- name: TestAnAdoptedEntryNamesExactlyItsObjectLogicalTargetAndEvidence
+  kind: func
+  description: An ADOPTED entry names exactly its object, its logical target and its
+    evidence.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestABoundEntryNamesExactlyItsObjectAndEvidence
+  kind: func
+  description: A BOUND entry names exactly its object and the digest of its evidence.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestACompletionCarriesNoResolutionAndNoMarks
+  kind: func
+  description: The resolution members belong to RESOLVED (and RELEASED) only, the
+    object and delete marks to RESERVED (and the bindings) only.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestARealizationBelongsToABindingAnAdoptionOrACreateWithParents
+  kind: func
+  description: A realization is a digest, and only a binding, an adoption or a create
+    with parents carries one; a create or an adoption with parents must carry one.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestTheMarksOfAReservationAreConsistent
+  kind: func
+  description: 'The marks of a reservation are consistent: a delete names its object
+    and logical target and is no create; an update names no logical target or creator;
+    a create names no object.'
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestAnObjectIsHeldByTheWriteThatReservedItUntilItEnds
+  kind: func
+  description: 'An object is held by the write that reserved it until the write ends:
+    while it runs, while it is UNCERTAIN, and after a resolution that says it took
+    effect; a completion, a refusal and a resolution that says it did not take effect
+    free it.'
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestTheParentsOfACreateOrAnAdoptionAreBoundUnderItsRealizationAndSettled
+  kind: func
+  description: The parents of a create or of an adoption are bound, under the same
+    realization, and settled.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestADeleteNamesTheWriteThatHoldsItsLogicalTargetAndObject
+  kind: func
+  description: A delete's logical target is neither reserved nor blocked, it is occupied
+    by the create the delete names, and the object is bound by the create or adoption
+    the delete names, as that binding names it.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestABindingIsForACreateThatTookEffect
+  kind: func
+  description: A binding is for a create that took effect, under the create's Decision;
+    an adoption is no create to bind.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestAnAdoptionTakesAFreeTargetAndObjectUnderAFreshApproval
+  kind: func
+  description: An adoption uses its approval once, its target, logical target and
+    object are free, and the approval is not used again afterwards.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestARequestIsATwoHundredAnswerToADelete
+  kind: func
+  description: REQUESTED is a 2xx answer to a delete.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestACreateOccupiesItsTargetOnlyWhenItTookEffect
+  kind: func
+  description: A create occupies its target from a 2xx completion, or from a resolution
+    that says it took effect; until then the target is free again.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestARefusalCarriesExactlyACodeAndItsEvidence
+  kind: func
+  description: A refusal carries exactly a code and the digest of the interaction
+    record.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestAReleaseClosesAnAcceptedDeleteOnceUnderAFreshApproval
+  kind: func
+  description: A release is of a delete the provider accepted and that still holds
+    its object, once, with the digests of its closing under a closing approval that
+    is fresh, and that approval is not used again.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestAResolutionClosesTheUncertainWriteOnItsTarget
+  kind: func
+  description: A resolution is of the UNCERTAIN write on its own target, with the
+    digests of its evidence, document and resolver, under a resolver approval that
+    is not used again.
+  references:
+  - approvalid.CodeLedgerCorrupt
+  calls: []
+- name: TestTheLedgerStepReadsThisExecutionsOwnCompletion
+  kind: func
+  description: 'stepLedger reads this execution''s own entries: a later execution
+    of another Approval does not change them, and a last entry that is not COMPLETED
+    is no completed execution even when it carries the retained result.'
+  references: []
+  calls: []
+- name: evDig
+  kind: var
+  description: ''
+  references: []
+- name: realA
+  kind: var
+  description: ''
+  references: []
+- name: realB
+  kind: var
+  description: ''
+  references: []

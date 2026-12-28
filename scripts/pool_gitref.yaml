@@ -1,0 +1,100 @@
+---
+module: pool_gitref
+description: The log of scripts/mutation_pool.py on git refs, so that workers on several machines
+  share one task log.
+tags:
+- executor
+category: []
+used_in: []
+entrypoint: true
+related_nodes: []
+objects:
+- name: SAVED_SCHEMA
+  kind: const
+  description: ''
+  references: []
+- name: GitRefLog
+  kind: class
+  decorators: []
+  description: 'mutation_pool.Log on a git remote: write_once, records, one and sealed, read
+    from a refreshed snapshot.'
+  references: []
+  calls:
+  - subprocess.run
+  - mp.digest
+  - self._git
+  - self.snapshot.get
+  - self.refresh
+  - namespace.strip
+  - self.clock
+  - self.wall
+  - mp.PoolError
+  - self.ref
+  - time.sleep
+  - ln.split
+  - out.index
+  - self._parse
+  - json.loads
+  - self.corrupt.append
+  - rel.rstrip
+  - mirror.rstrip
+  - mp.canon
+  - r.stdout.decode
+  - r.stderr.decode
+  - line.startswith
+  - rec.get
+  - blob.stdout.decode
+  - self.snapshot.items
+  - k.startswith
+  - text.splitlines
+  - listing.stdout.decode
+  - rec.items
+  - blob.stderr.decode
+  - text.strip
+  - f.stderr.decode
+  methods:
+  - name: __init__
+    description: 'repo: a local clone that holds the objects; remote: where the refs live;
+      namespace: refs/<namespace>/; mirror: the local prefix the remote records are fetched
+      to.'
+  - name: _run
+    description: git in the repo, output captured.
+  - name: ref
+    description: The remote ref of a record.
+  - name: write_once
+    description: Create the record rel with body (stamped, digested); False if it exists already.
+      Retried, then refused.
+  - name: refresh
+    description: Read every record of the namespace from the remote (one fetch), verifying
+      each digest.
+  - name: _parse
+    description: A record from its bytes, or None if it is not one (remembered in corrupt).
+  - name: records
+    description: '{name: record} of the records directly under rel.'
+  - name: one
+    description: The record at rel, if it exists and is valid.
+  - name: delete_all
+    description: Delete every ref of the namespace on the remote (after the log was saved);
+      the count deleted.
+- name: save_and_delete
+  kind: function
+  decorators: []
+  description: Write every record of the namespace (and the names of the corrupt ones) to
+    out, then delete the refs.
+  references: []
+  calls:
+  - log.refresh
+  - log.delete_all
+  - json.dumps
+  - log.snapshot.items
+- name: main
+  kind: function
+  decorators: []
+  description: 'Command line: save-and-delete. A refusal prints its code and exits 2.'
+  references: []
+  calls:
+  - argparse.ArgumentParser
+  - ap.add_subparsers
+  - sub.add_parser
+  - p.add_argument
+  - ap.parse_args

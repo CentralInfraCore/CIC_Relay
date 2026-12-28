@@ -1,0 +1,99 @@
+{
+ "default_seconds_per_mutant": 3.274,
+ "files": {
+  "pkg/hostsign/authority.go": {
+   "mutants": 48,
+   "seconds_per_mutant": 1.6213
+  },
+  "pkg/hostsign/engine.go": {
+   "mutants": 521,
+   "seconds_per_mutant": 1.4569
+  },
+  "pkg/hostsign/headers.go": {
+   "mutants": 21,
+   "seconds_per_mutant": 6.371
+  },
+  "pkg/hostsign/policy.go": {
+   "mutants": 564,
+   "seconds_per_mutant": 1.7777
+  },
+  "pkg/hostsign/record.go": {
+   "mutants": 173,
+   "seconds_per_mutant": 1.165
+  },
+  "pkg/hostsign/related.go": {
+   "mutants": 52,
+   "seconds_per_mutant": 0.3262
+  },
+  "pkg/hostsign/select.go": {
+   "mutants": 115,
+   "seconds_per_mutant": 0.74
+  },
+  "pkg/hostsign/types.go": {
+   "mutants": 10,
+   "seconds_per_mutant": 0.6231
+  },
+  "pkg/m5evidence/adoption_verify.go": {
+   "mutants": 256,
+   "seconds_per_mutant": 0.7857
+  },
+  "pkg/m5evidence/binding_verify.go": {
+   "mutants": 192,
+   "seconds_per_mutant": 2.2266
+  },
+  "pkg/m5evidence/bindings.go": {
+   "mutants": 29,
+   "seconds_per_mutant": 1.5823
+  },
+  "pkg/m5evidence/create_verify.go": {
+   "mutants": 448,
+   "seconds_per_mutant": 1.1258
+  },
+  "pkg/m5evidence/delete_verify.go": {
+   "mutants": 754,
+   "seconds_per_mutant": 2.203
+  },
+  "pkg/m5evidence/evidence.go": {
+   "mutants": 817,
+   "seconds_per_mutant": 7.1586
+  },
+  "pkg/m5evidence/facts.go": {
+   "mutants": 90,
+   "seconds_per_mutant": 4.1012
+  },
+  "pkg/m5evidence/jsonx.go": {
+   "mutants": 177,
+   "seconds_per_mutant": 12.5473
+  },
+  "pkg/m5evidence/ledger.go": {
+   "mutants": 107,
+   "seconds_per_mutant": 10.0421
+  },
+  "pkg/m5evidence/resolution_v1.go": {
+   "mutants": 201,
+   "seconds_per_mutant": 4.2753
+  },
+  "pkg/m5evidence/secrets.go": {
+   "mutants": 19,
+   "seconds_per_mutant": 13.6723
+  },
+  "pkg/m5evidence/set.go": {
+   "mutants": 71,
+   "seconds_per_mutant": 9.3913
+  },
+  "pkg/m5evidence/write_resolution_verify.go": {
+   "mutants": 620,
+   "seconds_per_mutant": 2.125
+  },
+  "pkg/principal/principal.go": {
+   "mutants": 25,
+   "seconds_per_mutant": 1.2304
+  },
+  "tools/cidag/main.go": {
+   "mutants": 118,
+   "seconds_per_mutant": 0.0105
+  }
+ },
+ "schema": "object-mutation-costs/1",
+ "source": "GitHub run 51191619388 (cir01-objqueue, fff6823): the per-mutant executor time (duration_ms) of the 97 of 98 tasks done when it was read; parseLedger (pkg/m5evidence/ledger.go) still running, its file cost comes from the other objects of ledger.go"
+}

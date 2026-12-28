@@ -1,0 +1,455 @@
+---
+package: m5evidence_test
+description: 'Reachable behaviour that no other test pinned: found by killing mutants
+  that survived the CIR-01 full rounds (docs/research/cir-01/p1a-evidence/objqueue/eqrev2).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: eqG
+  kind: struct
+  description: eqG is a format 1 resolution of a real uncertain create, with the parts
+    to write variants of it.
+  implements: []
+  references:
+  - controlledwrite.Outcome
+  - controlledwrite.ResolveInput
+- name: logsFS
+  kind: struct
+  description: logsFS is a package whose logs directory lists entries (in the order
+    given, with err) and one of whose files cannot be read.
+  implements: []
+  references: []
+- name: newEqG
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: eqGGrant
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: attempt
+  kind: method
+  receiver: eqG
+  description: ''
+  references:
+  - pkgwriter.Attempt
+  calls: []
+- name: files
+  kind: method
+  receiver: eqG
+  description: files writes the package of in with the attempt a.
+  references:
+  - controlledwrite.ResolveInput
+  - pkgwriter.Attempt
+  - require.NoError
+  - pkgwriter.WriteResolution
+  - pkgwriter.Resolution
+  calls:
+  - TempDir
+  - pkgwriter.WriteResolution
+  - require.NoError
+- name: verify
+  kind: method
+  receiver: eqG
+  description: ''
+  references:
+  - m5evidence.Result
+  - m5evidence.VerifyResolution
+  calls:
+  - m5evidence.VerifyResolution
+- name: reseal
+  kind: method
+  receiver: eqG
+  description: reseal replaces attempt.json by edit of it and makes the record and
+    the proof name it again.
+  references: []
+  calls: []
+- name: resolveFor
+  kind: method
+  receiver: eqG
+  description: resolveFor is a resolution of the write (ad, dd) at target, signed
+    but not run through the controller.
+  references:
+  - controlledwrite.ResolveInput
+  calls: []
+- name: resolveOn
+  kind: method
+  receiver: eqG
+  description: resolveOn is resolveFor on the evidence ev.
+  references:
+  - controlledwrite.ResolveInput
+  - approval.KindResolutionDecision
+  - synthetic.Bytes
+  - approval.ParseResolutionDecision
+  - require.NoError
+  calls:
+  - ApprovalFor
+  - Digest
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - synthetic.Bytes
+- name: forgedCreate
+  kind: method
+  receiver: eqG
+  description: forgedCreate is a create Decision over the desired state of the world
+    changed by scsMut, its Approval, and their digests.
+  references:
+  - require.NoError
+  - realizationrel.ParseSCS
+  - approval.ParseCreateDecision
+  - approval.ParseApproval
+  calls:
+  - ApprovalFor
+  - Digest
+  - approval.ParseApproval
+  - approval.ParseCreateDecision
+  - realizationrel.ParseSCS
+  - require.NoError
+- name: eqGCode
+  kind: func
+  description: ''
+  references:
+  - m5evidence.Result
+  - require.False
+  - require.Equal
+  - require.Contains
+  calls:
+  - require.Contains
+  - require.Equal
+  - require.False
+- name: TestBase
+  kind: func
+  description: ''
+  references:
+  - require.True
+  calls:
+  - require.True
+- name: TestAttemptNumber
+  kind: func
+  description: '1178423 / 3c9f0af: a number outside the profile in attempt.json is
+    NUMBER_NOT_SUPPORTED, not a malformed attempt.'
+  references:
+  - m5evidence.ReasonNumberNotSupported
+  calls: []
+- name: TestAttemptMemberSwapped
+  kind: func
+  description: 'e2b5cf: an unknown member that takes the place of a known one is refused.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestOriginalDecisionDigestFails
+  kind: func
+  description: '03290b: the Digest error of the original Decision (forced by the canonicaljson
+    test hook) is DECISION_MALFORMED.'
+  references:
+  - canonicaljson.SetToJSONMock
+  - approval.KindCreateDecision
+  - canonicaljson.ToJSONOriginal
+  calls:
+  - canonicaljson.SetToJSONMock
+  - canonicaljson.ToJSONOriginal
+- name: TestOriginalDecisionOther
+  kind: func
+  description: 'bbd5b5: another original Decision than the one the resolution names
+    is a chain gap, refused before its Approval is verified.'
+  references:
+  - require.NoError
+  - m5evidence.ReasonChainGap
+  calls:
+  - require.NoError
+- name: TestAuthorizedAtNoTime
+  kind: func
+  description: '06fbdf: an authorized_at that is no time is a malformed attempt.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestOriginalApprovalExpired
+  kind: func
+  description: '1d493d, 1029f2, 8929a5, e85d67: the original Approval judged after
+    its window answers its own code.'
+  references: []
+  calls: []
+- name: TestOriginalApprovalOther
+  kind: func
+  description: '041ee9, 1f2b86: another Approval of the same original Decision is
+    not the one the resolution names.'
+  references:
+  - approval.ParseCreateDecision
+  - require.NoError
+  - m5evidence.ReasonChainGap
+  calls:
+  - ApprovalFor
+  - Digest
+  - approval.ParseCreateDecision
+  - require.NoError
+- name: TestResolutionTargetOther
+  kind: func
+  description: '4f2749: a resolution of the write at another pinned target is a target
+    mismatch.'
+  references:
+  - m5evidence.ReasonResolutionTargetMismatch
+  calls: []
+- name: TestSCSSetsTheMarker
+  kind: func
+  description: '6397c1: a desired state that already sets the marker path is refused,
+    without a panic.'
+  references:
+  - m5evidence.Result
+  - require.NotPanics
+  - require.False
+  - require.Equal
+  - m5evidence.ReasonEvidenceMalformed
+  - require.Contains
+  calls:
+  - require.Contains
+  - require.Equal
+  - require.False
+  - require.NotPanics
+- name: TestSCSNotDerived
+  kind: func
+  description: 'ca79d7: a desired state the pinned contract does not derive is refused,
+    without a panic.'
+  references:
+  - m5evidence.Result
+  - require.NotPanics
+  - require.False
+  - require.Equal
+  - m5evidence.ReasonPRRDerivationMismatch
+  - require.Contains
+  calls:
+  - require.Contains
+  - require.Equal
+  - require.False
+  - require.NotPanics
+- name: TestModuleNotAGrant
+  kind: func
+  description: '602fe8: a module that is no grant is malformed, not a mismatching
+    grant.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestModuleEmptyMember
+  kind: func
+  description: 'e58ca0: a grant with an empty member is malformed, not a mismatching
+    grant.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestReadAuthzNumber
+  kind: func
+  description: '04f296: a number outside the profile in read_authz.json is NUMBER_NOT_SUPPORTED.'
+  references:
+  - m5evidence.ReasonNumberNotSupported
+  calls: []
+- name: TestReadAuthzEmptyMember
+  kind: func
+  description: 'f76bd0: a read grant with an empty member is malformed.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestRecordV1UnknownMember
+  kind: func
+  description: '3a71f2, 6ecfa4, c0e841: a format 1 record with an unknown member is
+    refused.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestRecordV0WithV1Member
+  kind: func
+  description: '24e94c: a format 0 record that carries a format 1 member is refused.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: v0Manifest
+  kind: method
+  receiver: eqG
+  description: v0 is the format 0 package with manifest.json replaced (the manifest
+    is in no proof step).
+  references:
+  - m5evidence.Result
+  calls: []
+- name: TestManifestInvalidUTF8
+  kind: func
+  description: '2107aa: invalid UTF-8 in a manifest is malformed.'
+  references:
+  - require.True
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - require.True
+- name: TestManifestEscapedQuote
+  kind: func
+  description: '28007b, 7160fb: an escaped quote inside a string does not end it:
+    what follows is no number token.'
+  references:
+  - require.True
+  calls:
+  - require.True
+- name: TestManifestSecondNumber
+  kind: func
+  description: 'b86148: a bad number after a good one is NUMBER_NOT_SUPPORTED even
+    when the document also has a duplicate key.'
+  references:
+  - m5evidence.ReasonNumberNotSupported
+  calls: []
+- name: TestManifestDepthEdge
+  kind: func
+  description: 'b95ae1: a value at depth 32 is decoded; one at depth 33 is not.'
+  references:
+  - require.True
+  - m5evidence.ReasonEvidenceMalformed
+  calls:
+  - require.True
+- name: TestManifestDeepObjects
+  kind: func
+  description: '3704a1: nesting through objects counts as nesting.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestManifestDeepMemberValue
+  kind: func
+  description: '96f8ee: a scalar member value at depth 33 is too deep.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestNumberErrorText
+  kind: func
+  description: '99c924: the detail of a number outside the profile says what the number
+    is.'
+  references:
+  - m5evidence.ReasonNumberNotSupported
+  calls: []
+- name: TestSCSTruncated
+  kind: func
+  description: '7cfc5f, 3cf310, 6ca706, 25ea1a, 34b8aa, 3866be: a desired state that
+    is no whole JSON document is malformed, never digested.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: ReadDir
+  kind: method
+  receiver: logsFS
+  description: ''
+  references: []
+  calls:
+  - ReadDir
+- name: ReadFile
+  kind: method
+  receiver: logsFS
+  description: ''
+  references: []
+  calls:
+  - ReadFile
+- name: Open
+  kind: method
+  receiver: logsFS
+  description: ''
+  references: []
+  calls:
+  - Open
+- name: TestLogsSubdirectory
+  kind: func
+  description: '433a1d: a directory under logs/ is not a log.'
+  references:
+  - require.True
+  calls:
+  - require.True
+- name: TestLogUnreadable
+  kind: func
+  description: 'e03167: a log that is listed but cannot be read is not retained.'
+  references:
+  - require.NoError
+  - m5evidence.VerifyResolutionDir
+  - m5evidence.ReasonEvidenceNotRetained
+  calls:
+  - m5evidence.VerifyResolutionDir
+  - require.NoError
+- name: TestLogsListingFails
+  kind: func
+  description: 'b0d91d: a logs directory that cannot be listed is not scanned, even
+    when the listing returns some entries with its error.'
+  references:
+  - require.NoError
+  - m5evidence.VerifyResolution
+  - require.True
+  calls:
+  - m5evidence.VerifyResolution
+  - require.NoError
+  - require.True
+- name: TestLogsOrder
+  kind: func
+  description: 'b3d19d: the logs are scanned in name order whatever order the listing
+    gives.'
+  references:
+  - require.NoError
+  - m5evidence.VerifyResolution
+  - m5evidence.ReasonEvidenceNotRetained
+  calls:
+  - Name
+  - m5evidence.VerifyResolution
+  - require.NoError
+- name: TestBindingsAdoptedReleased
+  kind: func
+  description: '100e44: an adopted object that a released delete removed is ended.'
+  references:
+  - m5evidence.LedgerBindings
+  - require.NoError
+  - require.Len
+  - require.Equal
+  - m5evidence.BindingAdopted
+  - m5evidence.BindingEnded
+  - require.NotZero
+  calls:
+  - m5evidence.LedgerBindings
+  - require.Equal
+  - require.Len
+  - require.NoError
+  - require.NotZero
+- name: TestBindingsReleaseOfUnboundCreator
+  kind: func
+  description: '8a1e11, c27aef: the release of a delete whose creator holds no binding
+    ends no binding.'
+  references:
+  - m5evidence.LedgerBinding
+  - require.NotPanics
+  - m5evidence.LedgerBindings
+  - require.NoError
+  - require.Empty
+  calls:
+  - m5evidence.LedgerBindings
+  - require.Empty
+  - require.NoError
+  - require.NotPanics
+- name: TestEvidenceNoRead
+  kind: func
+  description: '9d47f0: evidence that carries no interaction record is rejected at
+    the read origin.'
+  references:
+  - approval.ParseResolutionDecision
+  - require.NoError
+  - approval.ParseApproval
+  - require.False
+  - require.Equal
+  - m5evidence.ReasonEvidenceRejected
+  - require.Contains
+  calls:
+  - Digest
+  - approval.ParseApproval
+  - approval.ParseResolutionDecision
+  - require.Contains
+  - require.Equal
+  - require.False
+  - require.NoError
+- name: eqGProof
+  kind: var
+  description: ''
+  references: []
+- name: eqGFmt
+  kind: const
+  description: ''
+  references: []

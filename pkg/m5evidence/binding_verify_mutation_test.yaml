@@ -1,0 +1,203 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: bindingCase
+  kind: struct
+  description: bindingCase is the recorded binding package and its policy; verify
+    re-proves the files it is given and verifies them.
+  implements: []
+  references:
+  - m5evidence.Policy
+- name: newBindingCase
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: verify
+  kind: method
+  receiver: bindingCase
+  description: verify verifies files under pol with the proof chain rebuilt over them.
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.BindingProof
+  - m5evidence.VerifyBinding
+  calls:
+  - m5evidence.BindingProof
+  - m5evidence.VerifyBinding
+- name: withRecord
+  kind: method
+  receiver: bindingCase
+  description: withRecord is the package with the record changed by f and the files
+    changed by more.
+  references: []
+  calls: []
+- name: editRecord
+  kind: func
+  description: editRecord is a copy of files with record.json changed by f (its numbers
+    kept as written) and the files of more put in.
+  references:
+  - require.NoError
+  calls:
+  - Decode
+  - UseNumber
+  - require.NoError
+- name: withLedger
+  kind: method
+  receiver: bindingCase
+  description: withLedger is the package whose ledger is lines, rechained, with its
+    high-water mark at its last entry.
+  references: []
+  calls: []
+- name: ledgerLines
+  kind: method
+  receiver: bindingCase
+  description: ''
+  references: []
+  calls: []
+- name: refusedBy
+  kind: func
+  description: 'refusedBy requires r to be refused with code by the named check: every
+    check before it passed.'
+  references:
+  - m5evidence.Result
+  - require.GreaterOrEqual
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.GreaterOrEqual
+- name: otherDigest
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestTheBindingCaseHelperKeepsTheRecordedPackage
+  kind: func
+  description: ''
+  references:
+  - require.True
+  - require.Equal
+  calls:
+  - require.Equal
+  - require.True
+- name: TestTheBindingRecordIsReadStrictly
+  kind: func
+  description: 'The record is read strictly: a member of another record, another kind,
+    a missing or empty claim, a bundle version that is no integer, a digest of another
+    form, and a number outside the profile are refused by the record check itself.'
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  - require.NotEqual
+  - m5evidence.ReasonNumberNotSupported
+  calls:
+  - require.NotEqual
+- name: TestTheBindingIsHeldToThePinnedCreate
+  kind: func
+  description: 'The Decision is held to the create the operator pinned: no pinned
+    create, another operation, another binding or a scope not pinned is refused by
+    the binding check.'
+  references:
+  - m5evidence.CreatePins
+  - m5evidence.Policy
+  - m5evidence.ReasonPolicyIncomplete
+  - m5evidence.ReasonCreateTargetMismatch
+  - require.True
+  calls:
+  - require.True
+- name: TestTheBindingRecordIsHeldToWhatTheVerifierRecomputes
+  kind: func
+  description: 'Each claim of the record is held to what the verifier recomputes:
+    the Decision''s target, the retained evidence and its read, the authority of the
+    read, and the object the judge finds.'
+  references:
+  - m5evidence.ReasonChainGap
+  - m5evidence.ReasonEvidenceMismatch
+  calls: []
+- name: TestBindingEvidenceThatIsNoReadIsMalformed
+  kind: func
+  description: Evidence that is no read, retained and named by the record, is malformed,
+    not another read.
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  calls: []
+- name: TestTheBindingIsNotJudgedWithoutAJudgeAndAnIDField
+  kind: func
+  description: Without a list-read judge and the id field of the listed elements nothing
+    establishes the object.
+  references:
+  - m5evidence.ReasonEvidenceNotJudged
+  - m5evidence.ReasonBindingNotShown
+  calls: []
+- name: TestTheAuthorityOfTheBindingReadIsHeldToThePinnedRead
+  kind: func
+  description: The authority of the read is one external-read sign+send grant of the
+    pinned read, for this read alone, and a well-formed one.
+  references:
+  - require.NoError
+  - require.Len
+  - require.True
+  - m5evidence.ReasonCreateTargetMismatch
+  - m5evidence.ReasonEvidenceMalformed
+  - m5evidence.ReasonNumberNotSupported
+  calls:
+  - require.Len
+  - require.NoError
+  - require.True
+- name: TestTheBindingLedgerIsHeldToThisCreate
+  kind: func
+  description: The ledger must hold this create's reservation, its effect and its
+    one binding, of this Decision, target, object and evidence; another write's entries
+    on the same ledger are not this create's.
+  references:
+  - require.Len
+  - require.Contains
+  - approvalid.CodeLedgerCorrupt
+  - m5evidence.ReasonChainGap
+  - require.True
+  calls:
+  - require.Contains
+  - require.Len
+  - require.True
+- name: TestTheFactsOfABindingAreTheVerifiedCreatesAndItsRead
+  kind: func
+  description: The facts of a verified binding are the create's Approval, Decision
+    and target, the host's read and the retained ledger.
+  references:
+  - require.NoError
+  - m5evidence.VerifyFacts
+  - m5evidence.KindBinding
+  - require.True
+  - require.NotNil
+  - require.Equal
+  - require.Len
+  calls:
+  - m5evidence.VerifyFacts
+  - require.Equal
+  - require.Len
+  - require.NoError
+  - require.NotNil
+  - require.True
+- name: TestABindingOfAnUncertainCreateResolvedAsEffectedVerifies
+  kind: func
+  description: 'A create that was UNCERTAIN and was resolved as effected took effect:
+    its binding verifies; resolved as not effected, it never bound.'
+  references:
+  - require.NoError
+  - require.Equal
+  - require.True
+  calls:
+  - require.Equal
+  - require.NoError
+  - require.True
+- name: bindingChecks
+  kind: var
+  description: bindingChecks are the checks of a binding package, in the order they
+    run.
+  references: []

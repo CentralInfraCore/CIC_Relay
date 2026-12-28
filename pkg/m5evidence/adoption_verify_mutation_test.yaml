@@ -1,0 +1,241 @@
+---
+package: m5evidence_test
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: verifyAdoptionProven
+  kind: func
+  description: verifyAdoptionProven verifies files under pol with the proof chain
+    rebuilt over them.
+  references:
+  - m5evidence.Policy
+  - m5evidence.Result
+  - m5evidence.AdoptionProof
+  - m5evidence.VerifyAdoption
+  calls:
+  - m5evidence.AdoptionProof
+  - m5evidence.VerifyAdoption
+- name: readGrant
+  kind: func
+  description: readGrant is the authority of a read granted under the operation op.
+  references: []
+  calls: []
+- name: adoptionPackageOn
+  kind: method
+  receiver: deleteWorld
+  description: 'adoptionPackageOn adopts delRes under e2eName on the evidence ev and
+    packages it as the package writer does: the record names the read rd and the authority
+    grants.'
+  references:
+  - require.NoError
+  - approval.ParseAdopt
+  - m5evidence.AdoptionFormatID
+  - m5evidence.AdoptionProof
+  calls:
+  - Digest
+  - Format
+  - UTC
+  - approval.ParseAdopt
+  - m5evidence.AdoptionProof
+  - require.NoError
+- name: readAs
+  kind: method
+  receiver: deleteWorld
+  description: readAs is d.read with the interaction id given, so that the record
+    carries text of the test's choosing.
+  references:
+  - hostsign.ResponseHeadersDocument
+  - hostsign.CanonicalQuery
+  - hostsign.Record
+  - hostsign.RecordFormHeaders
+  - hostsign.RecordIntent
+  - resolutionjudge.Assemble
+  - require.NoError
+  calls:
+  - hostsign.CanonicalQuery
+  - hostsign.ResponseHeadersDocument
+  - require.NoError
+  - resolutionjudge.Assemble
+- name: listPackage
+  kind: method
+  receiver: deleteWorld
+  description: listPackage is the adoption package on a list read of items, with the
+    read's own grant.
+  references:
+  - resolutionjudge.ReadInteractionDigest
+  - require.NoError
+  calls:
+  - require.NoError
+  - resolutionjudge.ReadInteractionDigest
+- name: TestTheAdoptionPackageHelperMakesTheWritersPackage
+  kind: func
+  description: ''
+  references:
+  - m5evidence.VerifyAdoption
+  - require.True
+  - require.Equal
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.Equal
+  - require.True
+- name: TestTheAdoptionRecordIsReadStrictly
+  kind: func
+  description: The adoption record is read strictly, by the record check itself.
+  references:
+  - m5evidence.ReasonEvidenceMalformed
+  - require.NotEqual
+  - m5evidence.ReasonNumberNotSupported
+  calls:
+  - require.NotEqual
+- name: TestTheAdoptionRecordIsHeldToTheDecisionAndTheRead
+  kind: func
+  description: Each claim of the record is held to the verified Decision, the retained
+    read and its authority, by the adoption check.
+  references:
+  - m5evidence.ReasonChainGap
+  - m5evidence.ReasonEvidenceMismatch
+  - m5evidence.ReasonNumberNotSupported
+  calls: []
+- name: TestAdoptionEvidenceThatIsNoReadIsMalformed
+  kind: func
+  description: Evidence that is no read, even when the Decision names it, is malformed;
+    so is a read that only looks like a bundle of reads, and a bundle whose relation
+    read is no read.
+  references:
+  - m5evidence.VerifyAdoption
+  - m5evidence.ReasonEvidenceMalformed
+  - resolutionjudge.AdoptionBundleKind
+  - resolutionjudge.ReadInteractionDigest
+  - require.NoError
+  - resolutionjudge.AssembleAdoption
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.NoError
+  - resolutionjudge.AssembleAdoption
+  - resolutionjudge.ReadInteractionDigest
+- name: relationPin
+  kind: func
+  description: ''
+  references:
+  - resolutionjudge.RelationPin
+  calls: []
+- name: withCreate
+  kind: func
+  description: withCreate is pol with the create pin changed by f.
+  references:
+  - m5evidence.Policy
+  - m5evidence.CreatePins
+  calls: []
+- name: TestTheRelationReadsOfAnAdoptionAreHeldToTheirPins
+  kind: func
+  description: The relation reads an adoption rests on are each pinned and each held
+    by a grant of their own pinned read, in the order of their members; a relation
+    pin that is not one is an incomplete policy.
+  references:
+  - m5evidence.VerifyAdoption
+  - m5evidence.CreatePins
+  - resolutionjudge.RelationPin
+  - m5evidence.ReasonPolicyIncomplete
+  - require.True
+  - resolutionjudge.ReadInteractionDigest
+  - require.NoError
+  - resolutionjudge.AssembleAdoption
+  - m5evidence.Policy
+  - m5evidence.ReasonCreateTargetMismatch
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.NoError
+  - require.True
+  - resolutionjudge.AssembleAdoption
+  - resolutionjudge.ReadInteractionDigest
+- name: parentsPolicy
+  kind: func
+  description: parentsPolicy is the policy of d with references pinned (member ->
+    the create operation of the parent's kind) shown by the listed element at fields
+    (member -> member of the element).
+  references:
+  - m5evidence.Policy
+  - m5evidence.CreatePins
+  calls: []
+- name: adoptedParent
+  kind: func
+  description: adoptedParent is the ledger entry of an adoption of obj whose target
+    is of the kind targetOp and whose logical target of the kind logicalOp.
+  references: []
+  calls: []
+- name: boundParent
+  kind: func
+  description: boundParent is the ledger entries of a create of obj of the kind op
+    that took effect and was bound to it.
+  references: []
+  calls: []
+- name: withParents
+  kind: func
+  description: withParents is files with a ledger that holds the entries before ahead
+    of the adoption's, and the adoption's ADOPTED entry recording the parent objects
+    refs under the realization of the parents; the chain and the high-water mark are
+    rebuilt.
+  references:
+  - require.NoError
+  calls:
+  - require.NoError
+- name: TestTheParentsOfAnAdoptionAreTheReadsAndTheLedgers
+  kind: func
+  description: The parents of an adopted object are the ones the host's read shows,
+    recorded by the ledger, each held before the adoption by a create or an adoption
+    of the parent's kind.
+  references:
+  - m5evidence.VerifyAdoption
+  - require.True
+  - m5evidence.ReasonReferenceUnbound
+  calls:
+  - m5evidence.VerifyAdoption
+  - require.True
+- name: TestAnAdoptionsReferenceIsShownOrNotAdopted
+  kind: func
+  description: A pinned reference is shown by the listed element or by a pinned relation
+    read; a reference shown by neither is an incomplete policy, and an element that
+    does not show the parent shows no adoption.
+  references:
+  - m5evidence.VerifyAdoption
+  - m5evidence.ReasonPolicyIncomplete
+  - m5evidence.ReasonAdoptionNotShown
+  - m5evidence.CreatePins
+  - resolutionjudge.RelationPin
+  calls:
+  - m5evidence.VerifyAdoption
+- name: TestTheAdoptionLedgerHoldsTheApprovalAsAdoptedOnly
+  kind: func
+  description: The ledger holds the adoption's Approval once, as ADOPTED; a ledger
+    that is not one is corrupt.
+  references:
+  - m5evidence.VerifyAdoption
+  - approvalid.CodeLedgerCorrupt
+  - m5evidence.ReasonChainGap
+  - assert.Contains
+  calls:
+  - assert.Contains
+  - m5evidence.VerifyAdoption
+- name: adoptionChecks
+  kind: var
+  description: adoptionChecks are the checks of an adoption package, in the order
+    they run.
+  references: []
+- name: relProfile
+  kind: const
+  description: relProfile is an effective-configuration profile with the select-unique
+    derivation of subnetId.
+  references: []
+- name: parentRealization
+  kind: const
+  description: ''
+  references: []
+- name: parentItem
+  kind: const
+  description: ''
+  references: []

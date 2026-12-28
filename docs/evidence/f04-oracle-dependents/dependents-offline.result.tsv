@@ -1,0 +1,6 @@
+pinned-delete-05811cd217a52f39e75686c51ba9b990d58f0f685c9e734ae830c60ccf28afb9	PASS	ACCEPTED verified offline as vcn (the check of the dependents evidence ran)
+pinned-delete-08081544f2d418302954341c869adef561f5a4bb04e6f3527a6bc44a5dbd68c5	PASS	ACCEPTED verified offline as instance (the check of the dependents evidence ran)
+pinned-delete-969e7750e476c22cfad596c59bc6f910b80c71abf279382043f5e2766059e472	PASS	ACCEPTED verified offline as subnet (the check of the dependents evidence ran)
+unpinned-delete-with-an-unmanaged-subnet	PASS	the old configuration deletes a VCN that has a subnet it never saw (http 200, closed 200)
+unpinned-package-under-the-old-policy	PASS	ACCEPTED expected: nothing was pinned
+unpinned-package-under-the-pinned-policy	PASS	REFUSED for the dependents evidence expected:  "code": "EVIDENCE_NOT_RETAINED", "detail": "dependents.bin is not retained", 

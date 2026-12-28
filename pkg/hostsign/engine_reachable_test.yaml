@@ -1,0 +1,319 @@
+---
+package: hostsign
+description: 'Reachable behaviour that no other test pinned: found by killing mutants
+  that survived the CIR-01 full rounds (docs/research/cir-01/p1a-evidence/objqueue/eqrev2).'
+tags:
+- interface
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: limitsFlipProfile
+  kind: struct
+  description: limitsFlipProfile answers its limits right at the engine's construction
+    and too wide afterwards.
+  implements: []
+  references: []
+- name: badDigestProfile
+  kind: struct
+  description: badDigestProfile has a digest that cannot be a record line.
+  implements: []
+  references: []
+- name: closeBody
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: errReader
+  kind: struct
+  description: ''
+  implements: []
+  references: []
+- name: deadlineReader
+  kind: struct
+  description: deadlineReader fails every read with the deadline of the request's
+    context, wrapped as a transport would.
+  implements: []
+  references: []
+- name: funcDoer
+  kind: type
+  description: ''
+  references: []
+- name: eqF
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  calls:
+  - Handle
+  - require.NoError
+- name: Limits
+  kind: method
+  receiver: limitsFlipProfile
+  description: ''
+  references: []
+  calls:
+  - Lock
+  - Unlock
+- name: Digest
+  kind: method
+  receiver: badDigestProfile
+  description: ''
+  references: []
+  calls: []
+- name: Close
+  kind: method
+  receiver: closeBody
+  description: ''
+  references: []
+  calls: []
+- name: Read
+  kind: method
+  receiver: errReader
+  description: ''
+  references: []
+  calls: []
+- name: Do
+  kind: method
+  receiver: funcDoer
+  description: ''
+  references: []
+  calls: []
+- name: TestNewEngineRefusesABadConfiguration
+  kind: func
+  description: ''
+  references:
+  - assert.Error
+  calls:
+  - NewEngine
+  - assert.Error
+- name: TestTrailingDataIsInvalid
+  kind: func
+  description: ''
+  references:
+  - assert.Contains
+  - assert.Zero
+  calls:
+  - Handle
+  - assert.Contains
+  - assert.Zero
+- name: TestStepDenialDetailsReachTheGuest
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  calls:
+  - WithStepAuthority
+  - assert.Equal
+  - require.NotNil
+- name: TestAProfileWhoseLimitsTurnTooWideIsASignerError
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  - assert.Zero
+  calls:
+  - assert.Equal
+  - assert.Zero
+  - require.NotNil
+- name: TestAnUnknownProfileWithABodyIsUnknownNotTooLarge
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  calls:
+  - EncodeToString
+  - assert.Equal
+  - require.NotNil
+- name: TestAFailureWithAStatusRecordsIt
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  - require.Len
+  calls:
+  - Log
+  - Records
+  - assert.Equal
+  - require.Len
+  - require.NotNil
+- name: TestARequestThatCannotBeBuiltIsATransportError
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: TestTheResponseBodyIsClosed
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  - assert.True
+  calls:
+  - assert.Equal
+  - assert.True
+- name: TestADeclaredLengthOverTheLimitFailsBeforeReading
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: TestABrokenResponseBodyIsATransportError
+  kind: func
+  description: ''
+  references:
+  - require.NotNil
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: TestABodyReadPastTheDeadlineIsATimeout
+  kind: func
+  description: 'A body read that ends at the request''s deadline is a timeout, not
+    a transport error (engine.go: errors.Is DeadlineExceeded).'
+  references:
+  - require.NotNil
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.NotNil
+- name: Read
+  kind: method
+  receiver: deadlineReader
+  description: ''
+  references: []
+  calls: []
+- name: TestAMarkerThatCannotTakeOrSealStopsTheRead
+  kind: func
+  description: ''
+  references:
+  - assert.Contains
+  calls:
+  - Handle
+  - assert.Contains
+- name: TestARecordThatCannotBeWrittenIsInvalid
+  kind: func
+  description: ''
+  references:
+  - assert.Contains
+  calls:
+  - Handle
+  - assert.Contains
+- name: TestLogAppendRefusesABadRecord
+  kind: func
+  description: ''
+  references:
+  - assert.ErrorIs
+  - assert.Empty
+  calls:
+  - Append
+  - Items
+  - NewLog
+  - assert.Empty
+  - assert.ErrorIs
+- name: TestSameJSONNeedsTwoDocuments
+  kind: func
+  description: ''
+  references:
+  - assert.False
+  calls:
+  - SameJSON
+  - assert.False
+- name: TestSelectUniqueWithoutAPatternTakesAnyMember
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.True
+  - assert.Equal
+  calls:
+  - SelectUnique
+  - assert.Equal
+  - assert.True
+  - require.NoError
+- name: TestSelectUniqueGivesNoValueWithoutAProof
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.False
+  - assert.True
+  calls:
+  - SelectUnique
+  - assert.False
+  - assert.True
+  - require.NoError
+- name: TestUniqueKeysRefusesATruncatedDocument
+  kind: func
+  description: ''
+  references:
+  - assert.False
+  calls:
+  - UniqueKeys
+  - assert.False
+- name: TestAnUnobservedResponseHasNoBodyDigest
+  kind: func
+  description: ''
+  references:
+  - require.NoError
+  - assert.Nil
+  calls:
+  - ResponseHeadersDocument
+  - assert.Nil
+  - require.NoError
+- name: eqFVolumeReq
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestTwoRelatedReadsOfOneListKeepTheirOwnIdentifiers
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.Equal
+- name: TestAnotherListDerivesNothing
+  kind: func
+  description: ''
+  references:
+  - require.Equal
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.Equal
+- name: TestAListThatIsNotAllObjectsDerivesNothing
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: TestA299ListIsASuccess
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal
+- name: TestABlankIdentifierIsNoIdentifier
+  kind: func
+  description: ''
+  references:
+  - assert.Equal
+  calls:
+  - assert.Equal

@@ -1,0 +1,159 @@
+---
+package: hostsign
+description: 'Reachable behaviour that no other test pinned: found by killing mutants
+  that survived the CIR-01 full rounds (docs/research/cir-01/p1a-evidence/objqueue/eqrev2).'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: eqE_setOp
+  kind: func
+  description: ''
+  references: []
+  calls: []
+- name: TestBytesOfNoOperationsIsAnEmptyObject
+  kind: func
+  description: '00009f7d79: Bytes of a policy with no operations map encodes an empty
+    object, never null.'
+  references:
+  - assert.Contains
+  calls:
+  - Bytes
+  - assert.Contains
+- name: TestDigestIgnoresListOrder
+  kind: func
+  description: '460214b741, c0382b0f43, 8071b00b8a, 776e004897, 4c132972d1: the digest
+    does not depend on the order of the list fields.'
+  references:
+  - assert.Equal
+  calls:
+  - Digest
+  - assert.Equal
+- name: TestValidateRefuses
+  kind: func
+  description: 'Validate mutants: each policy below is refused by the original and
+    admitted by the mutant.'
+  references:
+  - assert.Error
+  - assert.NoError
+  calls:
+  - Validate
+  - assert.Error
+  - assert.NoError
+- name: TestTemplateFor
+  kind: func
+  description: '7716a91022, ce6c55a5e0, ea378fcbaf: the template of a resource id
+    is decided by its kind.'
+  references:
+  - assert.False
+  - assert.True
+  - assert.Equal
+  calls:
+  - OperationPolicy.TemplateFor
+  - assert.Equal
+  - assert.False
+  - assert.True
+- name: TestUndeterminedQueryHasNoDigest
+  kind: func
+  description: '6dcd8fcb71, 877009f5c6: an undetermined query has no digest.'
+  references:
+  - assert.False
+  - assert.Equal
+  calls:
+  - OperationPolicy.ExpectedQueryDigest
+  - assert.Equal
+  - assert.False
+- name: TestExpectedQueryNilness
+  kind: func
+  description: '0eb1137dae, 2e60edf5ba, e1dee1da45, 259f130458: nil exactly when not
+    determined, an empty map for no query.'
+  references:
+  - assert.False
+  - assert.Nil
+  - assert.True
+  - assert.NotNil
+  - assert.Equal
+  calls:
+  - ExpectedQuery
+  - OperationPolicy.ExpectedQuery
+  - assert.Equal
+  - assert.False
+  - assert.Nil
+  - assert.NotNil
+  - assert.True
+- name: TestExpectedQueryOfAPlainOpWithAPin
+  kind: func
+  description: '6d7b50b079: a non-collection operation''s query is never determined,
+    even if (unvalidated) it pins its key.'
+  references:
+  - assert.False
+  calls:
+  - OperationPolicy.ExpectedQuery
+  - assert.False
+- name: TestPresenceRuleOnlyForCollections
+  kind: func
+  description: '3523010422: the presence rule for bound keys belongs to a collection
+    operation (unvalidated policy).'
+  references:
+  - assert.Equal
+  calls:
+  - ValidateTarget
+  - assert.Equal
+- name: TestPlainQueryKeyIsFree
+  kind: func
+  description: 'b58c802002: a query key of a plain operation carries any value.'
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Validate
+  - ValidateTarget
+  - assert.Equal
+  - require.NoError
+- name: TestAssembledEscapeIsRefused
+  kind: func
+  description: 'f4d0127cda: an escape assembled from the template and the id is refused
+    (validated policy).'
+  references:
+  - require.NoError
+  - assert.Equal
+  calls:
+  - Validate
+  - ValidateTarget
+  - assert.Equal
+  - require.NoError
+- name: TestRelatedIDWithSuffix
+  kind: func
+  description: 'ad02e8b3de, b7f931ce1d: the identifier of a related path with a suffix;
+    none when empty.'
+  references:
+  - assert.True
+  - assert.Equal
+  - assert.False
+  calls:
+  - OperationPolicy.RelatedPathID
+  - assert.Equal
+  - assert.False
+  - assert.True
+- name: TestHeldBindingsWithoutHeld
+  kind: func
+  description: '1b090b6fd1: held bindings with no Held function bind nothing (and
+    do not panic).'
+  references:
+  - assert.NotPanics
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - assert.NotPanics
+- name: TestHeldBindingWithNoExactBindings
+  kind: func
+  description: '077e22c54b: a held binding when the policy binds nothing exactly.'
+  references:
+  - require.Empty
+  - assert.Equal
+  calls:
+  - assert.Equal
+  - require.Empty

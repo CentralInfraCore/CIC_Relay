@@ -2,6 +2,7 @@ package hostsign
 
 import (
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -26,6 +27,27 @@ func depsOf(t *testing.T, pattern string) []string {
 	return strings.Fields(string(out))
 }
 
+// mutationRuntime is the package the go-mutants mutation tester writes into its instrumented snapshot of the module
+// (internal/instrument/runtime.go: "gomutants_rt" at the module root, with a number appended if the name is taken). Every
+// mutated package imports it, so in that snapshot the seam's dependencies include it. It never exists in the real tree.
+var mutationRuntime = regexp.MustCompile(`^` + regexp.QuoteMeta(modPrefix) + `gomutants_rt[0-9]*$`)
+
+// isMutationRuntime reports whether d is the go-mutants runtime arriving the way the instrumentation brings it: under
+// its reserved name, through the seam (seamDeps), and depending on the standard library only. A real package of that
+// name that ociprofile imported by itself, or one with module-internal or third-party dependencies, is not excused.
+func isMutationRuntime(t *testing.T, d string, seamDeps []string) bool {
+	t.Helper()
+	if !mutationRuntime.MatchString(d) || !has(seamDeps, d) {
+		return false
+	}
+	for _, dd := range depsOf(t, "./"+strings.TrimPrefix(d, modPrefix)) {
+		if dd != d && (strings.HasPrefix(dd, modPrefix) || strings.Contains(strings.Split(dd, "/")[0], ".")) {
+			return false
+		}
+	}
+	return true
+}
+
 func has(deps []string, pkg string) bool {
 	for _, d := range deps {
 		if d == pkg || strings.HasPrefix(d, pkg+"/") {
@@ -47,7 +69,11 @@ func TestAC_SS07_ProviderProfileDoesNotImportCore(t *testing.T) {
 	deps := depsOf(t, "./pkg/hostsign/ociprofile")
 	assert.False(t, has(deps, modPrefix+"core"), "ociprofile must not depend on core/...")
 	assert.False(t, has(deps, modPrefix+"cmd"), "ociprofile must not depend on cmd/...")
+	seamDeps := depsOf(t, "./pkg/hostsign")
 	for _, d := range deps {
+		if isMutationRuntime(t, d, seamDeps) {
+			continue
+		}
 		if strings.HasPrefix(d, modPrefix) {
 			assert.Contains(t, []string{ociPackage, seamPkg}, d, "unexpected module-internal dependency of ociprofile")
 		} else {
