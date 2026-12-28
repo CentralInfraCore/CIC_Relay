@@ -26,6 +26,7 @@ sys.dont_write_bytecode = True
 
 
 def main(argv):
+    """Write the vectors of the real VCN case to the new file the last argument names."""
     if len(argv) != 7:
         sys.exit(__doc__)
     target, schema_f, corr_f, policy_f, record_f, out_path = argv[1:7]
