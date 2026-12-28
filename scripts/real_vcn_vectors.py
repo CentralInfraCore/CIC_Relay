@@ -38,7 +38,11 @@ def main(argv):
     mapping = pathlib.Path(corr_f).read_bytes()
     policy = pathlib.Path(policy_f).read_text()
     record = pathlib.Path(record_f).read_bytes()
-    for name, raw in (("schema", schema), ("correspondence", mapping), ("primitive record", record)):
+    for name, raw in (
+        ("schema", schema),
+        ("correspondence", mapping),
+        ("primitive record", record),
+    ):
         if b"\ncic_countersign:" not in raw or b"\nrelease:" not in raw:
             sys.exit("STOP: the %s is not a signed release file" % name)
     parsed = yaml.safe_load(record)
@@ -46,20 +50,44 @@ def main(argv):
     members = {
         "primitive_release": "v" + parsed["version"],
         "primitive_source_commit": parsed["provenance"]["source_commit"],
-        "primitive_build_hash": "sha256:" + base64.b64decode(parsed["release"]["build_hash"]).hex(),
+        "primitive_build_hash": "sha256:"
+        + base64.b64decode(parsed["release"]["build_hash"]).hex(),
         "grammar_sha256": files[acceptance.CHECKER],
         "grammar_schema_sha256": files[acceptance.INSTANCE],
     }
     m.TARGET = vcn_input.target_of(json.loads(pathlib.Path(target).read_text()))
     author = m.Signer(b"author")
-    trust = m.bundle([{"key_id": author.key_id, "roles": ["artifact:sign"], "approves": ["cic-materialization-manifest/2"]}])
-    case = m.case(schema, acceptance.DOCUMENT, {f: "implemented" for f in acceptance.FIELDS}, author, mapping, members_of_release=members)
+    trust = m.bundle(
+        [
+            {
+                "key_id": author.key_id,
+                "roles": ["artifact:sign"],
+                "approves": ["cic-materialization-manifest/2"],
+            }
+        ]
+    )
+    case = m.case(
+        schema,
+        acceptance.DOCUMENT,
+        {f: "implemented" for f in acceptance.FIELDS},
+        author,
+        mapping,
+        members_of_release=members,
+    )
     case["correspondence"] = mapping.decode()
-    out = {"forms": m.forms_identity(), "bundle": trust.decode(), "policy": policy, "primitive_record": record.decode(), "cases": {"oracle": case}}
+    out = {
+        "forms": m.forms_identity(),
+        "bundle": trust.decode(),
+        "policy": policy,
+        "primitive_record": record.decode(),
+        "cases": {"oracle": case},
+    }
     handle = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(handle, "w") as stream:
         stream.write(json.dumps(out, indent=1, sort_keys=True) + "\n")
-    print("VCN case: real schema, correspondence, primitive release and release policy; synthetic manifest signer, trust bundle and forms identity")
+    print(
+        "VCN case: real schema, correspondence, primitive release and release policy; synthetic manifest signer, trust bundle and forms identity"
+    )
 
 
 if __name__ == "__main__":
