@@ -187,7 +187,11 @@ func (r *demoRun) create(kindName string) {
 		parentRole = os.Getenv(demoParentEnv)
 		require.NotEmpty(r.t, parentRole, "the role of the parent is the intent's: %s", demoParentEnv)
 	}
-	scsRaw, err := json.Marshal(map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": k.scs(scope, k.name, parentRole)})
+	in := r.intentOf()
+	if in.Name != "" {
+		k.name = in.Name
+	}
+	scsRaw, err := json.Marshal(map[string]any{"kind": realizationrel.KindSCS, "preserve": map[string]any{}, "changes": in.applyScs(k.scs(scope, k.name, parentRole))})
 	require.NoError(r.t, err)
 	scs, err := realizationrel.ParseSCS(scsRaw)
 	require.NoError(r.t, err)
@@ -221,7 +225,7 @@ func (r *demoRun) create(kindName string) {
 		}
 		require.NotEmpty(r.t, parent, "the relay resolved no parent for the role")
 	}
-	desired := demoPayload(k.config, k.data(scope, k.name, parent, marker))
+	desired := demoPayload(k.config, in.applyData(kindName, k.data(scope, k.name, parent, marker)))
 	observed := demoPayload(k.state, map[string]any{})
 	input := r.plan(k, desired, observed, r.binding("", ""))
 	code, out := r.c.post("/v1/controlled-write/create", map[string]any{"module_id": "oracle-cloud@0.1.0", "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
@@ -537,6 +541,8 @@ func TestDemoKindStep(t *testing.T) {
 		run.recover(kind)
 	case "list":
 		run.listRead(kind)
+	case "observed":
+		run.observedStep(kind)
 	case "end":
 		run.endBinding(kind)
 	case "evidence-update":
@@ -600,4 +606,77 @@ func (r *demoRun) endBinding(kindName string) {
 	code, out := r.c.post("/v1/controlled-write/end-binding", map[string]any{"kind": kindName, "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
 		"evidence_base64": base64.StdEncoding.EncodeToString(bundle)})
 	r.emit(code, map[string]any{"end": out, "approval_digest": ad})
+}
+
+// observedStep is the host's own read of the object by its identifier (the observed projection, its revision and the digests of the host's
+// interaction record), printed as the relay answered. The caller (the state export) takes from it only what a snapshot records.
+func (r *demoRun) observedStep(kindName string) {
+	resource := os.Getenv(demoResourceEnv)
+	require.NotEmpty(r.t, resource)
+	code, got := r.c.post("/v1/controlled-write/observed", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "resource_id": resource, "scope_id": r.scope})
+	r.emit(code, got)
+}
+
+// demoIntent is what an intent commit says about one object, over the fields the member contracts of the three kinds cover: the name, the
+// address range, the shape and the free-form tags. It is read from the request file the caller hands the step (CIC_DEMO_REQUEST); without
+// one, the step keeps the scenario's defaults. Parent identifiers are never part of it: the parent is a role (CIC_DEMO_PARENT).
+type demoIntent struct {
+	Name  string            `json:"name"`
+	CIDR  json.RawMessage   `json:"cidr"`
+	Shape string            `json:"shape"`
+	Tags  map[string]string `json:"tags"`
+}
+
+// intentOf reads the intent of the step; the zero intent when no request file is given.
+func (r *demoRun) intentOf() demoIntent {
+	var in demoIntent
+	name := os.Getenv("CIC_DEMO_REQUEST")
+	if name == "" {
+		return in
+	}
+	raw, err := os.ReadFile(name)
+	require.NoError(r.t, err)
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	require.NoError(r.t, dec.Decode(&in), "the intent holds only name, cidr, shape and tags")
+	return in
+}
+
+// applyScs adds the intent's members to the change set of the create.
+func (in demoIntent) applyScs(ch map[string]any) map[string]any {
+	if len(in.CIDR) > 0 {
+		var v any
+		_ = json.Unmarshal(in.CIDR, &v)
+		ch["cidr"] = map[string]any{"to": v}
+	}
+	if in.Shape != "" {
+		ch["shape"] = map[string]any{"to": in.Shape}
+	}
+	for k, v := range in.Tags {
+		ch["tags."+k] = map[string]any{"to": v}
+	}
+	return ch
+}
+
+// applyData adds the intent's members to the provider request the module plans, the way the host derives it from the change set.
+func (in demoIntent) applyData(kind string, d map[string]any) map[string]any {
+	if len(in.CIDR) > 0 {
+		var v any
+		_ = json.Unmarshal(in.CIDR, &v)
+		if kind == "vcn" {
+			d["cidrBlocks"] = v
+		} else {
+			d["cidrBlock"] = v
+		}
+	}
+	if in.Shape != "" {
+		d["shape"] = in.Shape
+	}
+	if len(in.Tags) > 0 {
+		tags, _ := d["freeformTags"].(map[string]any)
+		for k, v := range in.Tags {
+			tags[k] = v
+		}
+	}
+	return d
 }
