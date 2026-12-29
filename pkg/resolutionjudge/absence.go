@@ -90,12 +90,19 @@ func (j AbsenceJudge) Classify(evidence []byte, scope, logical, resourceID, requ
 	if !aok || !sok || seen <= after {
 		return ClassNotObservable, refuse("the read is not shown to come after the request of the delete")
 	}
+	return j.classifyRead(evidence, scope, logical, resourceID, "delete")
+}
+
+// classifyRead is the part of Classify that is about the listing itself: the read is of the scope and the name, is the pinned one, answered
+// 200, whole and bound to its body, and shows the object resourceID present, going or gone. It says nothing about when the read was made;
+// what a read is after is the caller's check (Classify: the delete request; JudgeExternalAbsence: a read that showed the object present).
+func (j AbsenceJudge) classifyRead(evidence []byte, scope, logical, resourceID, of string) (string, error) {
 	doc, body, hdoc, err := decode(evidence)
 	if err != nil {
 		return ClassNotObservable, err
 	}
 	if doc.ScopeID != scope || doc.LogicalTarget != logical {
-		return ClassNotObservable, refuse("the read is of scope %q name %q, the delete is of %q %q", doc.ScopeID, doc.LogicalTarget, scope, logical)
+		return ClassNotObservable, refuse("the read is of scope %q name %q, the %s is of %q %q", doc.ScopeID, doc.LogicalTarget, of, scope, logical)
 	}
 	if err := j.checkRead(doc, body, hdoc); err != nil {
 		return ClassNotObservable, err
@@ -200,4 +207,113 @@ func ObservationRecords(evidence []byte) ([]hostsign.Record, error) {
 		out = append(out, r)
 	}
 	return out, nil
+}
+
+// ExternalAbsenceKind is the kind of the evidence document that carries the reads that end one binding whose object was removed outside the relay.
+const ExternalAbsenceKind = "CICExternalAbsenceEvidenceV1"
+
+// externalAbsenceDoc is that evidence: one whole listing that showed the object present, and the later whole listings that show it gone.
+type externalAbsenceDoc struct {
+	Kind    string            `json:"kind"`
+	Present json.RawMessage   `json:"present"`
+	Absent  []json.RawMessage `json:"absent"`
+}
+
+// AssembleExternalAbsence bundles list-read evidence documents (see Assemble) into the evidence that ends a binding: present is a read that
+// showed the object listed, absent the reads made after it that show it gone.
+func AssembleExternalAbsence(present []byte, absent ...[]byte) ([]byte, error) {
+	d := externalAbsenceDoc{Kind: ExternalAbsenceKind, Present: json.RawMessage(present)}
+	for _, o := range absent {
+		d.Absent = append(d.Absent, json.RawMessage(o))
+	}
+	return json.Marshal(d)
+}
+
+// ExternalAbsenceRecords returns the host's interaction records the evidence carries: the one that showed the object present first, then the
+// ones that show it gone, in order.
+func ExternalAbsenceRecords(evidence []byte) ([]hostsign.Record, error) {
+	var doc externalAbsenceDoc
+	if err := json.Unmarshal(evidence, &doc); err != nil || doc.Kind != ExternalAbsenceKind || len(doc.Present) == 0 {
+		return nil, refuse("not a %s", ExternalAbsenceKind)
+	}
+	var out []hostsign.Record
+	for _, o := range append([]json.RawMessage{doc.Present}, doc.Absent...) {
+		r, err := ReadRecord(o)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// JudgeExternalAbsence returns nil only when the evidence shows, by the host's own whole listings of the scope and name the Decision names,
+// that the object the Decision names was listed and is gone: one read that lists the object (ClassPresent), and at least MinObservations later
+// reads, each of the host's own log, none repeating another, each ClassAbsent. The object is the Decision's, never another: a listing in which
+// the object is not shown and another one is, an incomplete or unbound listing, a read of another scope or name, a read the host does not hold
+// and a read that is not after the one that listed the object are each not observable and refuse. That the Decision is the one of this binding
+// is the controller's check against the ledger.
+func (j AbsenceJudge) JudgeExternalAbsence(d *approval.ExternalAbsenceDecision, evidence []byte) error {
+	if d == nil {
+		return refuse("the Decision is not set")
+	}
+	if d.Class != approval.AbsenceConfirmed {
+		return refuse("only %s ends a binding", approval.AbsenceConfirmed)
+	}
+	if j.IDField == "" || j.StateField == "" || len(j.TerminalStates) == 0 || j.ReadOperation == "" || j.ReadPath == "" || j.ScopeQueryKey == "" || j.NameQueryKey == "" || j.PagingHeader == "" || j.NameField == "" {
+		return refuse("the absence judge is not set")
+	}
+	if j.Known == nil || j.SeqOf == nil {
+		return refuse("the host's records and their order are not known")
+	}
+	var doc externalAbsenceDoc
+	if err := json.Unmarshal(evidence, &doc); err != nil || doc.Kind != ExternalAbsenceKind || len(doc.Present) == 0 {
+		return refuse("not a %s", ExternalAbsenceKind)
+	}
+	if uint64(len(doc.Absent)) < d.MinObservations || len(doc.Absent) == 0 {
+		return refuse("%d reads that show the object gone, the Decision needs %d", len(doc.Absent), d.MinObservations)
+	}
+	known := func(o json.RawMessage) (string, int, error) {
+		dg, err := ReadInteractionDigest(o)
+		if err != nil {
+			return "", 0, err
+		}
+		if !j.Known(dg) {
+			return "", 0, refuse("the host holds no interaction record %s: the read is not shown to be its own", dg)
+		}
+		seq, ok := j.SeqOf(dg)
+		if !ok {
+			return "", 0, refuse("the order of the host's record %s is not known", dg)
+		}
+		return dg, seq, nil
+	}
+	presentDigest, presentSeq, err := known(doc.Present)
+	if err != nil {
+		return refuse("the read that lists the object: %v", err)
+	}
+	if class, err := j.classifyRead(doc.Present, d.ScopeID, d.LogicalTarget, d.ResourceID, "binding"); err != nil || class != ClassPresent {
+		return refuse("the first read does not show the object listed (%s): %v", class, err)
+	}
+	seen := map[string]bool{presentDigest: true}
+	for i, o := range doc.Absent {
+		dg, seq, err := known(o)
+		if err != nil {
+			return refuse("read %d: %v", i, err)
+		}
+		if seen[dg] {
+			return refuse("read %d repeats the record of an earlier one", i)
+		}
+		seen[dg] = true
+		if seq <= presentSeq {
+			return refuse("read %d is not after the read that listed the object", i)
+		}
+		class, err := j.classifyRead(o, d.ScopeID, d.LogicalTarget, d.ResourceID, "binding")
+		if err != nil {
+			return refuse("read %d is %s: %v", i, class, err)
+		}
+		if class != ClassAbsent {
+			return refuse("read %d is %s, not %s", i, class, ClassAbsent)
+		}
+	}
+	return nil
 }
