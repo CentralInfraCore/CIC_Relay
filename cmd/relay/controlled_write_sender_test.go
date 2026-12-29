@@ -61,7 +61,9 @@ func (d *cwDoer) Do(r *http.Request) (*http.Response, error) {
 	if d.err != nil {
 		return nil, d.err
 	}
-	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/subnets") {
+	// the dependents read of a VCN is the subnets collection asked by the parent only; the list read of a subnet by name is the same path with
+	// the scope and the name, and is answered like any other list read
+	if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/subnets") && r.URL.Query().Has("vcnId") {
 		h := http.Header{"Date": {"Sat, 12 Dec 2026 10:31:00 GMT"}}
 		if d.dependentsNext != "" {
 			h.Set("opc-next-page", d.dependentsNext)
