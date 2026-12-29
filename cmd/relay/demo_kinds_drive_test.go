@@ -16,6 +16,7 @@ import (
 
 	"centralrelay/pkg/approval"
 	"centralrelay/pkg/realizationrel"
+	"centralrelay/pkg/resolutionjudge"
 )
 
 // The lifecycle steps of the demonstration's driver, for each resource kind of the relay (vcn, subnet, instance): create (with the binding of
@@ -534,9 +535,69 @@ func TestDemoKindStep(t *testing.T) {
 		run.closing(kind)
 	case "recover":
 		run.recover(kind)
+	case "list":
+		run.listRead(kind)
+	case "end":
+		run.endBinding(kind)
 	case "evidence-update":
 		run.updateEvidence(kind)
 	default:
 		t.Fatalf("unknown lifecycle operation %q", op)
 	}
+}
+
+// listRead is the host's own whole-listing read of the kind's logical name, printed with its evidence: the read that shows an object listed (or,
+// later, gone) in the ending of a binding. The driver keeps nothing; the caller hands the evidence back in the request file of the end step.
+func (r *demoRun) listRead(kindName string) {
+	k := demoKinds[kindName]
+	if name := os.Getenv(demoNameEnv); name != "" {
+		k.name = name
+	}
+	code, obs := r.c.post("/v1/controlled-write/observe", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "scope_id": r.scope, "logical_target": k.name})
+	r.emit(code, obs)
+}
+
+// endBinding asks the relay to end the binding of an object that was removed outside it: it makes a new whole-listing read, bundles it with the
+// earlier read that showed the object (the request file), and has the approver sign the ending of the binding the caller names. Nothing is sent to
+// the provider; whether the evidence shows the object gone and the binding stands is the relay's decision.
+func (r *demoRun) endBinding(kindName string) {
+	k := demoKinds[kindName]
+	if name := os.Getenv(demoNameEnv); name != "" {
+		k.name = name
+	}
+	var in struct {
+		Present         string `json:"present_evidence_base64"`
+		BindingApproval string `json:"binding_approval_digest"`
+		BindingDecision string `json:"binding_decision_digest"`
+		ResourceID      string `json:"resource_id"`
+	}
+	raw, err := os.ReadFile(os.Getenv("CIC_DEMO_REQUEST"))
+	require.NoError(r.t, err)
+	require.NoError(r.t, json.Unmarshal(raw, &in))
+	present, err := base64.StdEncoding.DecodeString(in.Present)
+	require.NoError(r.t, err)
+	code, obs := r.c.post("/v1/controlled-write/observe", map[string]any{"kind": kindName, "module_id": "oracle-cloud@0.1.0", "scope_id": r.scope, "logical_target": k.name})
+	if code != 200 {
+		r.emit(code, obs)
+		return
+	}
+	later, err := base64.StdEncoding.DecodeString(obs["evidence_base64"].(string))
+	require.NoError(r.t, err)
+	bundle, err := resolutionjudge.AssembleExternalAbsence(present, later)
+	require.NoError(r.t, err)
+	sum := sha256.Sum256(bundle)
+	nb, na, _, _ := r.window()
+	doc := map[string]any{"kind": approval.KindExternalAbsence, "binding_approval_digest": in.BindingApproval, "binding_decision_digest": in.BindingDecision, "operation": k.create,
+		"scope_id": r.scope, "logical_target": k.name, "resource_id": in.ResourceID, "class": approval.AbsenceConfirmed, "evidence_digest": "sha256:" + hex.EncodeToString(sum[:]),
+		"min_observations": 1, "not_before": nb, "not_after": na, "bundle_version": 1}
+	decRaw, err := json.Marshal(doc)
+	require.NoError(r.t, err)
+	dec, err := approval.ParseExternalAbsence(decRaw)
+	require.NoError(r.t, err)
+	dd, err := dec.Digest()
+	require.NoError(r.t, err)
+	ap, ad := r.approve(dd, "end-"+kindName)
+	code, out := r.c.post("/v1/controlled-write/end-binding", map[string]any{"kind": kindName, "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
+		"evidence_base64": base64.StdEncoding.EncodeToString(bundle)})
+	r.emit(code, map[string]any{"end": out, "approval_digest": ad})
 }

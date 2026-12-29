@@ -104,3 +104,47 @@ func TestAnExternalEndingIsRefusedWhileTheBindingIsNotSettled(t *testing.T) {
 	wantCode(t, l2.Request(del, 202, "", "opc"), "")
 	wantCode(t, l2.End(mkref("e7", "end|x"), Ending{Binding: ad.ApprovalDigest, EvidenceDigest: dg("abs")}), approvalid.CodeTargetOccupied)
 }
+
+// BindingOf is what the controller takes the binding from: the approval, the object and the logical target of an adoption or of a bound create, and
+// nothing for an approval that binds nothing, for a create whose object is not shown, or for a binding that was ended.
+func TestBindingOfNamesTheBindingAnAdoptionOrABoundCreateHolds(t *testing.T) {
+	ctx := context.Background()
+	l, _ := openDir(t)
+	ad := mkref("ad", "adopt|a")
+	wantCode(t, l.Adopt(ad, Adoption{Object: "obj|o1", Logical: "op|create@sc/net", EvidenceDigest: dg("ev"), Realization: rz}), "")
+	cr := bindCreate(t, l, "cr", "app", "o2")
+	ref, object, logical, ok := l.BindingOf(ad.ApprovalDigest)
+	if !ok || ref != ad || object != "obj|o1" || logical != "op|create@sc/net" {
+		t.Fatal("the adoption's binding:", ref, object, logical, ok)
+	}
+	ref, object, logical, ok = l.BindingOf(cr.ApprovalDigest)
+	if !ok || ref != cr || object != "obj|o2" || logical != cr.Target {
+		t.Fatal("the bound create's binding:", ref, object, logical, ok)
+	}
+	if _, _, _, ok := l.BindingOf(dg("unknown")); ok {
+		t.Fatal("an approval that is not on the ledger binds nothing")
+	}
+	pending := mkref("pending", "op|create@sc/pending")
+	wantCode(t, l.ReserveCreate(ctx, pending), "")
+	if _, _, _, ok := l.BindingOf(pending.ApprovalDigest); ok {
+		t.Fatal("a reserved create binds nothing")
+	}
+	wantCode(t, l.Complete(pending, 201, "e", "o"), "")
+	if _, _, _, ok := l.BindingOf(pending.ApprovalDigest); ok {
+		t.Fatal("a completed create whose object is not shown binds nothing")
+	}
+	del := mkref("del", "delete|x")
+	wantCode(t, l.ReserveDelete(ctx, del, Deletion{Object: "obj|o1", Logical: "op|create@sc/net", Creator: ad.ApprovalDigest}), "")
+	if _, _, _, ok := l.BindingOf(del.ApprovalDigest); ok {
+		t.Fatal("a delete binds nothing")
+	}
+	wantCode(t, l.MarkUncertain(del, "lost"), "")
+	wantCode(t, l.Resolve(del, Resolution{Outcome: OutcomeNotEffected, EvidenceDigest: dg("r-ev"), ResolutionDigest: dg("r"), ResolverApprovalDigest: dg("resolver")}), "")
+	wantCode(t, l.End(mkref("end", "end|a"), Ending{Binding: ad.ApprovalDigest, EvidenceDigest: dg("abs")}), "")
+	if _, _, _, ok := l.BindingOf(ad.ApprovalDigest); ok {
+		t.Fatal("an ended binding is no longer one")
+	}
+	if _, _, _, ok := l.BindingOf(mkref("end", "end|a").ApprovalDigest); ok {
+		t.Fatal("the ending binds nothing")
+	}
+}

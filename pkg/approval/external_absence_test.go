@@ -65,3 +65,22 @@ func TestAnExternalAbsenceDecisionIsStrictAndIdentifiesTheBindingItEnds(t *testi
 	_, err = ParseExternalAbsence([]byte(`{"kind":"` + KindAdoptDecision + `"}`))
 	assert.Error(t, err)
 }
+
+// The number of later observations a Decision asks for is 1 to 16, both ends included, and the window may be a single instant but not run backwards.
+func TestAnExternalAbsenceDecisionTakesTheEdgesOfItsRanges(t *testing.T) {
+	for _, n := range []int{1, 2, 15, 16} {
+		d, err := ParseExternalAbsence(extAbsenceRaw(t, func(m map[string]any) { m["min_observations"] = n }))
+		require.NoError(t, err, "min_observations %d", n)
+		assert.Equal(t, uint64(n), d.MinObservations)
+	}
+	for _, n := range []int{0, 17, 18, -1} {
+		_, err := ParseExternalAbsence(extAbsenceRaw(t, func(m map[string]any) { m["min_observations"] = n }))
+		assert.Error(t, err, "min_observations %d", n)
+	}
+	_, err := ParseExternalAbsence(extAbsenceRaw(t, func(m map[string]any) { m["not_after"] = m["not_before"] }))
+	assert.NoError(t, err, "a window of one instant")
+	_, err = ParseExternalAbsence(extAbsenceRaw(t, func(m map[string]any) { m["not_after"] = "2026-12-29T09:59:59Z" }))
+	assert.Error(t, err, "a window one second backwards")
+	_, err = ParseExternalAbsence(extAbsenceRaw(t, func(m map[string]any) { m["bundle_version"] = 1 }))
+	assert.NoError(t, err, "bundle version 1 is the first")
+}

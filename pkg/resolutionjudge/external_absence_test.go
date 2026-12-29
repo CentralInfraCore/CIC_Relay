@@ -119,3 +119,29 @@ func TestAnExternalAbsenceNeedsEveryReadToBeTheHostsWholeAndOrderedListing(t *te
 	// a judge that is not pinned shows nothing
 	assert.ErrorContains(t, AbsenceJudge{}.JudgeExternalAbsence(extDec(1), ev), "not set")
 }
+
+// The order of the reads is strict: a read made at the same position as the one that listed the object is not after it, and one position later is.
+func TestAnExternalAbsenceNeedsEachLaterReadStrictlyAfterTheListingOne(t *testing.T) {
+	present, gone1, _ := extReads()
+	ev := extEvidence(t, present, gone1)
+	pd, err := hostsign.RecordDigest(present.rec)
+	require.NoError(t, err)
+	gd, err := hostsign.RecordDigest(gone1.rec)
+	require.NoError(t, err)
+	judgeAt := func(p, g int) AbsenceJudge {
+		jg := absenceJudge(t, present, gone1)
+		jg.SeqOf = func(d string) (int, bool) {
+			switch d {
+			case pd:
+				return p, true
+			case gd:
+				return g, true
+			}
+			return 0, false
+		}
+		return jg
+	}
+	assert.ErrorContains(t, judgeAt(5, 5).JudgeExternalAbsence(extDec(1), ev), "not after", "the same position")
+	assert.ErrorContains(t, judgeAt(5, 4).JudgeExternalAbsence(extDec(1), ev), "not after", "an earlier position")
+	assert.NoError(t, judgeAt(5, 6).JudgeExternalAbsence(extDec(1), ev), "one position later")
+}
