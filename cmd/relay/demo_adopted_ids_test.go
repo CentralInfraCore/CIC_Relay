@@ -16,6 +16,9 @@ const (
 	adoptHost = "iaas.eu-frankfurt-1.oraclecloud.com"
 	// adoptScope is the compartment of the realization context of these tests.
 	adoptScope = "ocid1.compartment.oc1..adoptscope0001"
+	// adoptAD is the availability domain the boot volume attachments are read in, and bootVolume a boot volume the attachment names.
+	adoptAD    = "GZpn:EU-FRANKFURT-1-AD-1"
+	bootVolume = "ocid1.bootvolume.oc1.eu-frankfurt-1.abtheljrbootvolume0001"
 	// realInstance and realSubnet are identifiers of the shape a real provider gives, not the demonstration's fixed ones.
 	realInstance = "ocid1.instance.oc1.eu-frankfurt-1.anuwiljrrealinstance0001"
 	realSubnet   = "ocid1.subnet.oc1.eu-frankfurt-1.aaaaaaaarealsubnet0001"
@@ -31,6 +34,11 @@ func adoptPolicy(instanceID, subnetID string) hostsign.Policy {
 		AlsoPaths: []hostsign.AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}, {PathTemplate: "/20160918/instances/{resource_id}", IDPrefix: "ocid1.instance."}}}
 	p.Operations["observe-attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/vnicAttachments", Collection: true,
 		QueryKeys: []string{"compartmentId", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"}}
+	p.Operations["observe-boot-attachments"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumeAttachments", Collection: true,
+		QueryKeys: []string{"compartmentId", "availabilityDomain", "instanceId"}, QueryBind: map[string]string{"instanceId": "resource_id", "compartmentId": "scope"},
+		QueryPin: map[string][]string{"availabilityDomain": {adoptAD}}}
+	p.Operations["observe-boot-volume"] = hostsign.OperationPolicy{Methods: []string{"GET"}, PathTemplate: "/20160918/bootVolumes/{related_id}", RelatedFrom: "observe-boot-attachments",
+		RelatedPick: "bootVolumeId", RelatedWhere: map[string]string{"instanceId": "$resource_id", "lifecycleState": "ATTACHED"}, RelatedPattern: `^ocid1\.bootvolume\.[A-Za-z0-9._-]+$`}
 	bindAdoptedObjects(p.Bindings, instanceID, subnetID)
 	return p
 }
@@ -46,9 +54,18 @@ func TestTheAdoptedObjectsOfARealRunAreBoundExactlyAndNothingElseIsAllowed(t *te
 	require.Empty(t, read("observe", realInstance, "/20160918/instances/"+realInstance, nil))
 	require.Empty(t, read("observe", realSubnet, "/20160918/subnets/"+realSubnet, nil))
 	require.Empty(t, read("observe-attachments", realInstance, "/20160918/vnicAttachments", map[string]string{"compartmentId": adoptScope, "instanceId": realInstance}))
+	// positive, to the last companion read of the instance's observation: the boot volume attachments, and the volume the attachment names
+	bootQuery := func(id string) map[string]string {
+		return map[string]string{"compartmentId": adoptScope, "availabilityDomain": adoptAD, "instanceId": id}
+	}
+	require.Empty(t, read("observe-boot-attachments", realInstance, "/20160918/bootVolumeAttachments", bootQuery(realInstance)))
+	require.Empty(t, read("observe-boot-volume", realInstance, "/20160918/bootVolumes/"+bootVolume, nil))
 	// negative: another instance is refused on every read, and the named one cannot be read through another's path or query
 	require.Equal(t, hostsign.CodePolicyTarget, read("observe", otherInstance, "/20160918/instances/"+otherInstance, nil))
 	require.Equal(t, hostsign.CodePolicyTarget, read("observe-attachments", otherInstance, "/20160918/vnicAttachments", map[string]string{"compartmentId": adoptScope, "instanceId": otherInstance}))
+	require.Equal(t, hostsign.CodePolicyTarget, read("observe-boot-attachments", otherInstance, "/20160918/bootVolumeAttachments", bootQuery(otherInstance)))
+	require.Equal(t, hostsign.CodePolicyTarget, read("observe-boot-volume", otherInstance, "/20160918/bootVolumes/"+bootVolume, nil))
+	require.Equal(t, hostsign.CodePolicyPath, read("observe-boot-attachments", realInstance, "/20160918/bootVolumeAttachments", bootQuery(otherInstance)))
 	require.Equal(t, hostsign.CodePolicyPath, read("observe", realInstance, "/20160918/instances/"+otherInstance, nil))
 	require.Equal(t, hostsign.CodePolicyPath, read("observe-attachments", realInstance, "/20160918/vnicAttachments", map[string]string{"compartmentId": adoptScope, "instanceId": otherInstance}))
 	// the fixed identifiers of the demonstration are not bound by this policy
