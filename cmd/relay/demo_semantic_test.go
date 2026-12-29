@@ -12,6 +12,9 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
+	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +50,40 @@ type demoSemantic struct {
 	hasInstance bool
 	// kinds are the restated contracts of the further kinds.
 	kinds []restatedKind
+}
+
+const (
+	// demoAdoptInstanceEnv and demoAdoptSubnetEnv name the identifier of the instance and of the subnet the operator adopts, when they are not the
+	// demonstration's own (a real run: the objects the owner created beforehand). Unset, the demonstration's fixed identifiers apply and the release
+	// is byte for byte what it was.
+	demoAdoptInstanceEnv = "CIC_DEMO_ADOPT_INSTANCE_ID"
+	demoAdoptSubnetEnv   = "CIC_DEMO_ADOPT_SUBNET_ID"
+	// demoInstanceID and demoSubnetID are the demonstration's fixed identifiers of the adopted instance and subnet.
+	demoInstanceID = "ocid1.instance.oc1.eu-frankfurt-1.demoinstance000001"
+	demoSubnetID   = "ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000001"
+)
+
+// adoptedIDShape is one whole identifier of an instance or a subnet: no wildcard, no prefix, no list.
+var adoptedIDShape = regexp.MustCompile(`^ocid1\.(instance|subnet)\.oc1\.[a-z0-9-]+\.[a-z0-9]+$`)
+
+// adoptedObjectID is the identifier of the adopted object of a kind: the one the named variable gives, which must be one whole identifier of that
+// kind, or the demonstration's fixed one when the variable is unset. An identifier of another shape or kind is refused, never widened.
+func adoptedObjectID(env, kind, fixed string) (string, error) {
+	v := os.Getenv(env)
+	if v == "" {
+		return fixed, nil
+	}
+	if !adoptedIDShape.MatchString(v) || !strings.HasPrefix(v, "ocid1."+kind+".") {
+		return "", fmt.Errorf("%s is not one whole %s identifier", env, kind)
+	}
+	return v, nil
+}
+
+// bindAdoptedObjects binds exactly the two identifiers the operator names for adoption, each to the one binding digest of its kind in the
+// demonstration. It adds the two keys and nothing else: no prefix, no further identifier.
+func bindAdoptedObjects(bindings map[string]string, instanceID, subnetID string) {
+	bindings[instanceID] = cwBind
+	bindings[subnetID] = cwBind
 }
 
 // demoScope is the scope the demonstration's realization context and Decisions name.
@@ -102,10 +139,13 @@ func (d *demoSemantic) adjust(t *testing.T, name, body string) string {
 		AlsoPaths: []hostsign.AlsoPath{{PathTemplate: "/20160918/subnets/{resource_id}", IDPrefix: "ocid1.subnet."}, {PathTemplate: "/20160918/instances/{resource_id}", IDPrefix: "ocid1.instance."}}}
 	// the instance the operator names for adoption: the host reads its attachments before the ledger holds it (an identifier the operator knows
 	// beforehand is bound exactly; one the relay's create makes is bound by the ledger)
-	pol.Bindings["ocid1.instance.oc1.eu-frankfurt-1.demoinstance000001"] = cwBind
+	instanceID, err := adoptedObjectID(demoAdoptInstanceEnv, "instance", demoInstanceID)
+	require.NoError(t, err)
+	subnetID, err := adoptedObjectID(demoAdoptSubnetEnv, "subnet", demoSubnetID)
+	require.NoError(t, err)
+	bindAdoptedObjects(pol.Bindings, instanceID, subnetID)
 	// the same for the subnet the operator names: its observation is the one the independent verifier binds to the pinned policy, and an
 	// identifier the operator knows beforehand is bound exactly
-	pol.Bindings["ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000001"] = cwBind
 	// the second subnet of the relation controls (the same realization, adopted under its own logical name)
 	pol.Bindings["ocid1.subnet.oc1.eu-frankfurt-1.demosubnet0000002"], pol.Bindings["prod-subnet-b"] = cwBind, cwBind
 	// the companion reads of the instance's observation (the module's own names for them): the VNIC attachments, from which the subnet is derived, and
