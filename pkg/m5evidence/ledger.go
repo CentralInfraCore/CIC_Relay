@@ -85,6 +85,7 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 	boundTo := map[string]string{}       // approval_digest of a create -> the object its BOUND entry names
 	marks := map[string]ledgerEntry{}    // approval_digest -> its RESERVED entry
 	effected := map[string]bool{}        // approval_digest -> the delete was accepted by the provider
+	endedBinding := map[string]bool{}    // approval_digest of an adoption or a bound create -> an ENDED entry ended its binding
 	// a create's parents, and the target it holds: while the create runs, is unresolved or realised, its parents cannot be deleted
 	realOf := map[string]string{} // approval_digest of a BOUND create or ADOPTED entry -> its realization
 	parents := map[string][]string{}
@@ -143,13 +144,16 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 		if st == "ADOPTED" && (e.object == "" || e.logical == "" || e.creates || e.deletes || e.creator != "" || !approvalid.ValidDigest(e.evidence) || e.status != 0 || e.etag != "" || e.reason != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: an ADOPTED entry names exactly its object, logical target and evidence", n)
 		}
+		if _, hasStatus := m["status"]; st == "ENDED" && (hasStatus || e.object == "" || e.logical == "" || e.creates || e.deletes || !approvalid.ValidDigest(e.creator) || !approvalid.ValidDigest(e.evidence) || e.refs != "" || e.realization != "" || e.etag != "" || e.opc != "" || e.reason != "") {
+			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: an ENDED entry names exactly the binding it ends (its approval, object and logical target) and the digest of its evidence", n)
+		}
 		if st == "BOUND" && (e.object == "" || e.logical != "" || e.creates || e.deletes || e.creator != "" || !approvalid.ValidDigest(e.evidence) || e.status != 0 || e.etag != "" || e.reason != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a BOUND entry names exactly its object and the digest of its evidence", n)
 		}
-		if st != "RESOLVED" && st != "RELEASED" && (e.outcome != "" || e.resolution != "" || e.resolver != "") || st != "RESOLVED" && st != "REFUSED" && st != "RELEASED" && st != "ADOPTED" && st != "BOUND" && e.evidence != "" {
+		if st != "RESOLVED" && st != "RELEASED" && (e.outcome != "" || e.resolution != "" || e.resolver != "") || st != "RESOLVED" && st != "REFUSED" && st != "RELEASED" && st != "ADOPTED" && st != "BOUND" && st != "ENDED" && e.evidence != "" {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: resolution members on a state that is not RESOLVED", n)
 		}
-		if st != "RESERVED" && st != "ADOPTED" && st != "BOUND" && (e.creates || e.object != "" || e.deletes || e.logical != "" || e.creator != "") {
+		if st != "RESERVED" && st != "ADOPTED" && st != "BOUND" && st != "ENDED" && (e.creates || e.object != "" || e.deletes || e.logical != "" || e.creator != "") {
 			return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the creates, object and delete marks are only for RESERVED", n)
 		}
 		if e.realization != "" && (!approvalid.ValidDigest(e.realization) || st != "BOUND" && st != "ADOPTED" && !(st == "RESERVED" && e.creates && e.refs != "")) || (st == "RESERVED" || st == "ADOPTED") && e.refs != "" && e.realization == "" {
@@ -349,6 +353,34 @@ func parseLedger(raw []byte) ([]ledgerEntry, []string, *refusal) {
 			} else if b := boundTo[mk.creator]; mk.deletes && b != "" {
 				delete(boundObj, b)
 			}
+		case "ENDED":
+			if _, seen := state[e.approval]; seen {
+				return nil, nil, refuse(ReasonApprovalReused, "entry %d: the approval ends a binding a second time", n)
+			}
+			object, logical, held := "", "", false
+			if a, ok := adopters[e.creator]; ok {
+				object, logical, held = a.object, a.logical, true
+			} else if b := boundTo[e.creator]; b != "" {
+				object, logical, held = b, marks[e.creator].target, true
+			}
+			if !held || endedBinding[e.creator] || e.object != object || e.logical != logical || occupied[logical] != e.creator || boundObj[object] != e.creator {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: an ENDED entry for a binding that is not held, or that binds another object or logical target", n)
+			}
+			for _, h := range []struct {
+				m   map[string]string
+				key string
+			}{{busy, logical}, {blocked, logical}, {busyObj, object}, {blockedObj, object}, {pendingObj, object}} {
+				if _, ok := h.m[h.key]; ok {
+					return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the binding is ended while a write holds it", n)
+				}
+			}
+			if dep := dependent(object); dep != "" {
+				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: the binding is ended while the create or adoption %s refers to its object", n, dep)
+			}
+			state[e.approval] = st
+			endedBinding[e.creator] = true
+			delete(occupied, logical)
+			delete(boundObj, object)
 		case "RESOLVED":
 			if state[e.approval] != "UNCERTAIN" || blocked[e.target] != e.approval {
 				return nil, nil, refuse(approvalid.CodeLedgerCorrupt, "entry %d: a resolution for an approval that is not UNCERTAIN", n)

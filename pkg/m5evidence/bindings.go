@@ -21,7 +21,8 @@ const (
 	BindingAdopted = "adopted"
 	// BindingHeld: the binding stands.
 	BindingHeld = "held"
-	// BindingEnded: a delete of the object was accepted and released.
+	// BindingEnded: a delete of the object was accepted and released, or the binding was ended on evidence that the object was removed
+	// outside the relay (see EndedExternally).
 	BindingEnded = "ended"
 )
 
@@ -47,6 +48,9 @@ type LedgerBinding struct {
 	Refs []string
 	// Seq is the sequence number of the entry that made the binding, and EndSeq the one that released it (0 while held).
 	Seq, EndSeq uint64
+	// EndedExternally is true for a binding that an ENDED entry ended: the object was removed outside the relay and no delete of the relay's
+	// own stands behind the ending.
+	EndedExternally bool
 }
 
 // LedgerBindings reads a ledger and returns every object it binds in the order of the bindings, with the state each binding had after
@@ -83,6 +87,10 @@ func LedgerBindings(raw []byte, through uint64) ([]LedgerBinding, string, error)
 			mk := marks[e.approval]
 			if i, ok := index[mk.creator]; ok && mk.deletes {
 				out[i].State, out[i].EndSeq = BindingEnded, e.seq
+			}
+		case "ENDED":
+			if i, ok := index[e.creator]; ok {
+				out[i].State, out[i].EndSeq, out[i].EndedExternally = BindingEnded, e.seq, true
 			}
 		}
 	}
