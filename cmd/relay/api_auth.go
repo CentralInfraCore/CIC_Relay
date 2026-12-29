@@ -208,6 +208,7 @@ func apiRoutes(s *relayServer) []apiRoute {
 		{"/v1/controlled-write/update-close", s.controlledWriteUpdateCloseHandler, accessAuthenticated, ""},
 		{"/v1/controlled-write/adopt-observe", s.controlledWriteAdoptObserveHandler, accessAuthenticated, ""},
 		{"/v1/controlled-write/adopt", s.controlledWriteAdoptHandler, accessAuthenticated, ""},
+		{"/v1/controlled-write/end-binding", s.controlledWriteEndHandler, accessAuthenticated, ""},
 		{"/v1/controlled-write/bind-created", s.controlledWriteBindCreatedHandler, accessAuthenticated, ""},
 		{"/v1/controlled-write/references", s.controlledWriteReferencesHandler, accessAuthenticated, ""},
 		{"/v1/controlled-write/observed", s.controlledWriteObservedHandler, accessAuthenticated, ""},

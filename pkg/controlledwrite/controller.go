@@ -160,6 +160,8 @@ type Config struct {
 	AdoptJudge AdoptJudge
 	// BindJudge decides which object a create made from the host's own list read; nil refuses every binding.
 	BindJudge BindJudge
+	// ExternalAbsenceJudge decides whether the evidence of an ending shows that the bound object was listed and is gone; nil refuses every ending.
+	ExternalAbsenceJudge ExternalAbsenceJudge
 	// DeleteTarget is the pinned delete target; nil means the controller performs no delete. The Ledger must then implement DeleteLedger
 	// and a CreateTarget must be pinned: the logical target a delete releases is the one a create occupies.
 	DeleteTarget *DeleteTarget

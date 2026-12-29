@@ -797,6 +797,16 @@ func adoptJudgeOf(c *deleteConfig) controlledwrite.AdoptJudge {
 	return c.adoptJudge
 }
 
+// externalAbsenceJudgeOf hands the controller the judge of an ending: the absence judge of the same delete target document, which shows an
+// object gone from the host's own whole listings. nil without one.
+func externalAbsenceJudgeOf(c *deleteConfig) controlledwrite.ExternalAbsenceJudge {
+	if c == nil {
+		return nil
+	}
+	j, _ := c.judge.(controlledwrite.ExternalAbsenceJudge)
+	return j
+}
+
 // bindJudgeOf hands the controller the judge of a create's object the document configured; nil without one.
 func bindJudgeOf(c *deleteConfig) controlledwrite.BindJudge {
 	if c == nil {

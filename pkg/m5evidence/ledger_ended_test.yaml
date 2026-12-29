@@ -1,0 +1,43 @@
+---
+package: m5evidence
+description: ''
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: endCreateApproval
+  kind: const
+  description: ''
+  references: []
+- name: endObject
+  kind: const
+  description: ''
+  references: []
+- name: endLogical
+  kind: const
+  description: ''
+  references: []
+- name: endedLine
+  kind: func
+  description: endedLine is the ENDED entry of a binding, in the form the ledger writes
+    it, with a placeholder chain digest that rechained replaces.
+  references:
+  - strings.Repeat
+  calls:
+  - strings.Repeat
+- name: TestTheReplayTakesTheEndingOfABindingAndNothingTheLedgerCouldNotHaveWritten
+  kind: func
+  description: The offline replay of the ledger takes an ENDED entry as the live ledger
+    does, only for a binding that is held and settled, once; the same logical target
+    is then a new life-cycle.
+  references:
+  - require.Nil
+  calls:
+  - boundRun
+  - endedLine
+  - parseLedger
+  - rechained
+  - require.Nil
