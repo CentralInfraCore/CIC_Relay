@@ -605,7 +605,7 @@ func (r *demoRun) endBinding(kindName string) {
 	ap, ad := r.approve(dd, "end-"+kindName)
 	code, out := r.c.post("/v1/controlled-write/end-binding", map[string]any{"kind": kindName, "decision": json.RawMessage(decRaw), "approval": json.RawMessage(ap),
 		"evidence_base64": base64.StdEncoding.EncodeToString(bundle)})
-	r.emit(code, map[string]any{"end": out, "approval_digest": ad})
+	r.emit(code, map[string]any{"end": out, "approval_digest": ad, "decision_digest": dd, "evidence_digest": doc["evidence_digest"]})
 }
 
 // observedStep is the host's own read of the object by its identifier (the observed projection, its revision and the digests of the host's
