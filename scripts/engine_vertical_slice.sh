@@ -83,7 +83,12 @@ if [[ ${GITHUB_ACTIONS:-} == true || -n ${V0_MODULE_COMMIT:-} || -n ${V0_DEMO_CO
 fi
 if [ -n "${WP4_OUT:-}" ]; then
   mkdir "$WP4_OUT"
-  if [ -f "$WORK/out/oracle-v0.txt" ]; then cp "$WORK/out/oracle-v0.txt" "$WP4_OUT/"; fi
+  if [ -f "$WORK/out/oracle-v0.txt" ]; then
+    # the raw events and the test inventory, so the summary can be re-derived from them; the SHA256SUMS below covers them
+    cp "$WORK/out/oracle-v0.txt" "$WP4_OUT/"
+    cp "$WORK/events.jsonl" "$WP4_OUT/oracle-v0-events.jsonl"
+    cp "$WORK/results/tests" "$WP4_OUT/oracle-v0-tests.txt"
+  fi
   cp -r "$WORK/out/packages" "$WORK/out/verification.txt" "$WORK/tools1/bind.wasm" "$WORK/tools1/reference.wasm" "$WORK/tools1/o1verify" "$WP4_OUT/"
   echo "$OUT" > "$WP4_OUT/test.log"
   { echo "relay $(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo unknown)"; echo "engine $COMMIT"; echo "engine-binary $ENGINE_GOT"; echo "oracle-module $ORACLE_MODULE_COMMIT"; echo "image $IMAGE"; } > "$WP4_OUT/provenance.txt"
