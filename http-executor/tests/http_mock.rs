@@ -352,13 +352,29 @@ async fn strips_hop_by_hop_and_proxy_headers_and_overrides_authorization() {
     );
 }
 
+/// Accepts one connection, or fails after five seconds: a client that never connects must turn the test red, not hang it.
+fn accept_within(listener: &std::net::TcpListener) -> std::net::TcpStream {
+    listener.set_nonblocking(true).expect("nonblocking");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                stream.set_nonblocking(false).expect("blocking");
+                return stream;
+            }
+            Err(e) => assert!(std::time::Instant::now() < deadline, "no connection: {e}"),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
 /// A one-shot server on the loopback address: reads the request, answers with `response` as it is and closes. The returned handle
 /// yields the request that arrived.
 fn raw_server(response: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}/", listener.local_addr().expect("addr"));
     let handle = std::thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept");
+        let mut stream = accept_within(&listener);
         let mut seen = Vec::new();
         let mut buf = [0_u8; 1024];
         while !seen.windows(4).any(|w| w == b"\r\n\r\n") {

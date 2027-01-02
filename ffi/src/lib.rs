@@ -950,13 +950,29 @@ mod flow {
             assert_eq!(scope, ["a"]);
         }
 
+        /// Accepts one connection, or fails after five seconds: a client that never connects must turn the test red, not hang it.
+        fn accept_within(listener: &TcpListener) -> std::net::TcpStream {
+            listener.set_nonblocking(true).expect("nonblocking");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        stream.set_nonblocking(false).expect("blocking");
+                        return stream;
+                    }
+                    Err(e) => assert!(std::time::Instant::now() < deadline, "no connection: {e}"),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+
         /// The caller's headers reach the endpoint.
         #[test]
         fn request_headers_are_forwarded() {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
             let port = listener.local_addr().expect("addr").port();
             let server = std::thread::spawn(move || {
-                let (mut stream, _) = listener.accept().expect("accept");
+                let mut stream = accept_within(&listener);
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).expect("read");
                 stream
