@@ -5,6 +5,7 @@
 //! `Authorization` header, and a *reached* endpoint is an `Ok` outcome for any
 //! status.
 
+use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -348,5 +349,158 @@ async fn strips_hop_by_hop_and_proxy_headers_and_overrides_authorization() {
     assert_eq!(
         sent.get("authorization").expect("authorization"),
         "Bearer real"
+    );
+}
+
+/// A one-shot server on the loopback address: reads the request, answers with `response` as it is and closes. The returned handle
+/// yields the request that arrived.
+fn raw_server(response: Vec<u8>) -> (String, std::thread::JoinHandle<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}/", listener.local_addr().expect("addr"));
+    let handle = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let mut seen = Vec::new();
+        let mut buf = [0_u8; 1024];
+        while !seen.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut buf).expect("read");
+            if n == 0 {
+                break;
+            }
+            seen.extend_from_slice(&buf[..n]);
+        }
+        stream.write_all(&response).expect("write");
+        String::from_utf8_lossy(&seen).into_owned()
+    });
+    (url, handle)
+}
+
+/// A chunked response of the given chunk sizes, so no length is declared up front.
+fn chunked(sizes: &[usize]) -> Vec<u8> {
+    let mut out =
+        b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\nconnection: close\r\n\r\n".to_vec();
+    for &size in sizes {
+        out.extend_from_slice(format!("{size:x}\r\n").as_bytes());
+        out.extend(std::iter::repeat_n(b'a', size));
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(b"0\r\n\r\n");
+    out
+}
+
+/// A loopback executor with both body caps at `cap` bytes.
+fn capped_executor(cap: usize) -> HttpExecutor {
+    let limits = Limits {
+        max_request_bytes: cap,
+        max_response_bytes: cap,
+        ..Limits::default()
+    };
+    HttpExecutor::with_limits(EgressPolicy::insecure_allowing(["127.0.0.1"]), limits)
+        .expect("client builds")
+}
+
+/// The request cap admits exactly the cap and refuses one byte more.
+#[tokio::test]
+async fn the_request_cap_is_exact() {
+    let (url, server) = raw_server(chunked(&[1]));
+    let mut req = ExecRequest::new(Method::Post, url.clone());
+    req.body = vec![b'x'; 8];
+    capped_executor(8)
+        .execute(&req, &secret("s"))
+        .await
+        .expect("a body of exactly the cap is sent");
+    server.join().expect("server");
+
+    req.body = vec![b'x'; 9];
+    let refused = capped_executor(8).execute(&req, &secret("s")).await;
+    assert!(
+        matches!(refused, Err(ExecuteError::LimitExceeded(_))),
+        "{refused:?}"
+    );
+}
+
+/// A streamed response of exactly the cap is read whole, in one chunk or several, and one byte more is refused.
+#[tokio::test]
+async fn the_streamed_response_cap_is_exact() {
+    for sizes in [&[8][..], &[5, 3][..], &[1, 7][..]] {
+        let (url, server) = raw_server(chunked(sizes));
+        let out = capped_executor(8)
+            .execute(&ExecRequest::new(Method::Get, url), &secret("s"))
+            .await
+            .expect("exactly the cap");
+        assert_eq!(out.body.len(), 8);
+        server.join().expect("server");
+    }
+    for sizes in [&[9][..], &[5, 4][..], &[8, 1][..]] {
+        let (url, server) = raw_server(chunked(sizes));
+        let refused = capped_executor(8)
+            .execute(&ExecRequest::new(Method::Get, url), &secret("s"))
+            .await;
+        assert!(
+            matches!(refused, Err(ExecuteError::LimitExceeded(_))),
+            "{sizes:?}: {refused:?}"
+        );
+        server.join().expect("server");
+    }
+}
+
+/// A declared length over the cap is refused before the body is read: the server never sends it.
+#[tokio::test]
+async fn a_declared_length_over_the_cap_is_refused_up_front() {
+    let head = |n: usize| {
+        format!("HTTP/1.1 200 OK\r\ncontent-length: {n}\r\nconnection: close\r\n\r\n").into_bytes()
+    };
+    let (url, server) = raw_server(head(9));
+    let refused = capped_executor(8)
+        .execute(&ExecRequest::new(Method::Get, url), &secret("s"))
+        .await;
+    assert!(
+        matches!(refused, Err(ExecuteError::LimitExceeded(_))),
+        "{refused:?}"
+    );
+    server.join().expect("server");
+
+    let mut exact = head(8);
+    exact.extend_from_slice(b"12345678");
+    let (url, server) = raw_server(exact);
+    let out = capped_executor(8)
+        .execute(&ExecRequest::new(Method::Get, url), &secret("s"))
+        .await
+        .expect("a declared length of exactly the cap");
+    assert_eq!(out.body, b"12345678");
+    server.join().expect("server");
+}
+
+/// A request without a body does not announce one.
+#[tokio::test]
+async fn an_empty_body_is_not_attached() {
+    let (url, server) = raw_server(chunked(&[1]));
+    capped_executor(8)
+        .execute(&ExecRequest::new(Method::Get, url), &secret("s"))
+        .await
+        .expect("reached");
+    let seen = server.join().expect("server").to_ascii_lowercase();
+    assert!(!seen.contains("content-length"), "{seen}");
+}
+
+/// A name that resolves only to loopback addresses is never dialled under the production policy.
+#[tokio::test]
+async fn a_name_resolving_to_blocked_addresses_is_not_dialled() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    listener.set_nonblocking(true).expect("nonblocking");
+    let port = listener.local_addr().expect("addr").port();
+    let exec = HttpExecutor::new(EgressPolicy::allowing(["localhost"])).expect("client builds");
+    let refused = exec
+        .execute(
+            &ExecRequest::new(Method::Get, format!("https://localhost:{port}/")),
+            &secret("s"),
+        )
+        .await;
+    assert!(
+        matches!(refused, Err(ExecuteError::Unavailable(_))),
+        "{refused:?}"
+    );
+    assert!(
+        listener.accept().is_err(),
+        "the blocked address was dialled"
     );
 }

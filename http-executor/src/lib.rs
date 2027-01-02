@@ -813,7 +813,7 @@ fn to_reqwest_method(method: Method) -> reqwest::Method {
 #[cfg(test)]
 mod tests {
     use super::{
-        addr_allowed, build_audit_record, declared_over_cap, is_blocked_ip,
+        addr_allowed, build_audit_record, compute_record_hash, declared_over_cap, is_blocked_ip,
         is_forbidden_request_header, normalize_host, sha256_hex, to_reqwest_method, verify_chain,
         verify_signed_chain, would_exceed, AuditDecision, AuditRecord, AuditSink, EgressPolicy,
         HashChainedAuditSink, Limits, LocalEcdsaSigner, AUDIT_CHAIN_GENESIS,
@@ -1204,5 +1204,90 @@ mod tests {
         assert!(would_exceed(0, 6, 5)); // over
         assert!(would_exceed(1, 1, 1)); // 2 > 1 (distinguishes + from *)
         assert!(!would_exceed(usize::MAX, 1, usize::MAX)); // saturates to MAX; MAX > MAX is false, no overflow
+    }
+
+    /// The record hash is pinned to vectors computed outside this crate: every field, the sequence number and the previous hash are in it.
+    #[test]
+    fn record_hash_matches_independent_vectors() {
+        let record = sample_record("t1");
+        assert_eq!(
+            compute_record_hash("p", 7, &record),
+            "33c51f7b87d9f238d8725b79356594f18a324d51107917b4a99a512ea269ec9f"
+        );
+        let denied = AuditRecord {
+            trace_id: None,
+            method: Method::Post,
+            host: "h".to_owned(),
+            decision: AuditDecision::Denied("no".to_owned()),
+            status: None,
+            duration_ms: 0,
+            request_body_sha256: sha256_hex(b""),
+            response_body_sha256: None,
+        };
+        assert_eq!(
+            compute_record_hash("", 0, &denied),
+            "13616a571ed11d1b4f88656da711a9dfca7b4452ae7e5f29eaabc0d13877e41f"
+        );
+    }
+
+    /// An entry whose hash is correct for a wrong sequence number or a wrong link still breaks the chain.
+    #[test]
+    fn a_self_consistent_entry_out_of_place_breaks_the_chain() {
+        let sink = HashChainedAuditSink::new();
+        sink.record(&sample_record("t1"));
+        let good = sink.entries();
+
+        let mut wrong_seq = good.clone();
+        wrong_seq[0].seq = 5;
+        wrong_seq[0].record_hash =
+            compute_record_hash(&wrong_seq[0].prev_hash, 5, &wrong_seq[0].record);
+        assert!(!verify_chain(&wrong_seq));
+
+        let mut wrong_link = good;
+        wrong_link[0].prev_hash = "elsewhere".to_owned();
+        wrong_link[0].record_hash = compute_record_hash("elsewhere", 0, &wrong_link[0].record);
+        assert!(!verify_chain(&wrong_link));
+    }
+
+    /// Every entry needs a good signature, and good signatures do not excuse a broken chain.
+    #[test]
+    fn signed_verification_needs_every_signature_and_the_chain() {
+        let signer = ecdsa_signer(1);
+        let verifier = signer.verifier();
+        let sink = HashChainedAuditSink::new().with_signer(Arc::new(signer));
+        sink.record(&sample_record("t1"));
+        sink.record(&sample_record("t2"));
+        let good = sink.entries();
+
+        let mut one_unsigned = good.clone();
+        one_unsigned[1].signature = None;
+        assert!(!verify_signed_chain(&one_unsigned, &verifier));
+
+        let mut reordered = good;
+        reordered.swap(0, 1);
+        assert!(!verify_signed_chain(&reordered, &verifier));
+    }
+
+    /// An empty target has its own refusal, not the parser's.
+    #[test]
+    fn an_empty_target_is_named_as_such() {
+        let refused = EgressPolicy::allowing(["a.example"]).check("");
+        assert!(
+            matches!(refused, Err(ExecuteError::InvalidRequest(ref why)) if why == "empty target"),
+            "{refused:?}"
+        );
+    }
+
+    /// An allowlisted IPv6 literal in a blocked range is still refused, and a public address literal is not.
+    #[test]
+    fn address_literals_are_judged_by_their_range() {
+        let loopback = EgressPolicy::allowing(["::1"]).check("https://[::1]/");
+        assert!(
+            matches!(loopback, Err(ExecuteError::Denied(ref why)) if why.starts_with("blocked ip range")),
+            "{loopback:?}"
+        );
+        assert!(EgressPolicy::allowing(["93.184.216.34"])
+            .check("https://93.184.216.34/")
+            .is_ok());
     }
 }

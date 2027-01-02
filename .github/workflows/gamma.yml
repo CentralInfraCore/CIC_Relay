@@ -1,7 +1,7 @@
 ---
 name: gamma
 # The second Rust mutation engine, cargo-gamma, beside cargo-mutants (which stays as it is): it makes mutants the first one
-# does not. The floor is the measured score (513/617 = 83.14 % on 2027-01-02); it only goes up, as tests kill more mutants.
+# does not. The floor is 90 % (559/615 = 90.89 % with the tests that came with this workflow); it is never lowered.
 on:
   schedule:
     - cron: "30 9 * * 2"   # Tuesdays, beside the weekly full mutation run
@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 env:
   MUTATORS: "all,!literal,!stmt,!loop"
-  FLOOR: "83.0"
+  FLOOR: "90.0"
   FILES: ""
   RUST: "1.96.1"
 jobs:
