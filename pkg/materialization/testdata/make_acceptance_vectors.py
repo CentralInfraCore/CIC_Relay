@@ -33,6 +33,10 @@ SCHEMAS = {
     "general": ("schema.yaml", "NetworkSpace"),
     "oracle": ("oracle-cloud.schema.yaml", "NetworkSpaceOracleCloud"),
 }
+# The authorisation window of the synthetic signers ends with the validity of the synthetic certificates (2046). With the
+# default window of make_release_vectors.py (to 2027-01-01) the combined measurement stopped admitting its own synthetic
+# releases on 2027-01-01, although nothing about the releases had changed.
+WINDOW_END = "2046-01-01T00:00:00Z"
 DOCUMENT = (
     b"cidr_block: 10.0.0.0/16\ndns_label: prod\n"
     b"secondary_cidr_blocks:\n  - cidr: 10.1.0.0/16\n"
@@ -113,7 +117,12 @@ def build():
     return {
         "forms": m.forms_identity(),
         "bundle": trust.decode(),
-        "policy": r.policy(),
+        "policy": r.policy(
+            signers=[
+                r.entry(r.author, "release", not_after=WINDOW_END),
+                r.entry(r.source, "countersign", not_after=WINDOW_END),
+            ]
+        ),
         "primitive_record": record,
         "cases": cases,
     }
