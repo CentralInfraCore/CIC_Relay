@@ -1,0 +1,196 @@
+---
+module: test_shard_isolated
+description: 'scripts/shard_isolated.py: integrity before and after every unit, and what is
+  refused when it is not proven.'
+tags:
+- test
+category: []
+used_in: []
+entrypoint: false
+related_nodes: []
+objects:
+- name: REPO
+  kind: const
+  description: ''
+  references: []
+- name: PROVEN
+  kind: const
+  description: ''
+  references: []
+- name: git
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - subprocess.run
+- name: world
+  kind: function
+  decorators:
+  - pytest.fixture
+  description: ''
+  references: []
+  calls:
+  - repo.mkdir
+- name: init_ok
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: execs
+  kind: function
+  decorators: []
+  description: 'A stand-in for the sandboxed unit: behaviour[n](ws) runs inside, then a proven
+    report.'
+  references: []
+  calls:
+  - calls.append
+  - behaviour.get
+- name: go
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - si.run_shard_isolated
+- name: test_every_unit_proven_gives_the_report_of_go_shards
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_unit_that_changes_the_checkout_is_refused_and_so_is_every_later_one
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - pytest.raises
+  - g.verify
+- name: test_a_unit_that_changes_its_worktree_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_unit_that_creates_a_git_directory_in_its_worktree_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_an_unproven_sandbox_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_failed_unit_fails_the_shard_without_later_units
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_checkout_changed_before_a_unit_is_refused_before_it_runs
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_an_unproven_sandbox_init_measures_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_no_worktree_is_left_after_the_shard
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls: []
+- name: test_a_policy_without_the_unit_keys_is_refused
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - p.write_text
+  - json.dumps
+  - pytest.raises
+  - si.load_unit_policy
+- name: test_the_sandboxed_unit_writes_no_bytecode_into_the_worktree
+  kind: function
+  decorators: []
+  description: 'Smoke 51652881740: every pool unit was refused WORKSPACE_DIRTY for scripts/__pycache__/*.pyc,
+    written by the sandboxed interpreter into the worktree under measurement. The argv of
+    the unit, run as built (the worktree''s own scripts), leaves the worktree byte-identical.'
+  references: []
+  calls:
+  - monkeypatch.setattr
+  - plan.write_text
+  - subprocess.run
+  - seen.update
+  - pytest.raises
+  - ui.exec_unit_sandboxed
+  - f.read_bytes
+  - argv.index
+  - p.relative_to
+  - wt.rglob
+  - py.index
+- name: _fake_test_binary
+  kind: function
+  decorators: []
+  description: 'A child that looks like an orphaned Go test binary: its own -test.timeout
+    on the command line.'
+  references: []
+  calls:
+  - subprocess.Popen
+- name: test_the_test_timeout_of_a_go_test_command_line_is_read
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - ui.test_timeout_seconds
+- name: test_the_drain_waits_for_a_process_that_ends_by_its_own_timeout_and_kills_nothing
+  kind: function
+  decorators: []
+  description: '#337 run 51661038668 shard 14: gremlins killed `go test` at a mutant''s deadline;
+    merkle.test (-test.timeout=2.91s) outlived the unit by a moment and the unit was refused
+    PROCESS_LEFTOVER.'
+  references: []
+  calls:
+  - ui.drain
+  - p.poll
+- name: test_a_process_alive_past_its_bound_is_left_alive_for_the_leftover_check
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - ui.drain
+  - p.kill
+  - p.wait
+  - p.poll
+- name: test_the_orphan_watch_sees_what_go_shards_did_not_start_and_reaps_nothing
+  kind: function
+  decorators: []
+  description: ''
+  references: []
+  calls:
+  - w.summary
+  - ui.OrphanWatch
+  - time.sleep
+  - p.wait
+- name: test_the_drain_reads_the_timeout_past_the_shortened_record
+  kind: function
+  decorators: []
+  description: 'Smoke 51665915126 shard 14: the record keeps 160 characters, and merkle.test''s
+    -test.timeout=2.76s was cut to "-test.timeout=2.76": the bound fell back to the margin.'
+  references: []
+  calls:
+  - subprocess.Popen
+  - ui.drain
+  - p.wait

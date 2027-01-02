@@ -1,0 +1,7 @@
+{
+ "schema": "unit-policy/1",
+ "note": "The environment and time limit of one isolated mutation unit (scripts/shard_isolated.py, scripts/unit_isolation.py). env_pass and env_set are the whole environment of the unit besides its own HOME, TMPDIR, GOTMPDIR, GOCACHE (a per-unit overlay over the job's build cache) and GOMODCACHE; GOFLAGS is that of the shard job. task_timeout_seconds bounds one unit inside its sandbox (PID 1 kills it and reports TASK_TIMEOUT); the job's timeout-minutes still bounds the shard.",
+ "env_pass": ["PATH", "LANG", "LC_ALL"],
+ "env_set": {"GOFLAGS": "-mod=readonly -trimpath", "GOTOOLCHAIN": "local", "GOPROXY": "off"},
+ "task_timeout_seconds": 5400
+}

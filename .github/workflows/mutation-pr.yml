@@ -48,6 +48,7 @@ jobs:
       - name: Checkout (full history for the diff)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
@@ -198,6 +199,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Setup Go
@@ -234,9 +236,27 @@ jobs:
       - name: Mutation of this shard of the planned Go mutants
         env:
           GOFLAGS: "-mod=readonly -trimpath"
+          COORD_TOKEN: ${{ github.token }}
+        # Every unit isolated (scripts/shard_isolated.py, #336): a fresh worktree at the commit under test without
+        # .git, the task sandbox (own user; PID, mount, network, IPC, UTS namespaces; no token), the teardown; the
+        # checkout's HEAD and status checked before and after every unit. A unit not proven clean is refused with
+        # every later unit of the shard: the shard fails, completeness refuses it. Only the token's digest is
+        # passed on, for the sandbox probe.
         run: |
-          python3 scripts/go_shards.py run --plan plan/go-shards-plan.json \
-            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} --out go-shard-${{ matrix.shard }}.json
+          POOL_TOKEN_SHA256=$(printf '%s' "$COORD_TOKEN" | sha256sum | cut -d' ' -f1)
+          export POOL_TOKEN_SHA256
+          unset COORD_TOKEN
+          python3 scripts/shard_isolated.py run --plan plan/go-shards-plan.json \
+            --expect-digest ${{ needs.plan.outputs.go_plan_digest }} --shard ${{ matrix.shard }} \
+            --policy scripts/unit_policy.json --state "$RUNNER_TEMP/shard-state" --out go-shard-${{ matrix.shard }}.json
+
+      - name: Keep the unit logs (gremlins output of every unit, bound by digest in the shard report)
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: shard-unit-logs-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-state/task-logs/
+          if-no-files-found: warn
 
       # The report is handed in even when the shard failed (the job stays red); a shard that produced no report is a
       # missing shard for the completeness check.
@@ -261,6 +281,7 @@ jobs:
       - name: Checkout (full history for the diff)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 
@@ -328,6 +349,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Download the plan
@@ -372,6 +394,7 @@ jobs:
       - name: Checkout (full history for the base)
         uses: actions/checkout@v4
         with:
+          persist-credentials: false
           fetch-depth: 0
           ref: ${{ github.event.pull_request.head.sha }}
 

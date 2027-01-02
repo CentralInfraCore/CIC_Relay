@@ -390,7 +390,13 @@ def test_the_reports_are_handed_in_and_collected_under_matching_names(workflow):
         for job in ("plan", "go", "rust")
     }
     assert uploads["plan"] == ["mutation-plan"]
-    assert uploads["go"] == ["go-shard-${{ matrix.shard }}"]
+    # the Go shard also keeps the gremlins log of every isolated unit (bound by digest in its report, #336); the
+    # name never matches the completeness job's go-shard-* pattern
+    assert uploads["go"] == [
+        "shard-unit-logs-${{ matrix.shard }}",
+        "go-shard-${{ matrix.shard }}",
+    ]
+    assert not uploads["go"][0].startswith("go-shard-")
     assert uploads["rust"] == ["rust-shard-${{ matrix.shard }}"]
     downloads = [
         s["with"]
