@@ -110,7 +110,7 @@ func bootstrapPKI(trustMode string, embeddedPKI fs.FS, logger *logrus.Logger) (*
 		logger.WithFields(logrus.Fields{
 			"trust_mode":         trustMode,
 			"trust_store_loaded": assets.TrustStoreLoaded,
-			"ca_anchor":          "CICDeveloperCA2026 / CICRootCA2026",
+			"ca_anchor":          "CICDeveloperCA2026+2027 / CICRootCA2026+2027",
 		}).Info("PKI trust store bootstrapped")
 		return assets, nil
 
