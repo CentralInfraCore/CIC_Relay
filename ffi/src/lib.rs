@@ -602,6 +602,7 @@ mod flow {
         use super::{
             audit_json, parse_allow_hosts, parse_headers, parse_method, parse_scope, run_flow,
         };
+        use crate::logic::connection_request;
         use base64::Engine;
         use executor::Method;
         use http_executor::{AuditDecision, AuditRecord, ChainedEntry};
@@ -885,6 +886,118 @@ mod flow {
             assert_eq!(v["ok"], false);
             assert!(!v["error"].as_str().expect("error").is_empty());
             assert!(!String::from_utf8_lossy(&out).contains("hvs.NEEDLE"));
+        }
+
+        /// A request document with one field replaced, or removed when the replacement is `None`.
+        fn with_field(field: &str, value: Option<Value>) -> Vec<u8> {
+            let mut doc = serde_json::json!({
+                "subject": "m", "secret": "x", "target": "http://127.0.0.1:1/x",
+                "allow_hosts": ["127.0.0.1"], "insecure": true,
+            });
+            let map = doc.as_object_mut().expect("object");
+            match value {
+                Some(v) => map.insert(field.to_owned(), v),
+                None => map.remove(field),
+            };
+            doc.to_string().into_bytes()
+        }
+
+        /// Every required field that is missing, of the wrong type or empty rejects the flow without a panic.
+        #[test]
+        fn a_flow_without_its_required_fields_is_rejected() {
+            assert!(run_flow(b"not json").is_none());
+            for field in ["subject", "secret", "target"] {
+                assert!(run_flow(&with_field(field, None)).is_none(), "{field}");
+                assert!(
+                    run_flow(&with_field(field, Some(serde_json::json!(1)))).is_none(),
+                    "{field}"
+                );
+            }
+            for field in ["subject", "target"] {
+                assert!(
+                    run_flow(&with_field(field, Some(serde_json::json!("")))).is_none(),
+                    "{field}"
+                );
+            }
+        }
+
+        /// A connection request needs a document with a non-empty subject; empty scope entries are dropped.
+        #[test]
+        fn a_connection_request_rejects_and_canonicalises() {
+            for bad in [
+                &b"not json"[..],
+                b"{}",
+                br#"{"subject":1}"#,
+                br#"{"subject":"  "}"#,
+            ] {
+                assert!(connection_request(bad).is_none(), "{bad:?}");
+            }
+            assert_eq!(
+                connection_request(br#"{"subject":"m","scope":["a",""]}"#),
+                connection_request(br#"{"subject":"m","scope":["a"]}"#)
+            );
+            assert!(connection_request(br#"{"subject":"m","scope":["a"]}"#).is_some());
+        }
+
+        /// An empty entry of the requested scope is not a CN.
+        #[test]
+        fn an_empty_scope_entry_is_not_requested() {
+            let doc = serde_json::json!({ "scope": ["", "a"] });
+            let scope: Vec<String> = parse_scope(&doc)
+                .cns()
+                .map(|c| c.as_str().to_owned())
+                .collect();
+            assert_eq!(scope, ["a"]);
+        }
+
+        /// Accepts one connection, or fails after five seconds: a client that never connects must turn the test red, not hang it.
+        fn accept_within(listener: &TcpListener) -> std::net::TcpStream {
+            listener.set_nonblocking(true).expect("nonblocking");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                match listener.accept() {
+                    Ok((stream, _)) => {
+                        stream.set_nonblocking(false).expect("blocking");
+                        return stream;
+                    }
+                    Err(e) => assert!(std::time::Instant::now() < deadline, "no connection: {e}"),
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
+
+        /// The caller's headers reach the endpoint.
+        #[test]
+        fn request_headers_are_forwarded() {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let port = listener.local_addr().expect("addr").port();
+            let server = std::thread::spawn(move || {
+                let mut stream = accept_within(&listener);
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).expect("read");
+                stream
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .expect("write");
+                String::from_utf8_lossy(&buf[..n]).into_owned()
+            });
+            let mut input: Value =
+                serde_json::from_slice(&with_field("target", None)).expect("json");
+            input["target"] = serde_json::json!(format!("http://127.0.0.1:{port}/"));
+            input["headers"] = serde_json::json!({ "x-probe": "forwarded" });
+            run_flow(input.to_string().as_bytes()).expect("result");
+            let seen = server.join().expect("server").to_ascii_lowercase();
+            assert!(seen.contains("x-probe: forwarded"), "{seen}");
+        }
+
+        /// Without the insecure flag the production policy applies: plain http is refused.
+        #[test]
+        fn plain_http_is_refused_without_the_insecure_flag() {
+            let out =
+                run_flow(&with_field("insecure", Some(serde_json::json!(false)))).expect("result");
+            let v: Value = serde_json::from_slice(&out).expect("json");
+            assert_eq!(v["ok"], false);
+            let error = v["error"].as_str().expect("error");
+            assert!(error.contains("scheme not allowed"), "{error}");
         }
     }
 }

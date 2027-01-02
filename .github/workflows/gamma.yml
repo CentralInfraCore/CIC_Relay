@@ -1,0 +1,90 @@
+---
+name: gamma
+# The second Rust mutation engine, cargo-gamma, beside cargo-mutants (which stays as it is): it makes mutants the first one
+# does not. The floor is 90 % (559/615 = 90.89 % with the tests that came with this workflow); it is never lowered.
+on:
+  schedule:
+    - cron: "30 9 * * 2"   # Tuesdays, beside the weekly full mutation run
+  workflow_dispatch: {}
+  pull_request:
+    paths: [".github/workflows/gamma.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: gamma-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  MUTATORS: "all,!literal,!stmt,!loop"
+  FLOOR: "90.0"
+  FILES: ""
+  RUST: "1.96.1"
+jobs:
+  shard:
+    name: gamma (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: rustup toolchain install "$RUST" --profile minimal && rustup default "$RUST"
+      - run: cargo install --quiet --locked cargo-gamma@0.3.0
+      - name: List every mutant, then measure this shard
+        run: |
+          mkdir -p "$RUNNER_TEMP/gamma"
+          # shellcheck disable=SC2086
+          cargo +"$RUST" gamma list mutants --mutators "$MUTATORS" $FILES --json > "$RUNNER_TEMP/gamma/listed.json"
+          # shellcheck disable=SC2086
+          cargo +"$RUST" gamma run --mutators "$MUTATORS" $FILES --shard-count 6 --shard-index ${{ matrix.shard }} --jobs 4 \
+            --cache-dir "$GITHUB_WORKSPACE/.gamma-cache" --artifact-dir "$RUNNER_TEMP/gamma"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: gamma-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/gamma/gamma-report.json
+            ${{ runner.temp }}/gamma/listed.json
+          if-no-files-found: error
+  score:
+    name: gamma score
+    needs: shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          path: reports
+      - name: Every listed mutant measured by exactly one shard, and the score not below the floor
+        run: |
+          python3 - <<'PY'
+          import collections, glob, json, os, sys
+          dirs = sorted(glob.glob("reports/gamma-*"))
+          if len(dirs) != 6:
+              sys.exit("INCOMPLETE: %d shard artifacts of 6" % len(dirs))
+          listed, verdicts, alive = None, {}, collections.Counter()
+          for d in dirs:
+              ids = sorted(m["id"] for m in json.load(open(d + "/listed.json")))
+              if listed is not None and ids != listed:
+                  sys.exit("INCOMPLETE: the shards disagree on which mutants there are")
+              listed = ids
+              for name, f in json.load(open(d + "/gamma-report.json"))["files"].items():
+                  for m in f["mutants"]:
+                      if str(m.get("statusReason", "")).startswith("another shard"):
+                          continue
+                      if m["id"] in verdicts:
+                          sys.exit("INCOMPLETE: mutant %s was measured twice" % m["id"])
+                      verdicts[m["id"]] = m["status"]
+                      if m["status"] not in ("Killed", "CompileError"):
+                          alive[name] += 1
+          if not listed or set(listed) != set(verdicts):
+              sys.exit("INCOMPLETE: %d listed, %d measured, %d differ" % (len(listed or []), len(verdicts), len(set(listed or []) ^ set(verdicts))))
+          count = collections.Counter(verdicts.values())
+          total = len(verdicts) - count["CompileError"]   # a mutant that does not compile cannot be killed; every other one counts
+          score = 100 * count["Killed"] / max(total, 1)
+          print("VERDICTS", dict(count))
+          for name, n in alive.most_common(15):
+              print("ALIVE", n, name)
+          print("SCORE %d/%d = %.2f%% (floor %s%%)" % (count["Killed"], total, score, os.environ["FLOOR"]))
+          sys.exit(0 if total and score >= float(os.environ["FLOOR"]) else "BELOW THE FLOOR")
+          PY
