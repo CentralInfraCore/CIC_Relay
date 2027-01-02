@@ -1,10 +1,13 @@
 package main
 
 import (
+	"crypto/x509"
+	"encoding/pem"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -127,4 +130,20 @@ func TestBootstrapPKI_DevMode_LoadError(t *testing.T) {
 	_, err := bootstrapPKI(TrustModeDev, badFS, newDiscardLogger())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "pki bootstrap (dev)")
+}
+
+// TestBootstrapPKI_DevMode_EmbeddedAnchorsOf2027 checks that each embedded developer CA of 2027 chains to an embedded root, at a fixed
+// time inside its validity, so the test does not depend on the day it runs.
+func TestBootstrapPKI_DevMode_EmbeddedAnchorsOf2027(t *testing.T) {
+	assets, err := bootstrapPKI(TrustModeDev, embeddedFS, newDiscardLogger())
+	require.NoError(t, err)
+	raw, err := embeddedFS.ReadFile("embedded/pki/CICDeveloperCA2027.pem")
+	require.NoError(t, err)
+	block, _ := pem.Decode(raw)
+	require.NotNil(t, block)
+	ca, err := x509.ParseCertificate(block.Bytes)
+	require.NoError(t, err)
+	_, err = ca.Verify(x509.VerifyOptions{Roots: assets.Roots, CurrentTime: time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC),
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}})
+	require.NoError(t, err)
 }

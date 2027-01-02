@@ -39,7 +39,7 @@ func TestWP4E2E_RealEngineNetworkLists(t *testing.T) {
 		return raw
 	}
 	schema, correspondence := read("schema.yaml"), read("correspondence.yaml")
-	require.Equal(t, "sha256:11745f42488f93a3a4cb1d4dbc300919b7c11f6fcd8f53e8523f3ea5cf2468a8", boundrecord.Digest(schema))
+	require.Equal(t, "sha256:93be964120b9115dd47b990aa8d98d970d8f107a306de70a64a352ddae391477", boundrecord.Digest(schema))
 	rawRules, err := os.ReadFile("../../pkg/observation/testdata/coverage-rules.json")
 	require.NoError(t, err)
 	rules, err := observation.ParseRules(rawRules, boundrecord.Digest(rawRules))
